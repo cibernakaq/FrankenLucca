@@ -370,8 +370,8 @@ static void up_slot_label(char *b, uint32_t k)  /* "U07" */
 static void up_auto_name(char *b, uint32_t e, uint32_t k)
 {
     char l[4];
-    e %= NENGINES;
-    str_cpy(b, ENGINES[eng_ok(e) ? e : ENGI_FM6]->name, 9);   /* (a DIGITAL record plays as FM6) */
+    e = ul_engine_resolve_alias((uint8_t)(e % NENGINES));
+    str_cpy(b, ENGINES[eng_ok(e) ? e : ENGI_FM6]->name, 9);   /* (a DIGITAL / retired record remaps cleanly) */
     up_slot_label(l, k);
     str_cpy(b + str_len(b), " ", 2);
     str_cpy(b + str_len(b), l + 1, 3);
@@ -474,7 +474,7 @@ static int up_load(uint32_t k)
 #endif
     {
         fm1_irq_off();                                  /* the audio ISR must not see half a sound */
-        t->eng_req = r->engine;
+        t->eng_req = ul_engine_resolve_alias(r->engine);
         for (i = 0; i < P_COUNT; i++)
             if (!param_kept(i))
                 t->p[i] = v[i];
@@ -558,7 +558,7 @@ static int up_eng_morph(uint32_t k, uint32_t eng, int16_t *p)
 {
     int16_t v[P_COUNT];
     uint32_t i;
-    if (!up_used(k) || up_rec(k)->engine != eng % NENGINES)
+    if (!up_used(k) || ul_engine_resolve_alias(up_rec(k)->engine) != ul_engine_resolve_alias((uint8_t)(eng % NENGINES)))
         return 1;
     if (p) {
         up_values(up_rec(k), v);
@@ -571,7 +571,11 @@ static int up_eng_morph(uint32_t k, uint32_t eng, int16_t *p)
 #endif
 
 /* the engine a used slot's sound plays on (a DIGITAL record: FM6, without FELUCCA_FM4) */
-static uint32_t up_engine(uint32_t k) { return eng_ok(up_rec(k)->engine) ? up_rec(k)->engine : ENGI_FM6; }
+static uint32_t up_engine(uint32_t k)
+{
+    uint32_t e = ul_engine_resolve_alias(up_rec(k)->engine);
+    return eng_ok(e) ? e : ENGI_FM6;
+}
 
 static uint32_t up_count(void)                 /* used slots */
 {

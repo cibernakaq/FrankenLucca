@@ -221,6 +221,11 @@ static const preset_t CZ_PRESETS[] = {
     {"SOFT PAD",     {CZT_PAD,    0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0, 45, 15, 55), PAT(5)},
     {"NOISE BREATH", {CZT_BREATH, 0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0, 25, 20, 50), PAT(5)},
     {"PULSE KEYS",   {CZT_KEYS,   0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0, 20, 18, 22), PAT(6)},
+    /* Folded PHASE presets */
+    {"PD BRASS",     {CZT_BRASS, -8, 12, 0, 0, 0, 0, 0}, {8, 70, 90, 40}, 0, 0, FX(0, 20, 20, 40), PAT(6)},
+    {"PD ORGAN",     {CZT_KEYS,   8, -8, 0, 0, 3, 1, 0}, {0, 127, 127, 30}, 0, 0, FX(0, 40, 0, 30), PAT(6)},
+    {"PD RESO",      {CZT_RESO,  16, 10, 0, 0, 0, 0, 0}, {0, 70, 30, 60}, 0, 0, FX(0, 0, 40, 40), PAT(1)},
+    {"PD WIRE",      {CZT_BELL,  20,  8, 7, 0, 3, 2, 0}, {10, 80, 80, 60}, 0, 0, FX(15, 30, 30, 40), PAT(4)},
 };
 
 static const engine_t ENG_CZ = {

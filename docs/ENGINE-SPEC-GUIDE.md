@@ -1,0 +1,129 @@
+# FrankenLucca Unleashed — Engine Specification Guide (55 Consolidated Engines)
+
+FrankenLucca Unleashed organizes **55 curated synthesis engines** across **7 Flagship-First families**. Legacy engine IDs `0..70` remain intact internally (`core.h`): the 15 retired redundant engines redirect automatically to their consolidated parents via `ul_engine_resolve_alias()` so existing `.f11` projects, `.ulp2` presets, user slots, and SysEx scripts continue to load without breakage.
+
+---
+
+## Family 1: Flagship Hybrid & Wavetable (`11` Engines)
+
+| ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
+|---|---|---|---|---|
+| 53 | **SURGE** | Multi-algo Classic/Modern/Window/Alias/FM3/Wavetable + Surge XT `.wt`/`.u1p` | Huge dynamic range, crisp anti-aliased highs, deep modulation | Modern leads, stacked basses, cinematic pads, hybrid plucks |
+| 61 | **VITALIS** | 16-voice 256-pt Real IFFT spectral-morphing & dual-warp wavetable | Surgical harmonic sculpting, vocal formants, phase smear | Evolving wavetable pads, neuro basses, formant leads, bells |
+| 29 | **WAVE** | Procedural + 64-slot Wavetable synth (`WAVE+` WaveDraw/SpecDraw, folds) | Raw digital-to-analog wavetable sweep with clean wavefolding | PPG-style choirs, metallic sweeps, chiptune-hybrid keys |
+| 55 | **HYPER8** | 8-operator PM/FM/PD/Sync kernel matrix + `K-FOLD` / `K-HYPR` waveshaping | Massive harmonic density, glassy transients, aggressive FM | Concert EPs, metallic percussion, complex neuro basses, bells |
+| 57 | **SEEDS** | 4-seed `A->B->C->D` waypoint morph (`ADD`/`RM`/`FM`/`HYBRD` + dust) | Organic continuous cross-timbral morphing | Soundscapes, evolving pads, expressive performance leads |
+| 70 | **SPECTRA** | 24-partial sinusoidal + 4-band ZDF stochastic residual + onset transient (SMS) & additive tilt | Acoustic realism meets surreal harmonic stretching | Acoustic/hybrid flutes, cello, brass flares, glass bells, organs |
+| 17 | **WSEQ** | Step-morphing wave sequencer with crossfade | Rhythmic timbral motion synchronized to tempo or envelope | Pulsing pads, rhythmic arps, vector-like moving textures |
+| 22 | **VECTOR** | 4-corner XY vector oscillator morphing with auto-orbit | Seamless timbral blending between four wave sources | Motion pads, glassy atmospheres, expressive XY keys |
+| 15 | **VPS** | Dual-inflection Vector Phase Shaping | Expressive formant & vowel-like harmonic sweeps from pure waves | Vocal synth leads, nasal basses, hollow bells |
+| 21 | **TERRAIN** | 2D orbital Wave Terrain trajectory synthesis | Smooth yet unpredictable timbral modulation via orbit radius/angle | Liquid leads, alien pads, harmonic textures |
+| 68 | **MOSAIC** | Multi-grain micro-wavetable mosaic synthesizer | Shimmering granular-wavetable clouds and rhythmic scatter | Ambient pads, crystalline plucks, textured beds |
+
+---
+
+## Family 2: Virtual Analog & Classics (`14` Engines)
+
+| ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
+|---|---|---|---|---|
+| 32 | **REV-5** | Dual VCO + 2x OS SSI (Rev1/2) & Curtis (Rev3/4) VCF + Poly-Mod + VINTAGE drift | Authentic classic 5-voice warmth, hard sync, self-oscillation | Classic brass, sync leads, poly keys, warm pads, funk bass |
+| 48 | **POLY-600** | Dual VCO + resonant VCF + Poly-Mod + `16 / 6 / 8`-voice polyphony | Punchy 80s dual-VCO polyphony with subtle voice-to-voice character | Poly brass, arps, synth keys, stacked unison chords |
+| 26 | **J-106** | DCO saw/pulse + sub-oscillator + Dual-BBD stereo chorus + HPF | Instant mix-ready sweet spots, lush stereo width | Warm pads, synthwave bass, classic strings, stabs |
+| 18 | **CS-POLY** | Dual-layer VCO + serial HP/LP resonant filters + ring mod | Expressive swelling brass/strings, sweeping filter expression | Vangelis-style brass, soaring leads, expressive pads |
+| 56 | **VA PRO** | Dual/Tri-VCO PolyBLEP + 7 WDF/ZDF filter models (`LAD`, `DIODE`, `K35`, `OBOTA`, `LP12`, `COMB`, `FORMNT`) | Deep analog circuit saturation, supersaw/trio stacks, screaming filters | Supersaw trance leads, Moog/MS-20 bass, acid squelches |
+| 41 | **SVF-ANALOG** | Dual-oscillator + 12 dB state-variable morphing LP/BP/HP/Notch VCF | Creamy open midrange, silky resonance | Poly brass, airy pads, expressive funk plucks |
+| 42 | **BASS-DRIVE** | Sub-harmonic dual-sub oscillator + resonant bass VCF + overdrive | Massive low-end weight and saturated midrange punch | Sub basses, acid lines, aggressive mono leads |
+| 59 | **BS-MONO** | Dual PolyBLEP DCO + `K-WASUB` sub + filter FM + 12/24 dB OTA/Diode + LFO Grid (incl. poly presets) | Tight sub-weight, classic 303 diode squelch, tempo wobbles | Acid 303 basslines, Reese/Neuro bass, 808 subs, wobbles |
+| 44 | **RODEO** | Dual-VCO OB-style polysynth with voice-pan spread & analog drift | Wide brassy analog chords with natural detune bloom | Arena poly brass, warm detuned pads, rock synths |
+| 45 | **MARE** | 4-VCO paraphonic/polyphonic dual-ladder dark analog synth | Massive 4-oscillator chordal/round bass density | Paraphonic leads, dark analog pads, fat multi-VCO bass |
+| 0 | **ANALOG** | Efficient 2x VA oscillator + sub/PWM + 6-mode VCF (48 curated OSS presets) | Lightweight, punchy, low-CPU bread-and-butter analog | Basslines, rave leads, PWM strings, retro arps |
+| 16 | **STRINGS** | Divide-down 16'/8'/4' oscillator bank + lush multi-tap BBD ensemble | Instant 1970s/80s string-machine shimmer and choir wash | Solina/ensemble strings, space choirs, analog string stabs |
+| 23 | **SID** | 3-oscillator C64 6581/8580 wave emulation + ring mod + sync + multi-mode VCF | Gritty chiptune arps, 8-bit ring bells, raw PWM bass | Chiptune leads, fast arpeggios, retro game SFX |
+| 3 | **LOFI** | Aliased 8-bit wavetables with sample-rate crunch | Crunchy vintage digital bite | 8-bit leads, lo-fi chord stabs, retro bass |
+
+---
+
+## Family 3: FM, Phase & Chaos (`5` Engines)
+
+| ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
+|---|---|---|---|---|
+| 46 | **FMX** | 6-op multi-waveform PM/FM/Ring synthesizer | Bright harmonic bells, tight FM basses, hybrid EP tones | Electric pianos, modern FM basses, glassy leads |
+| 12 | **FM6** | 6-op 32-algorithm DX7-compatible FM synthesis + `.syx` bank import | Classic 1980s digital precision and percussive attack | Tine EPs, tubular bells, slap basses, marimbas, organs |
+| 31 | **TONE** | uPD933-style phase & ring modulation synthesis | Crispy, biting early-digital phase/ring spectra | Metallic keys, sharp digital basses, resonant synth brass |
+| 27 | **CZ** | Double-DCW Casio-style phase distortion + ring/noise modulation | Warm-to-nasal PD sweeps without resonant filter loss | PD brass, hollow organs, glass bells, resonant sweeps |
+| 69 | **ATTRACTOR** | Chaotic dynamical oscillator (Lorenz/Rossler) + harmonic folding | Organic non-repeating pitch/timbre drift and grit | Experimental leads, evolving drones, chaotic textures |
+
+---
+
+## Family 4: Physical Modeling, Keys & Organs (`8` Engines)
+
+| ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
+|---|---|---|---|---|
+| 58 | **FRODHES** | Modal tine/reed/bar physical EP & mallet model + pickup bark + tremolo | Authentic dynamic bell-to-bark velocity response | Rhodes MK1/Dyno, Wurlitzer, vibraphone, marimba |
+| 7 | **TONEWHEEL** | 9-drawbar tonewheel B3 + anti-click contact envelope + Scanner C/V + dual-rotor Leslie | Smooth jazz/gospel/rock organ with authentic rotary swirl | Jazz 888, gospel swells, prog rock overdrive organ |
+| 51 | **PHYS 2** | Coupled acoustic waveguide + modal resonator + body dispersion | Natural acoustic resonance, wood/air/string coupling | Plucked strings, wooden flutes, ocarinas, tuned percussion |
+| 37 | **RINGS** | 6-mode modal, sympathetic string, & FM physical resonator (MIT) | Lush shimmering acoustic & sympathetic decays | Plucked harps, singing bowls, sympathetic bells, ambient strums |
+| 36 | **ELEM** | Bow/blow/strike exciter feeding modal resonator + Ominous Voice (MIT) | Continuous physical articulation from bow to air to strike | Bowed glass, blown pipes, struck metallic plates |
+| 38 | **BRAIDS** | 48-shape macro oscillator covering VA, FM, physical, vocal & wavefold (MIT) | Instant access to classic modular oscillator archetypes | Plucks, chord stabs, FM bells, vowel tones, chiptune |
+| 66 | **SCANNED** | 2D spring-mass scanned synthesis mesh | Slow organic morphing spectra with tactile hammer attacks | Evolving hybrid keys, woody basses, bowed drones |
+| 65 | **PULSAR** | Pulsar & Formant-Wave-Function (FOF) train synthesis | Elastic formant bursts, vocal-electronic hybrid timbres | Talking leads, pulsar textures, resonant bells |
+
+---
+
+## Family 5: Granular, Sampler & Vocoder (`9` Engines)
+
+| ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
+|---|---|---|---|---|
+| 50 | **GRNSM** | 8-mode polyphonic granular, WSOLA time-stretch, freeze, splat & `LIVEIN` + `SFZ1` | Versatile sample mangling, infinite harmonic freeze, live input capture | Granular pads, time-stretched choirs, glitch hits, SFZ playback |
+| 39 | **BEADS** | Wavetable granular cloud processor with seed, density & pitch spray (MIT) | Musical granular clouds synchronized to wavetable banks | Shimmering ambient beds, crystalline swells, textured keys |
+| 4 | **SAMPLE** | PCM / ADPCM multi-zone sampler + `.sf2` SoundFont auto-loader + bit/sample crush | Realistic acoustic instruments plus crunchy 12-bit/lo-fi character | Grand piano, acoustic bass, brass sections, lo-fi vinyl keys |
+| 13 | **SLICE** | 16-slice transient loop chopper (`AUTO`/`MAN`/`REV`/`LOOP`) | Tight tempo-locked breakbeat chopping and rhythmic stutters | Drum break chops, piano riff slices, user loop mangling |
+| 60 | **GRIMM** | Dark ambient oscillator + 3-band ghost formants + tape dust + 4-line Hadamard FDN | Deep cavernous atmosphere right out of the voice | Dungeon synth pads, dark choirs, lo-fi tape drones |
+| 52 | **VOX PRO** | 5-formant FOF vocal synthesizer across 7 calibrated vocal tracts | Expressive choir swells, throat singing, talkbox & formant basses | Cathedral choirs, solo vocal leads, talkbox, monster/alien FX |
+| 54 | **VOX SING** | Bilingual Spanish/English G2P text-to-singing phoneme synthesizer (up to 60 chars) | Programmable sung phrases & melodic lyric synthesis | Sung choir hooks, vocoder-like vocal phrasing, spoken melodies |
+| 19 | **DRONE** | Self-sustaining harmonic drone & CELL ambient engine | Continuous hands-free harmonic beds and subtle motion | Ambient drones, meditative beds, textural layers |
+| 47 | **HYBRID** | 3-oscillator wavetable + dual filter + 16-slot matrix + 4 macros | Deep self-contained hybrid modulation architecture | Complex evolving leads, layered hybrid pads, cinematic keys |
+
+---
+
+## Family 6: Bio-Acoustic, Organic & Percussion (`5` Engines)
+
+| ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
+|---|---|---|---|---|
+| 62 | **FAUNA** | Dynamical avian syrinx ODEs (`Hopf`/`Bogdanov-Takens`) + bioacoustic tracts | Zero-sample living nature voices (songbirds, frogs, cicadas, whales, wolves) | Organic foley layers, expressive bird/animal leads, ambient soundscapes |
+| 64 | **NOISE PRO** | 8-algo procedural noise (`VELVET`, `PERLIN`, `WDFNZ`, `RESO3`, `SHPRD`, `CRACKL`, `BITGLCH`, `DUST3D`) | Rich non-fatiguing noise, vinyl crackle, Shepard risers, 3D sparks | Wind/rain textures, lo-fi crackle, risers, synthesized hats/snares |
+| 34 | **DRUM-X** | Extended 8-lane synthesized analog/FM drum machine | Crisp electronic kicks, snares, hats & pitched FM percussion | Techno/electro kits, punchy layered percussion |
+| 40 | **HEX** | 6-voice multi-algo digital/FM/Karplus drum DSP | Snappy transient punch and metallic industrial percussion | Industrial drums, FM percussion, IDM kits |
+| 10 | **DRUM** | Classic 8-lane hybrid synth + sample drum kit | Immediate mix-ready acoustic & electronic kits | Hip-hop, house, breakbeat & rock percussion tracks |
+
+---
+
+## Family 7: Modular, AI & User WASM (`3` Engines)
+
+| ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
+|---|---|---|---|---|
+| 35 | **PLAITS** | Full 24-model official macro synth (incl. DX7, speech, chords, modal, swarm) (MIT) | Instant bread-and-butter modular palette across 24 algorithms | Chords, FM percussion, wavefold leads, speech, bass |
+| 67 | **NEURAL** | Neural-inspired DDSP harmonic+noise morph synthesizer (Hexagon NPU / CPU) | Smooth learned-timbre harmonic morphing | Hybrid acoustic-electronic leads, expressive pads |
+| 63 | **USER DSP** | 8 built-in topologies + `wasm3` sandboxed custom `.wasm` (Faust / Plugdata `hvcc` / C) | User-authored synthesis modules without reflashing firmware | Custom community synths, Faust instruments, Pure Data patches |
+
+---
+
+## Retired ID Alias Table (`15` Legacy IDs -> Consolidated Parents)
+
+| Legacy ID | Legacy Name | Consolidated Target | Preset / Mode Folding |
+|---|---|---|---|
+| `2` | `PHASE` | `27` **CZ** | `PD BRASS`, `PD ORGAN`, `PD RESO`, `PD WIRE` folded into `CZ` |
+| `5` | `VOICE` | `52` **VOX PRO** | `CHOIR AAH`, `CHOIR OOH`, `VOX HUMNA`, `WOW BASS`, `TALKBOX` folded into `VOX PRO` |
+| `6` | `TRIO` | `56` **VA PRO** | `TRIO BASS`, `ARP LEAD`, `RING BELL` folded into `VA PRO` Tri-VCO bank |
+| `8` | `GRAIN` | `50` **GRNSM** | `GR GLITCH`, `DUST CLD`, `HALO SHIM` folded into `GRNSM` |
+| `9` | `PHYS` | `51` **PHYS 2** | Waveguide/modal models covered directly by `PHYS 2` |
+| `11` | `NOISE` | `64` **NOISE PRO** | `WIND ANLG`, `RAIN DUST`, `ARCADE 7B`, `META NOIZ` folded into `NOISE PRO` |
+| `14` | `ADPCM` | `4` **SAMPLE** | `BITS` bit-crushing + `12BIT BRAS`/`LOFI VINYL` cover retro grit in `SAMPLE` |
+| `20` | `SUPER` | `56` **VA PRO** | `SUPER LEAD`, `SUPER PAD`, `HOOVER SAW` folded into `VA PRO` |
+| `24` | `PROPHET` | `32` **REV-5** | `P5 BRASS CL`, `P5 SYNC SWP`, `P5 PMOD BEL`, `P5 WAH SWP`, `UL OBXPRF`, `UL TIDES P` folded into `REV-5` |
+| `25` | `PL:LIT` | `35` **PLAITS** | Full 24-model `PLAITS` supersedes the 4-model Lite variant |
+| `28` | `ACID` | `59` **BS-MONO** | `ACID LINE`, `ACID SQR`, `ACID RAGE`, `ACID DUB` + poly modes (`BS2 POLY`, `ACID POLY`) folded into `BS-MONO` |
+| `30` | `STRETCH` | `50` **GRNSM** | `GLACIER`, `FROZEN ST`, `FOG WASH` folded into `GRNSM` WSOLA/Freeze modes |
+| `33` | `ADDTV` | `70` **SPECTRA** | `DRAW ORGAN`, `PLUCK HARP`, `SOLAR PAD`, `INHARMONC`, `METAL CLNG`, `QUANTUM PD` folded into `SPECTRA` |
+| `43` | `ENSEMB` | `16` **STRINGS** | `VINTAGE ENS`, `GLASS CHOIR`, `DUSK ORCH`, `ABYSS PAD`, `BREATH CHIR`, `HUGE ENSEMB` folded into `STRINGS` |
+| `49` | `DWAVE` | `29` **WAVE** | Merged into `WAVE` (`WAVE+` wavetable synthesizer) |

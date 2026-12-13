@@ -474,4 +474,33 @@ static int32_t ul_scala_kbm_pitch_c10(uint32_t ti, int32_t scala_slot, int32_t r
     }
 }
 
+typedef struct { const char *name; const char *scl; } ul_world_scl_t;
+
+static const ul_world_scl_t UL_WORLD_SCL[] = {
+    {"SHRUTI22.SCL", "! 22-Shruti Indian\n22-Shruti\n22\n!\n22.0\n90.225\n111.731\n182.404\n203.910\n294.135\n315.641\n386.314\n407.820\n498.045\n519.551\n590.224\n611.730\n701.955\n792.180\n813.686\n884.359\n905.865\n996.090\n1017.596\n1088.269\n2/1\n"},
+    {"PELOG.SCL",    "! Javanese Pelog\nJavanese Pelog\n7\n!\n120.0\n270.0\n540.0\n670.0\n790.0\n945.0\n2/1\n"},
+    {"SLENDRO.SCL",  "! Javanese Slendro\nJavanese Slendro\n5\n!\n238.0\n479.0\n718.0\n959.0\n2/1\n"},
+    {"HIJAZ.SCL",    "! Maqam Hijaz\nMaqam Hijaz\n7\n!\n135.0\n385.0\n500.0\n700.0\n835.0\n1050.0\n2/1\n"},
+    {"BAYATI.SCL",   "! Maqam Bayati\nMaqam Bayati\n7\n!\n150.0\n300.0\n500.0\n700.0\n800.0\n1000.0\n2/1\n"},
+    {"RAST.SCL",     "! Maqam Rast\nMaqam Rast\n7\n!\n200.0\n350.0\n500.0\n700.0\n900.0\n1050.0\n2/1\n"},
+    {"HIRA.SCL",     "! Japanese Hirajoshi\nHirajoshi\n5\n!\n200.0\n300.0\n700.0\n800.0\n2/1\n"},
+    {"IWATO.SCL",    "! Japanese Iwato\nIwato\n5\n!\n100.0\n500.0\n600.0\n1000.0\n2/1\n"},
+    {"ANDEAN.SCL",   "! Andean Pentatonic\nAndean Pentatonic\n5\n!\n294.135\n498.045\n701.955\n996.090\n2/1\n"},
+};
+
+#define UL_WORLD_SCL_COUNT (uint32_t)(sizeof(UL_WORLD_SCL) / sizeof(UL_WORLD_SCL[0]))
+
+static uint32_t ul_scala_load_world_pack(void)
+{
+    uint32_t i, loaded = 0u;
+    for (i = 0u; i < UL_WORLD_SCL_COUNT; i++) {
+        uint8_t slot = 0u;
+        const char *txt = UL_WORLD_SCL[i].scl;
+        uint32_t len = (uint32_t)strlen(txt);
+        if (ul_scala_import_dedup((const uint8_t *)txt, len, UL_WORLD_SCL[i].name, &slot) >= 0)
+            loaded++;
+    }
+    return loaded;
+}
+
 #endif /* UNLEASHED_UL_SCALA_C */

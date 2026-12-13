@@ -2,9 +2,13 @@
  * Copyright (C) 2026 3dSam (Clipper), Optimist contributors */
 /* WSEQ: wave sequencing (Wavestation-style, Clipper 1.1 via Optimist).
  * EDIT 1 (SEQUENCE): SEQ, RATE, XFADE, LOOP   EDIT 2 (TONE): START, PITCH, CUT, RES */
-#define WSEQ_NSEQ 16u
-#define WSEQ_MAXST 16u
+#define WSEQ_ROM_NSEQ 16u
+#define WSEQ_USR_NSEQ 4u
+#define WSEQ_NSEQ     (WSEQ_ROM_NSEQ + WSEQ_USR_NSEQ)
+#define WSEQ_MAXST    16u
 enum { FXW_SINE, FXW_TRI, FXW_SAW, FXW_SQR, FXW_HALF, FXW_ABS, FXW_QUART, FXW_PULSE, FXW_SIN8, FXW_NOISE };
+enum { WSEQ_XF_LIN = 0, WSEQ_XF_EXP, WSEQ_XF_LOG, WSEQ_XF_EQPWR, WSEQ_XF_N };
+enum { WSEQ_DIV_1X = 0, WSEQ_DIV_D2, WSEQ_DIV_D3, WSEQ_DIV_D4, WSEQ_DIV_X2, WSEQ_DIV_X3, WSEQ_DIV_X4, WSEQ_DIV_FREE, WSEQ_DIV_N };
 
 AINL int32_t wseq_wave(uint32_t w, uint32_t ph, uint32_t inc, uint32_t *rnd)
 {
@@ -56,7 +60,7 @@ typedef struct {
 } wseq_seq_t;
 
 #define S_(w, p, l) {FXW_##w, p, l}
-static const wseq_seq_t WSEQ_SEQ[WSEQ_NSEQ] = {
+static const wseq_seq_t WSEQ_SEQ[WSEQ_ROM_NSEQ] = {
     {8, {S_(SAW, 0, 15), S_(SQR, 12, 12), S_(PULSE, 7, 13), S_(TRI, 0, 11), S_(SAW, 12, 14), S_(SQR, 0, 12), S_(PULSE, 19, 11), S_(TRI, 7, 12)}},
     {8, {S_(SAW, 0, 15), S_(SAW, 0, 6), S_(SQR, 0, 12), S_(SAW, 0, 6), S_(PULSE, 0, 14), S_(SAW, 0, 6), S_(SQR, 0, 12), S_(HALF, 0, 9)}},
     {6, {S_(SINE, 0, 14), S_(TRI, 0, 14), S_(ABS, 0, 13), S_(PULSE, 0, 12), S_(SQR, 0, 12), S_(SAW, 0, 12)}},
@@ -78,8 +82,123 @@ static const wseq_seq_t WSEQ_SEQ[WSEQ_NSEQ] = {
 
 static const char *const N_WSEQ[WSEQ_NSEQ] = {
     "STEPS", "RHYTHM", "SWEEP", "FIFTHS", "MINOR", "MAJOR", "OCTAVE", "GATE",
-    "BELLS", "8BIT",   "MORPH", "VOX",    "NOISY", "DUB",   "DORIAN", "PING"
+    "BELLS", "8BIT",   "MORPH", "VOX",    "NOISY", "DUB",   "DORIAN", "PING",
+    "USR1",  "USR2",   "USR3",  "USR4"
 };
+
+typedef struct {
+    uint8_t wave;        /* FXW_* */
+    int8_t  semi;        /* -24..+24 */
+    uint8_t lvl;         /* 0..15 */
+    uint8_t xfade_shape; /* WSEQ_XF_* */
+    uint8_t dur_q4;      /* 0=1.0x (16), else 2..64 -> dur_q4 / 16.0x step length */
+} wseq_usr_step_t;
+
+typedef struct {
+    uint8_t n;
+    wseq_usr_step_t st[WSEQ_MAXST];
+} wseq_usr_seq_t;
+
+typedef struct {
+    uint8_t sync_div;    /* WSEQ_DIV_*: independent tempo-sync divider (or FREE) */
+} wseq_trk_cfg_t;
+
+static wseq_usr_seq_t wseq_usr_seq[WSEQ_USR_NSEQ] __attribute__((section(".pool")));
+static uint8_t        wseq_usr_inited __attribute__((section(".pool")));
+static wseq_trk_cfg_t wseq_trk_cfg[NTRK] __attribute__((section(".pool")));
+
+static void wseq_ensure_usr_defaults(void)
+{
+    uint32_t u, k;
+    if (wseq_usr_inited) return;
+    wseq_usr_inited = 1u;
+    for (u = 0u; u < WSEQ_USR_NSEQ; u++) {
+        const wseq_seq_t *src = &WSEQ_SEQ[u % WSEQ_ROM_NSEQ];
+        wseq_usr_seq[u].n = 16u;
+        for (k = 0u; k < WSEQ_MAXST; k++) {
+            const wseq_step_t *st = &src->st[k % src->n];
+            wseq_usr_seq[u].st[k].wave        = st->wave;
+            wseq_usr_seq[u].st[k].semi        = st->semi;
+            wseq_usr_seq[u].st[k].lvl         = st->lvl;
+            wseq_usr_seq[u].st[k].xfade_shape = (uint8_t)(u % WSEQ_XF_N);
+            wseq_usr_seq[u].st[k].dur_q4      = 16u;
+        }
+    }
+}
+
+static void ul_wseq_set_step(uint32_t usr_idx, uint32_t step, uint8_t wave, int8_t semi,
+                             uint8_t lvl, uint8_t xfade_shape, uint8_t dur_q4)
+{
+    wseq_ensure_usr_defaults();
+    if (usr_idx >= WSEQ_USR_NSEQ || step >= WSEQ_MAXST) return;
+    wseq_usr_step_t *st = &wseq_usr_seq[usr_idx].st[step];
+    st->wave        = (uint8_t)(wave <= FXW_NOISE ? wave : FXW_SAW);
+    st->semi        = (int8_t)clamp((int32_t)semi, -24, 24);
+    st->lvl         = (uint8_t)(lvl > 15u ? 15u : lvl);
+    st->xfade_shape = (uint8_t)(xfade_shape % WSEQ_XF_N);
+    st->dur_q4      = (uint8_t)(dur_q4 == 0u ? 16u : clamp((int32_t)dur_q4, 2, 64));
+}
+
+static void ul_wseq_set_seq_len(uint32_t usr_idx, uint8_t len_1_to_16)
+{
+    wseq_ensure_usr_defaults();
+    if (usr_idx >= WSEQ_USR_NSEQ) return;
+    wseq_usr_seq[usr_idx].n = (uint8_t)clamp((int32_t)len_1_to_16, 1, (int32_t)WSEQ_MAXST);
+}
+
+static void ul_wseq_set_sync_div(uint32_t ti, uint8_t div)
+{
+    wseq_trk_cfg[ti % NTRK].sync_div = (uint8_t)(div % WSEQ_DIV_N);
+}
+
+static inline void wseq_get_step_info(uint32_t seq_idx, int32_t step,
+                                      uint8_t *wave, int8_t *semi, uint8_t *lvl,
+                                      uint8_t *xf_shape, uint8_t *dur_q4, uint8_t *n_steps)
+{
+    if (seq_idx < WSEQ_ROM_NSEQ) {
+        const wseq_seq_t *q = &WSEQ_SEQ[seq_idx];
+        int32_t k = clamp(step, 0, (int32_t)q->n - 1);
+        if (wave) *wave = q->st[k].wave;
+        if (semi) *semi = q->st[k].semi;
+        if (lvl)  *lvl  = q->st[k].lvl;
+        if (xf_shape) *xf_shape = WSEQ_XF_LIN;
+        if (dur_q4)   *dur_q4   = 16u;
+        if (n_steps)  *n_steps  = q->n;
+    } else {
+        wseq_ensure_usr_defaults();
+        const wseq_usr_seq_t *uq = &wseq_usr_seq[(seq_idx - WSEQ_ROM_NSEQ) % WSEQ_USR_NSEQ];
+        uint8_t n = uq->n ? (uq->n <= WSEQ_MAXST ? uq->n : WSEQ_MAXST) : 16u;
+        int32_t k = clamp(step, 0, (int32_t)n - 1);
+        if (wave) *wave = uq->st[k].wave;
+        if (semi) *semi = uq->st[k].semi;
+        if (lvl)  *lvl  = uq->st[k].lvl;
+        if (xf_shape) *xf_shape = uq->st[k].xfade_shape;
+        if (dur_q4)   *dur_q4   = uq->st[k].dur_q4 ? uq->st[k].dur_q4 : 16u;
+        if (n_steps)  *n_steps  = n;
+    }
+}
+
+static inline uint32_t wseq_step_len(uint32_t base_len, uint8_t dur_q4, uint8_t sync_div)
+{
+    static const uint8_t DIV_NUM[WSEQ_DIV_N] = { 1, 1, 1, 1, 2, 3, 4, 1 };
+    static const uint8_t DIV_DEN[WSEQ_DIV_N] = { 1, 2, 3, 4, 1, 1, 1, 1 };
+    uint32_t b = (sync_div == WSEQ_DIV_FREE) ? ((uint32_t)FS / 4u) : base_len;
+    uint32_t d = (uint32_t)(dur_q4 ? dur_q4 : 16u);
+    uint32_t l = (uint32_t)(((uint64_t)b * d * DIV_NUM[sync_div % WSEQ_DIV_N]) /
+                            (16u * (uint64_t)DIV_DEN[sync_div % WSEQ_DIV_N]));
+    return l < 64u ? 64u : l;
+}
+
+static inline int32_t wseq_shape_xf(int32_t f_0_256, uint8_t shape)
+{
+    int32_t f = clamp(f_0_256, 0, 256);
+    switch (shape % WSEQ_XF_N) {
+    case WSEQ_XF_EXP:   return (f * f) >> 8;
+    case WSEQ_XF_LOG:   return 256 - (((256 - f) * (256 - f)) >> 8);
+    case WSEQ_XF_EQPWR: return (f * f * (768 - 2 * f)) >> 16; /* smooth S-curve 3t^2 - 2t^3 */
+    default:            return f;
+    }
+}
 static const char *const N_WSEQ_RATE[] = {"1/32", "16T", "1/16", "8T", "1/8", "1/4", "1/2", "BAR", 0};
 /* Step duration in 1/24ths of a quarter note: 1/32, 16T, 1/16, 8T, 1/8, 1/4, 1/2, BAR */
 static const uint8_t WSEQ_Q24[8] = {3, 4, 6, 8, 12, 24, 48, 96};
@@ -107,12 +226,15 @@ static int32_t wseq_next(int32_t k, int32_t n, uint32_t lp, int32_t *dir)
 
 static void wseq_note_on(track_t *t, voice_t *v)
 {
-    const wseq_seq_t *q = &WSEQ_SEQ[(uint32_t)clamp(t->p[P_E0], 0, (int32_t)WSEQ_NSEQ - 1)];
+    uint32_t seq_idx = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)WSEQ_NSEQ - 1);
+    uint8_t lvl0 = 15u, n_st = 8u;
+    wseq_get_step_info(seq_idx, 0, 0, 0, &lvl0, 0, 0, &n_st);
     v->ph[0] = v->ph[1] = 0;
     v->ph[2] = 0;
-    v->s[2] = clamp(t->p[P_E4], 0, 127) * q->n / 128;
+    v->s[2] = clamp(t->p[P_E4], 0, 127) * (int32_t)n_st / 128;
+    wseq_get_step_info(seq_idx, v->s[2], 0, 0, &lvl0, 0, 0, 0);
     v->s[3] = 1;
-    v->s[5] = q->st[v->s[2]].lvl * 2184;
+    v->s[5] = (int32_t)lvl0 * 2184;
     if (!v->env && !v->env_out)
         v->s[0] = v->s[1] = 0;
     if (!v->s[4])
@@ -121,37 +243,48 @@ static void wseq_note_on(track_t *t, voice_t *v)
 
 static void wseq_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
     const int16_t *p = t->p;
-    const wseq_seq_t *q = &WSEQ_SEQ[(uint32_t)clamp(p[P_E0], 0, (int32_t)WSEQ_NSEQ - 1)];
+    uint32_t seq_idx = (uint32_t)clamp(p[P_E0], 0, (int32_t)WSEQ_NSEQ - 1);
+    uint8_t sync_div = wseq_trk_cfg[ti].sync_div % WSEQ_DIV_N;
     uint32_t lp = (uint32_t)clamp(p[P_E3], 0, 3), i, rate = (uint32_t)clamp(p[P_E1], 0, 127) * 8u / 128u;
-    uint32_t len = (uint32_t)(((uint64_t)beat_samples() * WSEQ_Q24[rate]) / 24u);
-    uint32_t xf, xinv = 0, pos = v->ph[2], into;
+    uint32_t base_len = (uint32_t)(((uint64_t)beat_samples() * WSEQ_Q24[rate]) / 24u);
+    uint8_t st_wave = 0, st_lvl = 15, st_xf = 0, st_dur = 16, n_st = 8;
+    int8_t  st_semi = 0;
+    uint8_t nk_wave = 0, nk_lvl = 15, nk_xf = 0, nk_dur = 16;
+    int8_t  nk_semi = 0;
+    uint32_t len, xf, xinv = 0, pos = v->ph[2], into;
     int32_t k = v->s[2], dir = v->s[3] & 0x80 ? -1 : 1, stopped = (v->s[3] & WSEQ_STOP) != 0;
     int32_t pscale = clamp(p[P_E5], 0, 127), ic1 = v->s[0], ic2 = v->s[1], nk, gs = v->s[5];
     uint32_t pa = v->ph[0], pb = v->ph[1], ia, ib, rnd = (uint32_t)v->s[4];
     tsvf_t flt;
-    if (len < 64u)
-        len = 64u;
+
+    wseq_get_step_info(seq_idx, k, &st_wave, &st_semi, &st_lvl, &st_xf, &st_dur, &n_st);
+    if (k >= (int32_t)n_st || k < 0) {
+        k = 0;
+        wseq_get_step_info(seq_idx, k, &st_wave, &st_semi, &st_lvl, &st_xf, &st_dur, &n_st);
+    }
+    len = wseq_step_len(base_len, st_dur, sync_div);
     xf = len * (uint32_t)clamp(p[P_E2], 0, 127) / 128u;
     if (xf)
         xinv = (256u << 16) / xf;
     into = len - xf;
-    if (k >= q->n || k < 0)
-        k = 0;
     {
         int32_t d2 = dir;
-        nk = stopped ? k : wseq_next(k, q->n, lp, &d2);
+        nk = stopped ? k : wseq_next(k, (int32_t)n_st, lp, &d2);
     }
-    ia = wseq_inc(m->pitch16 + q->st[k].semi * 16 * pscale / 64, m);
-    ib = wseq_inc(m->pitch16 + q->st[nk].semi * 16 * pscale / 64, m);
+    wseq_get_step_info(seq_idx, nk, &nk_wave, &nk_semi, &nk_lvl, &nk_xf, &nk_dur, 0);
+    ia = wseq_inc(m->pitch16 + (int32_t)st_semi * 16 * pscale / 64, m);
+    ib = wseq_inc(m->pitch16 + (int32_t)nk_semi * 16 * pscale / 64, m);
     tsvf_coef(&flt, (p[P_E6] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 3), p[P_E7]);
     for (i = 0; i < n; i++) {
-        int32_t ya = wseq_wave(q->st[k].wave, pa, ia, &rnd), y, x;
-        int32_t ga = q->st[k].lvl * 2184;
+        int32_t ya = wseq_wave(st_wave, pa, ia, &rnd), y, x;
+        int32_t ga = (int32_t)st_lvl * 2184;
         if (xf && pos >= into && !stopped) {
-            int32_t f = (int32_t)(((pos - into) * xinv) >> 16), gb = q->st[nk].lvl * 2184;
-            int32_t yb = wseq_wave(q->st[nk].wave, pb, ib, &rnd);
-            f = f > 256 ? 256 : f;
+            int32_t f_lin = (int32_t)(((pos - into) * xinv) >> 16);
+            int32_t f = wseq_shape_xf(f_lin, st_xf);
+            int32_t gb = (int32_t)nk_lvl * 2184;
+            int32_t yb = wseq_wave(nk_wave, pb, ib, &rnd);
             y = ((ya * ((gs * (256 - f)) >> 8)) >> 15) + ((yb * ((gb * f) >> 8)) >> 15);
             pb += ib;
         } else {
@@ -162,30 +295,37 @@ static void wseq_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         if (++pos >= len) {
             pos = 0;
             if (!stopped) {
-                int32_t d2 = dir, k2 = wseq_next(k, q->n, lp, &d2);
+                int32_t d2 = dir, k2 = wseq_next(k, (int32_t)n_st, lp, &d2);
                 if (lp == WL_ONCE && k2 == k) {
                     stopped = 1;
                 } else {
                     dir = d2;
                     k = k2;
+                    wseq_get_step_info(seq_idx, k, &st_wave, &st_semi, &st_lvl, &st_xf, &st_dur, 0);
+                    len = wseq_step_len(base_len, st_dur, sync_div);
+                    xf = len * (uint32_t)clamp(p[P_E2], 0, 127) / 128u;
+                    xinv = xf ? ((256u << 16) / xf) : 0u;
+                    into = len - xf;
                     if (xf) {
                         pa = pb;
-                        gs = q->st[k].lvl * 2184;
+                        gs = (int32_t)st_lvl * 2184;
                     }
                     pb = 0;
                     ia = ib;
                     {
                         int32_t d3 = dir;
-                        nk = wseq_next(k, q->n, lp, &d3);
+                        nk = wseq_next(k, (int32_t)n_st, lp, &d3);
                     }
-                    ib = wseq_inc(m->pitch16 + q->st[nk].semi * 16 * pscale / 64, m);
+                    wseq_get_step_info(seq_idx, nk, &nk_wave, &nk_semi, &nk_lvl, &nk_xf, &nk_dur, 0);
+                    ib = wseq_inc(m->pitch16 + (int32_t)nk_semi * 16 * pscale / 64, m);
                 }
             }
         }
-        x = tsvf_lp(&flt, y * 3 >> 2, &ic1, &ic2);
-        if (x > 16000 || x < -16000)
-            x = soft_knee(x, 16000);
-        out[i] += VOICE_OUT(x << 1, amp_at(m, i), 1);
+        x = tsvf_lp(&flt, (y * 3) >> 2, &ic1, &ic2);
+        {
+            int32_t xs = (int32_t)(fm_tanhf((float)x * (1.0f / 21000.0f)) * 20500.0f);
+            out[i] += VOICE_OUT(xs, amp_at(m, i), 1);
+        }
     }
     v->ph[0] = pa;
     v->ph[1] = pb;

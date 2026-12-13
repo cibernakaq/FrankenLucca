@@ -6,9 +6,17 @@
  * (settings_persist.c), so an engine from 14 on keeps its favourites in a settings byte of its own: ADPCM (1.8, 8
  * presets) in factory[15][13], a byte no firmware before it used (kept there as saved) */
 #define FAV_ENGINES 14u
+#if FELUCCA_UNLEASHED
+#define FAV_UL_ENGINES 66u                  /* engines 14..79 (covers all 70+ Unleashed engines) */
+#define FAV_EXT_HASH_N 256u                 /* persistent FNV-1a hashes for external .ulp2/.fs1 presets */
+#endif
 typedef struct {
     uint8_t factory[16][32]; /* engine 0..15, preset 0..255 */
     uint32_t user, filter;
+#if FELUCCA_UNLEASHED
+    uint8_t ul_factory[FAV_UL_ENGINES][16]; /* engines 14..79, preset 0..127 */
+    uint32_t ext_hashes[FAV_EXT_HASH_N];
+#endif
 } favorites_t;
 static favorites_t favorites __attribute__((section(".pool")));
 static uint8_t *fav_bit(uint32_t engine, uint32_t preset, uint8_t *mask)   /* the byte and bit of a factory preset */
@@ -23,14 +31,82 @@ static uint8_t *fav_bit(uint32_t engine, uint32_t preset, uint8_t *mask)   /* th
         return &favorites.factory[15][13];
     }
 #endif
+#if FELUCCA_UNLEASHED
+    if (engine >= FAV_ENGINES && engine < NENGINES &&
+        (engine - FAV_ENGINES) < FAV_UL_ENGINES && preset < 128u) {
+        *mask = (uint8_t)(1u << (preset % 8u));
+        return &favorites.ul_factory[engine - FAV_ENGINES][preset / 8u];
+    }
+#endif
     return 0;
 }
+#if FELUCCA_UNLEASHED
+static uint32_t (*fav_ext_hash_fn)(uint32_t idx);
+static uint32_t fav_fnv1a_32(const char *s)
+{
+    uint32_t h = 2166136261u;
+    if (!s || !s[0]) return 0u;
+    while (*s) {
+        uint8_t c = (uint8_t)*s++;
+        if (c >= 'a' && c <= 'z') c = (uint8_t)(c - 'a' + 'A');
+        h ^= c;
+        h *= 16777619u;
+    }
+    return h ? h : 1u;
+}
+
+static int favorite_ext_hash_has(uint32_t hash)
+{
+    uint32_t i;
+    if (!hash) return 0;
+    for (i = 0u; i < FAV_EXT_HASH_N; i++)
+        if (favorites.ext_hashes[i] == hash) return 1;
+    return 0;
+}
+
+static int favorite_ext_hash_set(uint32_t hash, int on)
+{
+    uint32_t i;
+    int empty = -1;
+    if (!hash) return 0;
+    for (i = 0u; i < FAV_EXT_HASH_N; i++) {
+        if (favorites.ext_hashes[i] == hash) {
+            if (on) return 0;
+            favorites.ext_hashes[i] = 0u;
+            return 1;
+        }
+        if (empty < 0 && favorites.ext_hashes[i] == 0u) empty = (int)i;
+    }
+    if (!on) return 0;
+    if (empty >= 0) {
+        favorites.ext_hashes[(uint32_t)empty] = hash;
+        return 1;
+    }
+    memmove(&favorites.ext_hashes[0], &favorites.ext_hashes[1],
+            (FAV_EXT_HASH_N - 1u) * sizeof(uint32_t));
+    favorites.ext_hashes[FAV_EXT_HASH_N - 1u] = hash;
+    return 1;
+}
+
+static int favorite_ext_has(const char *name)
+{
+    return favorite_ext_hash_has(fav_fnv1a_32(name));
+}
+
+static int favorite_ext_set(const char *name, int on)
+{
+    return favorite_ext_hash_set(fav_fnv1a_32(name), on);
+}
+#endif
+
 static int favorite_has(uint32_t engine, uint32_t preset)
 {
     uint8_t m, *b;
 #if FELUCCA_UNLEASHED
     if (preset == PRESET_INIT_SLOT)
         return 0;
+    if (engine == NENGINES + 1u && fav_ext_hash_fn)
+        return favorite_ext_hash_has(fav_ext_hash_fn(preset));
 #endif
     if (engine == NENGINES)
         return preset < UP_SLOTS && ((favorites.user >> preset) & 1u);
@@ -43,6 +119,8 @@ static int favorite_set(uint32_t engine, uint32_t preset, int on)
 #if FELUCCA_UNLEASHED
     if (preset == PRESET_INIT_SLOT)
         return 0;
+    if (engine == NENGINES + 1u && fav_ext_hash_fn)
+        return favorite_ext_hash_set(fav_ext_hash_fn(preset), on);
 #endif
     if (engine == NENGINES) {
         if (preset >= UP_SLOTS || favorite_has(engine, preset) == !!on)
@@ -93,6 +171,10 @@ static void palette_apply(void)
     if (!(favorites.factory[ENGI_DIGITAL][31] & 8u)) {
         favorites.factory[ENGI_DIGITAL][31] |= 8u;
         favorites.factory[ENGI_DIGITAL][30] = 1u;   /* G3M_AUTO: 3D waveforms ON by default (v0.34) */
+    }
+    if (favorites.factory[ENGI_DIGITAL][29] == 0u) {
+        favorites.factory[ENGI_DIGITAL][29] = 1u;   /* LCD TONE: VIVID (100% FULL) by default */
+        gfx_set_tone(0u);
     }
 #endif
     cpal_fix();

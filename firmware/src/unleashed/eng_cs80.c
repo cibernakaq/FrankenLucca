@@ -146,7 +146,7 @@ static const preset_t CS80_PRESETS[] = {
 };
 
 static const engine_t ENG_CS80 = {
-    .name = "CS80",
+    .name = "CS-POLY",
     .page_title = {"VCO", "VCF"},
     .edit = {
         PN("I",     F_ENUM,   0, CS_NWAVE - 1, 0, N_CS80_W),

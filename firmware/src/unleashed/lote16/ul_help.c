@@ -26,7 +26,7 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
     /*  4 SAMPLE  */ {"ROMPLER / USER SAMPLE PLAYER", "Built-in PCM sets & custom flash sample playback.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /*  5 VOICE   */ {"FORMANT VOCAL (CALIBRATED)", "4-pole calibrated vocal formant bank + glottal pulse.", "EDIT 1..2, TWIN FLT, DIGI FRM, VOICE"},
     /*  6 TRIO    */ {"3-OSC UNISON CHORD / LEAD", "Triple detuned oscillators for thick chords & leads.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
-    /*  7 WHEEL   */ {"TONEWHEEL ORGAN (9 DRAWBARS)", "Additive drawbars, percussion & rotary character.", "EDIT 1..2 (drawbar visual), VOICE"},
+    /*  7 TONEWHEEL */ {"TONEWHEEL ORGAN (9 DRAWBARS)", "Additive drawbars, percussion & rotary character.", "EDIT 1..2 (drawbar visual), VOICE"},
     /*  8 GRAIN   */ {"GRANULAR SAMPLE CLOUD", "Micro-sound grain spray, density, jitter & pitch.", "EDIT 1..2, TWIN FLT, VOICE"},
     /*  9 PHYS    */ {"PHYSICAL MODEL (KARPLUS/STR)", "Plucked string & bowed resonator waveguide.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 10 DRUM    */ {"8-LANE PERCUSSION KIT", "BD/SD/CP/CH/OH/TM/RS/CB synth + sample kits.", "EDIT 1..2, LANES 1..2, LANE MIX"},
@@ -41,7 +41,7 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
     /* 15 VPS     */ {"VECTOR PHASE SHAPING", "Dual-inflection phase shaper for vocal & formant sweeps.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /* 16 STRINGS */ {"ENSEMBLE STRING MACHINE", "Divide-down octave oscillators + lush BBD ensemble.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 17 WSEQ    */ {"WAVE SEQUENCER (WAVESTATION)", "Step-morphing wave sequences with crossfade.", "EDIT 1..2, TWIN FLT, VOICE"},
-    /* 18 CS80    */ {"CS-80 DUAL ANALOG EXPRESSIVE", "Dual HP/LP resonant filters, brass/string bloom.", "EDIT 1..2, TWIN FLT, VOICE"},
+    /* 18 CS-POLY */ {"CS-STYLE DUAL ANALOG EXPRESSIVE", "Dual HP/LP resonant filters, brass/string bloom.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 19 DRONE   */ {"LATCHING DRONE / HARMONIC", "Self-sustaining polyphonic drone oscillators & latch.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 20 SUPER   */ {"7-SAW SUPERSAW STACK", "JP-style detuned multi-saw wall of sound.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /* 21 TERRAIN */ {"2D WAVE TERRAIN SYNTH", "Orbital trajectories across 2D harmonic surfaces.", "EDIT 1..2, TWIN FLT, VOICE"},
@@ -49,13 +49,13 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
     /* 23 SID     */ {"C64 6581/8580 CHIPTUNES", "3-oscillator SID waves, ring mod, sync & multi-mode VCF.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /* 24 PROPHET */ {"PROPHET-STYLE POLY ANALOG", "Warm dual-oscillator subtractive with poly-mod feel.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /* 25 PL:LIT  */ {"MI PLAITS LITE (4 MODELS)", "Fixed-point Wavefold, Swarm, Harmonics & Chord synth.", "EDIT 1..2, TWIN FLT, DIGI FRM, VOICE"},
-    /* 26 JUNO    */ {"JUNO DCO + SUB + CHORUS", "Classic DCO saw/pulse + sub + lush analog chorus.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
+    /* 26 J-106   */ {"J-STYLE DCO + SUB + CHORUS", "Classic DCO saw/pulse + sub + lush analog chorus.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /* 27 CZ      */ {"CASIO CZ-101 PHASE DISTORT", "Double-DCW phase distortion timbres & ring/noise.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 28 ACID    */ {"TB-303 BASSLINE + ACCENT", "Acid saw/square, diode ladder VCF, slide & accent.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 29 WAVE    */ {"SURGE / PROCEDURAL WAVETABLE", "64-slot wavetable sweep + WAVE+ morph & phase warp.", "EDIT 1..2, WAVE+, SUB, TWIN FLT, VOICE"},
     /* 30 STRETCH */ {"PAULSTRETCH SPECTRAL FREEZE", "Ultra-long lush spectral pad resynthesis.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 31 TONE    */ {"UPD933 CZ-STYLE PHASE/RING", "Crispy digital phase/ring modulation synthesis.", "EDIT 1..2, TWIN FLT, VOICE"},
-    /* 32 P5 REV4 */ {"PROPHET-5 REV4 (SAADET)", "Authentic SSM/CEM VCOs, Poly-Mod & 4-pole LP VCF.", "EDIT 1..2, P5 OSC, P5 FLT, P5 ENV, P5 MOD"},
+    /* 32 REV-5   */ {"5-VOICE REV POLY ANALOG (SAADET)", "Authentic SSM/CEM VCOs, Poly-Mod & 4-pole LP VCF.", "EDIT 1..2, P5 OSC, P5 FLT, P5 ENV, P5 MOD"},
     /* 33 ADDTV   */ {"16-PARTIAL ADDITIVE SYNTH", "Spectral partial tilt, odd/even & harmonic warp.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 34 DRUM-X  */ {"EXTENDED 8-LANE DRUM SYNTH", "Synthesized analog/FM drums with per-lane tune/decay.", "EDIT 1..2, LANES 1..2, LANE MIX"},
     /* 35 PLAITS  */ {"MI PLAITS 24-MODEL DSP (MIT)", "Official 24 Plaits engines incl. DX7, speech & chords.", "EDIT 1..2, PLAITS+, TWIN FLT, VOICE"},
@@ -64,14 +64,14 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
     /* 38 BRAIDS  */ {"MI BRAIDS 48-SHAPE MACRO (MIT)", "48 iconic digital/analog macro oscillator models.", "EDIT 1..2, BRAIDS+, TWIN FLT, VOICE"},
     /* 39 BEADS   */ {"MI BEADS WAVETABLE GRANULAR", "Wavetable granular synth with density, pitch & seed.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 40 HEX     */ {"LXR-02 6-VOICE DRUM DSP", "Punchy FM/VA/karplus percussion synthesis.", "EDIT 1..2, LANES 1..2, LANE MIX"},
-    /* 41 SEM     */ {"OBERHEIM SEM STATE-VAR", "Classic 12dB state-variable LP/BP/HP/Notch VCF.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
-    /* 42 HADES   */ {"MONOPHONIC BASS / SUB", "Thick sub-harmonic bass synthesizer + drive.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
+    /* 41 SVF-ANALOG */ {"ANALOG 12DB STATE-VARIABLE VCF", "Classic 12dB state-variable LP/BP/HP/Notch VCF.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
+    /* 42 BASS-DRIVE */ {"MONOPHONIC BASS / SUB", "Thick sub-harmonic bass synthesizer + drive.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /* 43 ENSEMB  */ {"6-TAP STEREO ENSEMBLE", "Multi-tap string & choir ensemble synthesizer.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 44 RODEO   */ {"STALLION VA/WAVE SYNTH", "Expressive analog/digital lead & pad engine.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /* 45 MARE    */ {"STALLION DUAL VCO + VCF", "Thick dual-VCO analog modeling with snappy VCF.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
     /* 46 FMX     */ {"STALLION MULTI-ALGO FM", "Clean 4-op FM with harmonic shaping & feedback.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 47 HYBRID  */ {"STALLION HYBRID WAVETABLE", "Wavetable oscillator into resonant analog filter.", "EDIT 1..2, SUB, TWIN FLT, VOICE"},
-    /* 48 P600    */ {"SEQUENTIAL PROPHET-600", "GliGli P600 dual VCO, Curtis VCF & Poly-Mod.", "EDIT 1..2, OSC2, MIXER, FILTER, FLT ENV, POLYMOD"},
+    /* 48 POLY-600 */ {"600-SERIES DUAL VCO POLYSYNTH", "16v/6v/8v dual VCO, resonant VCF & Poly-Mod.", "EDIT 1..2, OSC2, MIXER, FILTER, FLT ENV, POLYMOD"},
     /* 49 DWAVE   */ {"DUELL WAVETABLE + USER .WT", "26 tables + user .wt/.wav slots with phase/fold.", "EDIT 1..2, SUB, DUAL, TWIN, VOICE"},
     /* 50 GRNSM   */ {"GRANULAR + RESONATOR SM", "Stereo granular cloud with feedback comb filter.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 51 PHYS 2  */ {"WAVEGUIDE + MODAL + BODY", "Coupled acoustic body & dispersion physical model.", "EDIT 1..2, TWIN FLT, VOICE"},
@@ -352,11 +352,11 @@ static void ul_help_draw_content(uint32_t sw, uint32_t sh)
         /* Engine Signal Path & HOLD+EDIT 6 Families Cheat-Sheet */
         if (h >= 300) {
             cv_rrect(8, 226, w - 16, 92, 5, T_SURF, T_BG);
-            cv_text_on(16, 232, &AF_S, "PER-VOICE FLOW & HOLD [EDIT] 6 ENGINE FAMILIES:", T_MID, T_SURF);
+            cv_text_on(16, 232, &AF_S, "PER-VOICE FLOW & HOLD [EDIT] 7 ENGINE FAMILIES:", T_MID, T_SURF);
             cv_free_text(16, 248, &AF_S, "OSC->SUB->DUAL->VCF->TWIN ZDF->DIGI FRM->AUDIO FM->VCA", T_TEXT, T_SURF, w - 32);
-            cv_free_text(16, 266, &AF_S, "FAM: 1:BASIC 2:FM/PM 3:PHYS 4:SPEC 5:HYB 6:UTIL", T_ACCENT, T_SURF, w - 32);
+            cv_free_text(16, 266, &AF_S, "FAM: 1:HYB 2:VA 3:FM 4:PHYS 5:SMP 6:BIO 7:MOD", T_ACCENT, T_SURF, w - 32);
             cv_free_text(16, 284, &AF_S, "MOD: LFO1-4(KOMPLEX)/SHAPER/MOD 40/NOTE LOCK  ENV: MSEG/TIDES2", T_DIM, T_SURF, w - 32);
-            cv_free_text(16, 301, &AF_S, "#0 ANALOG(48) #5/#52 VOX  #55 HYPER8(K-FOLD/HYPR) #56 VA PRO(7)", T_THEME, T_SURF, w - 32);
+            cv_free_text(16, 301, &AF_S, "#0 ANALOG(48) #52 VOX PRO #55 HYPER8(K-FOLD/HYPR) #56 VA PRO(7)", T_THEME, T_SURF, w - 32);
         }
     } else if (ul_help_tab == UL_HELP_TAB_FX) {
         const ul_ins2_cfg_t *c2 = &ul_ext.ins2[ti];
@@ -416,7 +416,7 @@ static void ul_help_draw_content(uint32_t sw, uint32_t sh)
         cv_rrect(8, 116, w - 16, (h >= 300) ? 202 : (h - 150), 5, T_SURF, T_BG);
         cv_text_on(16, 122, &AF_S, "HARDWARE SHORTCUTS & WAVE 1-4 GUIDE:", T_THEME, T_SURF);
         cv_free_text(16, 140, &AF_S, "[GLO]+[EDIT]   Toggle Contextual Help (this overlay)", T_ACCENT, T_SURF, w - 32);
-        cv_free_text(16, 158, &AF_S, "[EDIT] HOLD    1:BASIC 2:FM/PM 3:PHYS 4:SPEC 5:HYB 6:UTIL", T_THEME, T_SURF, w - 32);
+        cv_free_text(16, 158, &AF_S, "[EDIT] HOLD    1:HYB 2:VA 3:FM 4:PHYS 5:SMP 6:BIO 7:MOD", T_THEME, T_SURF, w - 32);
         cv_free_text(16, 176, &AF_S, "[GLO]+[HOME]   480x360 Dual View | [GLO]+[SEL] Tempo BPM", T_TEXT, T_SURF, w - 32);
         cv_free_text(16, 194, &AF_S, "[ARP]+K1-4     Companion Row 2 | [PLAY] HOLD: Src / x2: STOP", T_TEXT, T_SURF, w - 32);
         cv_free_text(16, 212, &AF_S, "[SAVE] HOLD    Undo Load/Clear | [HOME] HOLD: Settings/About", T_TEXT, T_SURF, w - 32);

@@ -22,7 +22,8 @@
 #define WT_NF 16u
 #endif
 
-#define WT_NALL (WT_NFACTORY + UL_WP_NTABLES)
+#define UL_DWV_NTABLES 16u
+#define WT_NALL (WT_NFACTORY + UL_WP_NTABLES + UL_DWV_NTABLES)
 
 #define UL_WP_SCAN_N 4u
 #define UL_WP_WARP_N 6u
@@ -58,7 +59,7 @@ typedef struct {
     uint8_t tbl2;        /* 0..(WT_NALL-1) secondary wavetable for UPPER+SUB */
     uint8_t sub_fm;      /* 0..100% audio-rate sub-to-position FM */
     uint8_t pos2;        /* 0..127 secondary table position for UPPER+SUB */
-    uint8_t rsv;
+    uint8_t cache_slot_p1; /* 0=OFF, 1..64=ul_wt_cache[slot-1] anti-aliased .wt/.wav */
     /* Lote 5 Carril 5A: Odin 2 WaveDraw & SpecDraw per-track state */
     uint8_t custom_active;   /* 0=table, 1=WaveDraw, 2=SpecDraw */
     int8_t  wdraw[32];       /* -127..+127 32-node drawable single-cycle */

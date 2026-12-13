@@ -66,10 +66,13 @@ static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
         break;
     }
     case 2u: { /* Set active track's engine directly: [eng_id (0..NENGINES-1)] */
-        if (n < 3u || !eng_ok(a[2])) {
+        uint32_t ei = n >= 3u ? a[2] : 255u;
+        if (ei < NENGINES)
+            ei = ul_engine_resolve_alias((uint8_t)ei);
+        if (ei >= NENGINES || !eng_ok(ei)) {
             rc = 1u;
         } else {
-            set_engine(a[2]);
+            set_engine(ei);
             ui_say("ENG: ", ENGINES[TSEL->eng_req % NENGINES]->name);
         }
         break;
@@ -759,6 +762,7 @@ static int ed_crv_v090_op118(const uint8_t *a, uint32_t n)
         } else if (act == 1u) {
             rc = quick_recall_load(slot) ? 0u : 1u;
             if (!rc) {
+                ul_preset_base_capture(&trk[song.sel % NTRK]);
                 ul_ws_telem.dirty = 1u;
                 ui.force = 1;
             }
@@ -2032,6 +2036,7 @@ static int ed_crv_apply_raw_preset(track_t *t, const uint8_t *buf, uint32_t len)
         if (len >= sizeof(ul_ulp1_rec_t) + 68u &&
             memcmp(buf + sizeof(ul_ulp1_rec_t), "SGTX", 4u) == 0)
             ul_ulp2_apply_sgtx(ti, buf + sizeof(ul_ulp1_rec_t) + 4u, 64u);
+        ul_preset_base_capture(t);
         return 1;
     }
     return 0;
@@ -2079,6 +2084,7 @@ static int ed_crv_v250_op83(const uint8_t *a, uint32_t n)
         if (n >= 4u && ti < NTRK && idx < fs1_lib_count()) {
             if (fs1_lib_apply(&trk[ti], idx)) {
                 trk_init_flag[ti] = 0u;
+                ul_preset_base_capture(&trk[ti]);
                 ul_ws_telem.dirty = 1u;
                 ui.force = 1;
                 if (&trk[ti] == TSEL)
@@ -2180,6 +2186,7 @@ static int ed_crv_v250_op83(const uint8_t *a, uint32_t n)
                 uint32_t ti = arg0 % NTRK;
                 if (ed_crv_apply_raw_preset(&trk[ti], ul_crv83_buf, total)) {
                     trk_init_flag[ti] = 0u;
+                    ul_preset_base_capture(&trk[ti]);
                     ul_ws_telem.dirty = 1u;
                     ui.force = 1;
                     if (&trk[ti] == TSEL)
@@ -2197,6 +2204,7 @@ static int ed_crv_v250_op83(const uint8_t *a, uint32_t n)
                                 : ed_crv_apply_raw_preset(&trk[ti], ul_crv83_buf, total);
                     if (applied) {
                         trk_init_flag[ti] = 0u;
+                        ul_preset_base_capture(&trk[ti]);
                         ul_ws_telem.dirty = 1u;
                         ui.force = 1;
                         if (&trk[ti] == TSEL)
@@ -2482,7 +2490,7 @@ static int ed_crv_v260_op85(const uint8_t *a, uint32_t n)
             uint32_t val7 = a[2] & 127u;
             uint32_t pot10 = (val7 * 1023u) / 127u;
             song.master_q12 = master_of_pot(pot10);
-            ul_master_pot_sync = (int16_t)pot10;
+            ul_master_pot_sync = (pot10 > 0u) ? (int16_t)pot10 : -1;
             ul_ws_telem.dirty = 1u;
             ui.force = 1;
         }
@@ -2676,6 +2684,171 @@ static int ed_crv_v260_op85(const uint8_t *a, uint32_t n)
     return 1;
 }
 
+/* ED_CRV op 86: Persistent Favorites Query/Set/Toggle (All NENGINES + External FNV-1a Hashes)
+ * sub=0: internal/user [86, 0, eng, preset, mode(0=q,1=on,2=off,3=tog)] -> [86, 0, rc, eng, preset, fav]
+ * sub=1: ext FNV1a32  [86, 1, mode, h0, h1, h2, h3, h4]                  -> [86, 1, rc, fav, h0, h1, h2, h3, h4]
+ * sub=2: track active [86, 2, ti, mode]                                -> [86, 2, rc, ti, fav]
+ * sub=3: engine 128b  [86, 3, eng]                                     -> [86, 3, rc, eng, 19x7b bitmap]
+ * sub=4: ext hash pg  [86, 4, start]                                   -> [86, 4, tot_lo, tot_hi, cnt, cnt*(h0..h4)] */
+static int ed_crv_v260_op86(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? a[1] : 0u;
+    uint32_t rc = 0u;
+    fav_ext_hash_fn = ul_ext_fav_hash_of;
+    if (sub == 0u) {
+        uint32_t eng = n >= 3u ? a[2] : 0u;
+        uint32_t pre = n >= 4u ? a[3] : 0u;
+        uint32_t mode = n >= 5u ? a[4] : 0u;
+        int cur;
+        if (eng > NENGINES || mode > 3u || (eng == NENGINES && pre >= UP_SLOTS)) {
+            ed_b(86u); ed_b(0u); ed_b(1u); ed_b(eng & 0x7Fu); ed_b(pre & 0x7Fu); ed_b(0u);
+            return 1;
+        }
+        cur = favorite_has(eng, pre);
+        if (mode != 0u) {
+            int target = (mode == 1u) ? 1 : (mode == 2u) ? 0 : !cur;
+            if (favorite_set(eng, pre, target)) {
+                br_sig = 0u;
+                settings_later();
+                ui.force = 1;
+            }
+            cur = favorite_has(eng, pre);
+        }
+        ed_b(86u);
+        ed_b(0u);
+        ed_b(0u);
+        ed_b(eng & 0x7Fu);
+        ed_b(pre & 0x7Fu);
+        ed_b(cur ? 1u : 0u);
+        return 1;
+    }
+    if (sub == 1u) {
+        uint32_t mode = n >= 3u ? a[2] : 0u;
+        uint32_t h = 0u;
+        int cur = 0;
+        if (n < 8u || mode > 3u) {
+            rc = 1u;
+        } else {
+            h = ((uint32_t)(a[3] & 0x7Fu)) |
+                ((uint32_t)(a[4] & 0x7Fu) << 7) |
+                ((uint32_t)(a[5] & 0x7Fu) << 14) |
+                ((uint32_t)(a[6] & 0x7Fu) << 21) |
+                ((uint32_t)(a[7] & 0x0Fu) << 28);
+            if (!h) {
+                rc = 1u;
+            } else {
+                cur = favorite_ext_hash_has(h);
+                if (mode != 0u) {
+                    int target = (mode == 1u) ? 1 : (mode == 2u) ? 0 : !cur;
+                    if (favorite_ext_hash_set(h, target)) {
+                        br_sig = 0u;
+                        settings_later();
+                        ui.force = 1;
+                    }
+                    cur = favorite_ext_hash_has(h);
+                }
+            }
+        }
+        ed_b(86u);
+        ed_b(1u);
+        ed_b(rc);
+        ed_b(cur ? 1u : 0u);
+        ed_b(h & 0x7Fu);
+        ed_b((h >> 7) & 0x7Fu);
+        ed_b((h >> 14) & 0x7Fu);
+        ed_b((h >> 21) & 0x7Fu);
+        ed_b((h >> 28) & 0x0Fu);
+        return 1;
+    }
+    if (sub == 2u) {
+        uint32_t ti = n >= 3u ? a[2] : (song.sel % NTRK);
+        uint32_t mode = n >= 4u ? a[3] : 0u;
+        int cur = 0;
+        if (ti >= NTRK || mode > 3u) {
+            rc = 1u;
+        } else {
+            const track_t *t = &trk[ti];
+            uint32_t uk = user_of(t);
+            uint32_t el = ext_lib_of(t);
+            uint32_t fe = uk < UP_SLOTS ? NENGINES : (el < fs1_lib_count() ? NENGINES + 1u : t->eng_req);
+            uint32_t fp = uk < UP_SLOTS ? uk : (el < fs1_lib_count() ? el : t->preset);
+            if (uk >= UP_SLOTS && trk_init_flag[ti]) {
+                rc = 1u;
+            } else {
+                cur = favorite_has(fe, fp);
+                if (mode != 0u) {
+                    int target = (mode == 1u) ? 1 : (mode == 2u) ? 0 : !cur;
+                    if (favorite_set(fe, fp, target)) {
+                        br_sig = 0u;
+                        settings_later();
+                        ui.force = 1;
+                    }
+                    cur = favorite_has(fe, fp);
+                }
+            }
+        }
+        ed_b(86u);
+        ed_b(2u);
+        ed_b(rc);
+        ed_b(ti & 0x7Fu);
+        ed_b(cur ? 1u : 0u);
+        return 1;
+    }
+    if (sub == 3u) {
+        uint32_t eng = n >= 3u ? a[2] : 0u;
+        uint32_t byte_i;
+        ed_b(86u);
+        ed_b(3u);
+        if (eng > NENGINES) {
+            ed_b(1u);
+            ed_b(eng & 0x7Fu);
+            return 1;
+        }
+        ed_b(0u);
+        ed_b(eng & 0x7Fu);
+        for (byte_i = 0u; byte_i < 19u; byte_i++) {
+            uint32_t v = 0u, bit;
+            for (bit = 0u; bit < 7u; bit++) {
+                uint32_t p = byte_i * 7u + bit;
+                if (p < 128u && favorite_has(eng, p))
+                    v |= (1u << bit);
+            }
+            ed_b(v);
+        }
+        return 1;
+    }
+    if (sub == 4u) {
+        uint32_t start = n >= 3u ? (uint32_t)a[2] : 0u;
+        uint32_t hashes[16];
+        uint32_t tot = 0u, ret = 0u, i;
+        for (i = 0u; i < FAV_EXT_HASH_N; i++) {
+            uint32_t h = favorites.ext_hashes[i];
+            if (!h) continue;
+            if (tot >= start && ret < 16u)
+                hashes[ret++] = h;
+            tot++;
+        }
+        ed_b(86u);
+        ed_b(4u);
+        ed_b(tot & 0x7Fu);
+        ed_b((tot >> 7) & 0x7Fu);
+        ed_b(ret & 0x7Fu);
+        for (i = 0u; i < ret; i++) {
+            uint32_t h = hashes[i];
+            ed_b(h & 0x7Fu);
+            ed_b((h >> 7) & 0x7Fu);
+            ed_b((h >> 14) & 0x7Fu);
+            ed_b((h >> 21) & 0x7Fu);
+            ed_b((h >> 28) & 0x0Fu);
+        }
+        return 1;
+    }
+    ed_b(86u);
+    ed_b(sub & 0x7Fu);
+    ed_b(1u);
+    return 1;
+}
+
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t op;
@@ -2726,7 +2899,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ed_crv_smat_bulk_op115(a, n);
     if (op == 116u) {
         uint32_t mode = n >= 2u ? a[1] : 0u;
-        uint32_t ti = song.sel % NTRK;
+        uint32_t ti = (n >= 3u && a[2] < NTRK) ? (uint32_t)a[2] : (uint32_t)(song.sel % NTRK);
         uint32_t pageIdx = ui.home ? 127u : (ui.page & 127u);
         uint32_t rc = ul_reset_apply(ti, mode);
         if (rc == 0u && mode != 3u)
@@ -2998,6 +3171,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ed_crv_v250_op84(a, n);
     if (op == 85u)
         return ed_crv_v260_op85(a, n);
+    if (op == 86u)
+        return ed_crv_v260_op86(a, n);
     if (op == 127u)
         return ed_crv_v230_op127(a, n);
     if (op == 0u) {
@@ -3165,6 +3340,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     if (op == 10u) {
         uint32_t ti = n >= 2u ? a[1] : 255u;
         uint32_t ei = n >= 3u ? a[2] : 255u;
+        if (ei < NENGINES)
+            ei = ul_engine_resolve_alias((uint8_t)ei);
         uint32_t rc = (ti >= NTRK || ei >= NENGINES || !eng_ok(ei)) ? 1u : 0u;
         if (!rc)
             preset_load_init_of(&trk[ti], ei);
@@ -3726,7 +3903,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         sk_song_snd_t *ss = &sk_song_snd[row][trk_i];
         if (sub == 1u && n >= 8u) {
             ss->on = a[4] != 0u;
-            ss->engine = a[5] % NENGINES;
+            ss->engine = ul_engine_resolve_alias((uint8_t)(a[5] % NENGINES));
             ss->preset = a[6] & 127u;
             ul_ext.sk_song_snd_on = a[7] != 0u;
             ui.force = 1;

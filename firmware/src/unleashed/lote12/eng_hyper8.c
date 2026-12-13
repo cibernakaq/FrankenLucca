@@ -12,8 +12,8 @@
 
 /* 32 clean 8-Op topologies: [dst 0..7] bitmask of sources (bit s = op s; self-bit = feedback), [8] carrier bitmask */
 static const uint16_t H8_ALGS[H8_NALG][9] = {
-    /* 1: 8-Carrier Additive Drawbars */
-    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x80, 0xFF},
+    /* 1: 8-Carrier Additive Drawbars (clean additive, zero self-feedback) */
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00, 0xFF},
     /* 2: 7-Carriers + Common Sub/Breath Modulator (Op8 -> all 7) */
     {0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80, 0x7F},
     /* 3: 4x 2-Op Stacks (Electric Piano / Brass) */
@@ -77,219 +77,238 @@ typedef struct {
     uint8_t op_rel[H8_NOP];
     uint8_t direct_out[H8_NOP];
     uint8_t morph_def, mod_def, fb_def, pw_def, mono;
+    uint8_t dec_shape;  /* 0=classic, 1=punch exp, 2=snappy pluck, 3=warm log */
+    uint8_t flt_mode;   /* H8F_* voice filter */
+    uint8_t flt_cut;    /* 0..127 */
+    uint8_t flt_res;    /* 0..127 */
+    uint8_t flt_env;    /* 0..127 */
 } h8_preset_def_t;
 
 static const h8_preset_def_t H8_PRESETS[] = {
+    /* 0: H8 INIT — Clean classic 4x2 FM keys/electric piano base */
     { "H8 INIT",   {2,3,4,5,8,9,0,1},
-      {0,0,0,0,0,0,0,0}, {0,0,0,0,0,0,0,0}, {1,1,2,2,1,3,4,1}, {0,2,0,4,0,1,3,0},
-      {122,92,108,82,96,74,64,70}, {0,0,0,0,2,2,0,0}, {70,56,64,48,60,44,40,36},
-      {110,60,96,40,80,30,20,20}, {36,28,34,24,30,20,18,16}, {100,0,80,0,40,0,0,0},
-      0, 68, 12, 64, 0 },
-    { "PW MORPH",  {2,14,9,17,3,5,1,0},
-      {2,0,1,0,2,0,3,0}, {H8M_PW,0,H8M_PW,0,H8M_PD1,0,H8M_SYNC,0}, {1,1,1,2,2,1,3,1}, {0,6,3,9,0,4,7,12},
-      {120,96,112,86,104,78,88,68}, {4,2,8,4,10,6,4,8}, {80,68,78,60,72,54,60,50},
-      {116,90,110,80,104,70,84,64}, {44,36,42,32,38,28,30,26}, {100,0,90,0,60,0,40,0},
-      42, 84, 18, 86, 0 },
-    { "HTE SYNC",  {9,10,4,18,15,2,5,0},
-      {2,0,2,0,8,0,1,0}, {H8M_SYNC,0,H8M_SYNC,0,H8M_PD2,0,0,0}, {1,1,2,1,1,3,2,4}, {0,0,5,12,0,6,18,0},
-      {124,108,116,96,100,82,76,66}, {0,0,0,0,2,4,0,2}, {66,58,64,52,58,46,44,40},
-      {112,92,108,82,94,68,60,48}, {28,24,26,22,24,20,18,16}, {110,0,80,0,50,0,0,0},
-      18, 92, 24, 72, 1 },
-    { "PD BRASS",  {14,2,3,17,7,1,0,5},
-      {0,1,0,2,8,0,0,0}, {H8M_PD2,0,H8M_PD2,0,H8M_PD3,0,0,0}, {1,1,1,2,1,1,2,1}, {0,4,8,2,14,6,10,3},
-      {122,98,118,92,110,88,96,74}, {18,24,20,28,22,30,18,26}, {82,76,80,72,78,68,74,64},
-      {118,96,116,90,112,84,106,72}, {38,34,36,30,34,28,30,24}, {100,0,90,0,70,0,60,0},
-      26, 78, 10, 80, 0 },
-    { "CRYSTAL 8", {5,7,15,8,23,27,1,0},
-      {0,0,0,0,9,0,0,0}, {0,0,0,H8M_PD1,0,0,0,0}, {1,2,3,5,7,11,13,1}, {0,3,0,7,2,5,8,0},
-      {124,96,90,82,76,68,62,74}, {0,0,0,0,0,0,0,0}, {78,68,62,56,48,42,38,54},
-      {24,18,12,8,0,0,0,10}, {68,58,52,44,36,30,26,48}, {110,0,60,0,0,0,40,0},
-      0, 88, 6, 76, 0 },
-    { "NEBULA PD", {0,1,12,20,25,31,14,5},
-      {9,0,8,1,2,0,10,0}, {H8M_PD1,0,H8M_PW,0,H8M_PD3,0,H8M_PW,0}, {1,0,1,2,1,3,1,4}, {2,8,12,4,16,6,22,10},
-      {116,84,114,82,110,78,104,72}, {48,54,52,60,56,64,48,58}, {96,92,94,88,90,84,86,80},
-      {120,108,118,104,114,98,110,90}, {76,72,74,68,70,64,66,60}, {90,60,90,50,80,40,70,30},
-      64, 72, 14, 92, 0 },
-    { "SUB MONOL", {4,3,11,13,5,2,9,1},
-      {0,0,2,0,3,0,11,0}, {H8M_FM,H8M_PW,0,0,H8M_PD1,0,0,0}, {0,1,1,2,1,3,2,4}, {0,4,0,6,2,8,0,0},
-      {126,112,102,94,88,76,68,78}, {0,0,0,0,0,0,0,0}, {60,48,44,40,36,32,28,38},
-      {112,88,76,60,52,36,24,40}, {24,20,18,16,14,12,10,16}, {115,0,40,0,0,0,0,0},
-      12, 96, 36, 70, 1 },
-    { "STAR LATT", {5,28,23,15,8,4,2,0},
-      {0,1,2,3,8,9,10,11}, {0,H8M_PD1,H8M_PW,H8M_SYNC,0,H8M_FM,H8M_PD2,0}, {1,2,3,4,5,6,7,1}, {0,5,11,17,23,31,37,0},
-      {124,94,88,82,78,72,66,76}, {0,2,4,6,8,10,12,0}, {76,70,64,58,52,46,40,60},
-      {96,76,68,58,48,38,28,50}, {52,46,42,36,32,28,24,40}, {100,20,20,10,10,0,0,0},
-      52, 86, 22, 82, 0 },
-    { "GLAS EP 8", {2,19,0,7,14,3,1,5},
-      {0,0,0,0,8,0,9,0}, {0,0,H8M_PD1,0,0,0,0,0}, {1,1,1,14,2,4,1,2}, {0,2,0,0,4,0,8,0},
-      {124,84,116,68,94,64,86,58}, {0,0,0,0,0,0,0,0}, {72,62,68,36,64,40,60,34},
-      {42,18,36,0,24,0,20,0}, {46,38,42,24,38,26,34,22}, {105,0,95,0,50,0,30,0},
-      8, 66, 4, 58, 0 },
-    { "ORGN DRAW", {0,1,19,6,2,3,14,5},
-      {0,0,0,0,9,9,0,0}, {0,0,0,0,0,0,0,0}, {0,1,2,3,4,6,8,12}, {0,0,0,0,0,0,0,0},
-      {120,114,96,92,84,72,68,58}, {0,0,0,0,0,0,0,0}, {40,40,40,40,40,40,40,22},
-      {124,124,124,124,124,124,124,0}, {22,22,22,22,22,22,22,16}, {100,90,75,70,65,55,48,40},
-      0, 54, 0, 64, 0 },
-    /* 10: DYNO TINE — Classic DX/FM8 electric piano: warm body + sparkling 14:1 tine chime */
-    { "DYNO TINE", {2,6,14,0,3,7,1,5},
       {H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_SINE},
-      {0,0,0,0,0,H8M_PD1,0,0},
-      {1,1,1,14,2,1,4,7}, {0,2,4,0,6,3,0,5},
-      {126,90,122,86,100,68,88,62}, {0,0,0,0,0,0,0,0}, {84,62,80,34,76,46,56,30},
+      {0,0,0,0,0,0,0,0}, {1,1,2,2,1,3,4,1}, {0,2,0,4,0,1,3,0},
+      {120,88,104,76,92,68,58,64}, {0,0,0,0,2,2,0,0}, {70,56,64,48,60,44,40,36},
+      {106,52,92,36,78,24,18,16}, {36,28,34,24,30,20,18,16}, {100,0,80,0,40,0,0,0},
+      0, 64, 10, 64, 0, 0, H8F_BYPASS, 100, 12, 0 },
+    /* 1: PW MORPH — Silky animated pulse-width & PD pad */
+    { "PW MORPH",  {2,14,9,17,3,5,1,0},
+      {H8W_SAWWRM,H8W_SINE,H8W_PLS25,H8W_SINE,H8W_SAW,H8W_SINE,H8W_FLUTE,H8W_SINE},
+      {H8M_PW,0,H8M_PW,0,H8M_PD1,0,H8M_PW,0}, {1,1,1,2,2,1,3,1}, {0,5,3,8,0,4,7,11},
+      {118,86,110,78,100,72,84,60}, {6,4,10,6,12,8,6,10}, {82,70,80,62,74,56,62,52},
+      {114,88,108,78,100,68,82,60}, {46,38,44,34,40,30,32,28}, {100,0,90,0,60,0,40,0},
+      42, 74, 14, 86, 0, 3, H8F_LP12, 92, 24, 34 },
+    /* 2: HTE SYNC — Sharp mono hard-sync cutting solo lead */
+    { "HTE SYNC",  {9,10,4,18,15,2,5,0},
+      {H8W_SYNCPK,H8W_SINE,H8W_SAWFAT,H8W_SINE,H8W_CHEB3,H8W_SINE,H8W_TRI,H8W_SINE},
+      {H8M_SYNC,0,H8M_SYNC,0,H8M_PD2,0,0,0}, {1,1,2,1,1,3,2,4}, {0,0,5,12,0,6,18,0},
+      {120,96,112,86,96,74,70,58}, {0,0,0,0,2,4,0,2}, {66,58,64,52,58,46,44,40},
+      {110,86,104,76,90,62,54,42}, {28,24,26,22,24,20,18,16}, {110,0,80,0,50,0,0,0},
+      18, 82, 18, 72, 1, 1, H8F_LP12, 102, 34, 40 },
+    /* 3: PD BRASS — Expressive poly brass swell with resonant LP filter */
+    { "PD BRASS",  {14,2,3,17,7,1,0,5},
+      {H8W_SAWWRM,H8W_SINE,H8W_FORM_B,H8W_SAW,H8W_CHEB2,H8W_SINE,H8W_TRI,H8W_SINE},
+      {H8M_PD2,0,H8M_PD2,0,H8M_PD3,0,0,0}, {1,1,1,2,1,1,2,1}, {0,4,8,2,12,6,10,3},
+      {120,88,114,82,104,78,90,64}, {18,24,20,28,22,30,18,26}, {82,76,80,72,78,68,74,64},
+      {114,92,110,86,106,80,100,68}, {38,34,36,30,34,28,30,24}, {100,0,90,0,70,0,60,0},
+      26, 70, 8, 80, 0, 0, H8F_LP12, 68, 28, 56 },
+    /* 4: CRYSTAL 8 — Glassy sparkling FM bell + upper harmonics */
+    { "CRYSTAL 8", {5,7,15,8,23,27,1,0},
+      {H8W_SINE,H8W_CHIME,H8W_GLASSH,H8W_SINE,H8W_BELL17,H8W_SINE,H8W_TX6,H8W_SINE},
+      {0,0,0,H8M_PD1,0,0,0,0}, {1,2,3,5,7,11,13,1}, {0,3,0,7,2,5,8,0},
+      {120,86,82,76,72,64,58,64}, {0,0,0,0,0,0,0,0}, {88,72,66,58,48,42,38,52},
+      {72,44,32,24,12,8,16,24}, {70,58,52,44,36,30,26,48}, {110,0,60,0,0,0,40,0},
+      0, 74, 4, 76, 0, 2, H8F_LP12, 114, 10, 12 },
+    /* 5: NEBULA PD — Lush evolving stereo harmonic choir/pad */
+    { "NEBULA PD", {0,1,12,20,25,31,14,5},
+      {H8W_FORM_C,H8W_SINE,H8W_VOW_O,H8W_TRI,H8W_FLUTE,H8W_SINE,H8W_TX4,H8W_SINE},
+      {H8M_PD1,0,H8M_PW,0,H8M_PD3,0,H8M_PW,0}, {1,0,1,2,1,3,1,4}, {2,8,12,4,16,6,22,10},
+      {118,82,114,78,108,74,102,68}, {22,26,24,28,26,30,22,28}, {96,92,94,88,90,84,86,80},
+      {118,104,114,100,110,94,106,86}, {76,72,74,68,70,64,66,60}, {90,60,90,50,80,40,70,30},
+      64, 64, 8, 92, 0, 3, H8F_LP12, 94, 18, 36 },
+    /* 6: SUB MONO — Deep warm clean FM sub bass with subtle punch */
+    { "SUB MONO",  {4,3,11,13,5,2,9,1},
+      {H8W_SINE,H8W_SUBOCT,H8W_SINE,H8W_TRI,H8W_PARAB,H8W_SINE,H8W_TX2,H8W_SINE},
+      {0,H8M_PW,0,0,H8M_PD1,0,0,0}, {0,1,1,2,1,3,2,4}, {0,2,0,4,1,6,0,0},
+      {122,94,86,74,78,64,58,64}, {0,0,0,0,0,0,0,0}, {58,42,38,32,30,26,22,30},
+      {116,70,58,44,36,24,18,28}, {24,20,18,16,14,12,10,16}, {116,0,42,0,0,0,0,0},
+      8, 68, 12, 68, 1, 1, H8F_LP12, 54, 18, 42 },
+    /* 7: STAR LATT — Shimmering lattice metallic & crystalline pluck */
+    { "STAR LATT", {5,28,23,15,8,4,2,0},
+      {H8W_GLASSH,H8W_TRI,H8W_SINFOLD,H8W_CHEB4,H8W_BELLRG,H8W_SINE,H8W_TX7,H8W_SINE},
+      {0,H8M_PD1,H8M_PW,0,0,H8M_FM,H8M_PD2,0}, {1,2,3,4,5,6,7,1}, {0,4,9,14,19,26,32,0},
+      {120,86,80,74,70,64,58,66}, {0,2,4,6,8,10,12,0}, {76,70,64,58,52,46,40,60},
+      {92,68,60,50,40,32,22,42}, {52,46,42,36,32,28,24,40}, {100,20,20,10,10,0,0,0},
+      52, 72, 12, 82, 0, 2, H8F_BP12, 74, 24, 30 },
+    /* 8: GLAS EP 8 — Clean glassy tine FM electric piano */
+    { "GLAS EP 8", {2,19,0,7,14,3,1,5},
+      {H8W_SINE,H8W_SINE,H8W_PARAB,H8W_SINE,H8W_BELL17,H8W_SINE,H8W_TX5,H8W_SINE},
+      {0,0,H8M_PD1,0,0,0,0,0}, {1,1,1,14,2,4,1,2}, {0,2,0,0,4,0,8,0},
+      {122,78,114,64,86,58,80,52}, {0,0,0,0,0,0,0,0}, {74,62,68,34,62,38,58,32},
+      {42,16,36,0,22,0,18,0}, {46,38,42,24,38,26,34,22}, {106,0,94,0,48,0,30,0},
+      8, 60, 2, 58, 0, 1, H8F_BYPASS, 112, 10, 0 },
+    /* 9: DRAWBARS — Pure 8-carrier additive drawbar tonewheel organ */
+    { "DRAWBARS",  {0,1,19,6,2,3,14,5},
+      {H8W_SINE,H8W_SINE,H8W_ORG84,H8W_SINE,H8W_ORG822,H8W_SINE,H8W_FLUTE,H8W_SINE},
+      {0,0,0,0,0,0,0,0}, {0,1,2,3,4,6,8,12}, {0,0,0,0,0,0,0,0},
+      {118,112,92,88,80,68,64,54}, {0,0,0,0,0,0,0,0}, {40,40,40,40,40,40,40,20},
+      {122,122,122,122,122,122,122,0}, {22,22,22,22,22,22,22,16}, {100,90,75,70,65,55,48,40},
+      0, 32, 0, 64, 0, 0, H8F_BYPASS, 120, 8, 0 },
+    /* 10: DYNO TINE — Warm bell-tine electric piano with crisp 14:1 sparkle */
+    { "DYNO TINE", {2,6,14,0,3,7,1,5},
+      {H8W_SINE,H8W_SINE,H8W_PARAB,H8W_SINE,H8W_TRI,H8W_SINE,H8W_BELL17,H8W_SINE},
+      {0,0,0,0,0,H8M_PD1,0,0}, {1,1,1,14,2,1,4,7}, {0,2,4,0,6,3,0,5},
+      {122,82,118,78,94,64,82,56}, {0,0,0,0,0,0,0,0}, {84,62,80,32,76,46,54,28},
       {38,8,32,0,22,0,16,0}, {50,42,48,26,44,28,36,22}, {108,0,98,0,52,0,34,0},
-      0, 74, 8, 64, 0 },
-    /* 11: CLAVINET8 — Spiky funk clavinet using PW + PD1 + PULSE */
+      0, 66, 6, 64, 0, 1, H8F_LP12, 108, 12, 24 },
+    /* 11: CLAVINET8 — Funky tight clavinet with narrow pulse & snappy decay */
     { "CLAVINET8", {2,10,3,17,4,1,0,5},
-      {H8W_PULSE,H8W_SINE,H8W_SAW,H8W_TRI,H8W_SINE,H8W_SINE,H8W_ABS,H8W_SINE},
-      {H8M_PW,0,H8M_PD1,0,0,0,H8M_PD2,0},
-      {1,3,1,2,2,5,1,4}, {0,0,5,0,3,0,7,0},
-      {124,96,112,84,96,74,88,68}, {0,0,0,0,0,0,0,0}, {60,44,54,38,48,34,42,30},
-      {22,0,14,0,8,0,0,0}, {24,18,22,16,18,14,16,14}, {110,0,84,0,50,0,28,0},
-      12, 84, 22, 46, 0 },
-    /* 12: SLAP FM 8 — Punchy mono slap bass with 4:1/7:1 percussive pop */
+      {H8W_PLS12,H8W_SINE,H8W_SAWWRM,H8W_TRI,H8W_CHEB3,H8W_SINE,H8W_ABS,H8W_SINE},
+      {H8M_PW,0,H8M_PD1,0,0,0,H8M_PD2,0}, {1,3,1,2,2,5,1,4}, {0,0,5,0,3,0,7,0},
+      {122,86,108,76,88,68,82,60}, {0,0,0,0,0,0,0,0}, {68,48,60,38,52,34,42,30},
+      {42,0,28,0,18,0,10,0}, {24,18,22,16,18,14,16,14}, {110,0,84,0,50,0,28,0},
+      12, 74, 14, 46, 0, 2, H8F_LP12, 92, 24, 38 },
+    /* 12: SLAP FM 8 — Punchy mono slap FM bass */
     { "SLAP FM 8", {3,11,4,2,7,1,0,5},
-      {H8W_SINE,H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE,H8W_HALF,H8W_SINE,H8W_SINE},
-      {0,0,H8M_FM,0,0,0,0,0},
-      {1,1,4,7,0,2,3,1}, {0,3,0,0,0,4,0,6},
-      {126,102,94,82,114,88,72,66}, {0,0,0,0,0,0,0,0}, {68,46,34,24,74,50,36,28},
-      {64,18,0,0,88,24,0,0}, {24,18,16,14,26,18,14,12}, {116,0,0,0,76,0,0,0},
-      8, 92, 26, 64, 1 },
-    /* 13: ACID PD 8 — Resonant phase-distortion squelchy FM bass */
-    { "ACID PD 8", {4,3,10,18,2,11,5,0},
-      {H8W_SAW,H8W_SINE,H8W_SQR,H8W_SINE,H8W_SINE,H8W_SAW,H8W_TRI,H8W_SINE},
-      {H8M_PD2,H8M_PD1,H8M_PD1,0,0,0,0,0},
-      {1,1,2,3,1,4,2,1}, {0,0,4,0,2,0,6,0},
-      {126,110,104,90,94,76,68,74}, {0,0,0,0,0,0,0,0}, {52,44,40,34,46,32,28,36},
+      {H8W_SINE,H8W_SINE,H8W_CHEB2,H8W_TRI,H8W_SUBOCT,H8W_HALF,H8W_SINE,H8W_SINE},
+      {0,0,H8M_FM,0,0,0,0,0}, {1,1,4,7,0,2,3,1}, {0,3,0,0,0,4,0,6},
+      {122,94,86,74,110,80,66,58}, {0,0,0,0,0,0,0,0}, {66,44,32,22,72,46,34,26},
+      {64,16,0,0,86,20,0,0}, {24,18,16,14,26,18,14,12}, {116,0,0,0,76,0,0,0},
+      8, 78, 16, 64, 1, 2, H8F_LP12, 66, 26, 62 },
+    /* 13: ACID FM 8 — Squelchy resonant LP12 acid FM bass */
+    { "ACID FM 8", {4,3,10,18,2,11,5,0},
+      {H8W_SAWFAT,H8W_SINE,H8W_PLS25,H8W_SINE,H8W_SINE,H8W_SAW,H8W_TRI,H8W_SINE},
+      {H8M_PD2,H8M_FM,H8M_PD1,0,0,0,0,0}, {1,1,2,3,1,4,2,1}, {0,0,4,0,2,0,6,0},
+      {122,98,96,80,86,68,62,64}, {0,0,0,0,0,0,0,0}, {52,44,40,34,46,32,28,36},
       {42,16,10,0,28,8,0,12}, {20,18,16,14,16,14,12,14}, {118,0,20,0,30,0,0,0},
-      16, 102, 34, 88, 1 },
-    /* 14: REESE 8X — Thick detuned dual-stack supersaw + sub bass */
+      16, 84, 22, 88, 1, 2, H8F_LP12, 36, 76, 84 },
+    /* 14: REESE 8X — Thick detuned dual-stack supersaw + sub */
     { "REESE 8X", {14,2,15,3,1,7,0,5},
-      {H8W_SUPERSW,H8W_SINE,H8W_SAW,H8W_SINE,H8W_SUPERSW,H8W_SINE,H8W_SINE,H8W_SINE},
-      {H8M_PW,0,H8M_PD2,0,0,0,0,0},
-      {1,1,1,2,0,1,1,2}, {0,6,11,0,2,14,4,8},
-      {122,88,118,84,116,78,108,72}, {4,6,4,8,2,6,4,8}, {86,74,84,68,90,70,80,66},
-      {118,88,114,80,120,76,108,72}, {34,28,32,26,36,26,30,24}, {104,0,100,0,86,0,74,0},
-      10, 76, 18, 74, 0 },
+      {H8W_SUPERSW,H8W_SINE,H8W_OCTSAW,H8W_SINE,H8W_SAWFAT,H8W_SINE,H8W_SUBOCT,H8W_SINE},
+      {H8M_PW,0,H8M_PD2,0,0,0,0,0}, {1,1,1,2,0,1,1,2}, {0,6,11,0,2,14,4,8},
+      {118,82,114,78,112,72,104,66}, {4,6,4,8,2,6,4,8}, {86,74,84,68,90,70,80,66},
+      {114,84,110,76,116,72,104,68}, {34,28,32,26,36,26,30,24}, {104,0,100,0,86,0,74,0},
+      10, 68, 12, 74, 0, 0, H8F_LP12, 58, 32, 36 },
     /* 15: TUBULAR 8 — Inharmonic cathedral tubular bells */
     { "TUBULAR 8", {7,15,8,23,5,2,1,0},
-      {H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE},
-      {0,0,0,0,0,0,0,0},
-      {1,3,5,1,7,11,2,1}, {0,41,73,19,53,87,12,0},
-      {127,104,96,122,88,82,98,76}, {0,0,0,0,0,0,0,0}, {96,76,68,90,56,48,80,62},
+      {H8W_SINE,H8W_CHIME,H8W_SINE,H8W_BELLRG,H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE},
+      {0,0,0,0,0,0,0,0}, {1,3,5,1,7,11,2,1}, {0,41,73,19,53,87,12,0},
+      {122,92,86,116,80,74,90,66}, {0,0,0,0,0,0,0,0}, {96,76,68,90,56,48,80,62},
       {0,0,0,0,0,0,0,0}, {84,66,58,78,48,42,72,56}, {112,0,0,96,0,0,66,0},
-      0, 94, 10, 64, 0 },
-    /* 16: MARIMBA 8 — Woody mallet marimba with fast 4:1/10:1 strike */
+      0, 78, 6, 64, 0, 1, H8F_BYPASS, 120, 8, 0 },
+    /* 16: MARIMBA 8 — Woody acoustic mallet marimba */
     { "MARIMBA 8", {2,7,3,6,0,1,4,5},
-      {H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_HALF,H8W_SINE,H8W_SINE},
-      {0,0,0,0,0,0,0,0},
-      {1,4,1,10,2,7,3,1}, {0,0,3,18,0,24,0,0},
-      {127,92,114,82,96,68,74,60}, {0,0,0,0,0,0,0,0}, {64,28,54,18,44,14,30,18},
-      {0,0,0,0,0,0,0,0}, {50,24,44,16,36,14,26,18}, {116,0,88,0,44,0,0,0},
-      0, 80, 6, 64, 0 },
+      {H8W_SINE,H8W_SINE,H8W_PARAB,H8W_SINE,H8W_SINE,H8W_HALF,H8W_SINE,H8W_SINE},
+      {0,0,0,0,0,0,0,0}, {1,4,1,10,2,7,3,1}, {0,0,3,18,0,24,0,0},
+      {122,82,110,72,88,60,68,54}, {0,0,0,0,0,0,0,0}, {74,34,62,22,48,18,34,20},
+      {26,10,18,0,8,0,0,0}, {50,24,44,16,36,14,26,18}, {116,0,88,0,44,0,0,0},
+      0, 68, 4, 64, 0, 1, H8F_LP12, 88, 14, 34 },
     /* 17: DX BRASS8 — Lush polyphonic 8-op FM horn ensemble */
     { "DX BRASS8", {14,2,3,17,11,1,0,5},
-      {H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SAW,H8W_SINE,H8W_SINE,H8W_SINE},
-      {0,0,0,0,H8M_PD2,0,0,0},
-      {1,1,1,1,1,2,1,3}, {0,4,9,13,3,7,15,5},
-      {126,102,122,96,116,88,108,78}, {18,28,22,30,20,32,16,26}, {84,78,82,74,80,70,76,68},
-      {120,96,116,90,112,82,102,74}, {38,34,36,30,34,28,32,26}, {104,0,98,0,80,0,70,0},
-      14, 82, 16, 68, 0 },
+      {H8W_SAWWRM,H8W_SINE,H8W_FORM_B,H8W_SINE,H8W_SAW,H8W_SINE,H8W_SINE,H8W_SINE},
+      {0,0,0,0,H8M_PD2,0,0,0}, {1,1,1,1,1,2,1,3}, {0,4,9,13,3,7,15,5},
+      {122,92,118,86,110,80,100,70}, {18,28,22,30,20,32,16,26}, {84,78,82,74,80,70,76,68},
+      {118,92,114,86,108,78,98,70}, {38,34,36,30,34,28,32,26}, {104,0,98,0,80,0,70,0},
+      14, 72, 10, 68, 0, 0, H8F_LP12, 74, 22, 48 },
     /* 18: FM8 LEAD — Cutting mono sync + linear FM solo lead */
     { "FM8 LEAD", {10,3,9,4,18,2,1,0},
-      {H8W_SAW,H8W_SINE,H8W_PULSE,H8W_SINE,H8W_SQR,H8W_SINE,H8W_TRI,H8W_SINE},
-      {H8M_SYNC,H8M_FM,H8M_PW,0,0,0,0,0},
-      {1,1,2,1,1,3,2,4}, {0,5,0,11,4,0,8,0},
-      {124,104,114,92,98,80,82,70}, {0,0,0,0,2,4,0,2}, {74,64,70,56,62,48,50,42},
-      {114,92,108,82,94,68,72,56}, {26,22,24,20,22,18,18,16}, {112,0,78,0,54,0,24,0},
-      12, 94, 28, 76, 1 },
+      {H8W_SAW,H8W_SINE,H8W_PLS25,H8W_SINE,H8W_CHEB3,H8W_SINE,H8W_TRI,H8W_SINE},
+      {H8M_SYNC,H8M_FM,H8M_PW,0,0,0,0,0}, {1,1,2,1,1,3,2,4}, {0,5,0,11,4,0,8,0},
+      {120,94,110,82,92,74,76,62}, {0,0,0,0,2,4,0,2}, {74,64,70,56,62,48,50,42},
+      {112,88,106,78,90,64,68,52}, {26,22,24,20,22,18,18,16}, {112,0,78,0,54,0,24,0},
+      12, 82, 18, 76, 1, 1, H8F_LP12, 98, 28, 36 },
     /* 19: KOTO PLK8 — Plucked eastern string with crisp harmonic transient */
     { "KOTO PLK8", {11,7,2,3,8,1,0,5},
-      {H8W_BENT,H8W_SINE,H8W_SAW,H8W_SINE,H8W_TRI,H8W_HALF,H8W_SINE,H8W_NOISE},
-      {H8M_PD3,0,0,0,H8M_PD1,0,0,0},
-      {1,2,1,5,3,1,4,8}, {0,3,6,11,0,4,0,0},
-      {127,98,114,86,92,116,74,64}, {0,0,0,0,0,0,0,0}, {74,42,64,28,44,68,34,14},
-      {16,0,10,0,0,12,0,0}, {48,32,40,22,30,44,24,14}, {112,0,60,0,0,92,0,0},
-      0, 88, 16, 72, 0 },
-    /* 20: CHOIR 8OP — Formant Row (alg 12) vocal choir pad */
+      {H8W_BENT,H8W_SINE,H8W_SAWWRM,H8W_SINE,H8W_TRI,H8W_HALF,H8W_SINE,H8W_CRISP},
+      {H8M_PD3,0,0,0,H8M_PD1,0,0,0}, {1,2,1,5,3,1,4,8}, {0,3,6,11,0,4,0,0},
+      {122,88,110,78,86,110,68,56}, {0,0,0,0,0,0,0,0}, {84,52,74,40,56,78,44,24},
+      {44,12,28,8,14,32,8,0}, {48,32,40,22,30,44,24,14}, {112,0,60,0,0,92,0,0},
+      0, 76, 10, 72, 0, 2, H8F_LP12, 96, 24, 52 },
+    /* 20: CHOIR 8OP — Formant Row vowel choir pad */
     { "CHOIR 8OP", {12,1,0,14,19,20,5,2},
-      {H8W_HOLLOW,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_NOISE},
-      {H8M_PW,H8M_PD3,H8M_PW,0,0,0,0,0},
-      {1,2,3,1,2,4,1,1}, {0,7,14,3,9,17,5,0},
-      {125,118,110,88,82,76,70,54}, {36,40,44,48,52,54,46,34}, {94,92,90,86,84,80,78,72},
-      {122,118,114,102,96,90,84,64}, {72,70,68,62,58,54,52,44}, {104,94,82,0,0,0,0,0},
-      10, 74, 8, 78, 0 },
-    /* 21: SHIMR TX8 — Evolving lattice metallic shimmer texture */
+      {H8W_VOW_A,H8W_VOW_O,H8W_VOW_E,H8W_SINE,H8W_FORM_C,H8W_SINE,H8W_SINE,H8W_PINK},
+      {H8M_PW,H8M_PD3,H8M_PW,0,0,0,0,0}, {1,2,3,1,2,4,1,1}, {0,7,14,3,9,17,5,0},
+      {120,112,106,82,76,70,64,48}, {18,22,24,26,28,30,24,18}, {94,92,90,86,84,80,78,72},
+      {118,114,110,98,92,86,80,60}, {72,70,68,62,58,54,52,44}, {104,94,82,0,0,0,0,0},
+      10, 62, 4, 78, 0, 3, H8F_BP12, 76, 22, 20 },
+    /* 21: SHIMR TX8 — TX81Z crystal shimmer ambient pad */
     { "SHIMR TX8", {8,27,15,23,1,0,12,5},
-      {H8W_HOLLOW,H8W_SINE,H8W_BENT,H8W_SINE,H8W_HALF,H8W_SINE,H8W_TRI,H8W_SINE},
-      {H8M_PD3,0,H8M_PW,H8M_PD1,0,H8M_FM,0,0},
-      {1,2,4,5,8,1,12,3}, {0,9,17,23,31,4,43,13},
-      {125,92,88,84,78,120,72,76}, {44,40,48,46,56,48,58,40}, {98,92,94,88,86,96,82,84},
-      {120,96,92,84,78,116,70,80}, {82,76,74,68,64,78,60,66}, {102,28,20,0,0,94,18,0},
-      28, 86, 14, 84, 0 },
+      {H8W_TX3,H8W_SINE,H8W_TX7,H8W_SINE,H8W_TX5,H8W_SINE,H8W_GLASSH,H8W_SINE},
+      {H8M_PD3,0,H8M_PW,H8M_PD1,0,H8M_FM,0,0}, {1,2,4,5,8,1,12,3}, {0,9,17,23,31,4,43,13},
+      {120,84,82,76,72,114,66,68}, {22,20,24,22,28,24,28,20}, {98,92,94,88,86,96,82,84},
+      {116,92,88,80,74,112,66,76}, {82,76,74,68,64,78,60,66}, {102,28,20,0,0,94,18,0},
+      28, 74, 8, 84, 0, 3, H8F_LP12, 98, 22, 32 },
     /* 22: POLY BRAS8 — Warm lush 8-op polyphonic analog-FM brass */
     { "POLY BRAS8", {14,2,3,17,11,1,0,5},
-      {H8W_SAW,H8W_SINE,H8W_SAW,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_SINE},
-      {H8M_PD2,0,H8M_PD2,0,0,0,0,0},
-      {1,1,1,2,1,2,1,3}, {0,5,11,4,17,8,23,6},
-      {124,100,120,94,114,88,108,80}, {16,24,18,26,20,28,14,22}, {82,76,80,72,78,68,74,66},
-      {118,94,114,88,110,80,104,72}, {38,34,36,30,34,28,30,24}, {104,0,98,0,82,0,72,0},
-      20, 80, 14, 72, 0 },
+      {H8W_SAWWRM,H8W_SINE,H8W_SAWFAT,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_SINE},
+      {H8M_PD2,0,H8M_PD2,0,0,0,0,0}, {1,1,1,2,1,2,1,3}, {0,5,11,4,17,8,23,6},
+      {120,90,116,84,108,80,102,72}, {16,24,18,26,20,28,14,22}, {82,76,80,72,78,68,74,66},
+      {114,90,110,84,106,76,100,68}, {38,34,36,30,34,28,30,24}, {104,0,98,0,82,0,72,0},
+      20, 68, 8, 72, 0, 0, H8F_LP12, 72, 24, 46 },
     /* 23: DX BELLS 8 — Sparkling crystalline 8-op chime bells */
     { "DX BELLS 8", {7,15,8,23,5,2,1,0},
-      {H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE},
-      {0,0,0,H8M_PD1,0,0,0,0},
-      {1,3,7,1,11,14,2,5}, {0,11,23,4,37,19,7,13},
-      {125,98,92,121,84,78,100,76}, {0,0,0,0,0,0,0,0}, {90,72,62,86,52,44,76,58},
+      {H8W_SINE,H8W_CHIME,H8W_GLASSH,H8W_SINE,H8W_BELL17,H8W_TRI,H8W_SINE,H8W_SINE},
+      {0,0,0,H8M_PD1,0,0,0,0}, {1,3,7,1,11,14,2,5}, {0,11,23,4,37,19,7,13},
+      {122,88,84,116,78,72,94,68}, {0,0,0,0,0,0,0,0}, {90,72,62,86,52,44,76,58},
       {16,8,0,12,0,0,6,0}, {78,64,54,74,46,40,68,52}, {108,0,0,94,0,0,58,0},
-      12, 90, 8, 68, 0 },
-    /* 24: ACID FM 8 — Resonant squelchy mono PD2/FM acid bass */
-    { "ACID FM 8", {4,3,10,18,2,11,5,0},
-      {H8W_SAW,H8W_SINE,H8W_SQR,H8W_SINE,H8W_SAW,H8W_SINE,H8W_TRI,H8W_SINE},
-      {H8M_PD2,H8M_FM,H8M_PD1,0,0,0,0,0},
-      {1,1,2,3,1,4,2,1}, {0,2,5,0,3,0,7,0},
-      {126,112,106,92,98,80,72,76}, {0,0,0,0,0,0,0,0}, {50,42,38,32,44,30,28,34},
-      {44,18,12,0,30,10,0,14}, {20,18,16,14,16,14,12,14}, {118,0,36,0,34,0,0,0},
-      18, 100, 32, 88, 1 },
+      12, 76, 4, 68, 0, 1, H8F_BYPASS, 120, 8, 0 },
+    /* 24: FLUTE 8OP — Breathy expressive woodwind lead */
+    { "FLUTE 8OP", {4,3,10,18,2,11,5,0},
+      {H8W_FLUTE,H8W_SINE,H8W_VOW_U,H8W_SINE,H8W_TRI,H8W_SINE,H8W_PINK,H8W_CRISP},
+      {0,0,H8M_PW,0,0,0,0,0}, {1,2,1,3,2,1,1,2}, {0,2,5,0,3,0,7,0},
+      {120,84,96,72,78,68,54,48}, {14,18,16,20,18,22,8,4}, {82,76,78,68,74,64,46,24},
+      {112,96,104,76,92,68,42,16}, {32,28,30,24,26,22,20,16}, {114,0,56,0,28,0,24,0},
+      6, 56, 4, 64, 1, 3, H8F_LP12, 92, 16, 22 },
     /* 25: GLASS PAD8 — Airy shimmering glass vector-like pad */
     { "GLASS PAD8", {0,1,12,20,25,31,14,5},
-      {H8W_SINE,H8W_TRI,H8W_HOLLOW,H8W_SINE,H8W_ABS,H8W_SINE,H8W_BENT,H8W_SINE},
-      {H8M_PW,H8M_PD1,H8M_PW,0,H8M_PD3,0,H8M_PW,0},
-      {1,2,1,3,4,1,2,6}, {0,6,13,3,19,8,25,11},
-      {122,94,118,88,112,84,108,78}, {32,38,36,44,40,48,34,42}, {94,90,92,86,88,82,84,78},
-      {118,106,114,100,110,94,106,88}, {72,68,70,64,66,60,62,56}, {96,58,92,48,84,40,72,30},
-      48, 76, 12, 86, 0 },
+      {H8W_GLASSH,H8W_TRI,H8W_HOLLOW,H8W_SINE,H8W_ABS,H8W_SINE,H8W_VOW_I,H8W_SINE},
+      {H8M_PW,H8M_PD1,H8M_PW,0,H8M_PD3,0,H8M_PW,0}, {1,2,1,3,4,1,2,6}, {0,6,13,3,19,8,25,11},
+      {118,86,114,80,108,76,102,70}, {18,22,20,24,22,26,18,22}, {94,90,92,86,88,82,84,78},
+      {114,102,110,96,106,90,102,84}, {72,68,70,64,66,60,62,56}, {96,58,92,48,84,40,72,30},
+      48, 66, 8, 86, 0, 3, H8F_LP12, 102, 18, 28 },
     /* 26: WOOD PERC8 — Woody resonant mallet/kalimba percussive synth */
     { "WOOD PERC8", {2,7,3,6,0,1,4,5},
-      {H8W_TRI,H8W_SINE,H8W_HALF,H8W_SINE,H8W_SINE,H8W_QUART,H8W_SINE,H8W_NOISE},
-      {0,0,H8M_PD1,0,0,0,0,0},
-      {1,3,1,7,2,5,4,9}, {0,0,4,14,0,18,0,0},
-      {126,96,116,84,98,74,78,66}, {0,0,0,0,0,0,0,0}, {56,24,48,16,38,14,26,12},
-      {0,0,0,0,0,0,0,0}, {44,22,38,14,32,12,22,12}, {114,0,86,0,42,0,0,0},
-      6, 82, 8, 64, 0 },
+      {H8W_PARAB,H8W_SINE,H8W_HALF,H8W_SINE,H8W_REED,H8W_QUART,H8W_SINE,H8W_NOISE},
+      {0,0,H8M_PD1,0,0,0,0,0}, {1,3,1,7,2,5,4,9}, {0,0,4,14,0,18,0,0},
+      {122,86,112,76,90,66,70,54}, {0,0,0,0,0,0,0,0}, {68,30,58,20,44,16,30,14},
+      {34,12,24,0,10,0,0,0}, {44,22,38,14,32,12,22,12}, {114,0,86,0,42,0,0,0},
+      6, 72, 4, 64, 0, 1, H8F_LP12, 84, 20, 40 },
     /* 27: AIR CHOIR8 — Breathy formant choir pad with airy noise exciter */
     { "AIR CHOIR8", {12,1,0,14,19,20,5,2},
-      {H8W_HOLLOW,H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_HALF,H8W_SINE,H8W_NOISE},
-      {H8M_PW,H8M_PD3,H8M_PW,0,0,0,0,0},
-      {1,2,3,1,2,4,1,1}, {0,8,16,4,11,19,6,0},
-      {124,118,112,92,86,80,76,62}, {28,34,38,42,46,48,40,24}, {94,92,90,86,84,80,78,70},
-      {120,116,112,100,96,90,84,68}, {68,66,64,58,54,50,48,40}, {104,94,84,0,0,0,0,0},
-      16, 76, 10, 80, 0 },
-    /* 28: METL IND 8 — Industrial metallic FM clang & cross-feedback texture */
+      {H8W_FORM_C,H8W_SINE,H8W_VOW_E,H8W_SINE,H8W_VOW_O,H8W_HALF,H8W_SINE,H8W_CRISP},
+      {H8M_PW,H8M_PD3,H8M_PW,0,0,0,0,0}, {1,2,3,1,2,4,1,1}, {0,8,16,4,11,19,6,0},
+      {120,112,108,84,78,72,68,50}, {16,20,22,24,26,28,22,16}, {94,92,90,86,84,80,78,70},
+      {116,112,108,96,92,86,80,64}, {68,66,64,58,54,50,48,40}, {104,94,84,0,0,0,0,0},
+      16, 66, 6, 80, 0, 3, H8F_LP12, 94, 18, 28 },
+    /* 28: METL IND 8 — Industrial metallic FM clang & gong partials */
     { "METL IND 8", {15,13,5,28,8,1,0,4},
-      {H8W_SQR,H8W_SAW,H8W_BENT,H8W_SINE,H8W_PULSE,H8W_SINE,H8W_HOLLOW,H8W_NOISE},
-      {H8M_FM,H8M_PD3,H8M_SYNC,0,H8M_PD2,0,0,0},
-      {1,2,3,5,7,11,13,17}, {0,29,47,61,73,83,91,17},
-      {124,108,114,96,102,88,84,74}, {0,0,0,2,0,4,0,0}, {78,66,70,58,62,50,46,38},
-      {72,48,54,32,40,22,18,12}, {52,44,48,36,40,30,26,22}, {108,68,0,0,48,0,0,0},
-      24, 108, 40, 84, 0 },
+      {H8W_METCL,H8W_SAW,H8W_GONG,H8W_SINE,H8W_PLS12,H8W_SINE,H8W_CHEB5,H8W_NOISE},
+      {H8M_FM,H8M_PD3,H8M_SYNC,0,H8M_PD2,0,0,0}, {1,2,3,5,7,11,13,17}, {0,29,47,61,73,83,91,17},
+      {120,94,108,86,96,78,74,64}, {0,0,0,2,0,4,0,0}, {78,66,70,58,62,50,46,38},
+      {68,44,50,28,36,20,16,10}, {52,44,48,36,40,30,26,22}, {112,82,0,0,64,0,0,0},
+      24, 90, 24, 84, 0, 1, H8F_LP12, 104, 34, 36 },
     /* 29: WARM KEYS8 — Rich vintage 8-op hybrid electric keyboard */
     { "WARM KEYS8", {2,19,14,0,3,7,1,5},
-      {H8W_SINE,H8W_TRI,H8W_SINE,H8W_SINE,H8W_HALF,H8W_SINE,H8W_SINE,H8W_SINE},
-      {H8M_PD1,0,0,0,H8M_PD2,0,0,0},
-      {1,1,1,6,2,3,1,8}, {0,3,6,2,9,5,12,4},
-      {125,94,120,86,104,76,92,68}, {0,0,0,0,0,0,0,0}, {82,64,78,42,72,48,58,36},
+      {H8W_SINE,H8W_TRI,H8W_PARAB,H8W_SINE,H8W_HALF,H8W_SINE,H8W_FLUTE,H8W_SINE},
+      {H8M_PD1,0,0,0,H8M_PD2,0,0,0}, {1,1,1,6,2,3,1,8}, {0,3,6,2,9,5,12,4},
+      {122,86,116,78,98,68,86,60}, {0,0,0,0,0,0,0,0}, {82,64,78,42,72,48,58,36},
       {54,22,46,0,32,0,24,0}, {48,40,46,28,42,30,36,24}, {108,0,98,0,60,0,38,0},
-      8, 72, 10, 66, 0 },
+      8, 62, 6, 66, 0, 1, H8F_LP12, 92, 16, 30 },
+    /* 30: DONK SUB8 — Hollow UK-garage FM donk bass */
+    { "DONK SUB8",  {3,4,2,11,5,1,0,7},
+      {H8W_SINE,H8W_SINFOLD,H8W_HOLLOW,H8W_SINE,H8W_SUBOCT,H8W_SINE,H8W_TRI,H8W_SINE},
+      {0,H8M_PD1,0,0,0,0,0,0}, {0,2,1,4,1,3,2,5}, {0,0,2,0,0,4,0,0},
+      {124,104,96,76,92,64,62,56}, {0,0,0,0,0,0,0,0}, {54,34,40,22,46,20,24,18},
+      {72,8,12,0,36,0,0,0}, {22,16,18,14,20,14,12,12}, {116,0,38,0,32,0,0,0},
+      4, 76, 10, 64, 1, 2, H8F_LP12, 68, 22, 48 },
+    /* 31: STEEL DRM8 — Bright Caribbean steelpan metallic mallet */
+    { "STEEL DRM8", {7,8,15,2,5,1,0,3},
+      {H8W_SINE,H8W_CHIME,H8W_SINFOLD,H8W_SINE,H8W_BELLRG,H8W_TRI,H8W_SINE,H8W_SINE},
+      {0,H8M_PD2,0,H8M_PD1,0,0,0,0}, {1,2,4,1,3,6,2,5}, {0,3,7,0,11,17,4,9},
+      {122,94,88,112,78,68,84,60}, {0,0,0,0,0,0,0,0}, {82,66,58,76,48,38,60,44},
+      {44,18,12,32,12,8,18,12}, {46,36,30,42,26,20,34,22}, {112,0,0,88,0,0,42,0},
+      10, 74, 8, 68, 0, 2, H8F_HP12, 14, 24, 0 },
 };
 #define H8_NPRESET (sizeof(H8_PRESETS) / sizeof(H8_PRESETS[0]))
 
@@ -306,6 +325,8 @@ typedef struct {
 #if !defined(__PI32V2__)
     dsp_hiir_2x_t hiir;
 #endif
+    float    svf_ic1, svf_ic2;
+    uint8_t  note_key;
     uint8_t  live;
     uint32_t rnd;
 } h8_voice_t;
@@ -329,6 +350,7 @@ typedef struct {
     int32_t  pw_bias;
     uint16_t gain_q8;
     uint8_t  carriers;
+    uint8_t  flt_mode, flt_cut, flt_res, flt_env;
     uint8_t  ok;
     int16_t  e_cache[8];
 #if H8_KERNEL_EXT
@@ -377,8 +399,13 @@ static void h8_load_preset(uint32_t tr, uint32_t pi)
         c->op[i].adsr[2]  = hp->op_sus[i];
         c->op[i].adsr[3]  = hp->op_rel[i];
         c->op[i].vel_sens = 24u;
+        c->op[i].dec_shape = hp->dec_shape;
         c->direct_out[i]  = hp->direct_out[i];
     }
+    c->flt_mode = hp->flt_mode;
+    c->flt_cut  = hp->flt_cut;
+    c->flt_res  = hp->flt_res;
+    c->flt_env  = hp->flt_env;
 }
 
 static void h8_compile(uint32_t tr, const int16_t *e)
@@ -416,17 +443,23 @@ static void h8_compile(uint32_t tr, const int16_t *e)
             if (c->active_custom) {
                 w = (int32_t)c->mat[d][s];
             } else {
-                int32_t w0 = ((H8_ALGS[a0][d] >> s) & 1u) ? (s == d ? 52 : 96) : 0;
-                int32_t w1 = ((H8_ALGS[a1][d] >> s) & 1u) ? (s == d ? 52 : 96) : 0;
+                int32_t w0 = ((H8_ALGS[a0][d] >> s) & 1u) ? (s == d ? 46 : 96) : 0;
+                int32_t w1 = ((H8_ALGS[a1][d] >> s) & 1u) ? (s == d ? 46 : 96) : 0;
                 w = (w0 * (256 - frac) + w1 * frac) >> 8;
                 if (c->mat[d][s]) w = (w + c->mat[d][s]) >> 1;
             }
-            if (s == d) w += fb;
-            else w = (w * modk) >> 6;
+            if (s == d) {
+                /* Only apply feedback to designated feedback operator(s), never globally to all 8 ops */
+                if (w > 0) w = clamp(w + fb, 0, 140);
+                else w = 0;
+            } else {
+                w = (w * modk) >> 6;
+            }
             if (w <= 0) continue;
             w = clamp(w, 1, 255);
             f->src[d][f->n[d]] = (uint8_t)s;
-            f->amt[d][f->n[d]++] = (int16_t)(s == d ? w : (w << 3));
+            /* Recalibrated PM index: nominal w=96 -> 240 (~2.95 rad at full mod), self-fb -> w */
+            f->amt[d][f->n[d]++] = (int16_t)(s == d ? w : ((w * 5) >> 1));
         }
 
         const h8_op_t *op = &c->op[d];
@@ -449,6 +482,10 @@ static void h8_compile(uint32_t tr, const int16_t *e)
     f->carriers = cars ? cars : 1u;
     f->elvl_bias = elvl;
     f->pw_bias = pw_p;
+    f->flt_mode = c->flt_mode % H8F_N;
+    f->flt_cut  = c->flt_cut;
+    f->flt_res  = c->flt_res;
+    f->flt_env  = c->flt_env;
     {
         uint32_t car_e2 = 0u, ncar = 0u;
         for (d = 0; d < H8_NOP; d++) {
@@ -464,9 +501,9 @@ static void h8_compile(uint32_t tr, const int16_t *e)
         }
         uint32_t rms_q8 = h8_isqrt(car_e2);
         if (rms_q8 < 48u) rms_q8 = 48u;
-        /* Calibrate carrier sum to healthy musical RMS (~0.08..0.22) with soft-knee headroom */
-        uint32_t tgt_q8 = (ncar <= 1u) ? 152u : (ncar == 2u ? 138u : (ncar <= 4u ? 124u : 136u));
-        f->gain_q8 = (uint16_t)clamp((int32_t)((tgt_q8 * 256u) / rms_q8), 124, 340);
+        /* Calibrate carrier sum for 0.14..0.22 RMS pocket with peak headroom < 0.85 */
+        uint32_t tgt_q8 = (ncar <= 1u) ? 330u : (ncar == 2u ? 300u : (ncar <= 4u ? 275u : 290u));
+        f->gain_q8 = (uint16_t)clamp((int32_t)((tgt_q8 * 256u) / rms_q8), 220, 620);
     }
     for (k = 0; k < 8u; k++) f->e_cache[k] = e[k];
 #if H8_KERNEL_EXT
@@ -480,6 +517,7 @@ static void h8_block(track_t *t)
 {
     uint32_t tr = (uint32_t)(t - trk), k;
     if (tr >= NPART) return;
+    fmx_mip_ensure();
     int16_t s = (int16_t)clamp(t->p[P_E0], 0, (int32_t)H8_NPRESET - 1);
     if (h8_preset_seen[tr] != s + 1) {
         int initial_sync = (h8_preset_seen[tr] == 0);
@@ -539,8 +577,9 @@ static inline int32_t h8_env_tick(int32_t *e, uint8_t *st, uint16_t *tmr,
     uint8_t hld = op->hold;
     uint8_t lp  = op->env_loop;
     uint8_t qnt = op->env_quant;
+    uint8_t dsh = op->dec_shape;
 
-    if (!dly && !hld && !lp && !qnt && *st <= 3u)
+    if (!dly && !hld && !lp && !qnt && !dsh && *st <= 3u)
         return st_hy_env(e, st, adsr, gate);
 
     int32_t sus = (int32_t)(adsr[2] & 127u) << 17;
@@ -605,7 +644,11 @@ static inline int32_t h8_env_tick(int32_t *e, uint8_t *st, uint16_t *tmr,
                 *st = (delay_blk > 0u) ? 4u : 1u;
             }
         } else {
-            *e += mulq16(sus - *e, ul_env_exp(adsr[1]));
+            uint8_t dec_idx = adsr[1];
+            if (dsh == 1u) dec_idx = (uint8_t)clamp((int32_t)dec_idx - 8, 0, 127);       /* Punchy exp decay */
+            else if (dsh == 2u) dec_idx = (uint8_t)clamp((int32_t)dec_idx - 16, 0, 127); /* Snappy pluck decay */
+            else if (dsh == 3u) dec_idx = (uint8_t)clamp((int32_t)dec_idx + 10, 0, 127); /* Warm log decay */
+            *e += mulq16(sus - *e, ul_env_exp(dec_idx));
         }
         break;
     case 3: /* Release */
@@ -646,6 +689,9 @@ static void h8_note_on(track_t *t, voice_t *v)
 #endif
     }
     x->live = 1u;
+    x->note_key = v->note;
+    x->svf_ic1 = 0.0f;
+    x->svf_ic2 = 0.0f;
     for (k = 0; k < H8_NOP; k++) {
         uint8_t dly = (tr < NPART) ? ul_h8_cfg[tr].op[k].delay : 0u;
         x->env_tmr[k] = 0u;
@@ -670,6 +716,86 @@ static int h8_done(track_t *t, voice_t *v)
     return 1;
 }
 
+static int16_t h8_ext_wt[50][256] __attribute__((section(".pool")));
+static uint8_t h8_ext_wt_ready = 0u;
+
+static void h8_build_ext_tables(void)
+{
+    uint32_t wi, n;
+    for (wi = 0u; wi < 50u; wi++) {
+        uint32_t w = 14u + wi;
+        int32_t pk = 1;
+        int32_t tmp[256];
+        for (n = 0u; n < 256u; n++) {
+            float ph = (float)n * (1.0f / 256.0f);
+            float rad = ph * 6.28318530718f;
+            float s1 = fm_sinf(rad);
+            float v = 0.0f;
+            switch (w) {
+            case H8W_TX2:   v = (ph < 0.5f) ? s1 : 0.0f; break;
+            case H8W_TX3:   v = fm_fabsf(s1); break;
+            case H8W_TX4:   v = (ph < 0.5f) ? fm_sinf(2.0f * rad) : 0.0f; break;
+            case H8W_TX5:   v = (ph < 0.25f) ? fm_sinf(4.0f * rad) : (ph < 0.5f ? -fm_sinf(4.0f * rad) : 0.0f); break;
+            case H8W_TX6:   v = fm_sinf(2.0f * rad) * (ph < 0.5f ? 1.0f : -0.5f); break;
+            case H8W_TX7:   v = 0.65f * s1 + 0.35f * fm_sinf(2.0f * rad) + 0.25f * fm_sinf(4.0f * rad); break;
+            case H8W_TX8: { int q = (int)(ph * 8.0f); v = fm_sinf(((float)q + 0.5f) * (6.2831853f / 8.0f)); break; }
+            case H8W_PARAB: { float x = ph * 2.0f - 1.0f; v = 1.0f - 2.0f * x * x; break; }
+            case H8W_ORG84:  v = 0.65f * s1 + 0.45f * fm_sinf(2.0f * rad); break;
+            case H8W_ORG822: v = 0.55f * s1 + 0.35f * fm_sinf(3.0f * rad) + 0.30f * fm_sinf(4.0f * rad); break;
+            case H8W_ORGFULL:v = 0.45f * s1 + 0.30f * fm_sinf(2.0f * rad) + 0.22f * fm_sinf(3.0f * rad) + 0.20f * fm_sinf(4.0f * rad) + 0.14f * fm_sinf(6.0f * rad); break;
+            case H8W_REED:   v = 0.55f * s1 + 0.32f * fm_sinf(3.0f * rad) + 0.22f * fm_sinf(5.0f * rad) + 0.12f * fm_sinf(7.0f * rad); break;
+            case H8W_FLUTE:  v = 0.78f * s1 + 0.22f * fm_sinf(2.0f * rad) + 0.06f * fm_sinf(3.0f * rad); break;
+            case H8W_CHIME:  v = 0.62f * s1 + 0.34f * fm_sinf(2.756f * rad) + 0.18f * fm_sinf(5.404f * rad); break;
+            case H8W_BELL17: v = 0.60f * s1 + 0.28f * fm_sinf(7.0f * rad) + 0.16f * fm_sinf(14.0f * rad); break;
+            case H8W_METCL:  v = 0.48f * s1 + 0.36f * fm_sinf(2.41f * rad) + 0.28f * fm_sinf(3.87f * rad) + 0.20f * fm_sinf(6.13f * rad); break;
+            case H8W_SUBOCT: v = 0.62f * s1 + 0.44f * fm_sinf(2.0f * rad) + 0.18f * fm_sinf(3.0f * rad); break;
+            case H8W_FIFTH:  v = 0.65f * s1 + 0.48f * fm_sinf(1.5f * rad) + 0.20f * fm_sinf(3.0f * rad); break;
+            case H8W_VOW_A:  v = 0.45f * s1 + 0.42f * fm_sinf(3.0f * rad) + 0.35f * fm_sinf(5.0f * rad) + 0.18f * fm_sinf(9.0f * rad); break;
+            case H8W_VOW_E:  v = 0.50f * s1 + 0.38f * fm_sinf(2.0f * rad) + 0.32f * fm_sinf(7.0f * rad) + 0.16f * fm_sinf(11.0f * rad); break;
+            case H8W_VOW_I:  v = 0.58f * s1 + 0.22f * fm_sinf(2.0f * rad) + 0.34f * fm_sinf(10.0f * rad); break;
+            case H8W_VOW_O:  v = 0.62f * s1 + 0.42f * fm_sinf(2.0f * rad) + 0.22f * fm_sinf(4.0f * rad); break;
+            case H8W_VOW_U:  v = 0.72f * s1 + 0.32f * fm_sinf(2.0f * rad) + 0.10f * fm_sinf(5.0f * rad); break;
+            case H8W_FORM_N: v = 0.40f * s1 + 0.44f * fm_sinf(4.0f * rad) + 0.36f * fm_sinf(6.0f * rad) + 0.20f * fm_sinf(8.0f * rad); break;
+            case H8W_FORM_C: v = 0.54f * s1 + 0.32f * fm_sinf(2.0f * rad) + 0.24f * fm_sinf(3.0f * rad) + 0.16f * fm_sinf(5.0f * rad); break;
+            case H8W_FORM_B: v = 0.42f * s1 + 0.36f * fm_sinf(2.0f * rad) + 0.30f * fm_sinf(3.0f * rad) + 0.24f * fm_sinf(4.0f * rad) + 0.18f * fm_sinf(5.0f * rad); break;
+            case H8W_CHEB2:  v = 0.65f * s1 + 0.35f * (2.0f * s1 * s1 - 1.0f); break;
+            case H8W_CHEB3:  v = 0.55f * s1 + 0.45f * (4.0f * s1 * s1 * s1 - 3.0f * s1); break;
+            case H8W_CHEB4:  v = 0.50f * s1 + 0.45f * fm_cosf(4.0f * rad); break;
+            case H8W_CHEB5:  v = 0.48f * s1 + 0.32f * fm_sinf(3.0f * rad) + 0.32f * fm_sinf(5.0f * rad); break;
+            case H8W_SYNCPK: v = fm_sinf(rad * 3.5f) * (1.0f - ph); break;
+            case H8W_SAWWRM: { float a = 0.0f; for (int h = 1; h <= 8; h++) a += fm_sinf((float)h * rad) / (float)h; v = a * 0.55f; break; }
+            case H8W_SAWFAT: { float a = 0.0f; for (int h = 1; h <= 16; h++) a += fm_sinf((float)h * rad) / (float)h; v = a * 0.55f; break; }
+            case H8W_PLS25:  { float a = 0.0f; for (int h = 1; h <= 12; h++) if (h % 4 != 0) a += fm_sinf((float)h * rad) / (float)h; v = a * 0.65f; break; }
+            case H8W_PLS12:  { float a = 0.0f; for (int h = 1; h <= 14; h++) if (h % 8 != 0) a += fm_sinf((float)h * rad) / (float)h; v = a * 0.55f; break; }
+            case H8W_TRIFLD: v = fm_sinf(2.4f * (ph < 0.5f ? (4.0f * ph - 1.0f) : (3.0f - 4.0f * ph))); break;
+            case H8W_SINFOLD:v = fm_sinf(3.1f * s1); break;
+            case H8W_HARD:   v = fm_tanhf(2.8f * s1); break;
+            case H8W_RESPK:  v = 0.30f * s1 + 0.48f * fm_sinf(5.0f * rad) + 0.42f * fm_sinf(6.0f * rad) + 0.25f * fm_sinf(7.0f * rad); break;
+            case H8W_RESNT:  { float a = 0.0f; for (int h = 1; h <= 12; h++) if (h < 3 || h > 5) a += fm_sinf((float)h * rad) / (float)h; v = a * 0.65f; break; }
+            case H8W_BIT4:   v = (float)((int)(s1 * 7.0f)) / 7.0f; break;
+            case H8W_STAIR8: v = (float)((int)((1.0f - 2.0f * ph) * 4.0f)) / 4.0f; break;
+            case H8W_BELLRG: v = s1 * fm_cosf(3.41f * rad); break;
+            case H8W_GONG:   v = 0.45f * s1 + 0.32f * fm_sinf(1.59f * rad) + 0.28f * fm_sinf(2.92f * rad) + 0.22f * fm_sinf(4.15f * rad); break;
+            case H8W_PINK:   v = 0.55f * s1 + 0.28f * fm_sinf(3.0f * rad + 0.7f) + 0.22f * fm_sinf(7.0f * rad + 1.9f) + 0.16f * fm_sinf(11.0f * rad + 2.4f); break;
+            case H8W_CRISP:  v = 0.35f * s1 + 0.30f * fm_sinf(6.0f * rad + 1.1f) + 0.28f * fm_sinf(9.0f * rad + 0.4f) + 0.24f * fm_sinf(13.0f * rad); break;
+            case H8W_WARPS:  v = fm_sinf(rad + 0.65f * fm_sinf(rad)); break;
+            case H8W_OCTSAW: { float a = 0.0f; for (int h = 1; h <= 8; h++) a += (fm_sinf((float)h * rad) + 0.6f * fm_sinf((float)(h * 2) * rad)) / (float)h; v = a * 0.42f; break; }
+            case H8W_GLASSH: v = 0.50f * s1 + 0.28f * fm_sinf(4.0f * rad) + 0.26f * fm_sinf(8.0f * rad) + 0.22f * fm_sinf(12.0f * rad); break;
+            case H8W_HYPR:
+            default:         v = 0.42f * s1 + 0.30f * fm_sinf(2.0f * rad) + 0.26f * fm_sinf(3.0f * rad) + 0.22f * fm_sinf(5.0f * rad) + 0.16f * fm_sinf(8.0f * rad); break;
+            }
+            int32_t q = (int32_t)(v * 32000.0f);
+            tmp[n] = q;
+            int32_t aq = q < 0 ? -q : q;
+            if (aq > pk) pk = aq;
+        }
+        /* Normalize each table cleanly to ~31500 peak */
+        for (n = 0u; n < 256u; n++)
+            h8_ext_wt[wi][n] = (int16_t)((tmp[n] * 31500) / pk);
+    }
+    h8_ext_wt_ready = 1u;
+}
+
 static inline int32_t h8_wave_eval(uint32_t w, uint32_t ph, uint8_t band, uint32_t *rnd)
 {
     switch (w) {
@@ -690,6 +816,20 @@ static inline int32_t h8_wave_eval(uint32_t w, uint32_t ph, uint8_t band, uint32
         return fmx_mip_lookup(FMIP_KHYPR, band, ph);
 #endif
     default: {
+        if (w >= 14u && w < H8W_N) {
+            if (!h8_ext_wt_ready) h8_build_ext_tables();
+            const int16_t *T = h8_ext_wt[w - 14u];
+            uint32_t i = ph >> 24;
+            int32_t a = T[i], b = T[(i + 1u) & 255u];
+            int32_t v = a + (((b - a) * (int32_t)((ph >> 9) & 0x7FFFu)) >> 15);
+            /* Nyquist-aware smoothing on upper bands */
+            if (band >= 4u) {
+                int32_t s = sine_i(ph);
+                uint32_t bl = (band >= 6u) ? 3u : (band - 3u);
+                v = v + (((s - v) * (int32_t)bl) >> 2);
+            }
+            return v;
+        }
         if (w >= FXW_TRI && w <= FXW_SIN8) {
             if (band > 0u || w == FXW_HALF || w == FXW_ABS || w == FXW_QUART)
                 return fmx_mip_lookup(w - 1u, band, ph);
@@ -720,7 +860,7 @@ static inline int32_t h8_blamp_ph(uint32_t ph, uint32_t corner_ph, uint32_t inc,
 static inline uint32_t h8_warp_phase(uint32_t mode, uint32_t ph, int32_t mod_acc, int32_t pw_bias, uint32_t inc)
 {
     uint32_t m = mode & 7u;
-    int32_t amt = clamp((pw_bias - 64) * 5 + (mod_acc >> 9), -460, 460); /* Q9 +/-90% */
+    int32_t amt = clamp((pw_bias - 64) * 5 + (mod_acc >> 8), -460, 460); /* Q9 +/-90% */
     if (m == H8M_PW) {
         /* Duty = 512 + amt (range ~52..972 out of 1024) */
         uint32_t duty = (uint32_t)(512 + amt);
@@ -832,6 +972,24 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         band_s[k] = (os_n == 2u) ? fmx_mip_band(inc_s[k]) : band[k];
     }
 
+    /* Per-voice ZDF multimode SVF coefficients (computed once per 32-sample block) */
+    uint8_t flt_m = f->flt_mode;
+    float svf_g = 0.0f, svf_k = 1.8f, svf_a1 = 0.0f, svf_a2 = 0.0f, svf_a3 = 0.0f;
+    if (flt_m != H8F_BYPASS) {
+        float env01 = (float)x->env[0] * (1.0f / 16777216.0f);
+        float cut_norm = (float)f->flt_cut * (1.0f / 127.0f);
+        float env_oct = ((float)f->flt_env * (1.0f / 127.0f)) * env01 * 4.0f;
+        float mod_oct = (float)(m->cutoff >> 8) * (1.0f / 32.0f);
+        float key_hz = 200.0f * fm_exp2f(fm_clampf(cut_norm * 6.5f + env_oct + mod_oct, 0.0f, 7.6f));
+        float fc = fm_clampf(key_hz, 80.0f, (float)FS * 0.42f);
+        float res01 = fm_clampf((float)f->flt_res * (1.0f / 127.0f), 0.0f, 0.88f);
+        svf_g = fm_tanf(3.14159265f * fc / (float)FS);
+        svf_k = 2.0f * (1.0f - res01 * 0.90f);
+        svf_a1 = 1.0f / (1.0f + svf_g * (svf_g + svf_k));
+        svf_a2 = svf_g * svf_a1;
+        svf_a3 = svf_g * svf_a2;
+    }
+
     for (i = 0; i < n; i++) {
         int32_t s_os[2] = {0, 0};
         uint32_t os;
@@ -914,8 +1072,23 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         s = s_os[0];
 #endif
         s = (s * (int32_t)f->gain_q8) >> 8;
-        if (s > 16000 || s < -16000) s = soft_knee(s, 16000);
-        out[i] += voice_amp(s, m, i) << 1;
+        if (flt_m != H8F_BYPASS) {
+            float v0 = (float)s * (1.0f / 32768.0f);
+            float v3 = v0 - x->svf_ic2;
+            float v1 = svf_a1 * x->svf_ic1 + svf_a2 * v3;
+            float v2 = x->svf_ic2 + svf_a2 * x->svf_ic1 + svf_a3 * v3;
+            x->svf_ic1 = fm_clampf(2.0f * v1 - x->svf_ic1, -2.5f, 2.5f);
+            x->svf_ic2 = fm_clampf(2.0f * v2 - x->svf_ic2, -2.5f, 2.5f);
+            float yo = (flt_m == H8F_LP12) ? v2
+                     : (flt_m == H8F_BP12) ? (v1 * (1.35f + 0.35f * (2.0f - svf_k)))
+                     : (flt_m == H8F_HP12) ? (v0 - svf_k * v1 - v2)
+                     : /* H8F_NOTCH */       (v0 - svf_k * v1);
+            s = (int32_t)(fm_tanhf(yo * 1.25f) * 27500.0f);
+        } else {
+            float sf = (float)s * (1.0f / 20500.0f);
+            s = (int32_t)(fm_tanhf(sf) * 27800.0f);
+        }
+        out[i] += voice_amp(s, m, i);
     }
 }
 
@@ -925,48 +1098,48 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     {nm, {idx, mrp, mod, fb, pw, elv, etm, dtn}, {0, 0, 127, 24}, 0, mono, fx_, PAT(pt)}
 
 static const preset_t HYPER8_PRESETS[] = {
-    H8P("H8 INIT",   0,   0, 68, 12, 64,   0,   0,  0, 0),
-    H8P("PW MORPH",  1,  42, 84, 18, 86,   0,   0, 14, 0),
-    H8P("HTE SYNC",  2,  18, 92, 24, 72,   6,   0,  8, 1),
-    H8P("PD BRASS",  3,  26, 78, 10, 80,   4,   4, 18, 0),
-    H8P("CRYSTAL 8", 4,   0, 88,  6, 76,   0,  10, 12, 0),
-    H8P("NEBULA PD", 5,  64, 72, 14, 92,  -4,  18, 24, 0),
-    H8P("SUB MONO",  6,  12, 96, 36, 70,  10, -10,  6, 1),
-    H8P("STAR LATT", 7,  52, 86, 22, 82,   0,   8, 16, 0),
-    H8P("GLAS EP 8", 8,   8, 66,  4, 58,   0,   0,  8, 0),
-    H8P("DRAWBARS",  9,   0, 54,  0, 64,   0,   0,  4, 0),
-    H8P("MORPH PAD", 1,  96, 76, 12, 96,  -6,  22, 28, 0),
-    H8P("SYNC BASS", 2,  48, 98, 30, 84,  12, -16,  8, 1),
-    H8PFX("DYNO TINE", 10,  0, 74,  8, 64,   0,   4, 10, 0, FX(0, 32, 20, 38), 6),
-    H8PFX("CLAVINET8", 11, 12, 84, 22, 46,   4,  -6,  4, 0, FX(10, 0, 12, 18), 6),
-    H8PFX("SLAP FM 8", 12,  8, 92, 26, 64,   8,  -8,  6, 1, FX(8,  0,  8, 12), 2),
-    H8PFX("ACID PD 8", 13, 16,102, 34, 88,  10, -12,  4, 1, FX(16, 0, 14, 16), 1),
-    H8PFX("REESE 8X",  14, 10, 76, 18, 74,   4,   6, 26, 0, FX(10, 24, 16, 28), 8),
-    H8PFX("TUBULAR 8", 15,  0, 94, 10, 64,   0,  12,  8, 0, FX(0, 18, 28, 56), 7),
-    H8PFX("MARIMBA 8", 16,  0, 80,  6, 64,   0,  -4,  4, 0, FX(0, 12, 22, 34), 7),
-    H8PFX("DX BRASS8", 17, 14, 82, 16, 68,   2,   4, 18, 0, FX(0, 26, 18, 36), 6),
-    H8PFX("FM8 LEAD",  18, 12, 94, 28, 76,   6,   0, 12, 1, FX(8, 16, 28, 34), 4),
-    H8PFX("KOTO PLK8", 19,  0, 88, 16, 72,   2,  -4,  6, 0, FX(0, 14, 26, 38), 3),
-    H8PFX("CHOIR 8OP", 20, 10, 74,  8, 78,  -4,  16, 22, 0, FX(0, 36, 24, 62), 5),
-    H8PFX("SHIMR TX8", 21, 28, 86, 14, 84,   0,  20, 24, 0, FX(0, 34, 42, 68), 5),
-    /* 24..31: Wave 4 Track 4C calibrated presets matching Curated Macro Templates */
-    H8PFX("POLY BRAS8",22, 20, 80, 14, 72,   2,   4, 18, 0, FX(0, 28, 18, 38), 6),
-    H8PFX("DX BELLS 8",23, 12, 90,  8, 68,   0,  10, 10, 0, FX(0, 20, 30, 54), 7),
-    H8PFX("ACID FM 8", 24, 18,100, 32, 88,   8, -10,  4, 1, FX(18, 0, 16, 16), 1),
-    H8PFX("GLASS PAD8",25, 48, 76, 12, 86,  -2,  16, 22, 0, FX(0, 36, 30, 60), 5),
-    H8PFX("WOOD PERC8",26,  6, 82,  8, 64,   2,  -6,  6, 0, FX(0, 12, 22, 32), 7),
-    H8PFX("AIR CHOIR8",27, 16, 76, 10, 80,  -2,  14, 20, 0, FX(0, 38, 26, 64), 5),
-    H8PFX("METL IND 8",28, 24,108, 40, 84,   6,   0, 22, 0, FX(16, 18, 28, 44), 8),
-    H8PFX("WARM KEYS8",29,  8, 72, 10, 66,   0,   2, 12, 0, FX(0, 26, 20, 36), 6),
+    H8P("H8 INIT",   0,   0, 64, 10, 64,   0,   0,  0, 0),
+    H8P("PW MORPH",  1,  42, 74, 14, 86,   0,   0, 14, 0),
+    H8P("HTE SYNC",  2,  18, 82, 18, 72,   6,   0,  8, 1),
+    H8P("PD BRASS",  3,  26, 70,  8, 80,   4,   4, 18, 0),
+    H8P("CRYSTAL 8", 4,   0, 74,  4, 76,   0,  10, 12, 0),
+    H8P("NEBULA PD", 5,  64, 64,  8, 92,  -4,  18, 24, 0),
+    H8P("SUB MONO",  6,   8, 68, 12, 68,  10, -10,  6, 1),
+    H8P("STAR LATT", 7,  52, 72, 12, 82,   0,   8, 16, 0),
+    H8P("GLAS EP 8", 8,   8, 60,  2, 58,   0,   0,  8, 0),
+    H8P("DRAWBARS",  9,   0, 32,  0, 64,   0,   0,  4, 0),
+    H8PFX("DYNO TINE", 10,  0, 66,  6, 64,   0,   4, 10, 0, FX(0, 32, 20, 38), 6),
+    H8PFX("CLAVINET8", 11, 12, 74, 14, 46,   4,  -6,  4, 0, FX(10, 0, 12, 18), 6),
+    H8PFX("SLAP FM 8", 12,  8, 78, 16, 64,   8,  -8,  6, 1, FX(8,  0,  8, 12), 2),
+    H8PFX("ACID FM 8", 13, 16, 84, 22, 88,  10, -12,  4, 1, FX(16, 0, 14, 16), 1),
+    H8PFX("REESE 8X",  14, 10, 68, 12, 74,   4,   6, 26, 0, FX(10, 24, 16, 28), 8),
+    H8PFX("TUBULAR 8", 15,  0, 78,  6, 64,   0,  12,  8, 0, FX(0, 18, 28, 56), 7),
+    H8PFX("MARIMBA 8", 16,  0, 68,  4, 64,   0,  -4,  4, 0, FX(0, 12, 22, 34), 7),
+    H8PFX("DX BRASS8", 17, 14, 72, 10, 68,   2,   4, 18, 0, FX(0, 26, 18, 36), 6),
+    H8PFX("FM8 LEAD",  18, 12, 82, 18, 76,   6,   0, 12, 1, FX(8, 16, 28, 34), 4),
+    H8PFX("KOTO PLK8", 19,  0, 76, 10, 72,   2,  -4,  6, 0, FX(0, 14, 26, 38), 3),
+    H8PFX("CHOIR 8OP", 20, 10, 62,  4, 78,  -4,  16, 22, 0, FX(0, 36, 24, 62), 5),
+    H8PFX("SHIMR TX8", 21, 28, 74,  8, 84,   0,  20, 24, 0, FX(0, 34, 42, 68), 5),
+    H8PFX("POLY BRAS8",22, 20, 68,  8, 72,   2,   4, 18, 0, FX(0, 28, 18, 38), 6),
+    H8PFX("DX BELLS 8",23, 12, 76,  4, 68,   0,  10, 10, 0, FX(0, 20, 30, 54), 7),
+    H8PFX("FLUTE 8OP", 24,  6, 56,  4, 64,   0,   2,  8, 1, FX(0, 24, 30, 48), 4),
+    H8PFX("GLASS PAD8",25, 48, 66,  8, 86,  -2,  16, 22, 0, FX(0, 36, 30, 60), 5),
+    H8PFX("WOOD PERC8",26,  6, 72,  4, 64,   2,  -6,  6, 0, FX(0, 12, 22, 32), 7),
+    H8PFX("AIR CHOIR8",27, 16, 66,  6, 80,  -2,  14, 20, 0, FX(0, 38, 26, 64), 5),
+    H8PFX("METL IND 8",28, 24, 90, 24, 84,   6,   0, 22, 0, FX(16, 18, 28, 44), 8),
+    H8PFX("WARM KEYS8",29,  8, 62,  6, 66,   0,   2, 12, 0, FX(0, 26, 20, 36), 6),
+    H8PFX("DONK SUB8", 30,  4, 76, 10, 64,   8,  -8,  4, 1, FX(8,  0,  8, 12), 2),
+    H8PFX("STEEL DRM8",31, 10, 74,  8, 68,   0,   4, 12, 0, FX(0, 18, 24, 40), 7),
 };
 #undef H8PFX
 #undef H8P
 
 static const char *const N_H8_PRST[H8_NPRESET] = {
     "INIT",   "PW MRP", "SYNC",   "PD BRS", "CRYSTL", "NEBULA", "SUB MN", "STAR",
-    "EP 8",   "DRAWBR", "DYNOTN", "CLAV 8", "SLAP 8", "ACID 8", "REESE8", "TUBULR",
+    "EP 8",   "DRAWBR", "DYNOTN", "CLAV 8", "SLAP 8", "ACIDF8", "REESE8", "TUBULR",
     "MARIMB", "DX BRS", "FM8 LD", "KOTO 8", "CHOIR8", "SHIMR8",
-    "POLYBR", "DXBELL", "ACIDF8", "GLASPD", "WDPERC", "AIRCHR", "METLIN", "WRMKEY"
+    "POLYBR", "DXBELL", "FLUTE8", "GLASPD", "WDPERC", "AIRCHR", "METLIN", "WRMKEY",
+    "DONKSB", "STELDR"
 };
 
 static const engine_t ENG_HYPER8 = {

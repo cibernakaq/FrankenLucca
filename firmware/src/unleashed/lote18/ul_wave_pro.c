@@ -216,6 +216,23 @@ static void ul_wave_pro_ensure_defaults(void)
     /* Zero-initialized .pool state preserves 100% legacy ENG_WAVE parity by default. */
 }
 
+#ifdef UNLEASHED_UL_WT_CACHE_H
+static inline void ul_wp_bind_wt_cache(uint32_t ti, int cache_slot)
+{
+    ul_wp_cfg[ti % NTRK].cache_slot_p1 =
+        (cache_slot >= 0 && (uint32_t)cache_slot < UL_WT_CACHE_SLOTS)
+            ? (uint8_t)(cache_slot + 1)
+            : 0u;
+}
+
+static inline int ul_wp_bind_wt(uint32_t ti, uint32_t wt_hash, const char *wt_name)
+{
+    int slot = ul_wt_cache_find(wt_hash, wt_name);
+    ul_wp_bind_wt_cache(ti, slot);
+    return slot;
+}
+#endif
+
 static void ul_wave_pro_sync_preset(const track_t *t)
 {
 #ifdef WAVE_PRO_NPRESETS
@@ -322,17 +339,12 @@ static inline uint32_t ul_wp_warp_phase(uint32_t ph, uint32_t warp_mode, uint32_
         return ph;
 
     if (warp_mode == WP_WARP_FORMANT) {
-        uint32_t scale_q12 = 4096u + amt * 123u;
+        uint32_t scale_q12 = 4096u + amt * 96u;
         uint64_t scaled = ((uint64_t)ph * scale_q12) >> 12;
-        if (scaled >= (1ull << 32)) {
-            *win_q15 = 0;
-            return 0u;
-        }
         uint32_t ph_w = (uint32_t)scaled;
-        if (ph_w > 0xE0000000u) {
-            uint32_t d = (0xFFFFFFFFu - ph_w) >> 14;
-            *win_q15 = clamp((int32_t)d, 0, 32767);
-        }
+        uint32_t edge = (ph < 0x38000000u) ? ph : (ph > 0xC8000000u ? (0xFFFFFFFFu - ph) : 0x38000000u);
+        int32_t w_tr = (int32_t)((edge >> 14) * 32767u / (0x38000000u >> 14));
+        *win_q15 = clamp(12000 + ((w_tr * 20767) >> 15), 0, 32767);
         return ph_w;
     }
 
@@ -403,6 +415,16 @@ static void ul_wp_osc_pro(uint32_t ti, uint32_t vi, int osc_idx, int32_t *acc, u
     uint32_t scan = cfg->scan_mode % UL_WP_SCAN_N;
     int32_t max_pq = (int32_t)((WT_NF - 1u) << 8);
     int use_custom = (cfg->custom_active != 0u);
+    int cache_slot = (cfg->cache_slot_p1 >= 1u && cfg->cache_slot_p1 <= UL_WT_CACHE_SLOTS)
+                   ? ((int)cfg->cache_slot_p1 - 1) : -1;
+    int use_cache = (!use_custom && cache_slot >= 0);
+#ifdef UNLEASHED_UL_WT_CACHE_H
+    if (use_cache && (!ul_wt_cache[cache_slot].valid || ul_wt_cache[cache_slot].nf == 0u))
+        use_cache = 0;
+#else
+    use_cache = 0;
+#endif
+    float dphase_cache = (float)eff_inc * (1.0f / 4294967296.0f);
 
     for (i = 0; i < n; i++, ph += inc) {
         int32_t pq = clamp(pos[i], 0, max_pq);
@@ -434,6 +456,13 @@ static void ul_wp_osc_pro(uint32_t ti, uint32_t vi, int osc_idx, int32_t *acc, u
 
         if (use_custom) {
             y = ul_wp_custom_sample(ti, ph_w);
+#ifdef UNLEASHED_UL_WT_CACHE_H
+        } else if (use_cache) {
+            float f01 = (float)pq * (1.0f / (float)max_pq);
+            float p01 = (float)ph_w * (1.0f / 4294967296.0f);
+            float yf = ul_wt_sample(cache_slot, f01, p01, dphase_cache);
+            y = clamp((int32_t)(yf * 32000.0f), -32767, 32767);
+#endif
         } else {
             k = ph_w >> sh;
             t = (int32_t)((ph_w >> (sh - 15u)) & 0x7FFFu);
@@ -611,6 +640,7 @@ static void ul_wave_pro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n,
                 vrt->lp[3] += ((vrt->lp[2] - vrt->lp[3]) * lad_a) >> 15;
             }
             y = clamp(vrt->lp[3], -32767, 32767);
+            y = (int32_t)((float)y * (1.28f + 0.36f * ((float)reso / 127.0f)));
         } else if (cfg->flt_mode == WP_FLT_DIODE) {
             int32_t in_q = clamp(s >> 1, -48000, 48000);
             int32_t step;
@@ -624,15 +654,12 @@ static void ul_wave_pro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n,
                 vrt->lp[3] += ((vrt->lp[2] - vrt->lp[3]) * lad_a) >> 15;
             }
             y = clamp((vrt->lp[2] >> 2) + ((vrt->lp[3] * 3) >> 2), -32767, 32767);
+            y = (int32_t)((float)y * (1.22f + 0.28f * ((float)reso / 127.0f)));
         } else {
             y = tsvf_lp(&flt, s >> 1, &sv[0], &sv[1]);
-            int32_t a = y < 0 ? -y : y;
-            if (a > 16000) {
-                a = 16000 + (softclip((a - 16000) * 2) >> 1);
-                y = y < 0 ? -a : a;
-            }
         }
-        s = y << 1;
+        float ys = fm_tanhf((float)y * (1.0f / 5300.0f));
+        s = (int32_t)(ys * 15400.0f);
         out[i] += VOICE_OUT(s, amp_at(m, i), 1);
     }
 

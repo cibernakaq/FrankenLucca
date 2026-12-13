@@ -110,7 +110,7 @@ static const preset_t HADES_PRESETS[] = {
 };
 
 static const engine_t ENG_HADES = {
-    .name = "HADES",
+    .name = "BASS-DRIVE",
     .page_title = {"OSC SUB", "FLT DRV"},
     .edit = {
         {"WAVE", F_ENUM,   0,   2,  1, N_HADES_WAVE, 0},

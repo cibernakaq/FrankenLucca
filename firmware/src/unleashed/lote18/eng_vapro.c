@@ -980,7 +980,7 @@ static void ul_vapro_ui_graph(uint32_t c)
  * 36 Calibrated Open-Source Presets (0..23 bit-exact + 24..35 Tri-VCO)
  * {SHAPE, OSC2, DET/SY, SUB/NZ, CUT, RES, DRIVE, MODEL}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
-static const preset_t VAPRO_PRESETS[36] = {
+static const preset_t VAPRO_PRESETS[] = {
     { "VA INIT",   { 64,   0,   8,   0, 108,  16,  16, VP_FLT_LAD   }, {  0,  64, 127,  36 },  0, 0, FX( 6,  0,  0,  0), PAT(4) },
     { "MOOG SUB",  { 62, -12,  12,  48,  46,  38,  44, VP_FLT_LAD   }, {  0,  76, 104,  24 }, 48, 1, FX(12, 18,  0,  0), PAT(2) },
     { "DIODE ACD", { 78,   0,   6,  28,  62,  92,  86, VP_FLT_DIODE }, {  0,  86, 108,  24 }, 54, 1, FX(12, 12, 12,  0), PAT(1) },
@@ -1018,6 +1018,13 @@ static const preset_t VAPRO_PRESETS[36] = {
     { "SUB+AIR",   { 24,  12,  16,  40,  64,  58,  26, VP_FLT_FORMNT     }, { 24,  92, 116,  78 }, 20, 0, FX( 4, 34, 28, 52), PAT(5) },
     { "5TH BRAS",  { 64,   7,  16,  12,  60,  30,  32, VP_FLT_OBOTA      }, { 16,  82, 108,  44 }, 38, 0, FX( 6, 24, 20, 36), PAT(5) },
     { "WDF 3OSC",  { 56,  12,  14,   0,  74,  56,  36, VP_FLT_COMB       }, {  0,  82,  58,  46 }, 28, 0, FX( 8, 20, 26, 42), PAT(7) },
+    /* Folded standout SUPER & TRIO presets */
+    { "SUPER LEAD",{ 72,   0,  32,   0,  96,  24,  34, VP_FLT_OBOTA      }, {  2,  80, 110,  50 }, 16, 1, FX( 0, 20, 40, 45), PAT(4) },
+    { "SUPER PAD", { 68,   0,  42,   0,  66,  16,  22, VP_FLT_LP12       }, { 88,  90, 118, 100 }, 12, 0, FX( 0, 50, 25, 80), PAT(5) },
+    { "HOOVER SAW",{ 76,  12,  58,  44,  88,  26,  42, VP_FLT_K35        }, {  6,  70, 110,  40 }, 18, 1, FX(24, 40, 20, 30), PAT(1) },
+    { "TRIO BASS", { 64, -12,  14,  28,  60,  44,  48, VP_FLT_LAD        }, {  0,  62,  60,  25 }, 40, 1, FX(10,  0, 10, 10), PAT(2) },
+    { "ARP LEAD",  { 84,  12,   8,   0,  88,  28,  28, VP_FLT_OBOTA      }, {  0,  60,  90,  30 }, 16, 0, FX( 0,  0, 35, 20), PAT(13)},
+    { "RING BELL", { 32,  18,  10,   0,  96,  36,  30, VP_FLT_DIODE      }, {  0,  92,   0,  80 }, 18, 0, FX( 0, 20, 35, 55), PAT(7) },
 };
 
 typedef struct {
@@ -1037,7 +1044,7 @@ typedef struct {
 } ul_vapro_ext_preset_t;
 
 #define VP_EXT_DEF { 28, 64, 24, 48, 96, 128, 64, -12, 64, 0, 0, 64, 0 }
-static const ul_vapro_ext_preset_t VAPRO_EXT_PRESETS[36] = {
+static const ul_vapro_ext_preset_t VAPRO_EXT_PRESETS[] = {
     VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF,
     VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF,
     VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF, VP_EXT_DEF,
@@ -1054,7 +1061,15 @@ static const ul_vapro_ext_preset_t VAPRO_EXT_PRESETS[36] = {
     { 24, 64, 24, 48,  84,  16,   0, -24, 64, 104, 68,  64, 2 }, /* 33 SUB+AIR   */
     { 28, 64, 26, 48,  96,  72,  64, -12, 72,  92,  0,  64, 0 }, /* 34 5TH BRAS  */
     { 30, 64, 18, 48,  96, 110,  12,   7, 60,  82, 24,  38, 0 }, /* 35 WDF 3OSC  */
+    /* 36..41: Folded SUPER & TRIO Tri-VCO extensions */
+    { 34, 64, 28, 48,  96,  92,  76,   0, 88, 104,  0,  64, 0 }, /* 36 SUPER LEAD */
+    { 24, 60, 36, 44, 108,  84,  68,  12, 92,  98, 10,  64, 0 }, /* 37 SUPER PAD  */
+    { 40, 68, 30, 64,  96, 104,  96, -12,102, 108,  0,  64, 1 }, /* 38 HOOVER SAW */
+    { 38, 66, 18, 68,  96,  80,  72, -12, 56, 104,  0,  64, 2 }, /* 39 TRIO BASS  */
+    { 26, 64, 20, 48,  96,  40,  48,   0, 68,  90,  0,  64, 0 }, /* 40 ARP LEAD   */
+    { 32, 70, 16, 42,  96,  48,  20,  18, 64,  80, 14, 112, 0 }, /* 41 RING BELL  */
 };
+_Static_assert(NELEM(VAPRO_EXT_PRESETS) == NELEM(VAPRO_PRESETS), "VAPRO_EXT_PRESETS matches VAPRO_PRESETS");
 #undef VP_EXT_DEF
 
 static void vapro_apply_preset(uint32_t ti, uint32_t pi)

@@ -83,19 +83,24 @@ static void ul_perf6_ins_run(uint32_t si, void *u_void, int32_t *b, uint32_t n,
         uint32_t hold = 1u + ((uint32_t)clamp(pc, 0, 127) >> 4);
         float drv = 1.0f + ((float)clamp(a, 0, 127) / 127.0f) * 9.0f;
         float grit = (float)clamp(pc, 0, 127) / 127.0f;
+        float bias = grit * 0.28f;
+        float dc0 = sinf(bias * 1.5708f);
         float lpk = 0.04f + ((float)clamp(pb, 0, 127) / 127.0f) * 0.90f;
+        dc0 += grit * (tanhf(bias * 2.2f) - dc0) * 0.5f;
         for (i = 0u; i < n; i++) {
             int32_t x = b[i];
             if (!st->d_cnt) {
-                float s = ((float)x / 32768.0f) * drv + grit * 0.28f;
-                /* Smooth fold + asymmetric crush */
+                float s = ((float)x / 32768.0f) * drv + bias;
+                /* Smooth fold + asymmetric crush (quiescent bias subtracted) */
                 float fld = sinf(s * 1.5708f);
-                st->d_hold = fld + grit * (tanhf(s * 2.2f) - fld) * 0.5f;
+                st->d_hold = (fld + grit * (tanhf(s * 2.2f) - fld) * 0.5f) - dc0;
                 st->d_cnt = (uint8_t)hold;
             }
             st->d_cnt--;
             st->d_lp1 += (st->d_hold - st->d_lp1) * lpk;
             st->d_lp2 += (st->d_lp1 - st->d_lp2) * lpk;
+            if (st->d_lp1 > -1e-20f && st->d_lp1 < 1e-20f) st->d_lp1 = 0.0f;
+            if (st->d_lp2 > -1e-20f && st->d_lp2 < 1e-20f) st->d_lp2 = 0.0f;
             w += clamp(tw - w, -SL_SLOPE, SL_SLOPE);
             b[i] = ul_ins_mix(x, clamp((int32_t)(st->d_lp2 * 28000.0f), -32767, 32767), w);
         }

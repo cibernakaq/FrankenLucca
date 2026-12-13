@@ -962,6 +962,13 @@ static const preset_t GRNSM_PRESETS[] = {
     {"LIVE SAMP", {GRM_LIVEIN,  7, 16, 68, 44, 118, 12, 16}, {  6,  86, 110,  46}, 12, 0, FX(0, 18, 24, 44), PAT(0)},
     {"UL GRNLSH", {GRM_CLOUD,   0, 32, 88, 72, 116, 20, 32}, { 28,  92, 118,  72}, 18, 0, FX(0, 32, 30, 66), PAT(5)},
     {"UL SPLATX", {GRM_SPLAT,   4, 24, 52, 92, 120, 24, 36}, { 10,  82,  96,  64}, 24, 0, FX(0, 28, 34, 60), PAT(7)},
+    /* Folded standout GRAIN / STRETCH presets */
+    {"GLACIER",   {GRM_STRETCH, 0, 12, 86, 22, 108, 14, 24}, { 90, 100, 127, 100}, 12, 0, FX(0,  0,  0, 60), PAT(5)},
+    {"FROZEN ST", {GRM_FREEZE,  6, 48,110, 38,  96, 22, 42}, {100, 100, 127, 110}, 14, 0, FX(0, 12, 18, 70), PAT(5)},
+    {"FOG WASH",  {GRM_STRETCH, 1, 30, 96, 48,  84, 20, 48}, { 90, 100, 127,  96}, 14, 0, FX(0, 16, 20, 64), PAT(5)},
+    {"HALO SHIM", {GRM_SPLAT,   4, 44, 78, 92, 118, 24, 52}, { 80, 100, 127, 104}, 16, 0, FX(0, 30, 24, 72), PAT(7)},
+    {"GR GLITCH", {GRM_HIT,     3, 56, 28,108, 122, 28, 30}, {  0,  70, 100,  30}, 24, 0, FX(10, 0, 46, 26), PAT(4)},
+    {"DUST CLD",  {GRM_CLOUD,   2, 40,102, 76,  92, 18, 38}, { 70,  94, 120,  94}, 16, 0, FX(0, 34, 28, 80), PAT(5)},
 };
 
 static const engine_t ENG_GRNSM = {

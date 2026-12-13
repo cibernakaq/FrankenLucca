@@ -7,6 +7,9 @@
  *     Sub-to-Pos Audio-Rate FM, and PPG-24dB / Diode Ladder Filters via lote18/ul_wave_pro.*
  *   EDIT 1 (WAVE): TABL, POS, DTN, SUB   EDIT 2 (FLT): CUT, RES, DRV, KTR */
 #include "felucca_wavetables.h"
+#ifndef UNLEASHED_UL_WT_CACHE_H
+#include "lote11/ul_wt_cache.h"
+#endif
 #include "lote18/ul_wave_pro.h"
 
 #define WT_LEVELS 7u
@@ -30,7 +33,136 @@ static const char *const WT_ALL_NAMES[WT_NALL] = {
     "PPGSAW",  "FOLD",    "PDKNEE",  "SWEEP",   "GLASS",   "ORGAN",   "CHIP",    "BRASS",
     "S:SINSW", "S:SINSQ", "S:TRISW", "S:CS80",  "S:FORM1", "S:FORM2", "S:MBPSW", "S:SWRES",
     "S:SWSYN", "S:SINPD", "S:WINFM", "S:FLANG", "S:CHOIR", "S:VOCLO", "S:ORGAN", "S:MYSTC",
+    "D:ODD",   "D:VOWEL", "D:BOWED", "D:RESO",  "D:COMB",  "D:CHIME", "D:ROUGH", "D:DUAL",
+    "D:PIPE",  "D:REESE", "D:HOOVR", "D:GROWL", "D:WOBBL", "D:YELL",  "D:METAL", "D:STAIR",
 };
+
+static int16_t wt_dwv_buf[UL_WP_NH][2];
+
+/* Synthesize absorbed DWAVE mathematical spectral frame for tables 32..47 */
+static const int16_t (*wt_dwv_spec(uint32_t d_idx, uint32_t f, uint32_t *nh_out))[2]
+{
+    static const float DWV_VOW_F[5][3] = {
+        { 730.0f, 1090.0f, 2440.0f }, /* A */
+        { 530.0f, 1840.0f, 2480.0f }, /* E */
+        { 270.0f, 2290.0f, 3010.0f }, /* I */
+        { 570.0f,  840.0f, 2410.0f }, /* O */
+        { 300.0f,  870.0f, 2240.0f }, /* U */
+    };
+    float x = (float)f * (1.0f / (float)(WT_NF - 1u));
+    float amp[UL_WP_NH];
+    float max_a = 1e-5f;
+    uint32_t h;
+    for (h = 0u; h < UL_WP_NH; h++) {
+        uint32_t k = h + 1u;
+        float fk = (float)k;
+        float v = 1.0f / fk;
+        switch (d_idx & 15u) {
+        case 0u: /* D:ODD */
+            v = (k & 1u) ? (1.0f / fk) * (1.0f - 0.65f * x * (fk > 1.0f ? 1.0f : 0.0f)) : 0.0f;
+            if (k <= (uint32_t)(3u + x * 24.0f) && (k & 1u)) v = 1.0f / fk;
+            break;
+        case 1u: { /* D:VOWEL */
+            float fp = x * 4.0f;
+            uint32_t i0 = (uint32_t)fp; if (i0 > 3u) i0 = 3u;
+            float fr = fp - (float)i0;
+            float sum = 0.0f;
+            for (uint32_t j = 0u; j < 3u; j++) {
+                float fc = DWV_VOW_F[i0][j] + fr * (DWV_VOW_F[i0 + 1u][j] - DWV_VOW_F[i0][j]);
+                float bw = 110.0f + 40.0f * (float)j;
+                float d = fk * 130.0f - fc;
+                sum += (bw * bw) / (bw * bw + d * d);
+            }
+            v = sum * (8.0f / (8.0f + fk));
+            break;
+        }
+        case 2u: { /* D:BOWED */
+            float b = 1.0f / (4.0f + 12.0f * x);
+            v = fm_fabsf(fm_sinf(fk * 3.14159265f * b)) / fk;
+            break;
+        }
+        case 3u: { /* D:RESO */
+            float c = 2.0f * fm_exp2f(x * 4.5f);
+            float r = fk / c;
+            float om = 1.0f - r * r;
+            v = (1.0f / fm_sqrtf(om * om + (r * 0.16f) * (r * 0.16f) + 0.02f)) / fk;
+            break;
+        }
+        case 4u: { /* D:COMB */
+            float t = 1.0f / (3.0f * fm_exp2f(x * 3.0f));
+            v = (1.0f + 0.90f * fm_cosf(fk * 6.2831853f * t)) / fk;
+            break;
+        }
+        case 5u: /* D:CHIME */
+            v = (k == 1u) ? 1.0f : (k == 3u) ? (0.45f + 0.35f * x) : (k == 7u) ? (0.25f + 0.45f * x)
+              : (k == 11u || k == 14u) ? (0.18f + 0.30f * x) : 0.04f / fk;
+            break;
+        case 6u: { /* D:ROUGH */
+            uint32_t rnd = (k * 2654435761u) ^ 0xA5A51234u;
+            float rr = ((float)((rnd >> 16) & 255u) * (1.0f / 255.0f));
+            v = (1.0f - 0.65f * x) / fk + x * rr * 0.35f / fm_sqrtf(fk);
+            break;
+        }
+        case 7u: { /* D:DUAL */
+            float ca = 2.0f * fm_exp2f(x * 3.5f);
+            float cb = 16.0f * fm_exp2f(-x * 2.5f);
+            float d1 = (fk - ca) / (0.25f * ca + 1.0f);
+            float d2 = (fk - cb) / (0.25f * cb + 1.0f);
+            v = (0.25f + 1.0f / (1.0f + d1 * d1) + 0.9f / (1.0f + d2 * d2)) / fk;
+            break;
+        }
+        case 8u: { /* D:PIPE */
+            float r = fk / fm_exp2f(1.5f + x * 2.2f);
+            float r4 = r * r * r * r;
+            v = ((k & 1u) ? 1.0f : 0.25f) * ((0.15f + r4) / (1.0f + r4)) / fk;
+            break;
+        }
+        case 9u: /* D:REESE */
+            v = (1.0f + 0.80f * fm_cosf(fk * x * 3.2f)) / fk;
+            break;
+        case 10u: /* D:HOOVR */
+            v = ((k & 1u) ? 0.70f : 1.0f) * (0.45f + 0.55f * fm_fabsf(fm_sinf(fk * (0.35f + 1.4f * x)))) / fk;
+            break;
+        case 11u: { /* D:GROWL */
+            float f1 = 2.0f + 6.0f * x;
+            float f2 = 12.0f - 5.0f * x;
+            float d1 = (fk - f1) * 0.45f, d2 = (fk - f2) * 0.35f;
+            v = (0.35f + 1.2f / (1.0f + d1 * d1) + 0.9f / (1.0f + d2 * d2)) / fk;
+            break;
+        }
+        case 12u: { /* D:WOBBL */
+            float c = 1.5f * fm_exp2f(x * 3.2f);
+            float d = (fk - c) / (0.32f * c + 0.5f);
+            v = (0.2f + 1.4f / (1.0f + d * d)) / fk;
+            break;
+        }
+        case 13u: { /* D:YELL */
+            float f1 = 4.0f + 4.0f * x, f2 = 9.0f + 8.0f * x;
+            float d1 = (fk - f1) * 0.4f, d2 = (fk - f2) * 0.35f;
+            v = (0.30f + 1.3f / (1.0f + d1 * d1) + 1.1f / (1.0f + d2 * d2)) / fk;
+            break;
+        }
+        case 14u: /* D:METAL */
+            v = (k == 1u) ? 0.9f : ((k % 3u == 0u || k % 5u == 0u) ? (0.55f + 0.45f * x) / fm_sqrtf(fk) : 0.08f / fk);
+            break;
+        default: { /* D:STAIR */
+            uint32_t st = 2u + (uint32_t)(x * 10.0f);
+            uint32_t r = k % st;
+            v = (r == 1u || r == st - 1u) ? (1.0f / fk) : 0.0f;
+            if (k == 1u && v == 0.0f) v = 0.5f;
+            break;
+        }
+        }
+        amp[h] = v;
+        if (fm_fabsf(v) > max_a) max_a = fm_fabsf(v);
+    }
+    for (h = 0u; h < UL_WP_NH; h++) {
+        wt_dwv_buf[h][0] = 0;
+        wt_dwv_buf[h][1] = (int16_t)clamp((int32_t)((amp[h] / max_a) * 26000.0f), -29000, 29000);
+    }
+    if (nh_out) *nh_out = UL_WP_NH;
+    return wt_dwv_buf;
+}
 
 static const int16_t (*wt_spec_ex(uint32_t table, uint32_t f, uint32_t *nh_out))[2]
 {
@@ -40,9 +172,12 @@ static const int16_t (*wt_spec_ex(uint32_t table, uint32_t f, uint32_t *nh_out))
             *nh_out = WT_NH;
         return WT_SPEC[t][f];
     }
-    if (nh_out)
-        *nh_out = UL_WP_NH;
-    return UL_WP_SPEC[t - WT_NFACTORY][f];
+    if (t < WT_NFACTORY + UL_WP_NTABLES) {
+        if (nh_out)
+            *nh_out = UL_WP_NH;
+        return UL_WP_SPEC[t - WT_NFACTORY][f];
+    }
+    return wt_dwv_spec(t - (WT_NFACTORY + UL_WP_NTABLES), f, nh_out);
 }
 
 static inline const int16_t (*wt_spec(uint32_t table, uint32_t f))[2]
@@ -213,29 +348,29 @@ static const preset_t WAVE_PRESETS[] = {
     /* {TABL, POS, DTN, SUB, CUT, RES, DRV, KTR}, {A D S R}, fenv, mono */
     {"WT BASIC",    {0, 40,  0,  0, 110, 10,  0, 64}, { 0,  80, 110, 40},  0, 0, FX( 0, 10, 10, 20), PAT(4)},
     {"WT SWEEP",    {6, 10,  8, 40, 122, 20,  0, 64}, {10,  90, 110, 70}, 10, 0, FX( 0, 30, 20, 40), PAT(5)},
-    {"PPG PAD",     {6, 30, 10, 30, 118, 10,  0, 40}, {80, 100, 115, 95},  0, 0, FX( 0, 40, 20, 60), PAT(5)},
+    {"PPG PAD",     {6, 30, 10, 14, 108, 10,  0, 40}, {46, 100,  76, 95},  0, 0, FX( 0,  8,  4, 12), PAT(5)},
     {"VOCAL WT",    {2,  0,  6,  0, 110, 10,  0, 64}, {20,  90, 115, 60},  0, 0, FX( 0, 30, 20, 45), PAT(5)},
     {"SYNC BASS",   {4, 20,  0, 60,  80, 30, 30, 64}, { 0,  70,  80, 30}, 20, 1, FX(10,  0,  0,  6), PAT(2)},
     {"FM GROWL",    {5, 30,  0, 40,  85, 40, 40, 64}, { 0,  70,  90, 30},  0, 1, FX(20,  0,  0,  4), PAT(1)},
-    {"DIGI BELL",   {7, 60,  0,  0, 120,  0,  0, 64}, { 0, 100,   0, 90},  0, 0, FX( 0, 20, 30, 50), PAT(7)},
+    {"DIGI BELL",   {7, 60,  0,  0, 120,  0,  0, 64}, { 0,  96,  36, 90},  0, 0, FX( 0, 20, 30, 50), PAT(7)},
     {"RESO SWP",    {3,  0,  7,  0, 110, 10,  0, 64}, { 0,  90, 100, 60},  0, 0, FX( 0, 20, 30, 40), PAT(4)},
-    {"PWM STR",     {1, 30,  9,  0,  90, 10,  0, 40}, {60, 100, 120, 90},  0, 0, FX( 0, 60,  0, 55), PAT(5)},
+    {"PWM STR",     {1, 30,  9,  0,  90, 10,  0, 40}, {40, 100, 120, 90},  0, 0, FX( 0, 60,  0, 55), PAT(5)},
     {"WT BASS",     {0, 60,  0, 80,  60, 30, 20, 64}, { 0,  70,  80, 20}, 20, 1, FX( 0,  0,  0,  5), PAT(2)},
-    {"VOCAL PAD",   {2, 40, 10, 20, 100, 10,  0, 40}, {80, 100, 115, 95},  0, 0, FX( 0, 40, 20, 60), PAT(5)},
-    {"DIGI PAD",    {6, 20, 12,  0, 100, 10,  0, 40}, {70, 100, 115, 95},  0, 0, FX( 0, 40, 20, 60), PAT(5)},
+    {"VOCAL PAD",   {2, 40, 10, 10,  92, 10,  0, 40}, {46, 100,  76, 95},  0, 0, FX( 0,  8,  4, 12), PAT(5)},
+    {"DIGI PAD",    {6, 20, 12,  0, 100, 10,  0, 40}, {44, 100, 115, 95},  0, 0, FX( 0, 40, 20, 60), PAT(5)},
     {"SYNC SCREAM", {4, 10,  0,  0, 110, 40, 40, 64}, { 2,  70, 110, 40},  0, 1, FX(10, 10, 26, 24), PAT(4)},
 #ifdef STALLION_BANK_WAVE
     STALLION_BANK_WAVE
 #endif
     /* 26 Curated Super-PPG + Surge XT GPL-3.0 Presets */
     {"PPG WAVE 2",  { 8, 28, 10, 20, 108, 22,  0, 48}, {55, 100, 116, 90},  0, 0, FX( 0, 35, 22, 55), PAT(5)},
-    {"PPG CHOIR",   {28, 36,  8, 15, 114, 14,  0, 44}, {75, 100, 118, 92},  0, 0, FX( 0, 45, 24, 62), PAT(5)},
+    {"PPG CHOIR",   {28, 36,  8, 15, 114, 14,  0, 44}, {75, 100, 108, 92},  0, 0, FX( 0, 30, 18, 42), PAT(5)},
     {"PPG BELLKEY", {12, 48,  6,  0, 120,  8,  0, 64}, { 0,  96,  24, 72},  0, 0, FX( 0, 25, 30, 50), PAT(7)},
     {"PPG GLASS",   {12, 32,  8, 42, 118, 12,  0, 56}, {35, 100, 105, 85},  0, 0, FX( 0, 40, 28, 60), PAT(5)},
     {"PPG BRASS",   {15, 24,  8, 24,  78, 20, 10, 64}, {18,  84, 104, 42}, 36, 0, FX( 0, 22, 12, 30), PAT(4)},
     {"PPG STRING",  {11, 34, 12,  0,  96, 16,  0, 40}, {72, 102, 120, 94},  0, 0, FX( 0, 55, 18, 58), PAT(5)},
     {"PPG ORGAN",   {13, 54,  4, 30, 120,  0, 10, 64}, { 0,  40, 127, 22},  0, 0, FX( 0, 28, 14, 34), PAT(4)},
-    {"PPG PLUCK",   {10, 18,  4,  0, 106, 26,  0, 64}, { 0,  72,  16, 44}, 24, 0, FX( 0, 18, 26, 36), PAT(4)},
+    {"PPG PLUCK",   {10, 18,  4,  0, 106, 26,  0, 64}, { 0,  86,  54, 48}, 24, 0, FX( 0, 18, 26, 36), PAT(4)},
     {"SURGE SINSW", {16, 44,  9, 24, 108, 20,  0, 60}, { 8,  88, 108, 52}, 12, 0, FX( 0, 30, 16, 38), PAT(4)},
     {"SURGE PWM",   {17, 38, 10,  0,  98, 18,  0, 48}, {45,  96, 116, 82},  0, 0, FX( 0, 48, 16, 48), PAT(5)},
     {"SURGE CS80",  {19, 30,  8, 20,  84, 24, 12, 56}, {22,  86, 106, 56}, 30, 0, FX( 0, 32, 20, 46), PAT(5)},
@@ -244,19 +379,32 @@ static const preset_t WAVE_PRESETS[] = {
     {"BAND SWEEP",  {22, 22, 10, 20, 110, 28,  0, 52}, {40,  98, 110, 76},  0, 0, FX( 0, 38, 26, 56), PAT(5)},
     {"DIODE RESO",  {23, 36,  0, 40,  72, 72, 38, 64}, { 0,  74,  78, 28}, 32, 1, FX(14,  0, 12, 14), PAT(2)},
     {"SYNC LEAD+",  {24, 28,  6,  0, 112, 34, 24, 64}, { 0,  76, 108, 38}, 14, 1, FX(10, 16, 28, 28), PAT(4)},
-    {"PD RESO KEY", {25, 32,  5,  0, 114, 16,  0, 64}, { 0,  88,  48, 56}, 16, 0, FX( 0, 24, 24, 42), PAT(4)},
+    {"PD RESO KEY", {25, 32,  5,  0, 114, 16,  0, 64}, { 0,  92,  64, 56}, 16, 0, FX( 0, 24, 24, 42), PAT(4)},
     {"FM WINDOW",   {26, 42,  6, 26, 118, 12,  0, 64}, { 4,  92,  74, 64},  0, 0, FX( 0, 26, 26, 48), PAT(7)},
     {"FLANGE PAD",  {27, 46, 12,  0, 104, 18,  0, 42}, {74, 102, 118, 92},  0, 0, FX( 0, 46, 24, 64), PAT(5)},
     {"VOCAL OOH",   {29, 30,  8, 18,  72, 16,  0, 48}, {40,  98, 116, 86},  0, 0, FX( 0, 38, 22, 56), PAT(5)},
     {"DIGI DRWBR",  {30, 56,  4, 48, 120,  0,  8, 64}, { 0,  46, 124, 24},  0, 0, FX( 0, 26, 14, 34), PAT(4)},
     {"MYSTIC PAD",  {31, 40, 10, 40, 112, 14,  0, 44}, {76, 104, 118, 94},  0, 0, FX( 0, 44, 32, 66), PAT(5)},
-    {"FOLD BASS+",  { 9, 26,  0, 54,  68, 36, 24, 64}, { 0,  68,  84, 24}, 26, 1, FX(12,  0,  0,  8), PAT(2)},
+    {"FOLD BASS+",  { 9, 26,  0, 54,  68, 36, 12, 64}, { 0,  68,  84, 24}, 26, 1, FX( 4,  0,  0,  6), PAT(2)},
     {"LADDER BASS", { 8, 48,  0, 72,  58, 44, 22, 64}, { 0,  72,  82, 22}, 28, 1, FX( 8,  0,  0,  6), PAT(2)},
     {"DIODE ACID+", {14, 34,  0, 36,  62, 76, 44, 64}, { 0,  64,  68, 18}, 36, 1, FX(18,  0,  8, 10), PAT(1)},
     {"SUBFM GROWL", {18, 38,  0, 56,  78, 52, 34, 64}, { 0,  74,  92, 28}, 22, 1, FX(16,  8, 10, 12), PAT(1)},
+    /* 12 Absorbed DWAVE Wavetables & Showcase Presets (tables 32..47) */
+    {"D:GROWL BS",  {43, 40,  8, 24,  92, 48, 30, 64}, { 0,  70,  96, 24}, 36, 1, FX(14,  0, 10, 12), PAT(1)},
+    {"D:REESE SW",  {41, 52, 14,  0,  84, 34, 16, 64}, { 5,  88, 100, 44}, 28, 1, FX(10, 24, 15, 22), PAT(1)},
+    {"D:HOOVR RV",  {42, 48, 18,  0, 106, 30, 10, 64}, { 4,  90,  96, 52}, 22, 0, FX( 4, 14, 10, 18), PAT(0)},
+    {"D:VOWEL PD",  {33, 54,  9, 18,  98, 22,  0, 52}, {48,  96, 104, 76}, 16, 0, FX( 0, 42, 26, 62), PAT(5)},
+    {"D:GLASS BL",  {37, 68,  4,  0, 118, 18,  0, 64}, { 0,  84,  48, 68}, 24, 0, FX( 0, 22, 34, 54), PAT(7)},
+    {"D:WOBBL SB",  {44, 36,  0, 52,  78, 56, 32, 64}, { 0,  66,  92, 26}, 42, 1, FX(16,  0, 12, 14), PAT(1)},
+    {"D:METAL PL",  {46, 44,  6, 20, 112, 26, 10, 64}, { 0,  78,  46, 58}, 30, 0, FX( 6, 16, 28, 48), PAT(7)},
+    {"D:AIR PIPE",  {40, 64,  5,  0, 114, 12,  0, 60}, {28,  92, 102, 64}, 14, 0, FX( 0, 32, 22, 58), PAT(5)},
+    {"D:CHIME TB",  {37, 58,  3,  0, 120, 16,  0, 64}, { 0,  86,  42, 74}, 18, 0, FX( 0, 20, 32, 60), PAT(7)},
+    {"D:DUAL PK",   {39, 50,  9, 26, 108, 44,  8, 64}, {10,  86,  90, 46}, 32, 0, FX( 8, 26, 26, 44), PAT(0)},
+    {"D:YELL FRM",  {45, 62,  8,  0, 108, 36, 14, 64}, { 4,  84,  98, 40}, 34, 0, FX(10, 20, 22, 34), PAT(4)},
+    {"D:STEP DIG",  {47, 72,  4,  0, 116, 24,  8, 64}, { 0,  76,  72, 42}, 28, 0, FX( 4, 18, 30, 36), PAT(6)},
 };
 
-static const ul_wp_cfg_t WAVE_PRO_CFG[26] = {
+static const ul_wp_cfg_t WAVE_PRO_CFG[38] = {
     /* scan,              warp,             amt, flt,          tbl2, sub_fm, pos2, rsv */
     {WP_SCAN_PPG_STEP,  WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PPG WAVE 2 */
     {WP_SCAN_PPG_STEP,  WP_WARP_FORMANT, 25u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PPG CHOIR */
@@ -274,7 +422,7 @@ static const ul_wp_cfg_t WAVE_PRO_CFG[26] = {
     {WP_SCAN_SMOOTH,    WP_WARP_PD_KNEE, 35u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* BAND SWEEP */
     {WP_SCAN_SMOOTH,    WP_WARP_NONE,     0u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* DIODE RESO */
     {WP_SCAN_ZC_MORPH,  WP_WARP_SYNC,    60u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* SYNC LEAD+ */
-    {WP_SCAN_SMOOTH,    WP_WARP_PD_KNEE, 70u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PD RESO KEY */
+    {WP_SCAN_SMOOTH,    WP_WARP_PD_KNEE, 52u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* PD RESO KEY */
     {WP_SCAN_SMOOTH,    WP_WARP_NONE,     0u,  WP_FLT_TSVF,   0u,  45u,    0u,  0u, 0u, {0}, {0}, {0}}, /* FM WINDOW */
     {WP_SCAN_SMOOTH,    WP_WARP_PWM,     40u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* FLANGE PAD */
     {WP_SCAN_PPG_STEP,  WP_WARP_FORMANT, 35u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* VOCAL OOH */
@@ -284,6 +432,19 @@ static const ul_wp_cfg_t WAVE_PRO_CFG[26] = {
     {WP_SCAN_ZC_MORPH,  WP_WARP_PWM,     30u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* LADDER BASS */
     {WP_SCAN_PPG_STEP,  WP_WARP_FOLD,    50u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* DIODE ACID+ */
     {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_DIODE, 24u,  80u,   48u,  0u, 0u, {0}, {0}, {0}}, /* SUBFM GROWL */
+    /* 12 Absorbed DWAVE Pro Configurations */
+    {WP_SCAN_SMOOTH,    WP_WARP_FOLD,    45u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:GROWL BS */
+    {WP_SCAN_ZC_MORPH,  WP_WARP_PWM,     35u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:REESE SW */
+    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_PPG24, 32u,   0u,   48u,  0u, 0u, {0}, {0}, {0}}, /* D:HOOVR RV */
+    {WP_SCAN_SMOOTH,    WP_WARP_FORMANT, 55u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:VOWEL PD */
+    {WP_SCAN_ZC_MORPH,  WP_WARP_NONE,     0u,  WP_FLT_TSVF,   0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:GLASS BL */
+    {WP_SCAN_SMOOTH,    WP_WARP_PD_KNEE, 50u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:WOBBL SB */
+    {WP_SCAN_ZC_MORPH,  WP_WARP_SYNC,    30u,  WP_FLT_TSVF,   0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:METAL PL */
+    {WP_SCAN_SMOOTH,    WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:AIR PIPE */
+    {WP_SCAN_UPPER_SUB, WP_WARP_NONE,     0u,  WP_FLT_TSVF,  12u,   0u,   40u,  0u, 0u, {0}, {0}, {0}}, /* D:CHIME TB */
+    {WP_SCAN_ZC_MORPH,  WP_WARP_FORMANT, 40u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:DUAL PK */
+    {WP_SCAN_SMOOTH,    WP_WARP_FORMANT, 60u,  WP_FLT_DIODE,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:YELL FRM */
+    {WP_SCAN_PPG_STEP,  WP_WARP_NONE,     0u,  WP_FLT_PPG24,  0u,   0u,    0u,  0u, 0u, {0}, {0}, {0}}, /* D:STEP DIG */
 };
 
 #define WAVE_NPRESETS        ((uint32_t)NELEM(WAVE_PRESETS))
@@ -309,6 +470,8 @@ static void wave_note_on(track_t *t, voice_t *v)
         v->ph[1] = 0x55555555u;
         v->ph[2] = 0;
         v->s[0] = v->s[1] = 0;
+        v->s[5] = 1800;
+        v->s[6] = 20480;
         v->s[7] = -1;
         ul_wave_pro_note_on(ti, vi);
     }
@@ -329,7 +492,7 @@ static void wave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     if (n > CTL)
         return;
     ul_wave_pro_sync_preset(t);
-    if (ul_wp_cfg[ti].custom_active != 0u) {
+    if (ul_wp_cfg[ti].custom_active != 0u || ul_wp_cfg[ti].cache_slot_p1 != 0u) {
         ul_wave_pro_render(t, v, out, n, m);
         return;
     }
@@ -368,12 +531,8 @@ static void wave_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             s += mulq15(softclip(((s >> 2) * (drive >> 2)) >> 11) - s, dw);
         {
             int32_t y = tsvf_lp(&flt, s >> 1, &sv[0], &sv[1]);
-            int32_t a = y < 0 ? -y : y;
-            if (a > 16000) {
-                a = 16000 + (softclip((a - 16000) * 2) >> 1);
-                y = y < 0 ? -a : a;
-            }
-            s = y << 1;
+            float ys = fm_tanhf((float)y * (1.0f / 5300.0f));
+            s = (int32_t)(ys * 15400.0f);
         }
         out[i] += VOICE_OUT(s, amp_at(m, i), 1);
     }

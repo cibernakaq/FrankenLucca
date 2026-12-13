@@ -119,7 +119,7 @@ static const preset_t SEM_PRESETS[] = {
 };
 
 static const engine_t ENG_SEM = {
-    .name = "SEM",
+    .name = "SVF-ANALOG",
     .page_title = {"OSC", "SEM FLT"},
     .edit = {
         {"OSC1",  F_ENUM,   0,   3,  0, N_SEM_WAVE, 0},

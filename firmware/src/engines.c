@@ -480,85 +480,71 @@ static const char *snd_missing(const track_t *t, uint32_t *code)
  * stores and the protocol hold them); only this table orders them */
 static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #if FELUCCA_UNLEASHED
-    /* Family 1: Classic & WDF Virtual Analog Polysynths / Bass (15) */
-    0,                           /* ANALOG */
+    /* Family 1: Flagship Hybrid & Wavetable (11) */
+    ENGI_SURGE,                  /* SURGE */
+    ENGI_VITALIS,                /* VITALIS */
+    ENGI_WAVE,                   /* WAVE */
+    ENGI_HYPER8,                 /* HYPER8 */
+    ENGI_SEEDS,                  /* SEEDS */
+    ENGI_SPECTRA,                /* SPECTRA */
+    ENGI_WSEQ,                   /* WSEQ */
+    ENGI_VECTOR,                 /* VECTOR */
+    ENGI_VPS,                    /* VPS */
+    ENGI_TERRAIN,                /* TERRAIN */
+    ENGI_MOSAIC,                 /* MOSAIC */
+    /* Family 2: Virtual Analog & Classics (14) */
+    ENGI_P5,                     /* REV-5 */
+    ENGI_P600,                   /* POLY-600 */
+    ENGI_JUNO,                   /* J-106 */
+    ENGI_CS80,                   /* CS-POLY */
     ENGI_VAPRO,                  /* VA PRO */
-    ENGI_P5,                     /* P5 REV4 */
-    ENGI_P600,                   /* P600 */
-    ENGI_PROPHET,                /* PROPHET */
+    ENGI_SEM,                    /* SVF-ANALOG */
+    ENGI_HADES,                  /* BASS-DRIVE */
+    ENGI_BSMONO,                 /* BS-MONO */
     ENGI_RODEO,                  /* RODEO */
     ENGI_MARE,                   /* MARE */
-    ENGI_JUNO,                   /* JUNO */
-    ENGI_SEM,                    /* SEM */
-    ENGI_HADES,                  /* HADES */
-    ENGI_CS80,                   /* CS80 */
-    ENGI_ACID,                   /* ACID */
-    ENGI_BSMONO,                 /* BS-MONO */
-    ENGI_SUPER,                  /* SUPER */
-    6,                           /* TRIO */
-    /* Family 2: FM, Phase Distortion & Organ (7 + FM4) */
-    12,                          /* FM6 */
+    0,                           /* ANALOG */
+    ENGI_STRINGS,                /* STRINGS */
+    ENGI_SID,                    /* SID */
+    3,                           /* LOFI */
+    /* Family 3: FM, Phase & Chaos (5 + FM4) */
     ENGI_FMX,                    /* FMX */
-    ENGI_HYPER8,                 /* HYPER8 */
+    12,                          /* FM6 */
 #if FELUCCA_FM4
     1,                           /* DIGITAL */
 #endif
     ENGI_TONE,                   /* TONE */
     ENGI_CZ,                     /* CZ */
-    2,                           /* PHASE */
-    7,                           /* WHEEL */
-    /* Family 3: Wavetable, Hybrid, String Ensemble, Vector, Additive & Chiptune (17) */
-    ENGI_WAVE,                   /* WAVE */
-    ENGI_DWAVE,                  /* DWAVE */
-    ENGI_SURGE,                  /* SURGE */
-    ENGI_VITALIS,                /* VITALIS */
-    ENGI_HYBRID,                 /* HYBRID */
-    ENGI_WSEQ,                   /* WSEQ */
-    ENGI_VECTOR,                 /* VECTOR */
-    ENGI_SEEDS,                  /* SEEDS */
-    ENGI_VPS,                    /* VPS */
-    ENGI_TERRAIN,                /* TERRAIN */
     ENGI_ATTRACTOR,              /* ATTRACTOR */
-    ENGI_SPECTRA,                /* SPECTRA */
-    ENGI_STRINGS,                /* STRINGS */
-    ENGI_ENSEMBLE,               /* ENSEMB */
-    ENGI_ADDTV,                  /* ADDTV */
-    ENGI_SID,                    /* SID */
-    3,                           /* LOFI */
-    /* Family 4: Mutable Instruments & Physical Modelling (11) */
-    ENGI_PRISM,                  /* PRISM */
-    ENGI_MACRO,                  /* MACRO */
-    ENGI_ELEM,                   /* ELEM */
-    ENGI_RINGS,                  /* RINGS */
-    ENGI_BEADS,                  /* BEADS */
-    ENGI_PLAITS,                 /* PLAITS */
-    9,                           /* PHYS */
-    ENGI_PHYS2,                  /* PHYS 2 */
+    /* Family 4: Physical Modeling, Keys & Organs (8) */
     ENGI_FRODHES,                /* FRODHES */
+    7,                           /* TONEWHEEL */
+    ENGI_PHYS2,                  /* PHYS 2 */
+    ENGI_RINGS,                  /* RINGS */
+    ENGI_ELEM,                   /* ELEM */
+    ENGI_MACRO,                  /* BRAIDS */
     ENGI_SCANNED,                /* SCANNED */
-    ENGI_FAUNA,                  /* FAUNA */
-    /* Family 5: Samples, Granular, Vocal, Drone & Noise (17) */
-    4,                           /* SAMPLE */
-    14,                          /* ADPCM */
-    13,                          /* SLICE */
-    8,                           /* GRAIN */
-    ENGI_STRETCH,                /* STRETCH */
+    ENGI_PULSAR,                 /* PULSAR */
+    /* Family 5: Granular, Sampler & Vocoder (9) */
     ENGI_GRNSM,                  /* GRNSM */
-    ENGI_MOSAIC,                 /* MOSAIC */
-    5,                           /* VOICE */
+    ENGI_BEADS,                  /* BEADS */
+    4,                           /* SAMPLE */
+    13,                          /* SLICE */
+    ENGI_GRIMM,                  /* GRIMM */
     ENGI_VOXPRO,                 /* VOX PRO */
     ENGI_VOXSING,                /* VOX SING */
-    ENGI_PULSAR,                 /* PULSAR */
     ENGI_DRONE,                  /* DRONE */
-    ENGI_GRIMM,                  /* GRIMM */
-    11,                          /* NOISE */
+    ENGI_HYBRID,                 /* HYBRID */
+    /* Family 6: Bio-Acoustic, Organic & Percussion (5) */
+    ENGI_FAUNA,                  /* FAUNA */
     ENGI_NOISEPRO,               /* NOISE PRO */
-    ENGI_USERDSP,                /* USER DSP */
-    ENGI_NEURAL,                 /* NEURAL */
-    /* Family 6: Drums & Percussion (3) */
-    10,                          /* DRUM */
     ENGI_DRUMX,                  /* DRUM-X */
     ENGI_HEX,                    /* HEX */
+    10,                          /* DRUM */
+    /* Family 7: Modular, AI & User WASM (3) */
+    ENGI_PRISM,                  /* PLAITS */
+    ENGI_NEURAL,                 /* NEURAL */
+    ENGI_USERDSP,                /* USER DSP */
 #else
     0,                           /* ANALOG */
     12,                          /* FM6 */
@@ -579,11 +565,16 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 
 /* the engines one can pick (engine 1 only with FELUCCA_FM4), in ENGINE_ORDER: eng_ok(e), the n-th of them
  * eng_vis(n), e's place among them eng_rank(e), the next / previous one eng_step(e, dir) (wraps) */
-static int eng_ok(uint32_t e) { return e < NENGINES && (FELUCCA_FM4 || e != ENGI_DIGITAL); }
+static int eng_ok(uint32_t e)
+{
+    return e < NENGINES && (FELUCCA_FM4 || e != ENGI_DIGITAL) && !ul_engine_is_retired(e);
+}
 static uint32_t eng_vis(uint32_t n) { return ENGINE_ORDER[n % NENG_SHOWN]; }
 static uint32_t eng_rank(uint32_t e)
 {
     uint32_t n;
+    if (e < NENGINES && ul_engine_is_retired(e))
+        e = ul_engine_resolve_alias((uint8_t)e);
     if (!eng_ok(e))
         e = ENGI_FM6;                            /* (DIGITAL without FELUCCA_FM4: its sounds play as FM6) */
     for (n = 0; n < NENG_SHOWN && ENGINE_ORDER[n] != e; n++)

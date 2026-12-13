@@ -1312,6 +1312,9 @@ static int ul_wp_ui_key(uint32_t g, uint32_t key)
     return 0;
 }
 
+static uint32_t ul_fav_down_ms;
+static uint8_t ul_fav_hold_done;
+
 static void ul_wp_ui_graph(uint32_t g, uint32_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
@@ -1328,6 +1331,15 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
     cv_oy = 0;
 
     if (ul_wp_fav_mode) {
+        if (ul_fav_down_pad_p1 > 0u && ul_fav_down_pad_p1 <= UL_FAV_N && !ul_fav_hold_done &&
+            (uint32_t)(fm1_ms - ul_fav_down_ms) >= 500u) {
+            ul_fav_save(ti, (uint32_t)(ul_fav_down_pad_p1 - 1u), 0);
+            ul_fav_save_arm = 0u;
+            ul_fav_hold_done = 1u;
+            ul_fav_down_pad_p1 = 0u;
+            ui_message("FAV SAVED");
+            ui.force = 1;
+        }
         cv_text_on(8, 4, &AF_S, "FAVS 1-8", T_THEME, T_SURF);
         cv_rrect(86, 3, 68, 15, 3, T_RAISE, T_SURF);
         cv_text_in(86, 5, 68, &AF_S, "XY MORPH", T_TEXT, T_RAISE);
@@ -1879,30 +1891,49 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
                     if (kind == 0u) {
                         ul_fav_down_pad_p1 = (uint8_t)(i + 1u);
                         ul_fav_hold_ticks = 0u;
+                        ul_fav_down_ms = fm1_ms;
+                        ul_fav_hold_done = 0u;
                         if (ul_fav_save_arm) {
                             ul_fav_save(ti, i, 0);
                             ul_fav_save_arm = 0u;
+                            ul_fav_down_pad_p1 = 0u;
+                            ul_fav_hold_done = 1u;
                             ui_message("FAV SAVED");
-                        } else if (ul_fav_recall(ti, i)) {
-                            ui_message("FAV RECALLED");
                         } else {
                             ul_fav_sel = (uint8_t)i;
-                            ui_message("EMPTY PAD");
                         }
                         ui.force = 1;
                     } else if (kind == 1u) {
-                        if (ul_fav_down_pad_p1 == (uint8_t)(i + 1u)) {
-                            if (++ul_fav_hold_ticks == 24u) {
+                        if (ul_fav_down_pad_p1 == (uint8_t)(i + 1u) && !ul_fav_hold_done) {
+                            ul_fav_hold_ticks++;
+                            if ((uint32_t)(fm1_ms - ul_fav_down_ms) >= 500u || ul_fav_hold_ticks >= 24u) {
                                 ul_fav_save(ti, i, 0);
                                 ul_fav_save_arm = 0u;
+                                ul_fav_hold_done = 1u;
                                 ul_fav_down_pad_p1 = 0u;
                                 ui_message("FAV SAVED");
                                 ui.force = 1;
                             }
                         }
                     } else {
+                        if (ul_fav_down_pad_p1 == (uint8_t)(i + 1u) && !ul_fav_hold_done) {
+                            if ((uint32_t)(fm1_ms - ul_fav_down_ms) >= 500u) {
+                                ul_fav_save(ti, i, 0);
+                                ul_fav_save_arm = 0u;
+                                ui_message("FAV SAVED");
+                            } else if (kind == 2u) {
+                                if (ul_fav_recall(ti, i)) {
+                                    ui_message("FAV RECALLED");
+                                } else {
+                                    ul_fav_sel = (uint8_t)i;
+                                    ui_message("EMPTY PAD");
+                                }
+                            }
+                            ui.force = 1;
+                        }
                         ul_fav_down_pad_p1 = 0u;
                         ul_fav_hold_ticks = 0u;
+                        ul_fav_hold_done = 0u;
                     }
                     return 1;
                 }
@@ -1910,6 +1941,7 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
             if (kind >= 2u) {
                 ul_fav_down_pad_p1 = 0u;
                 ul_fav_hold_ticks = 0u;
+                ul_fav_hold_done = 0u;
             }
             return 1;
         }

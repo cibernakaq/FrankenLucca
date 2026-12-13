@@ -66,7 +66,10 @@ typedef struct {
     uint8_t     aeg_stage;
     float       feg_lvl;
     uint8_t     feg_stage;
-    uint8_t     rsv[2];
+    uint8_t     flt_init;
+    uint8_t     rsv;
+    float       g1_prev;
+    float       g2_prev;
     float       drift_ph;
     fm_adaa2_t  adaa_ws[2];
     fm_adaa2_t  adaa_fm[3];
@@ -80,6 +83,14 @@ typedef struct {
     float         rms_sq;
     float         agc_g;
     float         agc_tgt;
+    uint8_t       inited;
+    uint8_t       rsv_v[3];
+    uint16_t      fade_pos;
+    uint16_t      fade_len;
+    float         steal_m;
+    float         steal_s;
+    float         last_m;
+    float         last_s;
     float         dc_x1[2];
     float         dc_y1[2];
     dsp_hiir_2x_t hiir[2];
@@ -295,6 +306,15 @@ static void sg_init_osc_state(sg_osc_st_t *os, float base_ph, uint32_t seed)
     os->sh_prev = os->sh_val;
 }
 
+static inline float sg2_soft_limit(float x)
+{
+    float ax = fm_fabsf(x);
+    if (ax <= 0.75f) return x;
+    float over = ax - 0.75f;
+    float lim = 0.75f + 0.45f * fm_tanhf(over * (1.0f / 0.45f));
+    return (x >= 0.0f) ? lim : -lim;
+}
+
 static void sg_note_on(track_t *t, voice_t *v)
 {
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
@@ -303,13 +323,43 @@ static void sg_note_on(track_t *t, voice_t *v)
     float base_ph = (float)v->ph[0] * (1.0f / 4294967296.0f);
     uint32_t seed = (v->age * 2654435761u) ^ ((uint32_t)v->note * 1597334677u) ^ (ti << 8) ^ vi;
     uint32_t s, o;
+    int was_active;
 
     sg_ensure_luts();
     sg2_ensure_base(t);
     if (ul_sx2_active[ti])
         sg2_resolve_wt_bindings(ti);
 
-    memset(vs, 0, sizeof *vs);
+    was_active = (vs->inited != 0u) &&
+                 (fm_fabsf(vs->last_m) > 1e-4f || fm_fabsf(vs->last_s) > 1e-4f ||
+                  vs->sc[0].aeg_lvl > 1e-4f || vs->sc[1].aeg_lvl > 1e-4f);
+
+    if (!was_active) {
+        memset(vs, 0, sizeof *vs);
+        vs->inited = 1u;
+        vs->rms_sq = 0.04f;
+        vs->agc_g = 1.15f;
+        vs->agc_tgt = 1.15f;
+        dsp_hiir_2x_init(&vs->hiir[0]);
+        dsp_hiir_2x_init(&vs->hiir[1]);
+        fm_adaa2_init(&vs->adaa_pre[0]);
+        fm_adaa2_init(&vs->adaa_pre[1]);
+        fm_adaa2_init(&vs->adaa_out[0]);
+        fm_adaa2_init(&vs->adaa_out[1]);
+        if (t->p[P_ATK] == 0 && !ul_sx2_active[ti]) {
+            vs->fade_pos = 0u;
+            vs->fade_len = (uint16_t)((FS * 15u + 5000u) / 10000u);
+        }
+    } else {
+        /* Smooth ~3 ms anti-click micro-fade on stolen/retriggered voices without hard-zeroing audio history */
+        vs->steal_m = (v->env_out > 0) ? vs->last_m : 0.0f;
+        vs->steal_s = (v->env_out > 0) ? vs->last_s : 0.0f;
+        vs->fade_pos = 0u;
+        vs->fade_len = (uint16_t)((FS * 3u + 500u) / 1000u);
+        vs->agc_g = fm_clampf(vs->agc_g, 0.75f, 2.0f);
+        vs->agc_tgt = vs->agc_g;
+    }
+
     vs->rng = seed ? seed : 0x9E3779B9u;
     vs->sub_ph = sg2_wrap01(base_ph * 0.5f);
     for (s = 0u; s < 2u; s++) {
@@ -318,23 +368,21 @@ static void sg_note_on(track_t *t, voice_t *v)
             sg_init_osc_state(&sc->osc[o], base_ph, seed ^ (s * 0x517cc1b7u + o * 0x85ebca6bu));
             fm_adaa2_init(&sc->adaa_fm[o]);
         }
+        memset(sc->f1_s, 0, sizeof sc->f1_s);
+        memset(sc->f2_s, 0, sizeof sc->f2_s);
+        sc->noise_lp[0] = sc->noise_lp[1] = 0.0f;
+        sc->comb_pos = 0u;
         sc->aeg_stage = 1u;
         sc->aeg_lvl = 0.0f;
         sc->feg_stage = 1u;
         sc->feg_lvl = 0.0f;
+        sc->flt_init = 0u;
+        sc->g1_prev = 0.0f;
+        sc->g2_prev = 0.0f;
         sc->drift_ph = sg2_wrap01(base_ph + (float)s * 0.37f);
         fm_adaa2_init(&sc->adaa_ws[0]);
         fm_adaa2_init(&sc->adaa_ws[1]);
     }
-    dsp_hiir_2x_init(&vs->hiir[0]);
-    dsp_hiir_2x_init(&vs->hiir[1]);
-    fm_adaa2_init(&vs->adaa_pre[0]);
-    fm_adaa2_init(&vs->adaa_pre[1]);
-    fm_adaa2_init(&vs->adaa_out[0]);
-    fm_adaa2_init(&vs->adaa_out[1]);
-    vs->rms_sq = 0.015f;
-    vs->agc_g = 2.80f;
-    vs->agc_tgt = 2.80f;
 }
 
 /* Single-sample Surge XT oscillator kernel supporting all 12 modes */
@@ -919,27 +967,25 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
     float a2 = g * a1;
     float a3 = g * a2;
     float g3 = sg_g3_lut[cut_i];
-    float drv_scl = 1.0f + ((float)drv_i * (1.0f / 127.0f)) * 3.2f;
+    float drv_scl = 1.0f + ((float)drv_i * (1.0f / 127.0f)) * 2.5f;
 
     uint8_t f2_t = ul_ext.duell[ti].f2_type;
     uint8_t it1 = (uint8_t)t->p[P_ITYPE];
     uint8_t it2 = ul_ext.ins2[ti].type;
     uint8_t is_mono = (t->p[P_VOICE] == 1 || t->p[P_VOICE] == 2);
-    float f2_comp = (f2_t == 15u) ? 0.55f
-                  : (f2_t == 8u)  ? 3.60f
-                  : (f2_t == 5u || f2_t == 7u || f2_t == 14u) ? 2.55f
-                  : (f2_t == 13u) ? 2.15f
-                  : (f2_t == 3u)  ? 1.25f : 1.0f;
-    float it_comp = (it1 == 40u) ? 0.55f
-                  : (it1 == 33u) ? 0.68f
-                  : (it1 == 38u) ? 9.50f
-                  : (it1 == 18u || it1 == 19u || it1 == 37u) ? 2.35f
+    float f2_comp = (f2_t == 15u) ? 0.72f
+                  : (f2_t == 8u)  ? 1.50f
+                  : (f2_t == 5u || f2_t == 7u || f2_t == 14u) ? 1.35f
+                  : (f2_t == 13u) ? 1.25f
+                  : (f2_t == 3u)  ? 1.15f : 1.0f;
+    float it_comp = (it1 == 40u) ? 0.75f
+                  : (it1 == 33u) ? 0.80f
+                  : (it1 == 38u) ? 1.55f
+                  : (it1 == 18u || it1 == 19u || it1 == 37u) ? 1.35f
                   : 1.0f;
-    float it2_comp = (it2 == 18u || it2 == 19u) ? 1.65f : 1.0f;
-    float pre_comp = f2_comp * it_comp * it2_comp * (t->p[P_ATK] >= 35 ? 1.35f : 1.0f);
-    uint8_t boost_scl = (f2_t == 5u || f2_t == 7u || f2_t == 8u || f2_t == 13u || it1 == 18u || it1 == 19u);
-    float post_scl = is_mono ? (boost_scl ? 65000.0f : 52000.0f)
-                   : (it1 == 38u ? 65200.0f : (t->p[P_ATK] >= 65 ? 43000.0f : (pre_comp > 1.3f ? 34000.0f : 24000.0f)));
+    float it2_comp = (it2 == 18u || it2 == 19u) ? 1.20f : 1.0f;
+    float pre_comp = fm_clampf(f2_comp * it_comp * it2_comp, 0.65f, 1.65f);
+    float post_scl = is_mono ? 34000.0f : 28000.0f;
 
     float w_lp = 0.0f, w_bp = 0.0f, w_hp = 0.0f;
     if (flt_m < 43) {
@@ -954,8 +1000,9 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
     int use_res_v2 = (res_i > 48);
     float bp_comp = 1.0f + 0.55f * w_bp;
     float inv_n = (n > 0u) ? (1.0f / (float)n) : 1.0f;
-    float agc = vs->agc_g;
-    float dagc = (vs->agc_tgt - agc) * inv_n;
+    float agc = fm_clampf(vs->agc_g, 0.75f, 2.0f);
+    float agc_tgt = fm_clampf(vs->agc_tgt, 0.75f, 2.0f);
+    float dagc = (agc_tgt - agc) * inv_n;
     float blk_sq = 0.0f;
 
     sg_scene_st_t *sc = &vs->sc[0];
@@ -987,9 +1034,10 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
         float lp = use_res_v2 ? v2 : s3;
         float bp = v1;
         float hp = xf - k_svf * v1 - v2;
-        float fout = (w_lp * lp + w_bp * bp + w_hp * hp + (it1 == 38u ? 0.85f * lp : 0.0f)) * bp_comp;
+        float fout = (w_lp * lp + w_bp * bp + w_hp * hp) * bp_comp;
         blk_sq += fout * fout;
-        float y_lim = fm_tanh_adaa2(fout * agc * pre_comp, &vs->adaa_out[0]);
+        float sig_m = fout * agc * pre_comp;
+        float y_lim = (drv_i > 0) ? fm_tanh_adaa2(sig_m, &vs->adaa_out[0]) : sg2_soft_limit(sig_m);
         int32_t samp = (int32_t)(y_lim * post_scl);
         if (samp > 65200) samp = 65200;
         else if (samp < -65200) samp = -65200;
@@ -997,10 +1045,20 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
         int32_t amp = amp_at(m, i);
         if (v->stage != 3u && amp > 0 && amp < 32768)
             amp = clamp(amp + ((amp * (32768 - amp)) >> 14), 0, 32768);
-        out[i] += VOICE_OUT(samp, amp, 0);
+        int32_t v_m = VOICE_OUT(samp, amp, 0);
+        float fi = 1.0f, fo = 0.0f;
+        if (vs->fade_pos < vs->fade_len) {
+            fi = (float)vs->fade_pos / (float)vs->fade_len;
+            fo = 1.0f - fi;
+        }
+        float fm_out = (float)v_m * fi + vs->steal_m * fo;
+        out[i] += (int32_t)fm_out;
+        vs->last_m = fm_out;
 
         if (stereo_un) {
             float xs = os * drv_scl;
+            if (drv_i > 0)
+                xs = fm_tanh_adaa2(xs, &vs->adaa_pre[1]);
             float sv3 = xs - ss2;
             float sv1 = a1 * ss1 + a2 * sv3;
             float sv2 = ss2 + a2 * ss1 + a3 * sv3;
@@ -1009,13 +1067,21 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
             ss3 += g3 * (sv2 - ss3);
             float slp = use_res_v2 ? sv2 : ss3;
             float shp = xs - k_svf * sv1 - sv2;
-            float sfout = (w_lp * slp + w_bp * sv1 + w_hp * shp + (it1 == 38u ? 0.85f * slp : 0.0f)) * bp_comp;
-            float ys = fm_tanh_adaa2(sfout * agc * pre_comp, &vs->adaa_out[1]);
+            float sfout = (w_lp * slp + w_bp * sv1 + w_hp * shp) * bp_comp;
+            float sig_s = sfout * agc * pre_comp;
+            float ys = (drv_i > 0) ? fm_tanh_adaa2(sig_s, &vs->adaa_out[1]) : sg2_soft_limit(sig_s);
             int32_t ssamp = (int32_t)(ys * post_scl);
             if (ssamp > 65200) ssamp = 65200;
             else if (ssamp < -65200) ssamp = -65200;
-            vside[i] = VOICE_OUT(ssamp, amp, 0);
+            int32_t v_s = VOICE_OUT(ssamp, amp, 0);
+            float fs_out = (float)v_s * fi + vs->steal_s * fo;
+            vside[i] = (int32_t)fs_out;
+            vs->last_s = fs_out;
+        } else {
+            vs->last_s = 0.0f;
         }
+        if (vs->fade_pos < vs->fade_len)
+            vs->fade_pos++;
         agc += dagc;
     }
 
@@ -1024,14 +1090,18 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
 
     {
         float blk_ms = blk_sq * inv_n;
-        if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.025f;
-        float rsq = (vs->rms_sq >= 0.0f && vs->rms_sq <= 64.0f) ? vs->rms_sq : 0.025f;
-        rsq = fm_flush(rsq + 0.22f * (blk_ms - rsq));
-        vs->rms_sq = rsq;
-        float rms_est = fm_sqrtf(rsq + 1e-6f);
-        float tgt = 0.36f / (rms_est > 0.005f ? rms_est : 0.005f);
-        vs->agc_tgt = fm_clampf(tgt, 0.55f, 20.0f);
-        vs->agc_g = (agc >= 0.3f && agc <= 24.0f) ? fm_flush(agc) : 2.80f;
+        if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.04f;
+        if (v->gate && v->stage != 3u && v->stage != 4u && blk_ms > 0.002f) {
+            float rsq = (vs->rms_sq >= 0.0f && vs->rms_sq <= 64.0f) ? vs->rms_sq : 0.04f;
+            rsq = fm_flush(rsq + 0.16f * (blk_ms - rsq));
+            vs->rms_sq = rsq;
+            float rms_est = fm_sqrtf(rsq + 1e-6f);
+            float tgt = 0.34f / (rms_est > 0.08f ? rms_est : 0.08f);
+            vs->agc_tgt = fm_clampf(tgt, 0.75f, 2.00f);
+        } else {
+            vs->agc_tgt = fm_clampf(vs->agc_tgt + 0.05f * (1.15f - vs->agc_tgt), 0.75f, 2.00f);
+        }
+        vs->agc_g = (agc >= 0.0f && agc <= 4.0f) ? fm_clampf(fm_flush(agc), 0.75f, 2.00f) : 1.15f;
     }
 
     sc->f1_s[0][0] = (s1 >= -12.0f && s1 <= 12.0f) ? fm_flush(s1) : 0.0f;
@@ -1048,8 +1118,15 @@ static void sg_render_scene(
     float *out_l, float *out_r)
 {
     uint32_t o, i;
-    float aeg = sg2_env_tick(&st->aeg_lvl, &st->aeg_stage, gate, cfg->aeg);
-    float feg = sg2_env_tick(&st->feg_lvl, &st->feg_stage, gate, cfg->feg);
+    float inv_n = (n > 0u) ? (1.0f / (float)n) : 1.0f;
+    float aeg0 = st->aeg_lvl;
+    float feg0 = st->feg_lvl;
+    float aeg1 = sg2_env_tick(&st->aeg_lvl, &st->aeg_stage, gate, cfg->aeg);
+    float feg1 = sg2_env_tick(&st->feg_lvl, &st->feg_stage, gate, cfg->feg);
+    float aeg_cur = aeg0;
+    float daeg = (aeg1 - aeg0) * inv_n;
+    float feg_cur = feg0;
+    float dfeg = (feg1 - feg0) * inv_n;
 
     /* Scene pitch & subtle drift */
     float sc_semi = (float)cfg->pitch_semi;
@@ -1059,6 +1136,7 @@ static void sg_render_scene(
     float sc_mul = fm_exp2f((sc_semi + drift_st) * (1.0f / 12.0f));
 
     float osc_dph[3], osc_lvl[3], osc_shp[3], osc_p1[3], osc_p2[3], osc_p3[3], osc_det[3];
+    float lvl_sum = 0.0f;
     for (o = 0u; o < 3u; o++) {
         const ul_sx2_osc_t *oc = &cfg->osc[o];
         if (!oc->active || oc->level == 0u) {
@@ -1069,21 +1147,34 @@ static void sg_render_scene(
         float semi = (float)oc->pitch + (float)oc->fine * 0.01f;
         osc_dph[o] = fm_clampf(base_dph * sc_mul * fm_exp2f(semi * (1.0f / 12.0f)), 1e-6f, 0.48f);
         osc_lvl[o] = (float)oc->level * (1.0f / 127.0f);
+        lvl_sum += osc_lvl[o];
         osc_shp[o] = fm_clampf(((float)oc->shape + 64.0f) * (1.0f / 127.0f) + shp_mod * 0.5f, 0.0f, 1.0f);
         osc_p1[o]  = (float)oc->p1 * (1.0f / 64.0f);
         osc_p2[o]  = (float)oc->p2 * (1.0f / 64.0f);
         osc_p3[o]  = (float)oc->p3 * (1.0f / 64.0f);
         osc_det[o] = (float)oc->unison_det * (1.0f / 127.0f);
     }
+    float osc_norm = (lvl_sum > 1.0f) ? fm_rsqrtf(lvl_sum) : 1.0f;
 
     float fm_dep = (float)cfg->fm_depth * (1.0f / 127.0f) * 0.42f;
     float ns_lvl = (float)cfg->noise_lvl * (1.0f / 127.0f) * 0.55f;
     float ns_lp_c = fm_clampf(0.05f + 0.90f * ((float)cfg->noise_col * (1.0f / 127.0f)), 0.05f, 0.95f);
 
-    float c1 = (float)cfg->flt1_cut + cut_mod_127 + (float)cfg->feg[2] * 0.0f + ((float)cfg->flt1_env * feg);
-    float c2 = (float)cfg->flt2_cut + cut_mod_127 + ((float)cfg->flt2_env * feg);
-    float g1 = sg2_cutoff_g(c1);
-    float g2 = sg2_cutoff_g(c2);
+    float c1 = (float)cfg->flt1_cut + cut_mod_127 + ((float)cfg->flt1_env * feg1);
+    float c2 = (float)cfg->flt2_cut + cut_mod_127 + ((float)cfg->flt2_env * feg1);
+    float g1_tgt = sg2_cutoff_g(c1);
+    float g2_tgt = sg2_cutoff_g(c2);
+    if (!st->flt_init) {
+        float c1_0 = (float)cfg->flt1_cut + cut_mod_127 + ((float)cfg->flt1_env * feg0);
+        float c2_0 = (float)cfg->flt2_cut + cut_mod_127 + ((float)cfg->flt2_env * feg0);
+        st->g1_prev = sg2_cutoff_g(c1_0);
+        st->g2_prev = sg2_cutoff_g(c2_0);
+        st->flt_init = 1u;
+    }
+    float g1_cur = st->g1_prev;
+    float g2_cur = st->g2_prev;
+    float dg1 = (g1_tgt - g1_cur) * inv_n;
+    float dg2 = (g2_tgt - g2_cur) * inv_n;
     float k1 = 2.0f - ((float)cfg->flt1_res * (1.0f / 127.0f)) * 1.90f;
     float k2 = 2.0f - ((float)cfg->flt2_res * (1.0f / 127.0f)) * 1.90f;
     float bal = ((float)cfg->flt_bal + 64.0f) * (1.0f / 127.0f);
@@ -1110,10 +1201,13 @@ static void sg_render_scene(
                          fm1, 1, 1, i, &om[0], &os[0]);
         }
 
-        float mix_l = om[0] * osc_lvl[0] + om[1] * osc_lvl[1] + om[2] * osc_lvl[2];
-        float mix_r = (om[0] + os[0]) * osc_lvl[0] + (om[1] - os[1]) * osc_lvl[1] + (om[2] + os[2]) * osc_lvl[2];
-        mix_l = mix_l * 0.72f + (om[0] - os[0]) * osc_lvl[0] * 0.28f;
-        mix_r = mix_r * 0.72f + (om[0] + os[0]) * osc_lvl[0] * 0.28f;
+        /* Symmetric L/R oscillator summing with exact mid/side balance */
+        float mix_l = ((om[0] - 0.72f * os[0]) * osc_lvl[0]
+                     + (om[1] + 0.72f * os[1]) * osc_lvl[1]
+                     + (om[2] - 0.72f * os[2]) * osc_lvl[2]) * osc_norm;
+        float mix_r = ((om[0] + 0.72f * os[0]) * osc_lvl[0]
+                     + (om[1] - 0.72f * os[1]) * osc_lvl[1]
+                     + (om[2] + 0.72f * os[2]) * osc_lvl[2]) * osc_norm;
 
         if (cfg->osc_fm_mode == SG2_FM_RING && osc_lvl[0] > 0.0f && osc_lvl[1] > 0.0f) {
             float rm = om[0] * om[1] * osc_lvl[0] * osc_lvl[1];
@@ -1129,6 +1223,7 @@ static void sg_render_scene(
         }
 
         float yl = mix_l, yr = mix_r;
+        float g1 = g1_cur, g2 = g2_cur;
         switch (cfg->flt_cfg) {
         default:
         case SG2_FCFG_SER1: /* Osc -> F1 -> WS -> F2 */
@@ -1198,9 +1293,16 @@ static void sg_render_scene(
         }
         }
 
-        out_l[i] = yl * aeg;
-        out_r[i] = yr * aeg;
+        out_l[i] = yl * aeg_cur;
+        out_r[i] = yr * aeg_cur;
+        aeg_cur += daeg;
+        feg_cur += dfeg;
+        g1_cur += dg1;
+        g2_cur += dg2;
     }
+    (void)feg_cur;
+    st->g1_prev = g1_tgt;
+    st->g2_prev = g2_tgt;
 }
 
 static void sg_render_dual_scene(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *out, uint32_t n, const vmod_t *m)
@@ -1238,17 +1340,18 @@ static void sg_render_dual_scene(track_t *t, voice_t *v, sg_vstate_t *vs, int32_
 
     int32_t *vside = ul_voice_side_ptr();
     float inv_n = (n > 0u) ? (1.0f / (float)n) : 1.0f;
-    float agc = vs->agc_g;
-    float dagc = (vs->agc_tgt - agc) * inv_n;
+    float agc = fm_clampf(vs->agc_g, 0.75f, 2.0f);
+    float agc_tgt = fm_clampf(vs->agc_tgt, 0.75f, 2.0f);
+    float dagc = (agc_tgt - agc) * inv_n;
     float blk_sq = 0.0f;
     int any_side = 0;
     uint8_t f2_t = ul_ext.duell[ti].f2_type;
     uint8_t is_mono = (t->p[P_VOICE] == 1 || t->p[P_VOICE] == 2);
-    float f2_comp = (f2_t == 8u) ? 2.0f
-                  : (f2_t == 5u || f2_t == 7u || f2_t == 14u) ? 1.55f
-                  : (f2_t == 13u) ? 1.35f : 1.0f;
-    float pre_drv = 0.55f * f2_comp;
-    float post_scl = is_mono ? ((f2_comp > 1.2f) ? 46000.0f : 42000.0f) : 36000.0f;
+    float f2_comp = (f2_t == 8u) ? 1.45f
+                  : (f2_t == 5u || f2_t == 7u || f2_t == 14u) ? 1.30f
+                  : (f2_t == 13u) ? 1.20f : 1.0f;
+    float pre_drv = fm_clampf(0.85f * f2_comp, 0.75f, 1.45f);
+    float post_scl = is_mono ? 34000.0f : 28000.0f;
 
     for (i = 0u; i < n; i++) {
         float fl = al[i] * gA + bl[i] * gB;
@@ -1257,14 +1360,26 @@ static void sg_render_dual_scene(track_t *t, voice_t *v, sg_vstate_t *vs, int32_
         float side = 0.5f * (fr - fl);
         blk_sq += mid * mid;
 
-        float ym = fm_tanh_adaa2(mid * agc * pre_drv, &vs->adaa_out[0]);
-        float ys = fm_tanh_adaa2(side * agc * pre_drv, &vs->adaa_out[1]);
+        float ym = sg2_soft_limit(mid * agc * pre_drv);
+        float ys = sg2_soft_limit(side * agc * pre_drv);
         int32_t samp = clamp((int32_t)(ym * post_scl), -65200, 65200);
         int32_t ssmp = clamp((int32_t)(ys * post_scl), -65200, 65200);
         int32_t amp = amp_at(m, i);
-        out[i] += VOICE_OUT(samp, amp, 0);
-        vside[i] = VOICE_OUT(ssmp, amp, 0);
-        if (ssmp != 0) any_side = 1;
+        int32_t v_m = VOICE_OUT(samp, amp, 0);
+        int32_t v_s = VOICE_OUT(ssmp, amp, 0);
+        float fi = 1.0f, fo = 0.0f;
+        if (vs->fade_pos < vs->fade_len) {
+            fi = (float)vs->fade_pos / (float)vs->fade_len;
+            fo = 1.0f - fi;
+            vs->fade_pos++;
+        }
+        float fm_out = (float)v_m * fi + vs->steal_m * fo;
+        float fs_out = (float)v_s * fi + vs->steal_s * fo;
+        out[i] += (int32_t)fm_out;
+        vside[i] = (int32_t)fs_out;
+        vs->last_m = fm_out;
+        vs->last_s = fs_out;
+        if ((int32_t)fs_out != 0) any_side = 1;
         agc += dagc;
     }
     if (any_side)
@@ -1272,14 +1387,19 @@ static void sg_render_dual_scene(track_t *t, voice_t *v, sg_vstate_t *vs, int32_
 
     {
         float blk_ms = blk_sq * inv_n;
-        if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.025f;
-        float rsq = (vs->rms_sq >= 0.0f && vs->rms_sq <= 64.0f) ? vs->rms_sq : 0.025f;
-        rsq = fm_flush(rsq + 0.22f * (blk_ms - rsq));
-        vs->rms_sq = rsq;
-        float rms_est = fm_sqrtf(rsq + 1e-6f);
-        float tgt = 0.36f / (rms_est > 0.005f ? rms_est : 0.005f);
-        vs->agc_tgt = fm_clampf(tgt, 0.55f, 16.0f);
-        vs->agc_g = (agc >= 0.3f && agc <= 20.0f) ? fm_flush(agc) : 2.80f;
+        float max_aeg = (vs->sc[0].aeg_lvl > vs->sc[1].aeg_lvl) ? vs->sc[0].aeg_lvl : vs->sc[1].aeg_lvl;
+        if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.04f;
+        if (v->gate && max_aeg >= 0.25f && blk_ms > 0.002f) {
+            float rsq = (vs->rms_sq >= 0.0f && vs->rms_sq <= 64.0f) ? vs->rms_sq : 0.04f;
+            rsq = fm_flush(rsq + 0.16f * (blk_ms - rsq));
+            vs->rms_sq = rsq;
+            float rms_est = fm_sqrtf(rsq + 1e-6f);
+            float tgt = 0.34f / (rms_est > 0.08f ? rms_est : 0.08f);
+            vs->agc_tgt = fm_clampf(tgt, 0.75f, 2.00f);
+        } else {
+            vs->agc_tgt = fm_clampf(vs->agc_tgt + 0.05f * (1.15f - vs->agc_tgt), 0.75f, 2.00f);
+        }
+        vs->agc_g = (agc >= 0.0f && agc <= 4.0f) ? fm_clampf(fm_flush(agc), 0.75f, 2.00f) : 1.15f;
     }
 }
 

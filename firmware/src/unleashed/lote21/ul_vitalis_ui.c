@@ -52,6 +52,11 @@ static uint32_t ul_vitalis_ui_sig(uint32_t ti)
            ((uint32_t)st->edit_frame << 20) ^
            ((uint32_t)cfg->usr_bank << 16) ^
            ((uint32_t)cfg->mod_mode << 12) ^
+           ((uint32_t)cfg->dual_osc_mode << 8) ^
+           ((uint32_t)cfg->dual_osc_mix << 4) ^
+           ((uint32_t)(uint8_t)cfg->dual_osc_semi << 2) ^
+           ((uint32_t)cfg->dual_osc_det * 17u) ^
+           ((uint32_t)cfg->cache_slot_p1 * 37u) ^
            ((uint32_t)ovm << 10) ^
            (dsig * 131u) ^
            (uint32_t)ver;
@@ -338,10 +343,10 @@ static void ul_vitalis_draw_480_inner(const track_t *t, uint16_t col, int32_t gh
     }
     (void)fr_s;
 
-    /* Right Top: Harmonic Editor (32 or 64 bars, y = 21..gh-81) */
+    /* Right Top: Harmonic Editor (32 or 64 bars, y = 21..gh-101) */
     {
         int32_t hy0 = 21;
-        int32_t hh = gh - hy0 - 81;
+        int32_t hh = gh - hy0 - 101;
         if (hh >= 32) {
             int32_t hbot = hy0 + hh - 6;
             int32_t hmax = hh - 14;
@@ -379,6 +384,42 @@ static void ul_vitalis_draw_480_inner(const track_t *t, uint16_t col, int32_t gh
                 }
             }
         }
+    }
+
+    /* Right Bottom Row -1: Dual-Osc Layer/Morph/Sub (O2:mode, MX:mix%, ST:semi, DT:detune) */
+    {
+        static const char *const D2_SHORT[VTL_D2_N] = {"OFF", "LYR", "MRP", "SUB"};
+        int32_t rym1 = gh - 97;
+        uint32_t d2m = cfg->dual_osc_mode < VTL_D2_N ? cfg->dual_osc_mode : 0u;
+        uint32_t d2mix = (uint32_t)cfg->dual_osc_mix * 100u / 127u;
+        int d2_on = (d2m != VTL_D2_OFF && cfg->dual_osc_mix > 0u);
+        char o2_lbl[12], mx_lbl[10], st_lbl[10], dt_lbl[10];
+
+        str_cpy(o2_lbl, "O2:", 4);
+        str_cpy(o2_lbl + 3, D2_SHORT[d2m], 5);
+        cv_rrect(246, rym1, 66, 19, 3, d2_on ? T_ACCENT : T_BG, T_SURF);
+        cv_text_in(246, rym1 + 4, 66, &AF_S, o2_lbl, d2_on ? T_INK : T_TEXT, d2_on ? T_ACCENT : T_BG);
+
+        str_cpy(mx_lbl, "MX:", 4);
+        fmt_int(mx_lbl + 3, (int32_t)d2mix);
+        str_cpy(mx_lbl + str_len(mx_lbl), "%", 2);
+        cv_rrect(315, rym1, 52, 19, 3, T_BG, T_SURF);
+        cv_text_in(315, rym1 + 4, 52, &AF_S, mx_lbl, d2_on ? T_ACCENT : T_MID, T_BG);
+
+        str_cpy(st_lbl, "ST:", 4);
+        if (cfg->dual_osc_semi >= 0) {
+            str_cpy(st_lbl + 3, "+", 2);
+            fmt_int(st_lbl + 4, (int32_t)cfg->dual_osc_semi);
+        } else {
+            fmt_int(st_lbl + 3, (int32_t)cfg->dual_osc_semi);
+        }
+        cv_rrect(370, rym1, 50, 19, 3, T_BG, T_SURF);
+        cv_text_in(370, rym1 + 4, 50, &AF_S, st_lbl, cfg->dual_osc_semi ? T_TEXT : T_MID, T_BG);
+
+        str_cpy(dt_lbl, "DT:", 4);
+        fmt_int(dt_lbl + 3, (int32_t)(cfg->dual_osc_det * 100u / 127u));
+        cv_rrect(423, rym1, 47, 19, 3, T_BG, T_SURF);
+        cv_text_in(423, rym1 + 4, 47, &AF_S, dt_lbl, cfg->dual_osc_det ? T_THEME : T_MID, T_BG);
     }
 
     /* Right Bottom Row 0: Dual-Warp (WARP B mode/amt, CUBIC, ORDER A>B/B>A) */
@@ -501,6 +542,37 @@ static int ul_vitalis_ui_touch(int32_t kind, int32_t rx, int32_t ry, int32_t gw,
             return 1;
 #endif
 
+        /* Row -1: Dual-Osc Layer/Morph/Sub interactive controls */
+        if (ry >= gh - 97 && ry < gh - 78) {
+            vtl_trk_cfg_t *cfg = &vtl_trk_cfg[ti];
+            if (rx >= 246 && rx < 312) {
+                cfg->dual_osc_mode = (uint8_t)((cfg->dual_osc_mode + 1u) % VTL_D2_N);
+                if (cfg->dual_osc_mode != VTL_D2_OFF && cfg->dual_osc_mix == 0u)
+                    cfg->dual_osc_mix = 64u;
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 315 && rx < 367) {
+                uint32_t next_m = ((uint32_t)cfg->dual_osc_mix + 32u) & 127u;
+                cfg->dual_osc_mix = (uint8_t)(next_m == 0u ? 32u : (next_m > 120u ? 127u : next_m));
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 370 && rx < 420) {
+                static const int8_t SEMI_STEPS[5] = { 0, 7, 12, -12, 24 };
+                uint32_t si, cur = 0u;
+                for (si = 0u; si < 5u; si++) if (cfg->dual_osc_semi == SEMI_STEPS[si]) cur = si;
+                cfg->dual_osc_semi = SEMI_STEPS[(cur + 1u) % 5u];
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 423 && rx < 470) {
+                cfg->dual_osc_det = (uint8_t)((cfg->dual_osc_det + 32u) % 128u);
+                ui.force = 1;
+                return 1;
+            }
+        }
+
 #ifdef UNLEASHED_UL_V100_SERUM2_H
         /* Row 0: Dual-Warp (WARP B mode/amt, CUBIC, ORDER A>B/B>A) */
         if (ry >= gh - 75 && ry < gh - 55) {
@@ -578,8 +650,8 @@ static int ul_vitalis_ui_touch(int32_t kind, int32_t rx, int32_t ry, int32_t gw,
             return 1;
         }
         /* Harmonic Editor Canvas */
-        if (rx >= 246 && rx < 470 && ry >= 21 && ry < gh - 81) {
-            int32_t hh = gh - 21 - 81;
+        if (rx >= 246 && rx < 470 && ry >= 21 && ry < gh - 101) {
+            int32_t hh = gh - 21 - 101;
             int32_t hbot = 21 + hh - 6;
             int32_t hmax = hh - 14;
             int32_t nb = st->harm_64 ? 64 : 32;
@@ -604,7 +676,7 @@ static int ul_vitalis_ui_touch(int32_t kind, int32_t rx, int32_t ry, int32_t gw,
             return 1;
         }
         if (st->drag_zone == VTL_UI_ZONE_HARM) {
-            int32_t hh = gh - 21 - 81;
+            int32_t hh = gh - 21 - 101;
             int32_t hbot = 21 + hh - 6;
             int32_t hmax = hh - 14;
             int32_t nb = st->harm_64 ? 64 : 32;

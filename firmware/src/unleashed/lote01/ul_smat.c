@@ -72,7 +72,12 @@ static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
     case SM_SRC_EXPR:    return (127 - t->ex_off) * 258;
     case SM_SRC_SH:      return mod_sh(t);
     case SM_SRC_SLEW:    return t->lfo_prev + (((mod_sh(t) - t->lfo_prev) * (int32_t)(t->lfo_ph >> 17)) >> 15);
-    case SM_SRC_LFO2:    return lfo2_val_of(ti);
+    case SM_SRC_LFO2: {
+        const lfo2_st_t *ls2 = &lfo2_st[ti % NTRK];
+        int32_t v2 = lfo2_is_uni(ti) ? clamp(ls2->val * 2 - 32768, -32767, 32767) : ls2->val;
+        v2 = mulq15(v2, ls2->fade);
+        return (ul_smat_has[ti % NTRK] & 4u) && ul_smat_ldep2[ti % NTRK] < 32767 ? mulq15(v2, ul_smat_ldep2[ti % NTRK]) : v2;
+    }
     case SM_SRC_SH2:     return lfo2_sh_of(ti);
     case SM_SRC_SLEW2:   return lfo2_slew_of(ti);
     case SM_SRC_CYC:     return t->v[t->m_vi].active ? duell_cycle_value((track_t *)t, (voice_t *)&t->v[t->m_vi]) : 0;
@@ -134,14 +139,25 @@ static int32_t sm_read_voice_src(const track_t *t, const voice_t *v, uint32_t ti
     }
 }
 
+static int sm_dst_self_idx(uint32_t d);
 static void ul_smat_refresh_flags(uint32_t ti)
 {
     uint32_t i;
     uint8_t f = 0u;
+    uint8_t self_tgt[UL_SMAT_SLOTS];
     ti %= NTRK;
+    memset(self_tgt, 0, sizeof self_tgt);
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
+        int sidx;
         if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS) || (!sl->amt && !sl->scale_vca)) continue;
+        sidx = sm_dst_self_idx(sl->dst);
+        if (sidx >= 0 && !sl->scale_vca)
+            self_tgt[(uint32_t)sidx] = 1u;
+    }
+    for (i = 0; i < UL_SMAT_SLOTS; i++) {
+        const ul_smod_slot_t *sl = &ul_smat[ti][i];
+        if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS) || (!sl->amt && !sl->scale_vca && !self_tgt[i])) continue;
         f |= 1u;
         if (sl->dst >= SM_DST_PITCH && sl->dst <= SM_DST_AMP) f |= 2u;
         else if (sl->dst == SM_DST_VEL) f |= 8u;
@@ -208,17 +224,17 @@ static int ul_smat_toggle_active(uint32_t ti, uint32_t slot)
     return (ul_smat[ti][slot].flags & SM_FLG_BYPASS) == 0u;
 }
 
-static int32_t sm_gain_q15(uint8_t pol, int32_t raw_q15, int32_t amt_100)
+static int32_t sm_gain_q15(uint8_t pol, int is_bip, int32_t raw_q15, int32_t amt_100)
 {
-    int32_t u = (pol == SM_POL_BI) ? ((raw_q15 + 32768) >> 1) : clamp(raw_q15, 0, 32767);
+    int32_t u = (pol == SM_POL_BI && is_bip) ? ((raw_q15 + 32768) >> 1) : clamp(raw_q15, 0, 32767);
     int32_t a64 = (amt_100 * 64) / 100;
     return clamp(32767 - (a64 > 0 ? (((32767 - u) * a64) >> 6) : ((u * -a64) >> 6)), 0, 32767);
 }
 
 static int32_t sm_ctrl_scale_q15(uint32_t ctrl_src, int32_t raw_q15, int32_t ctrl_amt)
 {
-    uint8_t pol = sm_src_is_bipolar(ctrl_src) ? SM_POL_BI : SM_POL_UNI;
-    return sm_gain_q15(pol, raw_q15, clamp(ctrl_amt, -100, 100));
+    int is_bip = sm_src_is_bipolar(ctrl_src);
+    return sm_gain_q15(is_bip ? SM_POL_BI : SM_POL_UNI, is_bip, raw_q15, clamp(ctrl_amt, -100, 100));
 }
 
 /* Backup buffers in .pool for safe per-block restoration (CPU2-safe by track index) */
@@ -271,15 +287,15 @@ static void sm_apply_ins_fields(ul_ins2_cfg_t *c, uint32_t sub, int32_t o)
     else                c->mix = (uint8_t)clamp((int32_t)c->mix + d, 0, 127);
 }
 
-static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t pol, int32_t sx, int32_t o, int32_t a)
+static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t pol, int is_bip, int32_t sx, int32_t o, int32_t a)
 {
     uint32_t j, pid;
     if (dst == SM_DST_LFO1_DEP) {
-        ul_smat_ldep1[ti] = mulq15(ul_smat_ldep1[ti], sm_gain_q15(pol, sx, a));
+        ul_smat_ldep1[ti] = mulq15(ul_smat_ldep1[ti], sm_gain_q15(pol, is_bip, sx, a));
         return;
     }
     if (dst == SM_DST_LFO2_DEP) {
-        ul_smat_ldep2[ti] = mulq15(ul_smat_ldep2[ti], sm_gain_q15(pol, sx, a));
+        ul_smat_ldep2[ti] = mulq15(ul_smat_ldep2[ti], sm_gain_q15(pol, is_bip, sx, a));
         return;
     }
     if (dst == SM_DST_CUT2) {
@@ -416,7 +432,6 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
     ti %= NTRK;
     ul_mlane_block_tick(ti);
     ul_xyz_block_tick(ti);
-    ul_modpro_block_tick(ti);
     ul_spice_mod_off[ti] = 0;
     ul_kmpx_mrp_off[ti] = 0;
     ul_kmpx_ent_off[ti] = 0;
@@ -426,6 +441,23 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
     ul_smat_ldep1[ti] = 32767;
     ul_smat_ldep2[ti] = 32767;
     if (!(ul_smat_has[ti] & 1u)) return;
+    if (!sk_env2_active(t)) {
+        int need_e2 = 0;
+        for (i = 0; i < UL_SMAT_SLOTS; i++) {
+            const ul_smod_slot_t *sl = &ul_smat[ti][i];
+            if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS)) continue;
+            if (sl->src == SM_SRC_ENV2 || sl->ctrl_src == SM_SRC_ENV2) { need_e2 = 1; break; }
+        }
+        if (need_e2) {
+            sk_m_env2[ti] = 0;
+            for (i = 0; i < NVOICE; i++) {
+                if (t->v[i].active) {
+                    int32_t e2q = env2_tick(ti, i, &ul_ext.sk[ti]);
+                    if (i == t->m_vi) sk_m_env2[ti] = e2q;
+                }
+            }
+        }
+    }
 
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
@@ -479,7 +511,7 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
         if (sl->dst >= SM_DST_PITCH && sl->dst <= SM_DST_AMP) continue;
         if (sm_dst_self_idx(sl->dst) >= 0) continue;
         if (sl->dst == SM_DST_VEL) continue;
-        sm_apply_block_dest(t, ti, sl->dst, sl->pol, sx, o, a);
+        sm_apply_block_dest(t, ti, sl->dst, sl->pol, sm_src_is_bipolar(sl->src), sx, o, a);
     }
     const ul_xyz_trk_t *xc = &ul_xyz_cfg[ti];
     for (i = 0u; i < 3u; i++) {
@@ -490,7 +522,7 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
         if (zd >= SM_DST_PITCH && zd <= SM_DST_AMP) continue;
         if (sm_dst_self_idx(zd) >= 0) continue;
         if (zd == SM_DST_VEL) continue;
-        sm_apply_block_dest(t, ti, zd, i < 2u ? SM_POL_BI : SM_POL_UNI, xs, (xs * za) / 100, za);
+        sm_apply_block_dest(t, ti, zd, i < 2u ? SM_POL_BI : SM_POL_UNI, i < 2u, xs, (xs * za) / 100, za);
     }
 }
 
@@ -513,13 +545,13 @@ static void ul_smat_block_end(track_t *t, uint32_t ti)
     sm_extra_bak[ti] = 0u;
 }
 
-static void sm_apply_voice_dest(uint8_t dst, uint8_t pol, int32_t sx, int32_t o, int32_t a,
+static void sm_apply_voice_dest(uint8_t dst, uint8_t pol, int is_bip, int32_t sx, int32_t o, int32_t a,
                                 int32_t *pit, int32_t *cut, int32_t *shp, int32_t *gain)
 {
     if (dst == SM_DST_PITCH)    *pit += (o * 192) >> 15;
     else if (dst == SM_DST_CUT) *cut += o >> 1;
     else if (dst == SM_DST_SHP) *shp += o >> 1;
-    else if (dst == SM_DST_AMP) *gain = mulq15(*gain, sm_gain_q15(pol, sx, a));
+    else if (dst == SM_DST_AMP) *gain = mulq15(*gain, sm_gain_q15(pol, is_bip, sx, a));
 }
 
 static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int32_t *cut, int32_t *shp, int32_t *gain, int32_t envq15)
@@ -551,7 +583,7 @@ static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int3
             sx = sm_shape_val(sx, sl->curve, sl->pol, sm_src_is_bipolar(sl->src));
             o = ctrl_v ? ((sx * a) / 100) : ul_smat_out[ti][i];
         }
-        sm_apply_voice_dest(sl->dst, sl->pol, sx, o, a, pit, cut, shp, gain);
+        sm_apply_voice_dest(sl->dst, sl->pol, sm_src_is_bipolar(sl->src), sx, o, a, pit, cut, shp, gain);
     }
     const ul_xyz_trk_t *xc = &ul_xyz_cfg[ti];
     for (i = 0u; i < 3u; i++) {
@@ -559,7 +591,7 @@ static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int3
         int8_t  za = i == 0u ? xc->x_amt : (i == 1u ? xc->y_amt : xc->z_amt);
         if (!zd || !za || zd < SM_DST_PITCH || zd > SM_DST_AMP) continue;
         int32_t sx = ul_xyz_cur[ti][i];
-        sm_apply_voice_dest(zd, i < 2u ? SM_POL_BI : SM_POL_UNI, sx, (sx * za) / 100, za, pit, cut, shp, gain);
+        sm_apply_voice_dest(zd, i < 2u ? SM_POL_BI : SM_POL_UNI, i < 2u, sx, (sx * za) / 100, za, pit, cut, shp, gain);
     }
 }
 

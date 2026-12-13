@@ -9,6 +9,7 @@
 #define UNLEASHED_UL_MODPRO_C
 
 static uint32_t div_samples(uint32_t div);
+static uint32_t ul_kmpx_ent_rng[NTRK][UL_KMPX_N];
 
 static uint32_t ul_modpro_xorshift(uint32_t *st)
 {
@@ -36,6 +37,7 @@ static void ul_modpro_ensure_defaults(void)
             }
             ul_kmpx_rt[ti][k].ph = (uint32_t)c->phase << 25;
             ul_kmpx_rt[ti][k].rng = 0x9E3779B9u ^ ((ti + 1u) * 0x85EBCA6Bu) ^ ((k + 1u) * 0xC2B2AE35u);
+            ul_kmpx_ent_rng[ti][k] = 0x517CC1B7u ^ ((ti + 1u) * 0xC2B2AE35u) ^ ((k + 1u) * 0x85EBCA6Bu);
         }
         if (!ul_nlock_ui_note[ti])
             ul_nlock_ui_note[ti] = 60u;
@@ -127,7 +129,9 @@ static void ul_modpro_block_tick(uint32_t ti)
         int32_t va, vb, vm;
 
         if (em > 0) {
-            uint32_t rnd = ul_modpro_xorshift(&rt->rng);
+            if (!ul_kmpx_ent_rng[ti][k])
+                ul_kmpx_ent_rng[ti][k] = 0x517CC1B7u ^ ((ti + 1u) * 0xC2B2AE35u) ^ ((k + 1u) * 0x85EBCA6Bu);
+            uint32_t rnd = ul_modpro_xorshift(&ul_kmpx_ent_rng[ti][k]);
             int32_t tgt = (int32_t)(rnd >> 16) - 32768;
             int32_t jit = (int32_t)((inc >> 10) * (uint32_t)em) / 100;
             rt->drift_q15 += (tgt - rt->drift_q15) >> 6;
@@ -138,7 +142,7 @@ static void ul_modpro_block_tick(uint32_t ti)
             rt->chaos_q15 = 0;
         }
         rt->ph += inc;
-        if (rt->ph < old && em == 0)
+        if (rt->ph < old)
             (void)ul_modpro_xorshift(&rt->rng);
 
         ph_w = rt->ph;

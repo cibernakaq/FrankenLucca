@@ -223,7 +223,7 @@ static int duell_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, con
 #ifdef UNLEASHED_UL_GURU_B3_EXT_H
         if (c == 1u) {
             uint32_t rm = ul_ext.duell_rsv[0] % (UL_RE201_NMODES + 1u);
-            *lb = "RE201";
+            *lb = "TAPE3H";
             str_cpy(val, rm ? N_UL_RE201_MODE[rm - 1u] : "OFF", 7);
             *ratio = (int32_t)rm * 1000 / (int32_t)UL_RE201_NMODES;
             return rm != 0u;
@@ -713,7 +713,7 @@ static void graph_duell_dly3(uint16_t c)
     uint32_t rot = (active && song.playing) ? (fr * rate_spd) : 0u;
     int32_t r_idx, k;
 
-    cv_text_on(10, 4, &AF_S, "RE-201 SPACE ECHO", T_THEME, T_SURF);
+    cv_text_on(10, 4, &AF_S, "TAPE ECHO 3H", T_THEME, T_SURF);
     cv_rrect(176, 3, 54, 15, 3, active ? T_ACCENT : T_RAISE, T_SURF);
     cv_text_in(176, 4, 54, &AF_S, mn, active ? T_INK : T_TEXT, active ? T_ACCENT : T_RAISE);
 

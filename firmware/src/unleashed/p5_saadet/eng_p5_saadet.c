@@ -79,11 +79,94 @@ static uint8_t p5s_ready[NPART];
 
 static inline p5s_part_t *p5s_part(uint32_t part) { return (p5s_part_t *)ENG_MEM(part % NPART); }
 
+static const p5s_recipe_t P5F_RECIPES[] = {
+    /* Folded standout PROPHET presets into REV-5 */
+    {"P5 BRASS CL",  24,24, 12, 1,0, 1,0,0, 64,64, 0,0,1,  0,
+                    112,110, 0, 52, 20, 1, 1, 74, 1, 0, 22,
+                     14,70, 96,40, 14,70, 96,40, 1,
+                      0, 0, 0,0,0,
+                     52, 0, 0,1,0,  0, 1,1,0,0,0, 1,0,
+                      0, 5, 0, 1, 0,   0,20,10,30, 6},
+    {"P5 SYNC SWP",  24,31,  4, 1,1, 0,1,0, 64,64, 1,0,1, 12,
+                    118, 0,  0, 96, 22, 1, 1, 44, 0, 0, 16,
+                      0,90, 80,50,  0,90, 80,50, 1,
+                     30, 0, 1,0,0,
+                     56, 0, 0,1,0,  0, 1,0,0,0,0, 0,0,
+                      1, 4, 2, 1, 0,   0, 0,30,30, 4},
+    {"P5 PMOD BEL",  24,43,  0, 1,0, 0,1,0, 64,64, 0,0,1,  0,
+                    120, 0,  0,100, 12, 1, 1,  0, 0, 0, 14,
+                      0,90,  0,80,  0,90,  0,80, 1,
+                     40, 0, 1,0,0,
+                     48, 0, 0,1,0,  0, 1,0,0,0,0, 0,0,
+                      0, 5, 0, 1, 0,   0,10,30,60, 7},
+    {"P5 WAH SWP",   24,24,  8, 0,1, 1,0,0, 40,64, 0,0,1,  0,
+                    104,96,  0, 34, 88, 1, 0, 82, 1, 0, 32,
+                     10,80, 90,50, 10,80, 90,50, 1,
+                      0,36, 0,0,1,
+                     50, 0, 0,1,0,  0, 0,0,0,0,1, 1,0,
+                      0, 5, 0, 1, 0,   0,20,30,40, 4},
+    {"UL OBXPRF",    24,31, 10, 0,1, 0,1,0, 38,64, 0,0,1,  0,
+                    108,108, 0, 92, 34, 0, 0, 62, 1, 0, 40,
+                     28,92,116,68, 28,92,116,68, 1,
+                     10, 0, 0,1,0,
+                     46, 0, 0,1,0, 16, 1,1,0,0,0, 0,0,
+                      0, 5, 2, 1, 0,   0,36,28,58, 5},
+    {"UL TIDES P",   24,36,  8, 1,1, 0,1,0, 46,64, 1,0,1,  0,
+                    104,112, 0, 78, 42, 1, 1, 68, 1, 0, 26,
+                      4,80,102,52,  4,80,102,52, 1,
+                     22, 0, 1,0,1,
+                     58, 0, 0,1,0, 12, 1,0,0,0,1, 0,0,
+                      0, 5, 0, 1, 0,   4,24,26,48, 3},
+};
+
+static void p5s_recipe_build_ex(uint32_t pi, p5s_patch_t *out)
+{
+    uint32_t total = (uint32_t)(P5S_NRECIPES + NELEM(P5F_RECIPES));
+    uint32_t idx = pi % total;
+    if (idx < P5S_NRECIPES) {
+        p5s_recipe_build(idx, out);
+    } else {
+        const p5s_recipe_t *r = &P5F_RECIPES[idx - P5S_NRECIPES];
+        /* Build patch using same recipe field layout as p5s_recipe_build */
+        uint32_t nlen = 0;
+        memset(out, 0, sizeof *out);
+        out->raw[P5S_FREQ_A] = r->fa; out->raw[P5S_FREQ_B] = r->fb; out->raw[P5S_FINE_B] = r->fine_b;
+        out->raw[P5S_SAW_A] = r->sa; out->raw[P5S_PULSE_A] = r->pa;
+        out->raw[P5S_SAW_B] = r->sb; out->raw[P5S_TRI_B] = r->tb; out->raw[P5S_PULSE_B] = r->pb;
+        out->raw[P5S_PW_A] = r->pwa; out->raw[P5S_PW_B] = r->pwb;
+        out->raw[P5S_SYNC] = r->sync; out->raw[P5S_LOW_B] = r->low_b; out->raw[P5S_KEY_B] = r->key_b;
+        out->raw[P5S_GLIDE] = r->glide;
+        out->raw[P5S_LEVEL_A] = r->la; out->raw[P5S_LEVEL_B] = r->lb; out->raw[P5S_NOISE] = r->noise;
+        out->raw[P5S_CUTOFF] = r->cut; out->raw[P5S_RESONANCE] = r->res; out->raw[P5S_KEY_FILTER] = r->kflt;
+        out->raw[P5S_FILTER_REV] = r->rev; out->raw[P5S_ENV_FILTER] = r->eflt;
+        out->raw[P5S_VEL_FILTER] = r->vflt; out->raw[P5S_VEL_AMP] = r->vamp; out->raw[P5S_VINTAGE] = r->vintage;
+        out->raw[P5S_ATTACK_FILTER] = r->f_atk; out->raw[P5S_DECAY_FILTER] = r->f_dec;
+        out->raw[P5S_SUSTAIN_FILTER] = r->f_sus; out->raw[P5S_RELEASE_FILTER] = r->f_rel;
+        out->raw[P5S_ATTACK_AMP] = r->a_atk; out->raw[P5S_DECAY_AMP] = r->a_dec;
+        out->raw[P5S_SUSTAIN_AMP] = r->a_sus; out->raw[P5S_RELEASE_AMP] = r->a_rel;
+        out->raw[P5S_RELEASE_ON] = r->rel_on;
+        out->raw[P5S_POLY_ENV] = r->pm_env; out->raw[P5S_POLY_B] = r->pm_b;
+        out->raw[P5S_POLY_FREQ] = r->pm_freq; out->raw[P5S_POLY_PW] = r->pm_pw; out->raw[P5S_POLY_FILTER] = r->pm_flt;
+        out->raw[P5S_LFO_RATE] = r->lrate; out->raw[P5S_LFO_INITIAL] = r->linit;
+        out->raw[P5S_LFO_SAW] = r->lsaw; out->raw[P5S_LFO_TRI] = r->ltri; out->raw[P5S_LFO_PULSE] = r->lpul;
+        out->raw[P5S_WHEEL_MIX] = r->wmix; out->raw[P5S_WHEEL_FREQ_A] = r->wfa; out->raw[P5S_WHEEL_FREQ_B] = r->wfb;
+        out->raw[P5S_WHEEL_PW_A] = r->wpwa; out->raw[P5S_WHEEL_PW_B] = r->wpwb; out->raw[P5S_WHEEL_FILTER] = r->wflt;
+        out->raw[P5S_PRESS_FILTER] = r->atf; out->raw[P5S_PRESS_LFO] = r->atl;
+        out->raw[P5S_UNISON] = r->uni; out->raw[P5S_UNISON_COUNT] = r->ucnt; out->raw[P5S_UNISON_DETUNE] = r->udtn;
+        out->raw[P5S_BEND] = r->bend; out->raw[P5S_RETRIGGER] = r->retrig;
+        memset(out->raw + P5S_NAME, ' ', P5S_NAME_LEN);
+        while (r->name[nlen] && nlen < P5S_NAME_LEN) {
+            out->raw[P5S_NAME + nlen] = (uint8_t)r->name[nlen];
+            nlen++;
+        }
+    }
+}
+
 static p5s_patch_t *p5s_patch_of(const track_t *t)
 {
     uint32_t k = (uint32_t)(t - trk) % NPART;
     if (!p5s_ready[k]) {
-        p5s_recipe_build(t->preset, &p5s_patch[k]);
+        p5s_recipe_build_ex(t->preset, &p5s_patch[k]);
         p5s_ready[k] = 1;
     }
     return &p5s_patch[k];
@@ -114,7 +197,7 @@ static void p5s_track_accept(track_t *t)
 static void p5s_load_preset(uint32_t tr, uint32_t pi)
 {
     tr %= NPART;
-    p5s_recipe_build(pi, &p5s_patch[tr]);
+    p5s_recipe_build_ex(pi, &p5s_patch[tr]);
     p5s_ready[tr] = 1;
     p5s_invalidate(tr);
     p5s_track_accept(&trk[tr]);
@@ -665,12 +748,19 @@ static const preset_t P5S_PRESETS[] = {
     P5S_PR(29, "RING POLYMOD",  8, 20, 30, 44, 7),
     P5S_PR(30, "WHEEL NOISE",   0, 34, 44, 62, 5),
     P5S_PR(31, "DRIFT DRONE",   0, 44, 36, 76, 5),
+    /* 32..37: Folded standout PROPHET presets */
+    P5S_PR(32, "P5 BRASS CL",   0, 20, 10, 30, 6),
+    P5S_PR(33, "P5 SYNC SWP",   0,  0, 30, 30, 4),
+    P5S_PR(34, "P5 PMOD BEL",   0, 10, 30, 60, 7),
+    P5S_PR(35, "P5 WAH SWP",    0, 20, 30, 40, 4),
+    P5S_PR(36, "UL OBXPRF",     0, 36, 28, 58, 5),
+    P5S_PR(37, "UL TIDES P",    4, 24, 26, 48, 3),
 };
 #undef P5S_PR
-_Static_assert(NELEM(P5S_PRESETS) == P5S_NRECIPES, "P5S_PRESETS count must match P5S_RECIPES");
+_Static_assert(NELEM(P5S_PRESETS) == P5S_NRECIPES + NELEM(P5F_RECIPES), "P5S_PRESETS count must match recipes");
 
 static const engine_t ENG_P5_SAADET = {
-    .name = "P5 REV4",
+    .name = "REV-5",
     .page_title = {"FILTER/TUNE", "PW/MIX"},
     .edit = {
         {"CUT",  F_INT,  -63, 63, 0, 0, 0},

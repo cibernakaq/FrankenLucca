@@ -149,15 +149,23 @@ def _parse_core_h(core_path: Path) -> tuple[int, int, int, int, int]:
         flags=re.MULTILINE,
     ):
         raise CapabilityParseError(f"{core_path}: unexpected NENGINES formula")
-    if not re.search(
+
+    m_shown = re.search(
+        r"^\s*#define\s+NENG_SHOWN\s*\(\s*(\d+)u?\s*\+\s*FELUCCA_FM4\s*\)",
+        clean,
+        flags=re.MULTILINE,
+    )
+    total_engines = 13 + (1 if has_slice else 0) + (1 if has_adpcm else 0) + unleashed_neng
+    if m_shown:
+        selectable_engines = int(m_shown.group(1)) + (1 if has_fm4 else 0)
+    elif re.search(
         r"^\s*#define\s+NENG_SHOWN\s*\(\s*NENGINES\s*-\s*!FELUCCA_FM4\s*\)",
         clean,
         flags=re.MULTILINE,
     ):
+        selectable_engines = total_engines - (0 if has_fm4 else 1)
+    else:
         raise CapabilityParseError(f"{core_path}: unexpected NENG_SHOWN formula")
-
-    total_engines = 13 + (1 if has_slice else 0) + (1 if has_adpcm else 0) + unleashed_neng
-    selectable_engines = total_engines - (0 if has_fm4 else 1)
     return voices, parts, steps, selectable_engines, total_engines
 
 
@@ -389,8 +397,8 @@ def build_host_about_description(cap: RepoCapabilities, host_cap: HostCapabiliti
     core_str = "adaptive ARM64 float32 NATIVE MC core" if host_cap.has_native_mc else "native float32 synth core"
     desc = (
         f"{host_cap.app_name} v{host_cap.version_name}: Tablet-first Android synth workstation with "
-        f"{core_str} ({cap.voices}v/{cap.parts}p, {cap.selectable_engines} engines). "
-        f"Includes Sound Lab, 4x4 RGB Pads, {host_cap.controller_profiles} auto-mapped MIDI controllers, "
+        f"{core_str} ({cap.voices}v/{cap.parts}p, {cap.selectable_engines} consolidated engines). "
+        f"Sound Lab, 4x4 Pads, Universal MIDI Learn, 32v Benchmark, "
         f"{extra_str}."
     )
     if len(desc) > GITHUB_ABOUT_MAX_LEN:

@@ -26,6 +26,11 @@ static int32_t          wheel_b3_rwet[NPART];
 static fm_adaa2_t       wheel_b3_drv_adaa[NPART][NVOICE];
 static dsp_hiir_2x_t    wheel_b3_hiir_up[NPART][NVOICE];
 static dsp_hiir_2x_t    wheel_b3_hiir_dn[NPART][NVOICE];
+static uint16_t         wheel_b3_fade_pos[NPART][NVOICE];
+static uint16_t         wheel_b3_fade_len[NPART][NVOICE];
+static uint16_t         wheel_b3_perc_pos[NPART][NVOICE];
+static uint16_t         wheel_b3_perc_len[NPART][NVOICE];
+static int32_t          wheel_b3_perc_start[NPART][NVOICE];
 
 /* Cubic Hermite4 Scanner Chorus/Vibrato (replaces linear delay read in ul_guru_b3_ext.h) */
 static inline float wheel_cv_tick_h4(ul_ov_b3_cv_t *cv, float in, uint32_t mode, float fs_hz)
@@ -112,9 +117,26 @@ static inline int32_t wheel_ul_level(const int16_t *p, uint32_t k)
 static void wheel_ul_ensure_part(uint32_t p_idx)
 {
     if (!wheel_b3_init[p_idx]) {
+        uint32_t vi;
         ul_ov_b3_cv_reset(&wheel_b3_cv[p_idx]);
         ul_ov_b3_leslie_reset(&wheel_b3_leslie[p_idx]);
         wheel_b3_rwet[p_idx] = 0;
+        for (vi = 0u; vi < NVOICE; vi++) {
+            fm_adaa2_init(&wheel_b3_drv_adaa[p_idx][vi]);
+            dsp_hiir_2x_init(&wheel_b3_hiir_up[p_idx][vi]);
+            dsp_hiir_2x_init(&wheel_b3_hiir_dn[p_idx][vi]);
+            wheel_b3_click[p_idx][vi].env = 0.0f;
+            wheel_b3_click[p_idx][vi].ramp = 0.0f;
+            wheel_b3_click[p_idx][vi].hp_z = 0.0f;
+            wheel_b3_click[p_idx][vi].bp_z1 = 0.0f;
+            wheel_b3_click[p_idx][vi].bp_z2 = 0.0f;
+            wheel_b3_click[p_idx][vi].rng = 0u;
+            wheel_b3_fade_pos[p_idx][vi] = 0u;
+            wheel_b3_fade_len[p_idx][vi] = 0u;
+            wheel_b3_perc_pos[p_idx][vi] = 0u;
+            wheel_b3_perc_len[p_idx][vi] = 0u;
+            wheel_b3_perc_start[p_idx][vi] = 0;
+        }
         wheel_b3_init[p_idx] = 1u;
     }
 }
@@ -158,7 +180,9 @@ static void wheel_ul_note_on(track_t *t, voice_t *v)
     uint32_t vi = (uint32_t)(v - t->v) % NVOICE, k, held = 0u;
     drw_vc_t *V = &drw_v[p_idx][vi];
     float clk_amp;
+    int32_t prev_perc;
 
+    wheel_ul_ensure_part(p_idx);
     for (k = 0; k < NVOICE; k++)
         if (&t->v[k] != v && t->v[k].active && t->v[k].gate && t->v[k].stage != 4u)
             held = 1u;
@@ -168,16 +192,24 @@ static void wheel_ul_note_on(track_t *t, voice_t *v)
         V->nz = 0x13579BDF + (int32_t)vi;
         V->init = 1;
     }
+    prev_perc = V->perc;
     V->perc = held ? 0 : 32767;
+    wheel_b3_perc_start[p_idx][vi] = (v->env_out > 0) ? prev_perc : 0;
+    wheel_b3_perc_pos[p_idx][vi] = 0u;
+    wheel_b3_perc_len[p_idx][vi] = (!held || prev_perc > 0) ? (uint16_t)((FS * 20u + 5000u) / 10000u) : 0u;
+    if (t->p[P_ATK] == 0 && v->env_out == 0) {
+        wheel_b3_fade_pos[p_idx][vi] = 0u;
+        wheel_b3_fade_len[p_idx][vi] = (uint16_t)((FS * 15u + 5000u) / 10000u);
+    } else if (v->env_out == 0) {
+        wheel_b3_fade_pos[p_idx][vi] = 0u;
+        wheel_b3_fade_len[p_idx][vi] = 0u;
+    }
     V->clk = 0;
     V->hp = 0;
     V->gate = 1;
     clk_amp = (float)clamp(t->p[P_E5], 0, 127) * (1.0f / 127.0f);
     ul_ov_b3_click_trig(&wheel_b3_click[p_idx][vi], clk_amp,
                         0xB307C11Cu ^ (vi * 0x9E3779B9u) ^ (v->age * 2654435761u));
-    fm_adaa2_init(&wheel_b3_drv_adaa[p_idx][vi]);
-    dsp_hiir_2x_init(&wheel_b3_hiir_up[p_idx][vi]);
-    dsp_hiir_2x_init(&wheel_b3_hiir_dn[p_idx][vi]);
 }
 
 static void wheel_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -187,7 +219,7 @@ static void wheel_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
     const drw_trk_t *T = &drw_t[p_idx];
     drw_vc_t *V = &drw_v[p_idx][vi];
     ul_ov_b3_click_t *clk = &wheel_b3_click[p_idx][vi];
-    int32_t acc[CTL], perc1;
+    int32_t acc[CTL], perc1, perc_eff;
     uint32_t i, k;
     float clk_scale;
 
@@ -196,11 +228,20 @@ static void wheel_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
     for (i = 0; i < n; i++)
         acc[i] = 0;
     perc1 = (int32_t)(((uint32_t)V->perc * T->pdec) >> 16);
+    perc_eff = perc1;
+    if (wheel_b3_perc_pos[p_idx][vi] < wheel_b3_perc_len[p_idx][vi]) {
+        uint32_t ppos = (uint32_t)wheel_b3_perc_pos[p_idx][vi] + n;
+        uint32_t plen = (uint32_t)wheel_b3_perc_len[p_idx][vi];
+        int32_t pstart = wheel_b3_perc_start[p_idx][vi];
+        if (ppos > plen) ppos = plen;
+        perc_eff = pstart + (int32_t)(((int64_t)(perc1 - pstart) * (int64_t)ppos) / (int64_t)plen);
+        wheel_b3_perc_pos[p_idx][vi] = (uint16_t)ppos;
+    }
     for (k = 0; k < DRW_NP; k++) {
         uint32_t x = m->inc, inc, ph = V->ph[k];
         int32_t g1 = T->g[k], g0 = V->gp[k];
         if ((int32_t)k == T->pk)
-            g1 += mulq15(T->plev, perc1);
+            g1 += mulq15(T->plev, perc_eff);
         while (x > DRW_FOLD_LIM[k])
             x >>= 1;
         inc = drw_ratio(k, x);
@@ -226,15 +267,27 @@ static void wheel_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
     }
     V->perc = perc1;
 
+    if (wheel_b3_fade_pos[p_idx][vi] < wheel_b3_fade_len[p_idx][vi]) {
+        uint32_t fpos = wheel_b3_fade_pos[p_idx][vi];
+        uint32_t flen = wheel_b3_fade_len[p_idx][vi];
+        for (i = 0; i < n; i++) {
+            if (fpos < flen) {
+                acc[i] = (int32_t)(((int64_t)acc[i] * (int64_t)fpos) / (int64_t)flen);
+                fpos++;
+            }
+        }
+        wheel_b3_fade_pos[p_idx][vi] = (uint16_t)fpos;
+    }
+
     if (V->gate && !v->gate) {
         V->gate = 0;
-        clk_scale = (float)clamp(t->p[P_E5], 0, 127) * (0.5f / 127.0f);
+        clk_scale = (float)clamp(t->p[P_E5], 0, 127) * (0.15f / 127.0f);
         ul_ov_b3_click_trig(clk, clk_scale, 0xB307C11Cu ^ (vi * 0x7F4A7C15u));
     }
     if (clk->env > 1e-4f) {
         for (i = 0; i < n; i++) {
             float cy = ul_ov_b3_click_tick(clk, (float)FS);
-            acc[i] += (int32_t)(cy * 24000.0f);
+            acc[i] += (int32_t)(cy * 17500.0f);
         }
     }
     if (T->dg) {
@@ -301,7 +354,7 @@ static uint32_t wheel_ul_post(track_t *t, int32_t *out, uint32_t n)
 }
 
 static const engine_t ENG_WHEEL_UL = {
-    .name = "WHEEL",
+    .name = "TONEWHEEL",
     .page_title = {"BARS", "TONE"},
     .edit = {
         {"REG", F_ENUM, 0, UL_OV_B3_NPRESETS - 1, 0, N_UL_OV_B3_REG, 0},

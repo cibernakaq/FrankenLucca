@@ -320,31 +320,32 @@ static int ul_arp_seq_fire(track_t *t, const uint32_t *list, uint32_t len, uint3
     ul_seqarp_step_t st;
     ul_arp_pat_read_step(t, ac, step_idx, &st, 0);
 
-    /* Fallback demo motif if TRK SEQ is completely empty and src == 0 */
+    /* When TRK SEQ is selected and STEP is completely empty, arpeggiate held keys cleanly (no phantom motif) */
+    uint8_t step_empty_held = 0u;
     if (ac->pat_src == 0u && st.time == ST_REST) {
         uint32_t any = 0u, k;
         for (k = 0; k < plen; k++) {
             if (t->step[k].time == ST_NOTE && t->step[k].n > 0u) { any = 1u; break; }
         }
         if (!any) {
-            static const uint8_t DEF_PAT[16] = {60, 0, 67, 72, 60, 0, 64, 67, 60, 0, 67, 72, 71, 67, 64, 0};
-            uint8_t dn = DEF_PAT[step_idx & 15u];
-            if (dn) {
-                st.time = ST_NOTE;
-                st.notes[0] = dn;
-                st.n = 1u;
-                st.vel = (step_idx & 3u) == 0u ? 112u : 94u;
-            }
+            uint32_t oct_s = t->p[P_AOCT] > 0 ? (uint32_t)t->p[P_AOCT] : 1u;
+            uint32_t hidx = step_idx % cnt;
+            uint32_t hoct = (step_idx / cnt) % oct_s;
+            st.time = ST_NOTE;
+            st.notes[0] = (uint8_t)clamp((int32_t)list[hidx] + (int32_t)hoct * 12, 0, 127);
+            st.n = 1u;
+            st.vel = 100u;
+            step_empty_held = 1u;
         }
     }
 
-    uint8_t pat_root = ul_arp_pat_root(t, ac, plen);
+    uint8_t pat_root = step_empty_held ? (uint8_t)list[0] : ul_arp_pat_root(t, ac, plen);
     rt->seq_root_note = pat_root;
     /* Held key target pitch: list[0] (sorted lowest note, or first pressed in ORD) */
     uint32_t aoct = t->p[P_AOCT] > 0 ? (uint32_t)t->p[P_AOCT] : 1u;
-    int32_t oct_up = (int32_t)(loop_cnt % aoct) * 12;
+    int32_t oct_up = step_empty_held ? 0 : (int32_t)(loop_cnt % aoct) * 12;
     int32_t key_target = (int32_t)list[0] + oct_up;
-    int32_t trans = key_target - (int32_t)pat_root;
+    int32_t trans = step_empty_held ? 0 : (key_target - (int32_t)pat_root);
     rt->seq_last_trans = (int8_t)clamp(trans, -64, 63);
 
     /* Smooth TIE extension if note is already active and rest is not hit */

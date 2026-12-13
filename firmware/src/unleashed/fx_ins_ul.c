@@ -109,6 +109,7 @@ typedef struct {
     float ott_ap_z1, ott_ap_z2;
     float ott_rms[3], ott_pk[3];
     float cnv_ap[4];
+    float scrm_ic1, scrm_ic2;
     uint8_t init;            /* nonzero once initialised for current type */
 } ins_ul_t;
 
@@ -386,16 +387,19 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         int32_t lp = u->lo, l1 = u->l1, e = u->env;
         uint32_t ph = u->ph;
         for (i = 0; i < n; i++) {
-            int32_t x = b[i], al, y, v;
+            int32_t x = b[i], al, y, v, d_lp, tgt, d_l1;
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            lp += (x - lp) >> 4;
+            d_lp = x - lp;
+            lp += (d_lp >= 0) ? ((d_lp + 15) >> 4) : -((-d_lp + 15) >> 4);
             al = lp < 0 ? -lp : lp;
-            e += al > e ? (al - e) >> 3 : -((e - al) >> 10);
+            e += (al > e) ? (((al - e) + 7) >> 3) : -(((e - al) + 1023) >> 10);
             if (!(ph & 2u) && lp > (e >> 3))
                 ph ^= 3u;
             else if ((ph & 2u) && lp < -(e >> 3))
                 ph &= ~2u;
-            l1 += ((ph & 1u ? e : -e) - l1) >> 5;
+            tgt = (ph & 1u) ? e : -e;
+            d_l1 = tgt - l1;
+            l1 += (d_l1 >= 0) ? ((d_l1 + 31) >> 5) : -((-d_l1 + 31) >> 5);
             y = x + mulq16(l1, ksub);
             y <<= 4;
             v = mulq16(y - s->lp1, (uint32_t)k);
@@ -669,16 +673,20 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
     case 23: { /* FLUX (Quantum GammaWave Flux): thermal bias drift + stochastic quantization + tape roll-off */
         int32_t g = 4096 + a * a * 2, k = ins_lpk(pb), lvl = LEVEL_Q12[pc & 127];
         uint32_t qm = (1u << (3u + (uint32_t)a / 20u)) - 1u;
+        int32_t env = u->env;
         if (!u->rnd)
             u->rnd = 0x2545F491;
         for (i = 0; i < n; i++) {
-            int32_t x = b[i], v, jit, q, y, f;
+            int32_t x = b[i], ax, env_s, v, jit, q, y, f;
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
             s->hp += ((x << 8) - s->hp) >> 8;
+            ax = x < 0 ? -x : x;
+            env += (ax > env) ? (((ax - env) + 3) >> 2) : -(((env - ax) + 1023) >> 10);
+            env_s = env > 4096 ? 16384 : (env << 2);
             v = clamp(((x - (s->hp >> 8)) >> 3) * g >> 9, -65000, 65000);
             if (((u->ph++) & 7u) == 0u)
                 u->rnd = (int32_t)((uint32_t)u->rnd * 1664525u + 1013904223u);
-            jit = (u->rnd >> 19) * a >> 6;
+            jit = (((u->rnd >> 19) * a >> 6) * env_s) >> 14;
             q = (v + jit) & ~(int32_t)qm;
             y = softclip(q + (jit >> 1)) << 4;
             f = mulq16(y - s->lp1, (uint32_t)k);
@@ -690,6 +698,7 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
             y -= s->dc >> 8;
             b[i] = ul_ins_mix(x, y, s->w);
         }
+        u->env = env;
         break;
     }
     case 24: { /* COMB (Quantum Comb Filter): A = FREQ (pitch/delay), B = FDBK, C = DAMP */
@@ -711,23 +720,31 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         break;
     }
     case 25: { /* SCRM (Quantum Scream SVF): A = CUT, B = RES, C = DRIVE (self-saturating integrator) */
-        tsvf_t c;
-        int32_t drv = 4096 + (pc * pc * 2), ic1 = u->z[0][0], ic2 = u->z[0][1];
-        tsvf_coef(&c, a << 8, pb);
+        float g = (float)SVF_G[clamp(a, 0, 127)] * (1.0f / 4096.0f);
+        float k = 2.0f - ((float)clamp(pb, 0, 127) / 127.0f) * 1.85f;
+        float a1, a2, a3;
+        float drv = 1.0f + ((float)(pc * pc) / 2048.0f);
+        float ic1 = u->scrm_ic1, ic2 = u->scrm_ic2;
+        if (g < 0.003f) g = 0.003f;
+        a1 = 1.0f / (1.0f + g * (g + k));
+        a2 = g * a1;
+        a3 = g * a2;
         for (i = 0; i < n; i++) {
-            int32_t x = b[i], xi = clamp(((x >> 2) * drv) >> 10, -100000, 100000);
-            int32_t v3 = xi - ic2;
-            int32_t v1 = (c.a1 * ic1 + c.a2 * v3) >> 13;
-            int32_t v2 = ic2 + ((c.a2 * ic1 + c.a3 * v3) >> 13);
-            int32_t s1 = softclip((2 * v1 - ic1) >> 1) << 1;
+            int32_t x = b[i];
+            float xi = fm_clampf(((float)x * (1.0f / 32768.0f)) * drv, -3.0f, 3.0f);
+            float v3 = xi - ic2;
+            float v1 = a1 * ic1 + a2 * v3;
+            float v2 = ic2 + a2 * ic1 + a3 * v3;
+            float s1 = fm_tanhf(2.0f * v1 - ic1);
             int32_t y;
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            ic1 = clamp(s1, -150000, 150000);
-            ic2 = clamp(2 * v2 - ic2, -150000, 150000);
-            y = soft_knee(v2 + (softclip(v1) >> 1), 28000);
+            ic1 = fm_clampf(s1, -4.5f, 4.5f);
+            ic2 = fm_clampf(2.0f * v2 - ic2, -4.5f, 4.5f);
+            y = soft_knee((int32_t)((v2 + 0.5f * fm_tanhf(v1)) * 32768.0f), 28000);
             b[i] = ul_ins_mix(x, y, s->w);
         }
-        u->z[0][0] = ic1; u->z[0][1] = ic2;
+        u->scrm_ic1 = fm_flush(ic1);
+        u->scrm_ic2 = fm_flush(ic2);
         break;
     }
     case 26: { /* NTCH (Quantum Notch <-> Shelf SVF): A = FREQ, B = RES, C = SHLF morph (0=notch, 127=shelf) */
@@ -974,7 +991,10 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
             y = hermite4_q15((int32_t)(f << 7),
                              s->line[(cw - di + 1u) & (IL_LEN - 1u)], c0, c1,
                              s->line[(cw - di - 2u) & (IL_LEN - 1u)]) << 3;
-            hp += ((y - hp) >> 6);
+            {
+                int32_t dhp_s = y - hp;
+                hp += (dhp_s >= 0) ? ((dhp_s + 63) >> 6) : -((-dhp_s + 63) >> 6);
+            }
             y -= hp;
             lp += mulq16(y - lp, (uint32_t)k_lp);
             y = lp;
@@ -984,12 +1004,17 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
                 int32_t mag = (int32_t)(4000u + ((r >> 12) & 8191u));
                 clk += (r & 0x400u) ? mag : -mag;
             }
-            clk -= clk >> 4;
+            clk -= (clk >= 0) ? (clk >> 4) : -((-clk) >> 4);
+            if (clk > -16 && clk < 16) clk = 0;
             nz = ((int32_t)(rng >> 16) - 32768) * namp >> 12;
             dhp += (nz - dhp) >> 3;
             ns = nz - dhp + clk;
             y += ns;
-            y = y - dcx + dcy - (dcy >> 10);
+            {
+                int32_t leak = (dcy > 0) ? ((dcy + 1023) >> 10)
+                             : ((dcy < 0) ? -((-dcy + 1023) >> 10) : 0);
+                y = y - dcx + dcy - leak;
+            }
             dcx = lp + ns;
             dcy = y;
             cw++;

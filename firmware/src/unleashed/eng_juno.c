@@ -348,7 +348,7 @@ static const preset_t JUNO_PRESETS[] = {
 };
 
 static const engine_t ENG_JUNO = {
-    .name = "JUNO",
+    .name = "J-106",
     .page_title = {"DCO", "VCF"},
     .edit = {
         PN("WAVE", F_ENUM,   0, 3,   1, N_JUNO_WAVE),

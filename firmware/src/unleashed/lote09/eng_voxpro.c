@@ -428,6 +428,12 @@ static const preset_t VOXPRO_PRESETS[] = {
     {"PHANTM CH", {VXT_SPECTR,48, 60, 18, 68, 92,  0,112}, {52, 98, 116, 88}, 16, 0, FX(0, 40, 48, 90), PAT(5)},
     {"GORILLA",   {VXT_MONSTR,108,28, 42, 54, 42, 96, 22}, { 6, 82, 112, 38}, 24, 1, FX(6, 10, 18, 44), PAT(8)},
     {"ALIEN XEN", {VXT_MONSTR,52,108, 68, 96, 54, 68, 76}, {18, 86, 114, 62}, 30, 0, FX(4, 30, 44, 72), PAT(3)},
+    /* Folded standout VOICE presets */
+    {"CHOIR AAH", {VXT_ALTO,   0, 14, 12, 64, 18,  0, 74}, {44, 90, 118, 86}, 16, 0, FX(0, 56, 16, 78), PAT(5)},
+    {"CHOIR OOH", {VXT_ALTO, 118, 16, 10, 60, 16,  0, 72}, {44, 90, 118, 88}, 14, 0, FX(0, 54, 16, 78), PAT(5)},
+    {"VOX HUMNA", {VXT_TENR,  22, 24, 14, 66, 14,  6, 82}, {24, 90, 118, 64}, 18, 0, FX(0, 68, 20, 68), PAT(5)},
+    {"WOW BASS",  {VXT_BASS, 108, 74, 24, 48, 12, 68,  8}, { 0, 74,  82, 28}, 32, 1, FX(10, 0, 10, 14), PAT(8)},
+    {"TALKBOX",   {VXT_TENR,  96, 76, 20, 70, 32, 42, 12}, { 2, 72, 112, 36}, 34, 1, FX(14,12, 28, 30), PAT(1)},
 };
 
 static const engine_t ENG_VOXPRO = {

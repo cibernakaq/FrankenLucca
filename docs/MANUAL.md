@@ -87,7 +87,7 @@ Turning **`SELECT`** steps smoothly through pages inside the active button group
 
 ### 2.3 Direct Touch (`touch1`), Contextual Help & Workstation Protocol (`ED_CRV 112–125`)
 - **`touch1` Direct Canvas Interaction:** Drag vertically on any of the 8 top-row cards (`K1..K8`), drag horizontal mixer bars (`HOME`), drag vertical FX send faders (`FX > FX`), draw `WaveDraw`/`SpecDraw` (`WAVE+`), draw `Wave Lines` / 32–64 harmonic bars or toggle Dual-Warp (`WARP B`, `CUBIC`, `A>B`) on `EDIT > VITALIS` (`480×360`), paint 16-band `DRAW FLT` curves on `FILTER`, drag `PATH 2D` nodes on `LFO`, launch `SCENE MATRIX 4×4` clips, drag `WAYPNTS` corners, sculpt `MSEG`/`SHAPER` nodes, tap `HOLD = FX` pads, or touch-navigate `MENU` and `NAME` QWERTY overlays directly on screen.
-- **21 Hardware-Inspired Palettes & Display Tone (`MENU > DISPLAY > TONE`):** Switch LCD intensity between `FULL`, `SOFT` (low-glare studio default), and `NIGHT`, and pick from **21 `UI_PALETTES`** led by **`FREAK`** (`UI_DEFAULT_INDEX` matte charcoal + signal orange/cyan), **`LEVIA`** (dark teal-slate + turquoise + amber), **`TITAN`** (satin slate-gray + amber/silver), and **`SOFT SLATE`** (`UI_SLATE_INDEX = 17`), paired with **`Stellar Freak`**, **`Leviathan Teal`**, and **`Titanium MK2`** chassis themes in **FrankenLucca Studio**.
+- **21 Hardware-Inspired Palettes & Display Tone (`MENU > DISPLAY > TONE`):** Switch LCD intensity between **`VIVID` (`FULL`, Studio `3.0` default)**, `SOFT`, and `NIGHT`, and pick from **21 `UI_PALETTES`** led by **`FREAK`**, **`LEVIA`**, **`TITAN`**, and **`SOFT SLATE`** (`UI_SLATE_INDEX = 17`).
 
 ![MENU 480x360](images/menu_480.png)
 ![NAME 480x360](images/name_480.png)
@@ -121,8 +121,8 @@ Inside **FrankenLucca Studio**, the faceplate adapts cleanly to studio sound des
   - **`2ROW`:** Dual-row 8-octave (`C0..C8`) keybed (`8..28` keys/row zoom) for two-handed chords and wide splits.
   - **`PADS` (`4×4 RGB Pads`):** 16 velocity-sensitive RGB pads operating across `SCALE`, `DRUM`, `SMPL`, `FX` (16 Punch-In FX synchronized with `ED_CRV op 117`), `ARP`, and `WP` modes. In Studio `1.1.3+`, `PADS` hides the horizontal `RibbonStrip` by default to expand vertically while keeping Pitch/Mod wheels active (or enable **Settings › Keys › `Always show touch strip`** to keep the ribbon visible).
   - **`SKIFF` (`16-Step Skiff`):** 16 illuminated sequencer step pads across 4 pages (`PG 1..4`, steps `1..64`) that likewise expand vertically when `RibbonStrip` is hidden.
-- **8 Plug-and-Play External MIDI Controller Profiles:** Automatic zero-config transport, encoder, pot, fader, and pad mapping for **Novation Launchkey MK4** (with bidirectional DAW RGB pad & OLED display SysEx feedback in Studio `1.1.2+`), **Arturia MiniLab 37**, **Arturia KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, **Novation Launchpad X**, and **Generic MIDI**.
-- **Built-in Tablet Stress Benchmark:** Measures sustained multi-core audio buffer headroom, DSP frame time, and zero-dropout polyphony across heavy 32-voice layered patches so you can verify your tablet's real-time performance margin.
+- **Conservative Class-Compliant MIDI + Universal MIDI Learn:** Auto-detected plug-and-play mappings for **Novation Launchkey MK4** (safe Class-Compliant mode), **Arturia MiniLab 37 / KeyLab Essential**, **Akai MPK**, **M-Audio Oxygen Pro**, **Nektar Impact**, **Novation Launchpad X**, and **Generic MIDI**, plus **Universal MIDI Learn** across all Studio UI controls.
+- **Core C 3-Tier 32-Voice Stress Benchmark (`ul_stress_bench`):** Deterministic `Quick` / `Detailed` / `Maximum` 32-voice stress suite in C core (`rfm1_stress_bench_run`) reporting sustained voice throughput, p50/p99 DSP latency, xruns, and real-time margin.
 - **`MIDI Files (.mid)` Studio (`ED_CRV op 125`) & 16-Channel GM Backing Bus (`ul_gm_bus`):** Open **Controls › MIDI Files (.mid)** or **MIDI & audio › MIDI Files (.mid)** (or tap any `.mid`/`.midi` file in an Android file manager via `ACTION_VIEW`) to inspect 1-, 4-, or 7+-track Standard MIDI Files, choose `4 Synth + GM Bus` (keeping `T1..T4` live on flagship synth engines while routing up to 16 accompaniment channels to the **32-voice `ul_gm_bus` SoundFont PCM renderer** backed by `/data/soundfonts/gm_default.sf2`, Data Pack 2, or CC0 fallbacks) / `Smart 4-Track` / `Multi-Map` / `Merge Roles` / `Long Song (>512)` folding, toggle GM-to-engine auto-matching, and export Patterns or full `SONG Chain` arrangements back to Type 1 or Type 0 `.mid` files. See [Tutorial 10](tutorials/10_midi_file_import_export_guide.md).
 
 ---
@@ -178,9 +178,9 @@ Switching `song.sel`, `PARTS MODE`, `SPLIT` point, ARP/SEQ transpose, or togglin
 
 ---
 
-## 6. All 67 Selectable Synthesis Engines Across 6 Families + Dual-Engine `ENG B`
+## 6. Consolidated 55 Flagship-First Synthesis Engines Across 7 Families (`NENGINES = 71` w/ Alias Compatibility) + Dual-Engine `ENG B`
 
-Select any engine via `SAVE > PRESETS`, `HOLD + EDIT`, or the host `< ENG | ENGINE | ENG >` / 67-engine picker (`ENGINE_ORDER` organizes all **67 selectable engines** across 6 families: `15 + 7 + 15 + 11 + 16 + 3 = 67`, `68` total including retired `#1 DIGITAL`).
+Select any engine via `SAVE > PRESETS`, `HOLD + EDIT`, or the host `< ENG | ENGINE | ENG >` / 55-engine picker (`ENGINE_ORDER` organizes all **55 consolidated Flagship-First engines** across **7 families**: `11 + 14 + 5 + 8 + 9 + 5 + 3`, with `ul_engine_resolve_alias()` transparently migrating all 15 consolidated engines from legacy `.f11` projects). See [`ENGINE-SPEC-GUIDE.md`](ENGINE-SPEC-GUIDE.md) for per-engine synthesis topology and recommended instrument roles.
 
 ### 67-Engine Frontier DSP Modernization (`test_dsp_aliasing_upgrade`)
 Across all 67 selectable engines (`2,064` audited preset slots), core synthesis primitives eliminate upper-octave aliasing and phase-step artifacts:
@@ -323,7 +323,7 @@ Pair *any* of the 67 selectable engines (`ENG A`) with a polyphonic secondary en
 
 ---
 
-## 9. Effects Signal Chain (`FX`), `HOLD = FX`, `RE-201` Echo & Master Bus
+## 9. Effects Signal Chain (`FX`), `HOLD = FX`, `TAPE ECHO 3H` & Master Bus
 
 ![FX Vertical LED Faders & Signal Chain](images/fw_fx.png)
 ![HOLD=FX 4x4 Punch-In FX & Track Sends](images/fw_hold_fx.png)
@@ -342,14 +342,14 @@ Holding **`FX`** (or double-tapping to lock) opens the `480×360` performance la
 - **Left Pane (`PUNCH-IN FX`):** 16 touchable `4×4` pads (`F3 REPEAT 1/8`, `G3 REPEAT 1/16`, `A3 REPEAT 1/32`, `B3 REVERSE`, `C4 LPF`, `D4 HPF`, `E4 TAPE STOP`, `F4 FREEZE`, `G4 OCT UP`, `A4 OCT DN`, `B4 FLANGER`, `C5 PHASER`, `D5 REV THROW`, `E5 ECHO THROW`, `F5 VIBRATO`, `G5 PITCH DIVE`) plus **`HOLD` / `LATCH`** toggle. Also triggered directly from FrankenLucca Studio's `4×4 RGB Pads` via `ED_CRV op 117`.
 - **Right Pane (`TRACKS & SENDS`):** `T1..T4` cards with instant `MUTE` / `SOLO`, engine tag, live `D`/`C`/`E`/`R` send bars, **`ALL FX OFF`** panic button, and active effect intensity meter (`FLT` / `THR`).
 
-### 9.3 Triple Serial Inserts (`50` Algorithms), `RE-201` Space Echo & Sends
+### 9.3 Triple Serial Inserts (`50` Algorithms), `TAPE ECHO 3H` & Sends
 
-| `FX > DLY 3` (`RE-201` Space Echo) | `FX > VOCODER` (20-Band) | `FX > MI FX` (`Clouds`/`Beads`) | `FX > MASTER` (`WARM` & Limiter) |
+| `FX > DLY 3` (`TAPE ECHO 3H`) | `FX > VOCODER` (20-Band) | `FX > MI FX` (`Clouds`/`Beads`) | `FX > MASTER` (`WARM` & Limiter) |
 | :---: | :---: | :---: | :---: |
-| ![DLY 3 RE-201](images/fx_dly3_480.png) | ![VOCODER](images/fx_vocod_480.png) | ![MI FX](images/fx_mifx_480.png) | ![MASTER](images/fx_master_480.png) |
+| ![DLY 3 TAPE ECHO 3H](images/fx_dly3_480.png) | ![VOCODER](images/fx_vocod_480.png) | ![MI FX](images/fx_mifx_480.png) | ![MASTER](images/fx_master_480.png) |
 
 - **`INSERT 1 -> INSERT 2 -> INSERT 3` (`50` FX):** Saturation/tape/neural (`SOFT`, `HARD`, `FOLD`, `FUZZ`, `SFLD`, `RECT`, `HARM`, `TDRV`, `DSTR`, `VINYL`, `#42 TAPE+`, `#44 EXCIT`, **`#49 NNTUBE`** 2-layer tanh MLP `TUBE`/`TAPE`/`TRNS`), dynamics/EQ/width/crossover (`COMP`, `LOCMP`, `#45 SCMP` sidechain pump/duck, `EQ3`, `OTT`, `MAXM`, `TWID`, `WIDE`, `APAN`, **`#48 MBSPLT`** LR4 crossover & M/S multiband splitter), modulation/spectral/convolution/spatial (`JUNO`, `PHAS8`, `#43 ROTRY`, `PHAS6`, `FLANG`, `CHOR`, `FLUX`, `WARPS`, `FREQS`, `FRMT`, `COMB`, `SCRM`, `NTCH`, `HRTH`, `PITCH`, `PIT2`, `DELAY`, **`#46 ORBIT360`** binaural ITD/ILD panner, **`#47 CONVL`** 8 compact 32-tap FIR IRs, and **`#50 USER`** programmable DSP bridge).
-- **Space Echo `RE-201` Multi-Head Tape Curve (`FX > DLY 3`):** Physical 3-head spacing ratios (`1.00 : 1.94 : 2.91`), `12` selectable head + spring modes (`H1`, `H2`, `H3`, `H1+2`, `H2+3`, `H1+3`, `H123`, `H1+R`, `H2+R`, `H3+R`, `H12R`, `ALL`), normalized head weights (`1.00`, `0.88`, `0.76`), asymmetric tape hysteresis saturation, and dual-rate flutter alongside `DLY` (`ms` / sync) and `DLY 2` (`PING`, `ANLG`, `A+PP`, `PITCH`, `SPRAY`, `WIDE`).
+- **Tape Echo `TAPE ECHO 3H` / `TAPE3H` Multi-Head Curve (`FX > DLY 3`):** Physical 3-head spacing ratios (`1.00 : 1.94 : 2.91`), `12` selectable head + spring modes (`H1`, `H2`, `H3`, `H1+2`, `H2+3`, `H1+3`, `H123`, `H1+R`, `H2+R`, `H3+R`, `H12R`, `ALL`), normalized head weights (`1.00`, `0.88`, `0.76`), asymmetric tape hysteresis saturation, and dual-rate flutter alongside `DLY` (`ms` / sync) and `DLY 2` (`PING`, `ANLG`, `A+PP`, `PITCH`, `SPRAY`, `WIDE`).
 - **`17` Stereo Send Reverbs + `MI FX`:** `ROOM`, `SPRING`, `HALL`, `PLATE`, `FDN8`, `VTINY`, `SHIMR`, `RESO`, `CLOUD`, `CLD:GR`/`ST`/`LP`/`SP` (Spectral Madness), `BDS:DT`/`CT`/`VN`/`DG` + `FX > MI FX` (`PITCH`, `DENS`, `POS`, `FREZ`), with `REVERB LOCUT`.
 - **Output Peak-Hold Limiter (`-2 dBFS`) & FX Modules:** Master bus uses full float32 stereo mixing with ITU-R BS.1770-4 LUFS metering and `-1.0 dBTP` / `-2 dBFS` lookahead True-Peak limiting. **`20-Band Float32 Vocoder`** (`w3_vocoder_f32`) modulates *any* synth track via `TRK 1..4`, **`VOC_FILE`** (`WAV`/`MP3`/`FLAC`/`OGG` decoded in memory under `/data/vocoder/`), **`EXT` (`ain1` Mic)**, or **DAW Sidechain Input**, with live 20-band `MOD vs CARRIER` spectral telemetry. Includes `CHORUS` + `BBD` (`JUNO` `I/II/I+II`), `SLICER` (17 patterns incl. `USER #17`), `MASTER` / `MASTER 2`, `AFTER`, and `FFT SPEC`.
 

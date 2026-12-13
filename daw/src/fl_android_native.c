@@ -127,6 +127,7 @@ static void felucca_unleashed_lcd_out(void);
 #if FELUCCA_UNLEASHED
 #include "../../firmware/src/unleashed/mi/mi_fx.h"
 #include "../../firmware/src/unleashed/mi/mi_synth.h"
+#include "../../firmware/src/unleashed/ul_stress_bench.c"
 #endif
 
 /* ---------------------------------------- fb1 / touch1 / audio_in / fs1 --- */
@@ -374,6 +375,22 @@ FM1CORE_EXPORT int32_t fm1core_mc_big_pinned(void)
 FM1CORE_EXPORT int32_t fm1core_mc_adpf_active(void)
 {
     return fl_mc_adpf_active();
+}
+
+FM1CORE_EXPORT int32_t fl_stress_bench_run(int32_t tier, char *json_out, int32_t max_len)
+{
+#if FELUCCA_UNLEASHED
+    return ul_stress_bench_run_json(tier, json_out, max_len);
+#else
+    if (json_out && max_len > 0)
+        snprintf(json_out, (size_t)max_len, "{\"error\":\"unleashed core required\"}");
+    return 0;
+#endif
+}
+
+FM1CORE_EXPORT int32_t rfm1_stress_bench_run(int32_t tier, char *json_out, int32_t max_len)
+{
+    return fl_stress_bench_run(tier, json_out, max_len);
 }
 
 /* ------------------------------------------------ ABI 6 descriptor --- */

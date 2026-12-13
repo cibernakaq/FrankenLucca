@@ -23,6 +23,7 @@ typedef struct {
 
 static lfo2_cfg_t lfo2_cfg[NTRK];
 static lfo2_st_t lfo2_st[NTRK];
+static uint32_t lfo2_perlin_cyc[NTRK];
 static uint8_t lfo2_inited;
 
 static void lfo2_ensure_defaults(void)
@@ -83,6 +84,21 @@ static void lfo2_retrig(uint32_t ti)
     s = &lfo2_st[ti];
     s->ph = (uint32_t)c->p[L2_PHASE] << 25;
     s->fade = c->p[L2_FADE] ? 0 : 32767;
+    lfo2_perlin_cyc[ti] = 0u;
+}
+
+static int32_t lfo2_perlin_wave(uint32_t ti, uint32_t ph)
+{
+    uint32_t seg = (lfo2_perlin_cyc[ti] << 2) + (ph >> 30);
+    int32_t t = (int32_t)((ph >> 15) & 32767u);
+    int32_t t2 = (t * t) >> 15;
+    int32_t t3 = (t2 * t) >> 15;
+    int32_t p = 6 * t2 - 15 * t + 10 * 32768;
+    int32_t w = ((t3 >> 4) * p) >> 11;
+    int32_t g0 = lfo_perlin_grad(ti + NTRK, seg), g1 = lfo_perlin_grad(ti + NTRK, seg + 1u);
+    int32_t d0 = (g0 * t) >> 15;
+    int32_t d1 = (g1 * (t - 32768)) >> 15;
+    return clamp(d0 + (((d1 - d0) * w) >> 15), -32767, 32767);
 }
 
 static uint32_t lfo2_sync_inc(uint32_t sync_val)
@@ -117,17 +133,22 @@ static void lfo2_tick(uint32_t ti)
         r ^= r >> 17;
         r ^= r << 5;
         s->rnd = r;
+        lfo2_perlin_cyc[ti]++;
     }
     if (c->p[L2_WAVE] == 5u && ((s->ph ^ old) >> 31))
         st_lfo_chao_step(&s->chao_y, &s->chao_cx);
     switch (c->p[L2_WAVE]) {
-    case 1u: v = ul_osc_tri_blamp(s->ph, 0u); break;
-    case 2u: v = (int32_t)(s->ph >> 16) - 32768; break;
-    case 3u: v = s->ph < 0x80000000u ? 32767 : -32767; break;
-    case 4u: v = lfo2_sh_of(ti); break;
-    case 5u: v = st_chao_wave(s->ph, s->chao_y, s->chao_cx); break;
-    case 6u: v = ul_shaper_eval(ti, 1u, s->ph); break;
-    default: v = osc_sine(s->ph); break;
+    case 1u:  v = ul_osc_tri_blamp(s->ph, 0u); break;
+    case 2u:  v = (int32_t)(s->ph >> 16) - 32768; break;
+    case 3u:  v = s->ph < 0x80000000u ? 32767 : -32767; break;
+    case 4u:  v = lfo2_sh_of(ti); break;
+    case 5u:  v = st_chao_wave(s->ph, s->chao_y, s->chao_cx); break;
+    case 6u:  v = ul_shaper_eval(ti, 1u, s->ph); break;
+    case 7u:  v = lfo2_perlin_wave(ti, s->ph); break;
+    case 8u:  v = ul_lfo_v100_wave_lorenz(ti, 1u, s->ph); break;
+    case 9u:  v = ul_lfo_v100_wave_rossler(ti, 1u, s->ph); break;
+    case 10u: v = ul_lfo_v100_wave_path2d(ti, 1u, s->ph); break;
+    default:  v = osc_sine(s->ph); break;
     }
     if (c->p[L2_POL])
         v = (v + 32768) >> 1;

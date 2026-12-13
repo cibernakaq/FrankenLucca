@@ -2201,6 +2201,15 @@ static uint32_t graph_signature(void)
              ((uint32_t)trk[song.sel % NTRK].p[P_E4] << 8) ^
              ((uint32_t)ul_h8_cfg[song.sel % NTRK].active_custom << 24) ^
              h8_ui_sig(song.sel % NTRK);
+    if (pg->scope == SC_ENGINE && trk[song.sel % NTRK].eng_req % NENGINES == ENGI_VECTOR) {
+        uint32_t ti = song.sel % NTRK;
+        const track_t *vt = &trk[ti];
+        h ^= ((uint32_t)vt->p[P_E0] << 24) ^ ((uint32_t)vt->p[P_E1] << 20) ^
+             ((uint32_t)vt->p[P_E2] << 16) ^ ((uint32_t)vt->p[P_E3] << 12) ^
+             ((uint32_t)(uint8_t)vt->p[P_E4] << 8) ^ ((uint32_t)(uint8_t)vt->p[P_E5] << 4) ^
+             ((uint32_t)vt->p[P_E6]) ^ ((uint32_t)(uint8_t)vec_trk_cfg[ti].live_x << 28) ^
+             ((uint32_t)(uint8_t)vec_trk_cfg[ti].live_y << 21) ^ (ui.frame / 2u);
+    }
     if (pg->scope == SC_ENGINE && trk[song.sel % NTRK].eng_req % NENGINES >= ENGI_PULSAR)
         h ^= ((uint32_t)trk[song.sel % NTRK].p[P_E0] << 20) ^
              ((uint32_t)trk[song.sel % NTRK].p[P_E1] << 14) ^
@@ -2866,6 +2875,105 @@ static void graph_hyper8(const track_t *t, uint16_t col)
 static void graph_vitalis(const track_t *t, uint16_t col)
 {
     ul_v230_osc_view_draw(t, col, (int32_t)graph_h());
+}
+
+/* VECTOR live animated XY vector diamond + moving crosshair + touch/knob graphic on VECTOR EDIT */
+static void graph_vector(const track_t *t, uint16_t col)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    int32_t gh = (int32_t)graph_h();
+    int32_t r = (gh >= 150) ? 74 : 44;
+    int32_t cx = 120;
+    int32_t cy = (gh >= 150) ? (gh / 2 + 2) : (gh / 2);
+    int32_t x_k = clamp(t->p[P_E4], -64, 63);
+    int32_t y_k = clamp(t->p[P_E5], -64, 63);
+    uint32_t mv = (uint32_t)clamp(t->p[P_E6], 0, VM_N - 1);
+    vec_ensure_cfg(ti);
+    const vec_trk_cfg_t *vc = &vec_trk_cfg[ti];
+
+    /* Animated preview offset when MOVE != OFF and no live voice updated recently */
+    int32_t lx = x_k, ly = y_k;
+    if (vc->live_valid) {
+        lx = vc->live_x;
+        ly = vc->live_y;
+    } else if (mv != VM_OFF) {
+        uint32_t ph = (ui.frame * ((mv & 1u) ? 90u : 180u)) & 1023u;
+        int32_t dx = (SINE[(ph + 256u) & 1023u] * 26) >> 15;
+        int32_t dy = (SINE[(mv == VM_EIGHT || mv == VM_EIGHTF) ? ((ph * 2u) & 1023u) : ph] * 26) >> 15;
+        lx = clamp(x_k + dx, -64, 63);
+        ly = clamp(y_k + dy, -64, 63);
+    }
+
+    /* Header */
+    cv_text_on(10, 6, &AF_S, "VECTOR XY", col, T_SURF);
+    cv_text_r(230, 6, &AF_S, N_VMOVE[mv], T_ACCENT, T_SURF);
+
+    /* Outer box + inner diamond geometry (A=top, B=right, C=bottom, D=left visual diamond;
+     * bilinear X/Y crosshair rotated/mapped cleanly inside the diamond arena) */
+    cv_line(cx, cy - r, cx + r, cy, col);
+    cv_line(cx + r, cy, cx, cy + r, col);
+    cv_line(cx, cy + r, cx - r, cy, col);
+    cv_line(cx - r, cy, cx, cy - r, col);
+
+    /* Subtle cross axes & inner grid diamond */
+    cv_line(cx - r + 4, cy, cx + r - 4, cy, T_RAISE);
+    cv_line(cx, cy - r + 4, cx, cy + r - 4, T_RAISE);
+    int32_t r2 = r / 2;
+    cv_line(cx, cy - r2, cx + r2, cy, T_DIM);
+    cv_line(cx + r2, cy, cx, cy + r2, T_DIM);
+    cv_line(cx, cy + r2, cx - r2, cy, T_DIM);
+    cv_line(cx - r2, cy, cx, cy - r2, T_DIM);
+
+    /* Corner labels (A, B, C, D) */
+    if (gh >= 150) {
+        char la[16], lb[16], lc[16], ld[16];
+        str_cpy(la, "A:", 3); str_cpy(la + 2, N_VEC_WAVE[t->p[P_E0] % VEC_NW], 8);
+        str_cpy(lb, "B:", 3); str_cpy(lb + 2, N_VEC_WAVE[t->p[P_E1] % VEC_NW], 8);
+        str_cpy(lc, "C:", 3); str_cpy(lc + 2, N_VEC_WAVE[t->p[P_E2] % VEC_NW], 8);
+        str_cpy(ld, "D:", 3); str_cpy(ld + 2, N_VEC_WAVE[t->p[P_E3] % VEC_NW], 8);
+        cv_text_in(cx - 34, cy - r - 12, 68, &AF_S, la, T_TEXT, T_SURF);
+        cv_text_on(cx + r + 4, cy - 4, &AF_S, lb, T_TEXT, T_SURF);
+        cv_text_in(cx - 34, cy + r + 3, 68, &AF_S, lc, T_TEXT, T_SURF);
+        cv_text_r(cx - r - 4, cy - 4, &AF_S, ld, T_TEXT, T_SURF);
+    }
+
+    /* 4-Stage XY Trajectory Envelope overlay when ENV4 active */
+    if (mv == VM_ENV4 || vc->env4_en) {
+        int32_t s, ppx = 0, ppy = 0;
+        for (s = 0; s < 4; s++) {
+            int32_t nx = cx + (vc->env4_x[s] * (r - 8)) / 64;
+            int32_t ny = cy - (vc->env4_y[s] * (r - 8)) / 64;
+            cv_rrect(nx - 2, ny - 2, 5, 5, 2, T_THEME, T_SURF);
+            if (s > 0) cv_line(ppx, ppy, nx, ny, T_THEME);
+            ppx = nx; ppy = ny;
+        }
+    }
+
+    /* Knob anchor dot + live animated XY crosshair clamped cleanly inside diamond */
+    int32_t kx = cx + (x_k * (r - 6)) / 64;
+    int32_t ky = cy - (y_k * (r - 6)) / 64;
+    int32_t px = cx + (lx * (r - 6)) / 64;
+    int32_t py = cy - (ly * (r - 6)) / 64;
+    cv_rrect(kx - 3, ky - 3, 6, 6, 3, T_DIM, T_SURF);
+    cv_line(px - 6, py, px + 6, py, T_ACCENT);
+    cv_line(px, py - 6, px, py + 6, T_ACCENT);
+    cv_rrect(px - 4, py - 4, 8, 8, 4, T_ACCENT, T_SURF);
+    cv_rrect(px - 1, py - 1, 2, 2, 1, T_INK, T_ACCENT);
+}
+
+static int graph_vector_touch(track_t *t, uint32_t kind, int32_t rx, int32_t ry, int32_t gw, int32_t gh)
+{
+    int32_t r = (gh >= 150) ? 74 : 44;
+    int32_t cx = gw > 0 ? (gw / 2) : 120;
+    int32_t cy = (gh >= 150) ? (gh / 2 + 2) : (gh / 2);
+    if (!t || kind > 2u || r <= 8) return 0;
+    if (rx >= cx - r && rx <= cx + r && ry >= cy - r && ry <= cy + r) {
+        t->p[P_E4] = (int16_t)clamp(((rx - cx) * 64) / (r - 6), -64, 63);
+        t->p[P_E5] = (int16_t)clamp(((cy - ry) * 64) / (r - 6), -64, 63);
+        ui.force = 1;
+        return 1;
+    }
+    return 0;
 }
 #endif
 /* MIXER page: four SURF columns, one under each card: the track number on its cushion (in the accent:
@@ -6640,6 +6748,7 @@ static void draw_graph(void)
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_VOXSING) { graph_voxsing(t, c); }
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_HYPER8)  { graph_hyper8(t, c); }
             else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_VITALIS) { graph_vitalis(t, c); }
+            else if (pg->scope == SC_ENGINE && t->eng_req % NENGINES == ENGI_VECTOR)  { graph_vector(t, c); }
             else if (pg->scope == SC_ENGINE && ul_v220_eng_graph_left(t->eng_req % NENGINES, t, c, (int32_t)graph_h())) {}
 #endif
 #if FELUCCA_FM4

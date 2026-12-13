@@ -54,7 +54,7 @@ static struct {
     int32_t sh_fb[CTL], sh_tlp;
     /* RESO */
     uint32_t rs_w, rs_per[4];
-    int32_t rs_lp[4];
+    int32_t rs_lp[4], rs_dc[4];
     uint8_t rs_note;          /* latest melodic note played + 1 (0 = track root) */
     /* CLOUD */
     uint32_t cl_w, cl_fill, cl_rng;
@@ -321,8 +321,19 @@ static void rev_qg_reso(const int32_t *rev_in, int32_t *wet, int32_t *side, uint
             int32_t o = hermite4_q15((int32_t)(f << 7),
                                      c[(qgr.rs_w - d + 1u) & (QG_RS_LEN - 1u)], x0, x1,
                                      c[(qgr.rs_w - d - 2u) & (QG_RS_LEN - 1u)]);
-            qgr.rs_lp[k] = o + mulq15(qgr.rs_lp[k] - o, 32767 - dk);
-            c[qgr.rs_w & (QG_RS_LEN - 1u)] = (int16_t)clamp(in + mulq15(qgr.rs_lp[k], fb), -32768, 32767);
+            int32_t dl = qgr.rs_lp[k] - o;
+            int32_t k_lp = 32767 - dk;
+            int32_t ml = dl >= 0 ? (int32_t)(((int64_t)dl * k_lp) >> 15)
+                                 : -(int32_t)(((int64_t)(-dl) * k_lp) >> 15);
+            int32_t lp_new = o + ml;
+            int32_t fb_val = lp_new >= 0 ? (int32_t)(((int64_t)lp_new * fb) >> 15)
+                                         : -(int32_t)(((int64_t)(-lp_new) * fb) >> 15);
+            int32_t dc_diff = (fb_val << 8) - qgr.rs_dc[k];
+            int32_t nxt;
+            qgr.rs_lp[k] = lp_new;
+            qgr.rs_dc[k] += (dc_diff >= 0) ? ((dc_diff + 1023) >> 10) : -((-dc_diff + 1023) >> 10);
+            nxt = in + fb_val - (qgr.rs_dc[k] >> 8);
+            c[qgr.rs_w & (QG_RS_LEN - 1u)] = (int16_t)clamp(nxt, -32768, 32767);
             if (k & 1u)
                 r += o;
             else

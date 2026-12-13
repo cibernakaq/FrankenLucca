@@ -17,7 +17,11 @@ static void master_poll(void)
 #endif
     if (a >= 0) {
 #if FELUCCA_UNLEASHED
-        if (ul_master_pot_sync >= 0) {
+        if (ul_master_pot_sync == 0) {
+            /* Never allow a stale zero sync value to lock master muted indefinitely */
+            ul_master_pot_sync = -1;
+            master_sync_adc = -1;
+        } else if (ul_master_pot_sync > 0) {
             if (master_sync_adc < 0)
                 master_sync_adc = a;
             int32_t diff = a - master_sync_adc;

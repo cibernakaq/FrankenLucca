@@ -153,7 +153,7 @@ static const char *const N_MDST[] = {"OFF", "PITCH", "CUT", "SHP", "AMP", "PAN",
 /* 1.8: AFTERTOUCH SENS, the keys' pressure (keytouch.c): OFF (the keys send none; the routing still takes MIDI's), 1 the
  * firmest lean for full pressure .. 10 the lightest */
 static const char *const N_ATSNS[] = {"OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
-static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "WHEEL", "GRAIN", "PHYS",
+static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-", "PHASE", "LOFI", "SAMPLE", "VOICE", "TRIO", "TONEWHEEL", "GRAIN", "PHYS",
                                              "DRUM", "NOISE", "FM6",
 #if FELUCCA_SLICE
                                              "SLICE",
@@ -162,13 +162,13 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "ADPCM",
 #endif
 #if FELUCCA_UNLEASHED
-                                             "VPS", "STRINGS", "WSEQ", "CS80", "DRONE", "SUPER",
+                                             "VPS", "STRINGS", "WSEQ", "CS-POLY", "DRONE", "SUPER",
                                              "TERRAIN", "VECTOR", "SID", "PROPHET",
-                                             "PL:LIT", "JUNO", "CZ", "ACID",
-                                             "WAVE", "STRETCH", "TONE", "P5 REV4", "ADDTV", "DRUM-X",
+                                             "PL:LIT", "J-106", "CZ", "ACID",
+                                             "WAVE", "STRETCH", "TONE", "REV-5", "ADDTV", "DRUM-X",
                                              "PLAITS", "ELEM", "RINGS", "BRAIDS", "BEADS", "HEX",
-                                             "SEM", "HADES", "ENSEMB",
-                                             "RODEO", "MARE", "FMX", "HYBRID", "P600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO", "SURGE",
+                                             "SVF-ANALOG", "BASS-DRIVE", "ENSEMB",
+                                             "RODEO", "MARE", "FMX", "HYBRID", "POLY-600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO", "SURGE",
                                              "VOX SING", "HYPER8", "VA PRO", "SEEDS",
                                              "FRODHES", "BS-MONO", "GRIMM", "VITALIS", "FAUNA", "USER DSP", "NOISE PRO",
                                              "PULSAR", "SCANNED", "NEURAL",
@@ -421,7 +421,7 @@ static const param_desc_t GP[G_COUNT] = {
 };
 
 #if FELUCCA_UNLEASHED
-static const char *const N_P6_POLY[] = {"8", "6"};
+static const char *const N_P6_POLY[] = {"16", "6", "8"};
 static const char *const N_P6_L2DST[] = {"PITCH", "PW A", "PW B", "FILT", "AMP", "OFF"};
 static const param_desc_t P600_XDESC[P_FM4_LEVEL - P_FM1_ATK + 1] = {
     [P_FM1_ATK - P_FM1_ATK] = PD("ATK", F_TIME, 0, 127, 0),
@@ -443,7 +443,7 @@ static const param_desc_t P600_XDESC[P_FM4_LEVEL - P_FM1_ATK + 1] = {
     [P_FM1_LEVEL - P_FM1_ATK] = PD("RATE", F_LFOHZ, 0, 127, 60),
     [P_FM2_LEVEL - P_FM1_ATK] = PD("DEPTH", F_INVPCT, 0, 127, 127),
     [P_FM3_LEVEL - P_FM1_ATK] = PE("DEST", N_P6_L2DST, 5),
-    [P_FM4_LEVEL - P_FM1_ATK] = PE("POLY", N_P6_POLY, 1),
+    [P_FM4_LEVEL - P_FM1_ATK] = PE("POLY", N_P6_POLY, 0),
 };
 static const param_desc_t P6_WHEEL_DESC = PD("AMT4", F_INVPCT, 0, 63, 63);
 static const param_desc_t P6_SLOPE_DESC = PE("SLOPE", N_UL_GURU_SLOPE, 0);
@@ -1124,6 +1124,8 @@ static void quick_recall_save(uint32_t slot)
     }
 }
 
+static void (*ul_qr_post_load)(const track_t *);
+
 static int quick_recall_load(uint32_t slot)
 {
     static const uint8_t FX_DEF[4] = {0, 24, 28, 36};
@@ -1139,6 +1141,8 @@ static int quick_recall_load(uint32_t slot)
         for (i = 0; i < P_COUNT; i++)
             t->p[i] = q->p[i];
         param_takeover_reset_track(ti);
+        if (ul_qr_post_load)
+            ul_qr_post_load(t);
         return 1;
     }
     if (qr_persist_tab && ((qr_persist_tab[28] >> slot) & 1u)) {
@@ -1166,6 +1170,8 @@ static int quick_recall_load(uint32_t slot)
                 t->p[P_E0 + i] = e->edit[i].def;
         }
         param_takeover_reset_track(ti);
+        if (ul_qr_post_load)
+            ul_qr_post_load(t);
         return 1;
     }
     return 0;

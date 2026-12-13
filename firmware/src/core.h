@@ -124,9 +124,71 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #define ENGI_ATTRACTOR 69u
 #define ENGI_SPECTRA   70u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
+#if FELUCCA_UNLEASHED
+#define NENG_SHOWN (55u + FELUCCA_FM4)         /* 55 consolidated engines (+ DIGITAL with FELUCCA_FM4) */
+#else
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
+#endif
 #define UP_SLOTS 32u             /* user presets (upreset.c) */
+
+/* Zero-breakage engine consolidation (Batch 3): 15 retired IDs remain in enum & ENGINES[71]
+ * for binary .f11/.ulp2/SysEx compatibility, are excluded from ENGINE_ORDER / eng_ok(),
+ * and remap transparently to their consolidated parent engine via ul_engine_resolve_alias(). */
+static inline int ul_engine_is_retired(uint32_t e)
+{
+#if FELUCCA_UNLEASHED
+    switch (e) {
+    case 2u:            /* PHASE   -> ENGI_CZ (27) */
+    case 5u:            /* VOICE   -> ENGI_VOXPRO (52) */
+    case 6u:            /* TRIO    -> ENGI_VAPRO (56) */
+    case 8u:            /* GRAIN   -> ENGI_GRNSM (50) */
+    case 9u:            /* PHYS    -> ENGI_PHYS2 (51) */
+    case 11u:           /* NOISE   -> ENGI_NOISEPRO (64) */
+    case 14u:           /* ADPCM   -> SAMPLE (4) */
+    case ENGI_SUPER:    /* SUPER   (20) -> ENGI_VAPRO (56) */
+    case ENGI_PROPHET:  /* PROPHET (24) -> ENGI_P5 (32) */
+    case ENGI_PLAITS:   /* PL:LIT  (25) -> ENGI_PRISM (35 "PLAITS") */
+    case ENGI_ACID:     /* ACID    (28) -> ENGI_BSMONO (59) */
+    case ENGI_STRETCH:  /* STRETCH (30) -> ENGI_GRNSM (50) */
+    case ENGI_ADDTV:    /* ADDTV   (33) -> ENGI_SPECTRA (70) */
+    case ENGI_ENSEMBLE: /* ENSEMB  (43) -> ENGI_STRINGS (16) */
+    case ENGI_DWAVE:    /* DWAVE   (49) -> ENGI_WAVE (29) */
+        return 1;
+    default:
+        return 0;
+    }
+#else
+    (void)e;
+    return 0;
+#endif
+}
+
+static inline uint8_t ul_engine_resolve_alias(uint8_t id)
+{
+#if FELUCCA_UNLEASHED
+    switch (id) {
+    case 2u:            return ENGI_CZ;
+    case 5u:            return ENGI_VOXPRO;
+    case 6u:            return ENGI_VAPRO;
+    case 8u:            return ENGI_GRNSM;
+    case 9u:            return ENGI_PHYS2;
+    case 11u:           return ENGI_NOISEPRO;
+    case 14u:           return 4u;
+    case ENGI_SUPER:    return ENGI_VAPRO;
+    case ENGI_PROPHET:  return ENGI_P5;
+    case ENGI_PLAITS:   return ENGI_PRISM;
+    case ENGI_ACID:     return ENGI_BSMONO;
+    case ENGI_STRETCH:  return ENGI_GRNSM;
+    case ENGI_ADDTV:    return ENGI_SPECTRA;
+    case ENGI_ENSEMBLE: return ENGI_STRINGS;
+    case ENGI_DWAVE:    return ENGI_WAVE;
+    default:            return id;
+    }
+#else
+    return id;
+#endif
+}
 
 /* ------------------------------------------------------- parameters --- */
 /* the engine interface (Felucca-Engines, MIT: engines/, a git submodule): param_desc_t and F_*, voice_t,

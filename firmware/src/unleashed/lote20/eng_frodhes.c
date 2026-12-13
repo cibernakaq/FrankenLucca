@@ -6,10 +6,10 @@
  *   Credits: inspired by and crediting leonardoMirabal/frodhes (GPL-3.0-only)
  *
  * Zero samples, zero heap, zero libm calls (uses dsp_float.h), NaN/denormal guarded:
- *   - 5 Physical Models: MK1 TINE, DYNO, WURLI REED, VIBES, MARIMBA
+ *   - 8 Physical Models: MK1 TINE, DYNO, WURLI, VIBES, MARIMBA, CLAV D6, PIANET, CELESTA
  *   - Nonlinear Hertzian felt/brass hammer exciter (velocity-dependent contact width)
- *   - Asymmetric 4-mode struck tine/beam complex-phasor modal resonator
- *   - Magnetic/electrostatic pickup nonlinearity + asymmetric bark + DC blocker
+ *   - Register-scaled damped complex-phasor modal resonator (precomputed on note-on/change)
+ *   - Velocity-sensitive pickup nonlinearity + normalized asymmetric bark + DC blocker
  *   - Key-tracked ZDF tone filter + motor tremolo / suitcase stereo autopan
  *
  * Stereo Integration Note:
@@ -38,11 +38,14 @@ enum {
     FRD_MDL_WURLI,
     FRD_MDL_VIBES,
     FRD_MDL_MARIMBA,
+    FRD_MDL_CLAV,
+    FRD_MDL_PIANET,
+    FRD_MDL_CELESTA,
     FRD_MDL_N
 };
 
 static const char *const N_FRODHES_MODEL[FRD_MDL_N] = {
-    "MK1 TINE", "DYNO", "WURLI", "VIBES", "MARIMBA"
+    "MK1 TINE", "DYNO", "WURLI", "VIBES", "MARIMBA", "CLAV D6", "PIANET", "CELESTA"
 };
 
 typedef struct {
@@ -58,42 +61,55 @@ typedef struct {
 
 static const frodhes_spec_t FRODHES_SPEC[FRD_MDL_N] = {
 #if !defined(__PI32V2__)
-    /* 0: MK1 TINE — warm Rhodes fork/tonebar + 10 Euler-Bernoulli cantilever partials */
+    /* 0: MK1 TINE — warm Rhodes fork/tonebar + realistic sustaining Euler-Bernoulli bell partials */
     { { 1.000f, 2.001f, 3.005f, 4.012f, 6.267f, 7.015f, 11.18f, 15.62f, 17.55f, 22.80f },
-      { 0.86f,  0.34f,  0.14f,  0.10f,  0.18f,  0.32f,  0.20f,  0.10f,  0.08f,  0.05f  },
-      { 1.00f,  0.42f,  0.22f,  0.14f,  0.085f, 0.065f, 0.028f, 0.016f, 0.011f, 0.007f },
-      0.30f, 0.16f, 0.34f, 0.66f, 0.90f },
+      { 0.86f,  0.34f,  0.16f,  0.12f,  0.22f,  0.34f,  0.22f,  0.12f,  0.09f,  0.06f  },
+      { 1.05f,  0.62f,  0.42f,  0.32f,  0.26f,  0.22f,  0.16f,  0.12f,  0.09f,  0.065f },
+      0.32f, 0.16f, 0.34f, 0.66f, 0.90f },
     /* 1: DYNO — Dyno-My-Piano bright scooped bell & crystal overtones */
     { { 1.000f, 2.002f, 3.010f, 4.085f, 6.280f, 8.320f, 10.65f, 13.85f, 17.58f, 21.90f },
-      { 0.76f,  0.40f,  0.16f,  0.44f,  0.20f,  0.34f,  0.18f,  0.12f,  0.09f,  0.06f  },
-      { 1.00f,  0.56f,  0.26f,  0.130f, 0.078f, 0.052f, 0.030f, 0.018f, 0.012f, 0.008f },
-      0.24f, 0.22f, 0.32f, 0.68f, 0.88f },
+      { 0.78f,  0.40f,  0.18f,  0.42f,  0.24f,  0.36f,  0.20f,  0.14f,  0.10f,  0.07f  },
+      { 1.05f,  0.70f,  0.46f,  0.34f,  0.28f,  0.24f,  0.17f,  0.13f,  0.095f, 0.070f },
+      0.26f, 0.22f, 0.32f, 0.68f, 0.88f },
     /* 2: WURLI REED — 200A struck steel reed + barky electrostatic pickup */
     { { 1.000f, 2.004f, 2.985f, 4.420f, 5.840f, 7.620f, 9.150f, 12.40f, 16.25f, 20.50f },
-      { 0.88f,  0.18f,  0.44f,  0.16f,  0.30f,  0.14f,  0.18f,  0.10f,  0.07f,  0.04f  },
-      { 0.86f,  0.48f,  0.36f,  0.14f,  0.075f, 0.042f, 0.026f, 0.015f, 0.010f, 0.006f },
-      0.42f, 0.24f, 0.78f, 0.22f, 0.90f },
+      { 0.88f,  0.20f,  0.44f,  0.18f,  0.30f,  0.16f,  0.18f,  0.11f,  0.08f,  0.05f  },
+      { 0.90f,  0.58f,  0.46f,  0.28f,  0.20f,  0.14f,  0.10f,  0.075f, 0.055f, 0.040f },
+      0.46f, 0.24f, 0.78f, 0.22f, 0.88f },
     /* 3: VIBES — arch-tuned aluminum bar (1:4:10) + mallet impact */
     { { 1.000f, 2.000f, 3.998f, 6.240f, 8.930f, 9.960f, 12.15f, 14.80f, 18.20f, 21.40f },
-      { 0.92f,  0.10f,  0.34f,  0.22f,  0.12f,  0.16f,  0.09f,  0.07f,  0.05f,  0.03f  },
-      { 1.25f,  0.45f,  0.30f,  0.028f, 0.020f, 0.045f, 0.014f, 0.010f, 0.007f, 0.005f },
-      0.06f, 0.12f, 0.76f, 0.24f, 0.92f },
+      { 0.92f,  0.12f,  0.34f,  0.22f,  0.14f,  0.18f,  0.10f,  0.08f,  0.06f,  0.04f  },
+      { 1.25f,  0.60f,  0.44f,  0.18f,  0.14f,  0.16f,  0.09f,  0.065f, 0.045f, 0.032f },
+      0.08f, 0.12f, 0.76f, 0.24f, 0.90f },
     /* 4: MARIMBA — rosewood bar + woody mallet strike + fast resonance */
     { { 1.000f, 2.758f, 3.988f, 5.420f, 7.120f, 9.450f, 11.80f, 14.20f, 17.50f, 20.80f },
       { 0.96f,  0.26f,  0.32f,  0.20f,  0.12f,  0.09f,  0.06f,  0.05f,  0.03f,  0.02f  },
-      { 0.42f,  0.020f, 0.090f, 0.012f, 0.009f, 0.007f, 0.005f, 0.004f, 0.003f, 0.003f },
-      0.08f, 0.26f, 0.68f, 0.32f, 1.02f },
+      { 0.45f,  0.11f,  0.16f,  0.065f, 0.048f, 0.036f, 0.026f, 0.020f, 0.015f, 0.012f },
+      0.08f, 0.26f, 0.68f, 0.32f, 1.00f },
+    /* 5: CLAV D6 — Hohner Clavinet plucked/struck tangent string harmonics */
+    { { 1.000f, 2.004f, 3.012f, 4.028f, 5.048f, 6.075f, 7.110f, 8.150f, 9.210f, 11.35f },
+      { 0.62f,  0.48f,  0.42f,  0.34f,  0.28f,  0.24f,  0.20f,  0.16f,  0.13f,  0.09f  },
+      { 0.56f,  0.44f,  0.36f,  0.30f,  0.24f,  0.20f,  0.16f,  0.13f,  0.10f,  0.075f },
+      0.54f, 0.32f, 0.20f, 0.16f, 0.88f },
+    /* 6: PIANET — Hohner Pianet N sticky-pad plucked steel reed (warm, almost zero thump) */
+    { { 1.000f, 2.000f, 3.003f, 4.010f, 5.950f, 7.120f, 8.850f, 10.60f, 13.10f, 16.40f },
+      { 0.90f,  0.28f,  0.34f,  0.18f,  0.14f,  0.10f,  0.07f,  0.05f,  0.035f, 0.025f },
+      { 0.82f,  0.54f,  0.40f,  0.26f,  0.18f,  0.13f,  0.09f,  0.065f, 0.048f, 0.035f },
+      0.20f, 0.04f, 0.52f, 0.34f, 0.92f },
+    /* 7: CELESTA — Tuned steel plates over wood resonators (bell chime + toy piano sparkle) */
+    { { 1.000f, 2.000f, 2.756f, 4.000f, 5.404f, 6.810f, 8.930f, 11.20f, 14.40f, 18.20f },
+      { 0.78f,  0.36f,  0.44f,  0.28f,  0.32f,  0.18f,  0.16f,  0.12f,  0.09f,  0.06f  },
+      { 0.96f,  0.58f,  0.48f,  0.34f,  0.28f,  0.20f,  0.15f,  0.11f,  0.08f,  0.06f  },
+      0.10f, 0.18f, 0.24f, 0.44f, 0.88f },
 #else
-    /* 0: MK1 TINE — warm Rhodes fork/tonebar + bell tine transient */
-    { { 1.000f, 2.001f, 7.015f, 11.18f }, { 0.86f, 0.34f, 0.42f, 0.24f }, { 1.00f, 0.42f, 0.065f, 0.028f }, 0.30f, 0.16f, 0.34f, 0.66f, 0.92f },
-    /* 1: DYNO — Dyno-My-Piano bright scooped bell & crystal overtones */
-    { { 1.000f, 2.002f, 4.085f,  8.32f }, { 0.76f, 0.40f, 0.48f, 0.38f }, { 1.00f, 0.56f, 0.130f, 0.052f }, 0.24f, 0.22f, 0.32f, 0.68f, 0.90f },
-    /* 2: WURLI REED — 200A struck steel reed + barky electrostatic pickup */
-    { { 1.000f, 2.985f, 5.840f,  9.15f }, { 0.88f, 0.46f, 0.32f, 0.20f }, { 0.86f, 0.36f, 0.075f, 0.026f }, 0.42f, 0.24f, 0.78f, 0.22f, 0.92f },
-    /* 3: VIBES — arch-tuned aluminum bar (1:4:10) + mallet impact */
-    { { 1.000f, 3.998f, 9.960f,  6.24f }, { 0.92f, 0.34f, 0.18f, 0.24f }, { 1.25f, 0.30f, 0.045f, 0.012f }, 0.06f, 0.12f, 0.76f, 0.24f, 0.94f },
-    /* 4: MARIMBA — rosewood bar + woody mallet strike + fast resonance */
-    { { 1.000f, 3.988f, 2.758f,  5.42f }, { 0.96f, 0.32f, 0.28f, 0.22f }, { 0.42f, 0.09f, 0.018f, 0.008f }, 0.08f, 0.26f, 0.68f, 0.32f, 1.05f },
+    { { 1.000f, 2.001f, 7.015f, 11.18f }, { 0.86f, 0.34f, 0.42f, 0.24f }, { 1.05f, 0.62f, 0.22f, 0.16f }, 0.32f, 0.16f, 0.34f, 0.66f, 0.90f },
+    { { 1.000f, 2.002f, 4.085f,  8.32f }, { 0.78f, 0.40f, 0.46f, 0.36f }, { 1.05f, 0.70f, 0.34f, 0.24f }, 0.26f, 0.22f, 0.32f, 0.68f, 0.88f },
+    { { 1.000f, 2.985f, 5.840f,  9.15f }, { 0.88f, 0.46f, 0.32f, 0.20f }, { 0.90f, 0.46f, 0.20f, 0.10f }, 0.46f, 0.24f, 0.78f, 0.22f, 0.90f },
+    { { 1.000f, 3.998f, 9.960f,  6.24f }, { 0.92f, 0.34f, 0.18f, 0.24f }, { 1.25f, 0.44f, 0.16f, 0.14f }, 0.08f, 0.12f, 0.76f, 0.24f, 0.92f },
+    { { 1.000f, 3.988f, 2.758f,  5.42f }, { 0.96f, 0.32f, 0.28f, 0.22f }, { 0.45f, 0.16f, 0.11f, 0.065f}, 0.08f, 0.26f, 0.68f, 0.32f, 1.00f },
+    { { 1.000f, 2.004f, 3.012f,  5.048f}, { 0.62f, 0.48f, 0.42f, 0.28f }, { 0.56f, 0.44f, 0.36f, 0.24f }, 0.54f, 0.32f, 0.20f, 0.16f, 0.90f },
+    { { 1.000f, 2.000f, 3.003f,  5.950f}, { 0.90f, 0.28f, 0.34f, 0.14f }, { 0.82f, 0.54f, 0.40f, 0.18f }, 0.20f, 0.04f, 0.52f, 0.34f, 0.92f },
+    { { 1.000f, 2.756f, 5.404f,  8.930f}, { 0.78f, 0.44f, 0.32f, 0.16f }, { 0.96f, 0.48f, 0.28f, 0.15f }, 0.10f, 0.18f, 0.24f, 0.44f, 0.90f },
 #endif
 };
 
@@ -118,8 +134,12 @@ typedef struct {
     fm_adaa2_t adaa2_pk;
     fm_adaa2_t adaa2_out;
 #endif
+    uint32_t cached_inc;
+    float    cached_hard, cached_bell, cached_dec;
+    float    vel01;
     uint32_t rng;
     uint8_t  model;
+    uint8_t  cached_model;
     uint8_t  inited;
 } frodhes_vst_t;
 
@@ -173,10 +193,11 @@ static inline float frodhes_tanhf(float x)
 static void frodhes_setup_modes(frodhes_vst_t *vs, uint32_t model, float f0_hz, float hard01, float bell01, float dec01)
 {
     const frodhes_spec_t *sp = &FRODHES_SPEC[model % FRD_MDL_N];
-    /* Key-tracked modal decay time: lower notes ring longer, upper notes decay faster */
-    float key_scale = frodhes_clampf(261.63f / (f0_hz > 25.0f ? f0_hz : 25.0f), 0.25f, 2.2f);
-    float key_pow   = fm_sqrtf(key_scale);
-    float base_tau  = (0.28f + 4.40f * dec01 * dec01) * key_pow;
+    /* Register-scaled harmonic decay: bass notes sustain warm bell overtones; treble notes ping & decay naturally */
+    float f_clamped = (f0_hz > 25.0f ? f0_hz : 25.0f);
+    float key_ratio = frodhes_clampf(261.63f / f_clamped, 0.16f, 3.6f);
+    float base_tau  = (0.34f + 4.80f * dec01 * dec01) * fm_powf(key_ratio, 0.68f);
+    float hi_reg_atten = frodhes_clampf(fm_powf(key_ratio, 0.42f), 0.38f, 1.85f);
     float inv_fs    = 1.0f / (float)FS;
     uint32_t k;
 
@@ -194,15 +215,15 @@ static void frodhes_setup_modes(frodhes_vst_t *vs, uint32_t model, float f0_hz, 
 
         float tau = base_tau * sp->decay[k];
         if (k >= 2u)
-            tau *= (0.75f + 0.55f * bell01);
-        if (tau < 0.004f) tau = 0.004f;
+            tau *= (0.85f + 0.65f * bell01) * hi_reg_atten;
+        if (tau < 0.014f) tau = 0.014f;
         vs->rad[k] = fm_expf(-inv_fs / tau);
 
         float g = sp->amp[k];
         if (k == 1u)
-            g *= (0.70f + 0.65f * bell01);
+            g *= (0.72f + 0.65f * bell01);
         else if (k >= 2u)
-            g *= (0.20f + 1.55f * bell01) * (0.55f + 0.85f * hard01);
+            g *= (0.25f + 1.50f * bell01) * (0.58f + 0.85f * hard01);
         vs->mgain[k] = g * nyq_atten;
     }
 }
@@ -241,18 +262,26 @@ static void frodhes_note_on(track_t *t, voice_t *v)
         }
     }
     vs->model = (uint8_t)model;
+    vs->vel01 = vel01;
     vs->rng = (v->age * 2654435761u) ^ ((p_idx + 1u) * 0x9E3779B9u) ^ ((vi + 1u) * 0x85EBCA6Bu) ^ 0x46524401u;
     if (!vs->rng) vs->rng = 0x46524401u;
 
-    /* Pitch in Hz from MIDI note (note 69 = A4 = 440 Hz) */
+    /* Precompute the 10 trig/exp mode rotation values on note-on (only recomputed if params/pitch change) */
     f0_hz = 440.0f * fm_exp2f(((float)v->pitch16 * (1.0f / 16.0f) - 69.0f) * (1.0f / 12.0f));
     frodhes_setup_modes(vs, model, f0_hz, hard01, bell01, dec01);
+    vs->cached_model = (uint8_t)model;
+    vs->cached_inc   = pitch_inc((uint32_t)v->pitch16);
+    vs->cached_hard  = hard01;
+    vs->cached_bell  = bell01;
+    vs->cached_dec   = dec01;
 
     /* Nonlinear Hertzian hammer contact duration: harder/louder strike = shorter, brighter pulse */
     {
         float contact_ms = (3.8f - 2.4f * hard01) * (1.0f - 0.35f * vel01);
-        if (model == FRD_MDL_MARIMBA)
-            contact_ms *= 0.72f;
+        if (model == FRD_MDL_MARIMBA || model == FRD_MDL_CLAV)
+            contact_ms *= 0.70f;
+        else if (model == FRD_MDL_CELESTA)
+            contact_ms *= 0.62f;
         else if (model == FRD_MDL_DYNO)
             contact_ms *= 0.82f;
         if (contact_ms < 0.45f) contact_ms = 0.45f;
@@ -303,11 +332,21 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     float tone_p = frodhes_clampf((float)p[P_E6] + (float)m->cutoff * (1.0f / 256.0f), 0.0f, 127.0f);
     float drv01  = frodhes_clampf(((float)p[P_E7] + (float)(m->shape - (64 << 8)) * (1.0f / 256.0f)) * (1.0f / 127.0f), 0.0f, 1.0f);
 
-    /* Update modal rotation & decay per block so pitch bend, LFO vibrato & live pots track smoothly */
+    /* Recompute 10 trig/exp modes ONLY if model, pitch (bend/LFO), or tone/decay params actually changed */
     {
         uint32_t base_inc = m->inc ? m->inc : 1u;
-        float f0_hz = ((float)base_inc * (1.0f / 4294967296.0f)) * (float)FS;
-        frodhes_setup_modes(vs, model, f0_hz, hard01, bell01, dec01);
+        if (vs->cached_model != (uint8_t)model || vs->cached_inc != base_inc ||
+            fm_fabsf(vs->cached_hard - hard01) > 1e-4f ||
+            fm_fabsf(vs->cached_bell - bell01) > 1e-4f ||
+            fm_fabsf(vs->cached_dec  - dec01)  > 1e-4f) {
+            float f0_hz = ((float)base_inc * (1.0f / 4294967296.0f)) * (float)FS;
+            frodhes_setup_modes(vs, model, f0_hz, hard01, bell01, dec01);
+            vs->cached_model = (uint8_t)model;
+            vs->cached_inc   = base_inc;
+            vs->cached_hard  = hard01;
+            vs->cached_bell  = bell01;
+            vs->cached_dec   = dec01;
+        }
     }
 
     /* Key-tracked ZDF 2-pole tone filter */
@@ -315,14 +354,16 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     float fc_hz = 220.0f * fm_exp2f(tone01 * 6.2f);
     if (fc_hz > (float)FS * 0.42f) fc_hz = (float)FS * 0.42f;
     float g_svf = fm_tanf(FM_PI * fc_hz / (float)FS);
-    float k_svf = (model == FRD_MDL_WURLI) ? 1.35f : 1.72f;
+    float k_svf = (model == FRD_MDL_WURLI || model == FRD_MDL_CLAV) ? 1.32f : 1.72f;
     float a1_svf = 1.0f / (1.0f + g_svf * (g_svf + k_svf));
     float a2_svf = g_svf * a1_svf;
     float a3_svf = g_svf * a2_svf;
 
-    float pickup_drv = 1.05f + 2.85f * drv01;
-    float asym_bias  = sp->asym * (0.45f + 0.85f * drv01);
-    float drv_comp   = 1.0f / (1.0f + 0.55f * drv01);
+    /* Velocity-sensitive asymmetrical pickup bark that blooms naturally without cancelling DRIVE */
+    float vel_bark   = 0.72f + 0.72f * vs->vel01;
+    float pickup_drv = (1.20f + 4.40f * drv01) * vel_bark;
+    float asym_bias  = sp->asym * (0.35f + 1.50f * drv01) * (0.55f + 0.75f * vs->vel01);
+    float drv_comp   = 1.0f / (1.0f + 0.28f * drv01);
 
     float svf_s1 = vs->svf_s1, svf_s2 = vs->svf_s2;
     float dc_x = vs->dc_x, dc_y = vs->dc_y;
@@ -341,7 +382,7 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             vs->ham_pos += vs->ham_step;
         }
 
-        /* 2. Asymmetric struck tine/beam 4-mode damped complex-phasor resonator */
+        /* 2. Asymmetric struck tine/beam damped complex-phasor resonator */
         float sum = 0.0f;
         for (k = 0; k < FRODHES_MODES; k++) {
             float ex_k = ex * (k >= 2u ? (0.55f + 0.80f * hard01) : 1.0f);
@@ -352,27 +393,30 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             sum += re_n * vs->mgain[k];
         }
 
-        /* 3. Asymmetric tine displacement & magnetic/electrostatic pickup nonlinearity */
+        /* 3. Normalized velocity-sensitive asymmetric magnetic/electrostatic pickup nonlinearity */
 #if !defined(__PI32V2__)
         float sum_mid = 0.5f * (vs->sum_prev + sum);
         vs->sum_prev = sum;
-        float asym0 = sum_mid + asym_bias * (sum_mid * sum_mid);
-        float asym1 = sum     + asym_bias * (sum     * sum);
-        float p0 = fm_tanh_adaa2(asym0 * pickup_drv, &vs->adaa2_pk) * drv_comp;
-        float p1 = fm_tanh_adaa2(asym1 * pickup_drv, &vs->adaa2_pk) * drv_comp;
+        float s0 = sum_mid * pickup_drv;
+        float s1 = sum     * pickup_drv;
+        float a0 = asym_bias * (s0 * s0) / (1.0f + 0.65f * s0 * s0);
+        float a1 = asym_bias * (s1 * s1) / (1.0f + 0.65f * s1 * s1);
+        float p0 = fm_tanh_adaa2(s0 + a0, &vs->adaa2_pk) * drv_comp;
+        float p1 = fm_tanh_adaa2(s1 + a1, &vs->adaa2_pk) * drv_comp;
         float picked = dsp_hiir_2x_down(&vs->hiir, p0, p1);
 #else
-        float asym_sig = sum + asym_bias * (sum * sum);
-        float picked = fm_tanh_adaa1(asym_sig * pickup_drv, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;
+        float sd = sum * pickup_drv;
+        float asym_sig = sd + asym_bias * (sd * sd) / (1.0f + 0.65f * sd * sd);
+        float picked = fm_tanh_adaa1(asym_sig, &vs->adaa_pk_x1, &vs->adaa_pk_F1) * drv_comp;
 #endif
 
-        /* 4. Tone SVF (lowpass + gentle midrange presence on Wurli/Dyno) */
+        /* 4. Tone SVF (lowpass + gentle midrange presence on Wurli/Dyno/Clav) */
         float v3 = picked - svf_s2;
         float v1 = a1_svf * svf_s1 + a2_svf * v3;
         float v2 = svf_s2 + a2_svf * svf_s1 + a3_svf * v3;
         svf_s1 = 2.0f * v1 - svf_s1;
         svf_s2 = 2.0f * v2 - svf_s2;
-        float filtered = v2 + ((model == FRD_MDL_WURLI || model == FRD_MDL_DYNO) ? 0.16f * v1 : 0.0f);
+        float filtered = v2 + ((model == FRD_MDL_WURLI || model == FRD_MDL_DYNO || model == FRD_MDL_CLAV) ? 0.16f * v1 : 0.0f);
 
         /* 5. Clean DC blocker + final soft limiter */
         float dc = filtered - dc_x + 0.9965f * dc_y;
@@ -383,7 +427,7 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 #else
         float y = fm_tanh_adaa1(dc * sp->out_gain, &vs->adaa_out_x1, &vs->adaa_out_F1);
 #endif
-        int32_t samp = (int32_t)(y * 32100.0f);
+        int32_t samp = (int32_t)(y * 27500.0f);
         out[i] += voice_amp(samp, m, i);
     }
 
@@ -440,38 +484,42 @@ static uint32_t frodhes_post(track_t *t, int32_t *out, uint32_t n)
 }
 
 /* ---------------------------------------------------------------------------
- * 24 Curated Showcase Presets (MK1 TINE, DYNO, WURLI, VIBES, MARIMBA)
+ * 24 Contrasting Electro-Mechanical Presets (Mk I, Mk II, Suitcase 73, Dyno,
+ * Wurlitzer 200A, Clavinet D6, Pianet N, Celesta, Toy Piano, Vibes, Marimba, Lo-Fi)
  * {MODEL, HARD, BELL, DECAY, TRM RT, TRM DP, TONE, DRIVE}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
 static const preset_t FRODHES_PRESETS[24] = {
-    { "SUITCASE", { FRD_MDL_MK1,     62, 58, 78, 42, 48,  86, 26 }, { 0,  94,  92, 52 }, 16, 0, FX(0, 22, 18, 38), PAT(6) },
-    { "MK1 BARK", { FRD_MDL_MK1,     96, 74, 68, 36, 20,  94, 78 }, { 0,  88,  84, 44 }, 22, 0, FX(8, 12, 14, 28), PAT(6) },
-    { "RHODE LO", { FRD_MDL_MK1,     42, 36, 86, 28, 34,  66, 18 }, { 0,  98,  98, 58 }, 10, 0, FX(0, 28, 22, 46), PAT(5) },
-    { "NEOSOUL",  { FRD_MDL_MK1,     54, 64, 82, 46, 62,  82, 32 }, { 0,  92,  94, 54 }, 14, 0, FX(0, 32, 24, 42), PAT(6) },
-    { "BELL TNE", { FRD_MDL_MK1,     82, 96, 74, 52, 28, 108, 22 }, { 0,  90,  80, 50 }, 18, 0, FX(0, 24, 28, 44), PAT(7) },
+    { "SUITCASE", { FRD_MDL_MK1,     62, 60, 82, 42, 54,  86, 26 }, { 0,  94,  92, 52 }, 16, 0, FX(0, 22, 18, 38), PAT(6) },
+    { "MK1 BARK", { FRD_MDL_MK1,     96, 76, 72, 36, 20,  94, 80 }, { 0,  88,  84, 44 }, 22, 0, FX(8, 12, 14, 28), PAT(6) },
+    { "MK2 BRGT", { FRD_MDL_MK1,     88, 94, 78, 38, 32, 114, 34 }, { 0,  92,  88, 50 }, 18, 0, FX(0, 26, 20, 40), PAT(6) },
+    { "LO-FI EP", { FRD_MDL_MK1,     38, 34, 86, 26, 40,  58, 42 }, { 0,  98,  96, 58 }, 10, 0, FX(6, 30, 24, 48), PAT(5) },
+    { "BELL TNE", { FRD_MDL_MK1,     84, 98, 80, 52, 28, 110, 22 }, { 0,  90,  82, 50 }, 18, 0, FX(0, 24, 28, 44), PAT(7) },
 
-    { "DYNO 80S", { FRD_MDL_DYNO,    84, 88, 76, 48, 44, 114, 24 }, { 0,  92,  88, 52 }, 18, 0, FX(0, 44, 24, 48), PAT(6) },
-    { "CHOR EP",  { FRD_MDL_DYNO,    68, 76, 84, 38, 54, 102, 18 }, { 0,  96,  94, 58 }, 14, 0, FX(0, 52, 26, 52), PAT(5) },
-    { "GLASS DY", { FRD_MDL_DYNO,   102,108, 72, 58, 30, 120, 30 }, { 0,  88,  76, 48 }, 20, 0, FX(0, 36, 32, 50), PAT(7) },
-    { "VELVET D", { FRD_MDL_DYNO,    48, 60, 88, 32, 42,  84, 16 }, { 0,  96,  96, 60 }, 12, 0, FX(0, 30, 22, 46), PAT(5) },
-    { "STUDIO 5", { FRD_MDL_DYNO,    76, 72, 74, 44, 36, 106, 42 }, { 0,  90,  86, 48 }, 18, 0, FX(0, 28, 20, 38), PAT(6) },
+    { "DYNO 80S", { FRD_MDL_DYNO,    84, 90, 80, 48, 44, 114, 24 }, { 0,  92,  88, 52 }, 18, 0, FX(0, 44, 24, 48), PAT(6) },
+    { "CHOR EP",  { FRD_MDL_DYNO,    68, 78, 86, 38, 56, 102, 18 }, { 0,  96,  94, 58 }, 14, 0, FX(0, 52, 26, 52), PAT(5) },
+    { "GLASS DY", { FRD_MDL_DYNO,   102,108, 76, 58, 30, 120, 30 }, { 0,  88,  76, 48 }, 20, 0, FX(0, 36, 32, 50), PAT(7) },
+    { "NEOSOUL",  { FRD_MDL_DYNO,    52, 66, 88, 42, 62,  84, 28 }, { 0,  94,  94, 56 }, 14, 0, FX(0, 34, 24, 46), PAT(6) },
 
-    { "WURLI200", { FRD_MDL_WURLI,   74, 62, 66, 58, 52,  92, 46 }, { 0,  84,  84, 40 }, 20, 0, FX(0, 16, 14, 30), PAT(6) },
-    { "SUPRTRMP", { FRD_MDL_WURLI,   98, 78, 64, 64, 60, 104, 82 }, { 0,  82,  82, 38 }, 24, 0, FX(10, 8, 12, 24), PAT(6) },
-    { "REED GRT", { FRD_MDL_WURLI,   88, 68, 60, 50, 32,  88, 96 }, { 0,  80,  78, 36 }, 26, 0, FX(14, 0, 10, 22), PAT(4) },
-    { "WARM WRL", { FRD_MDL_WURLI,   50, 44, 72, 48, 44,  76, 28 }, { 0,  88,  90, 44 }, 14, 0, FX(0, 22, 18, 36), PAT(5) },
-    { "SOUL RED", { FRD_MDL_WURLI,   72, 58, 68, 70, 68,  96, 58 }, { 0,  84,  86, 42 }, 20, 0, FX(4, 18, 16, 32), PAT(6) },
+    { "WURLI200", { FRD_MDL_WURLI,   74, 62, 68, 58, 52,  92, 48 }, { 0,  84,  84, 40 }, 20, 0, FX(0, 16, 14, 30), PAT(6) },
+    { "SUPRTRMP", { FRD_MDL_WURLI,   98, 78, 66, 64, 60, 104, 84 }, { 0,  82,  82, 38 }, 24, 0, FX(10, 8, 12, 24), PAT(6) },
+    { "REED GRT", { FRD_MDL_WURLI,   88, 68, 62, 50, 32,  88, 98 }, { 0,  80,  78, 36 }, 26, 0, FX(14, 0, 10, 22), PAT(4) },
+    { "SOUL RED", { FRD_MDL_WURLI,   72, 58, 70, 70, 68,  96, 58 }, { 0,  84,  86, 42 }, 20, 0, FX(4, 18, 16, 32), PAT(6) },
+
+    { "CLAV D6",  { FRD_MDL_CLAV,    94, 86, 54,  0,  0, 112, 56 }, { 0,  74,  58, 28 }, 24, 0, FX(6,  6, 12, 20), PAT(4) },
+    { "FUNK CLV", { FRD_MDL_CLAV,   108, 96, 48, 36, 18, 118, 78 }, { 0,  70,  48, 24 }, 28, 0, FX(10, 0, 10, 18), PAT(2) },
+
+    { "PIANET N", { FRD_MDL_PIANET,  62, 52, 74, 32, 24,  88, 26 }, { 0,  86,  78, 44 }, 14, 0, FX(0, 18, 18, 34), PAT(6) },
+    { "ZOMBIE P", { FRD_MDL_PIANET,  78, 64, 70, 44, 36,  96, 54 }, { 0,  84,  74, 42 }, 18, 0, FX(6, 14, 16, 30), PAT(6) },
+
+    { "CELESTA",  { FRD_MDL_CELESTA, 74, 92, 82, 24, 18, 112,  8 }, { 0,  94,  72, 62 }, 10, 0, FX(0, 16, 30, 56), PAT(7) },
+    { "TOY PNO",  { FRD_MDL_CELESTA,106,108, 68,  0,  0, 122, 24 }, { 0,  84,  48, 48 }, 16, 0, FX(0,  8, 24, 42), PAT(7) },
 
     { "JAZZ VIB", { FRD_MDL_VIBES,   58, 62, 92, 38, 64,  96,  8 }, { 0, 102,  88, 68 }, 10, 0, FX(0, 14, 24, 52), PAT(7) },
     { "SLOW VIB", { FRD_MDL_VIBES,   46, 54,104, 24, 72,  88,  6 }, { 0, 106,  94, 76 },  8, 0, FX(0, 18, 30, 60), PAT(5) },
-    { "MOTOR VB", { FRD_MDL_VIBES,   72, 74, 96, 62, 84, 106, 12 }, { 0, 100,  86, 66 }, 12, 0, FX(0, 16, 26, 50), PAT(7) },
-    { "CRYST VB", { FRD_MDL_VIBES,   92, 92, 98, 46, 48, 118, 10 }, { 0, 104,  84, 70 }, 14, 0, FX(0, 22, 34, 58), PAT(7) },
 
-    { "ROSE MAR", { FRD_MDL_MARIMBA, 64, 56, 52,  0,  0,  86, 10 }, { 0,  76,  64, 42 }, 16, 0, FX(0,  8, 18, 36), PAT(3) },
-    { "WOOD MAR", { FRD_MDL_MARIMBA, 48, 42, 46,  0,  0,  72,  8 }, { 0,  72,  58, 38 }, 12, 0, FX(0,  6, 16, 32), PAT(3) },
-    { "BALAFON",  { FRD_MDL_MARIMBA, 88, 82, 58, 34, 24, 102, 22 }, { 0,  78,  62, 44 }, 20, 0, FX(0, 12, 22, 38), PAT(3) },
-    { "DARK MAR", { FRD_MDL_MARIMBA, 36, 34, 62, 20, 28,  60, 14 }, { 0,  82,  70, 48 }, 10, 0, FX(0, 18, 28, 48), PAT(3) },
-    { "DREAM EP", { FRD_MDL_MK1,     66, 82, 96, 34, 78,  92, 34 }, { 2, 100,  96, 72 }, 16, 0, FX(0, 46, 36, 62), PAT(5) },
+    { "ROSE MAR", { FRD_MDL_MARIMBA, 64, 56, 54,  0,  0,  86, 10 }, { 0,  76,  64, 42 }, 16, 0, FX(0,  8, 18, 36), PAT(3) },
+    { "BALAFON",  { FRD_MDL_MARIMBA, 88, 82, 60, 34, 24, 102, 22 }, { 0,  78,  62, 44 }, 20, 0, FX(0, 12, 22, 38), PAT(3) },
+    { "DREAM EP", { FRD_MDL_MK1,     66, 84, 98, 34, 78,  92, 34 }, { 2, 100,  96, 72 }, 16, 0, FX(0, 46, 36, 62), PAT(5) },
 };
 
 static const engine_t ENG_FRODHES = {

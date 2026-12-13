@@ -575,7 +575,7 @@ static void spectra_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 
 /* 24 Curated, Level-Matched Factory Presets (ZERO "INIT"):
  * {MODEL, FORMANT, STRETCH, ODD/EVN, SMEAR, NOISE, TRANSNT, SPREAD}, {A,D,S,R}, fenv, mono, FX, PAT */
-static const preset_t SPECTRA_PRESETS[N_SPECTRA_PRESETS] = {
+static const preset_t SPECTRA_PRESETS[] = {
     { "CELLO SMS",    { SPC_CELLO,  52,  6, 58, 22, 28, 48, 42 }, { 24, 92, 118, 66 }, 14, 0, FX(0, 28, 22, 64), PAT(5)  },
     { "FLUTE CHIFF",  { SPC_FLUTE,  58,  0, 82, 16, 46, 68, 38 }, { 12, 88, 114, 58 }, 16, 0, FX(0, 26, 28, 68), PAT(4)  },
     { "BRASS FLARE",  { SPC_BRASS,  64,  4, 48, 18, 22, 64, 36 }, {  8, 86, 114, 46 }, 24, 0, FX(4, 22, 18, 50), PAT(4)  },
@@ -602,6 +602,13 @@ static const preset_t SPECTRA_PRESETS[N_SPECTRA_PRESETS] = {
     { "CYBER REED",   { SPC_BRASS,  82, 12, 98, 28, 36, 78, 52 }, {  2, 82, 108, 40 }, 28, 1, FX(8, 20, 26, 48), PAT(6)  },
     { "ICE HARP",     { SPC_GLASS,  60, 16, 62, 20, 16, 86, 64 }, {  0, 94,  80, 70 }, 18, 0, FX(0, 28, 36, 72), PAT(3)  },
     { "SOLO FLUTE",   { SPC_FLUTE,  64,  0, 76, 18, 42, 60, 26 }, { 14, 88, 116, 52 }, 16, 1, FX(0, 20, 28, 62), PAT(4)  },
+    /* Folded standout ADDTV presets */
+    { "DRAW ORGAN",   { SPC_CHOIR,  44,  0, 24, 12,  8, 36, 48 }, {  0, 64, 127, 45 },  8, 0, FX(0, 26,  8, 28), PAT(5)  },
+    { "PLUCK HARP",   { SPC_GLASS,  68, 18, 72, 20, 14, 78, 56 }, {  0, 76,  14, 40 }, 18, 0, FX(8, 20, 40, 34), PAT(3)  },
+    { "SOLAR PAD",    { SPC_CELLO,  54, 10, 60, 74, 24, 22, 78 }, { 52, 88, 120, 92 }, 12, 0, FX(0, 52, 32, 84), PAT(5)  },
+    { "INHARMONC",    { SPC_BELL,   74, 76, 92, 32, 18, 68, 66 }, {  0, 84,  18, 96 }, 14, 0, FX(6, 34, 30, 88), PAT(7)  },
+    { "METAL CLNG",   { SPC_BELL,   88, 58, 98, 24, 34, 94, 62 }, {  2, 70,  30, 58 }, 22, 0, FX(24,12, 28, 44), PAT(1)  },
+    { "QUANTUM PD",   { SPC_CHOIR,  72, 28, 66, 68, 30, 28, 84 }, { 48, 84, 118, 88 }, 14, 0, FX(4, 54, 42, 86), PAT(5)  },
 };
 
 static const engine_t ENG_SPECTRA = {

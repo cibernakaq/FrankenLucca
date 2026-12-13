@@ -388,8 +388,12 @@ static uint32_t trk_nvoice(const track_t *t)
 {
     uint32_t c = ENGINES[t->engine]->poly;
 #if FELUCCA_UNLEASHED
-    if (t->engine == ENGI_P600 && t->p[P_FM4_LEVEL])
-        c = 6;
+    if (t->engine == ENGI_P600) {
+        if (t->p[P_FM4_LEVEL] == 1)
+            c = 6u;
+        else if (t->p[P_FM4_LEVEL] == 2)
+            c = 8u;
+    }
 #endif
     return c && c < NVOICE ? c : NVOICE;
 }
@@ -397,7 +401,7 @@ static uint32_t trk_nuni(const track_t *t)
 {
 #if FELUCCA_UNLEASHED
     if (t->engine == ENGI_P600)
-        return trk_nvoice(t) < 6u ? trk_nvoice(t) : 6u;
+        return trk_nvoice(t) < 8u ? trk_nvoice(t) : 8u;
 #endif
     return trk_nvoice(t);
 }

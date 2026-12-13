@@ -14,8 +14,8 @@
 
 #include "../ul_dsp_compat.h"
 
-#define WG_POLY  8u
-#define WG_DLEN  1536u
+#define WG_POLY  16u
+#define WG_DLEN  960u
 #define WG_SYM_N 512u
 
 enum { WG_BOW = 0, WG_JET, WG_PLK, WG_BAR, WG_OCARINA, WG_MOD_N };
@@ -119,7 +119,7 @@ static void wg_note_on(track_t *t, voice_t *v)
         return;
     }
     int32_t d_q8 = (int32_t)((1ULL << 40) / (pitch_inc(v->pitch16) ? pitch_inc(v->pitch16) : 65536u));
-    uint32_t ex_len = (uint32_t)clamp(d_q8 >> 8, 24, 1200);
+    uint32_t ex_len = (uint32_t)clamp(d_q8 >> 8, 24, (int32_t)(WG_DLEN - 4u));
 
     if (model == WG_PLK || model == WG_BAR) {
         for (i = 0; i < WG_DLEN; i++) wm->dl[vi][i] >>= 2;
@@ -689,6 +689,16 @@ static const preset_t PHYS2_PRESETS[] = {
     {"PRECOLUMB", {WG_OCARINA, 96, 52, 22,  64, 98, 104, 18}, {14, 80, 110, 46}, 18, 1, FX(2, 14, 28, 54), PAT(4)},
     {"DBL OCARN", {WG_OCARINA, 84, 26, 56,  94, 48,  72, 82}, {12, 78, 116, 48}, 16, 0, FX(0, 14, 26, 52), PAT(5)},
     {"FAIRYWIND", {WG_OCARINA, 78, 34, 62, 102, 24,  58, 28}, {16, 84, 118, 58}, 14, 0, FX(0, 24, 38, 74), PAT(5)},
+
+    /* 32..39: World Musical Traditions Wind & Bowed Pack */
+    {"QUENA FLT", {WG_JET, 86, 26, 44, 88, 58, 78, 22}, {12, 76, 114, 38}, 18, 0, FX(0, 12, 26, 54), PAT(4)},
+    {"ZAMPONA",   {WG_JET, 92, 32, 52, 84, 64, 82, 38}, {10, 74, 112, 42}, 16, 0, FX(0, 16, 30, 58), PAT(5)},
+    {"TARKA REED",{WG_JET, 96, 46, 34, 80, 82, 86, 30}, { 8, 76, 114, 36}, 20, 0, FX(2, 14, 24, 48), PAT(6)},
+    {"NEY REED",  {WG_JET, 94, 38, 56, 82, 74, 72, 28}, {16, 80, 116, 46}, 18, 0, FX(0, 14, 32, 62), PAT(4)},
+    {"BANSURI FL",{WG_JET, 82, 22, 46, 86, 50, 80, 24}, {18, 78, 116, 44}, 16, 0, FX(0, 12, 28, 58), PAT(5)},
+    {"ERHU 2STR", {WG_BOW, 90, 28, 20, 90, 68, 84, 44}, {22, 82, 118, 46}, 22, 0, FX(0, 18, 28, 56), PAT(4)},
+    {"SHAKU MURA",{WG_JET, 96, 40, 50, 84, 76, 68, 24}, {14, 78, 114, 42}, 20, 0, FX(0, 14, 34, 64), PAT(5)},
+    {"DUDUK REED",{WG_BOW, 84, 18, 32, 74, 48, 96, 32}, {26, 84, 118, 50}, 16, 0, FX(0, 16, 26, 58), PAT(5)},
 };
 
 static const engine_t ENG_PHYS2 = {

@@ -569,7 +569,7 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
 
 /* 24 Curated, Level-Matched Presets (ZERO "INIT"):
  * {ALGO, COLOR, DENS, CUT, RES, TRK, TURB, SPACE}, {A,D,S,R}, fenv, mono, FX(dst,cho,dly,rev), PAT */
-static const preset_t NOISEPRO_PRESETS[24] = {
+static const preset_t NOISEPRO_PRESETS[] = {
     { "VELV AIR",   { NP_VELVET,  88, 112, 104,  18,  48,  34,  46 }, { 42, 90, 118, 82 }, 12, 0, FX(0, 32, 24, 72), PAT(5)  },
     { "SILK WIND",  { NP_PERLIN,  44,  58,  72,  82,  96,  64,  38 }, { 64, 92, 116, 88 }, 18, 0, FX(0, 28, 30, 76), PAT(5)  },
     { "WDF VINYL",  { NP_WDFNZ,   24,  48,  82,  26,  16,  32,  68 }, {  8, 78, 116, 58 },  8, 0, FX(4, 12, 16, 42), PAT(5)  },
@@ -596,6 +596,11 @@ static const preset_t NOISEPRO_PRESETS[24] = {
     { "GEIGER CLK", { NP_CRACKL, 112,  68,  98,  84,  20,  28,  18 }, {  0, 56, 104, 34 }, 16, 0, FX(0,  0, 18, 38), PAT(12) },
     { "RING ZAP",   { NP_BITGLCH, 24,  48,  92,  46, 127, 118,  34 }, {  0, 52,  32, 32 }, 32, 1, FX(8, 16, 24, 40), PAT(1)  },
     { "COSMIC DST", { NP_DUST3D,  58,  52,  76,  86,  64,  84, 104 }, { 34, 92, 118, 86 }, 16, 0, FX(0, 46, 44, 86), PAT(5)  },
+    /* Folded NOISE presets */
+    { "WIND ANLG",  { NP_PERLIN,  64,  64,  70,  96, 118,  72,  44 }, { 80, 90, 110, 90 }, 16, 0, FX(0, 30, 20, 80), PAT(5)  },
+    { "RAIN DUST",  { NP_DUST3D,  30, 105,  88,  80,  64,  40,  52 }, { 10, 90, 127, 70 }, 14, 0, FX(0,  0, 20, 70), PAT(5)  },
+    { "ARCADE 7B",  { NP_BITGLCH, 16, 112, 118,  24, 127,  84,  28 }, {  0, 80,   0, 50 }, 24, 0, FX(0,  0, 10, 20), PAT(3)  },
+    { "META NOIZ",  { NP_RESO3,   24,  44, 100,  48, 100,  36,  38 }, {  0, 75,  40, 60 }, 20, 0, FX(0, 20, 30, 45), PAT(7)  },
 };
 
 static const engine_t ENG_NOISEPRO = {

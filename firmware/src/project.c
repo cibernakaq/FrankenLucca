@@ -598,9 +598,9 @@ static int proj_import_old(project_t *q, const void *b, int n)
             for (i = 0; i < NTRK; i++) {
                 int16_t def[P_COUNT];
                 if (v->t[i].engine >= NENGINES) return 0;
-                for (k = 0; k < P_COUNT; k++) def[k] = param_desc_of(v->t[i].engine, k)->def;
+                q->t[i].engine = ul_engine_resolve_alias(v->t[i].engine); q->t[i].preset = v->t[i].preset;
+                for (k = 0; k < P_COUNT; k++) def[k] = param_desc_of(q->t[i].engine, k)->def;
                 params_by_count(q->t[i].p, v->t[i].p, 69u, def);
-                q->t[i].engine = v->t[i].engine; q->t[i].preset = v->t[i].preset;
                 for (k = 0; k < PROJ_NSTEP_V10; k++) {
                     memcpy(&q->t[i].step[k], &v->t[i].step[k], sizeof(step10_t));
                     q->t[i].step[k].flags &= 3u;       /* (x1: no RATCH then) */
@@ -1148,6 +1148,7 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         if (pos + 4u + np * 2u > len - 4u) return 0;
         q->t[t].engine = b[pos++]; q->t[t].preset = b[pos++];
         if (q->t[t].engine >= NENGINES) return 0;
+        q->t[t].engine = ul_engine_resolve_alias(q->t[t].engine);
         memcpy(&used_n, b + pos, 2); pos += 2u;
         if (used_n > NSTEP || pos + np * 2u + (uint32_t)used_n * 9u > len - 4u) return 0;
         memcpy(values, b + pos, np * 2u); pos += np * 2u;
@@ -1270,7 +1271,7 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                             uint8_t r = b[sp++], ti = b[sp++], eng = b[sp++], pre = b[sp++];
                             if (r < CHAIN_ROWS && ti < NTRK && eng < NENGINES) {
                                 q->sk_song_snd[r][ti].on = 1u;
-                                q->sk_song_snd[r][ti].engine = eng;
+                                q->sk_song_snd[r][ti].engine = ul_engine_resolve_alias(eng);
                                 q->sk_song_snd[r][ti].preset = pre;
                             }
                         }
@@ -1594,6 +1595,7 @@ static int proj_unpack(project_t *q, const uint8_t *b, uint32_t st)
         for (i = 0; i < np; i++) { if (b[pos] > 191u) return 0; values[i] = (int16_t)b[pos++] - 64; }
         q->t[t].engine = b[pos++]; q->t[t].preset = b[pos++];
         if (q->t[t].engine >= NENGINES) return 0;
+        q->t[t].engine = ul_engine_resolve_alias(q->t[t].engine);
         for (i = 0; i < P_COUNT; i++) def[i] = param_desc_of(q->t[t].engine, i)->def;
         params_by_count(q->t[t].p, values, np, def);
         for (i = 0; i < PROJ_NSTEP_V10; i++) {
@@ -2148,7 +2150,7 @@ static int project_restore_runtime(const project_t *input)
     for (k = 0; k < NTRK; k++) {
         track_t *t = &trk[k];
         const proj_trk_t *s = &p->t[k];
-        uint32_t e = s->engine;                         /* (< NENGINES: proj_engines_ok) */
+        uint32_t e = ul_engine_resolve_alias(s->engine); /* (< NENGINES: proj_engines_ok) */
         t->eng_req = (uint8_t)e;
         t->user = 0;                                    /* (no user preset slot is saved) */
         for (i = 0; i < P_COUNT; i++) {                 /* every value back inside its range (param_fit) */
@@ -2192,6 +2194,9 @@ static int project_restore_runtime(const project_t *input)
             fm1_irq_on();
         }
         pat_sig[k] = ~steps_sig(t);                     /* a project's steps are the user's */
+#if FELUCCA_UNLEASHED
+        ul_preset_base_capture(t);
+#endif
     }
     undo_depth--;
     sync_reload = 1;
@@ -2291,6 +2296,12 @@ static void persist_boot(void)                    /* before settings_init / pane
         if (settings_import(&p, n))
             persist_saved = p;
     }
+#if FELUCCA_UNLEASHED
+    if (favorites.factory[ENGI_DIGITAL][29] == 0u) {
+        favorites.factory[ENGI_DIGITAL][29] = 1u;   /* default LCD tone: VIVID (100% FULL) */
+        gfx_set_tone(0u);
+    }
+#endif
     {   /* projects: fill empty RAM slots from flash, so the slot list is right after power-on */
         uint32_t i;
         for (i = 0; i < PROJ_SLOTS; i++)
@@ -2530,6 +2541,13 @@ static int autosave_boot(int allowed)
     as.saved = as.seen = autosave_sig();
     as.t = fm1_ms;
     proj_kept_now();
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t k;
+        for (k = 0u; k < NTRK; k++)
+            ul_preset_base_capture(&trk[k]);
+    }
+#endif
     return rc;
 }
 

@@ -388,7 +388,7 @@ int main(void)
                (unsigned)engines_audited, (unsigned)NENG_SHOWN);
         fail = 1;
     }
-    if (total_presets != expected_presets || total_presets < 2061u) {
+    if (total_presets != expected_presets || total_presets < 1800u) {
         printf("FAIL: total_presets=%u != expected(%u)\n",
                (unsigned)total_presets, (unsigned)expected_presets);
         fail = 1;

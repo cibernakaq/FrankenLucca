@@ -19,16 +19,47 @@ enum { CH_OFF, CH_DIA3, CH_DIA7, CH_MAJ, CH_MIN, CH_DOM7, CH_MAJ7, CH_MIN7, CH_S
 #endif
 };
 enum { VC_CLOSE, VC_OPEN, VC_INV1, VC_INV2, VC_BASS };
-#define CHORD_MAX 4u
+#define CHORD_MAX 12u
 #if FELUCCA_UNLEASHED
 #define MCHORD_N 64u                     /* MIDI notes held as chords at once across up to 4 layered tracks */
 #else
 #define MCHORD_N 24u                     /* MIDI notes held as chords at once (more: their root alone) */
 #endif
 
-static const int8_t CHORD_SHAPE[CH_POW - CH_MAJ + 1][CHORD_MAX] = {
+static const int8_t CHORD_SHAPE[CH_POW - CH_MAJ + 1][4] = {
     {0, 4, 7, -1}, {0, 3, 7, -1}, {0, 4, 7, 10}, {0, 4, 7, 11}, {0, 3, 7, 10}, {0, 5, 7, -1}, {0, 7, 12, -1},
 };
+
+enum { CH_OCT_OFF = 0, CH_OCT_UP1, CH_OCT_DN1, CH_OCT_PM1, CH_OCT_UP2, CH_OCT_N };
+static const char *const N_CHORD_OCT[CH_OCT_N] = {"OFF", "+1 OCT", "-1 OCT", "+/-1 OCT", "+2 OCT"};
+static const char *const N_CHORD_OCT_SH[CH_OCT_N] = {"", "+1O", "-1O", "+-1", "+2O"};
+
+static uint8_t chord_oct_stack_get(uint32_t ti)
+{
+    uint8_t v = (ti < NTRK) ? ul_ext.rsv[ti] : 0u;
+    return v < CH_OCT_N ? v : 0u;
+}
+static void chord_oct_stack_set(uint32_t ti, uint32_t v)
+{
+    if (ti < NTRK)
+        ul_ext.rsv[ti] = (uint8_t)(v % CH_OCT_N);
+}
+static void chord_oct_stack_step(uint32_t ti, int32_t d)
+{
+    if (ti < NTRK) {
+        int32_t nv = ((int32_t)chord_oct_stack_get(ti) + d) % (int32_t)CH_OCT_N;
+        if (nv < 0) nv += (int32_t)CH_OCT_N;
+        ul_ext.rsv[ti] = (uint8_t)nv;
+    }
+}
+static const char *chord_oct_stack_name(uint32_t ti)
+{
+    return N_CHORD_OCT[chord_oct_stack_get(ti)];
+}
+static const char *chord_oct_stack_short(uint32_t ti)
+{
+    return N_CHORD_OCT_SH[chord_oct_stack_get(ti)];
+}
 
 static uint8_t kb_chord[27][CHORD_MAX], kb_chn[27];   /* the notes key k started (kb_chn 0: none) */
 #if FELUCCA_UNLEASHED
@@ -55,7 +86,7 @@ static uint32_t chord_tones(const track_t *t, uint32_t mode, int32_t *root, int3
     if (mode == CH_MEM) {
         uint32_t ti = trk_index(t);
         iv[n++] = 0;
-        for (i = 0; i < CHORD_MAX - 1u; i++) {
+        for (i = 0; i < 3u; i++) {
             uint8_t d = ul_ext.cmem[ti][i];
             if (d > 0 && d < 32u)
                 iv[n++] = d;
@@ -63,7 +94,7 @@ static uint32_t chord_tones(const track_t *t, uint32_t mode, int32_t *root, int3
         return n;
     }
     if (mode >= CH_MAJ && mode <= CH_POW) {
-        for (i = 0; i < CHORD_MAX && CHORD_SHAPE[mode - CH_MAJ][i] >= 0; i++)
+        for (i = 0; i < 4u && CHORD_SHAPE[mode - CH_MAJ][i] >= 0; i++)
             iv[n++] = CHORD_SHAPE[mode - CH_MAJ][i];
         return n;
     }
@@ -99,56 +130,79 @@ static uint32_t chord_tones(const track_t *t, uint32_t mode, int32_t *root, int3
  * is OFF, on a kit, or for MONO / LEGATO / UNISON (their chord's root) */
 static uint32_t chord_make(const track_t *t, uint32_t root, uint8_t *out, int32_t *rp, uint16_t *maskp)
 {
-    int32_t iv[CHORD_MAX + 1u], r = (int32_t)root, x;
+    int32_t iv[CHORD_MAX + 4u], r = (int32_t)root, x;
     uint32_t mode = (uint32_t)t->p[P_CHRD], n, i, j, m = 0;
+    uint32_t ti = trk_index(t);
+    uint8_t oct = chord_oct_stack_get(ti);
     uint16_t mask = 0;
     *rp = r;
     *maskp = 0;
+    if (chord_kit(t)) {
+        out[0] = (uint8_t)clamp(r, 0, 127);
+        return 1;
+    }
     if (!mode ||
 #if FELUCCA_UNLEASHED
         mode > CH_5THS
 #else
         mode > CH_MEM
 #endif
-        || chord_kit(t)) {
-        out[0] = (uint8_t)root;
-        return 1;
-    }
-    n = chord_tones(t, mode, &r, iv);
-    for (i = 0; i < n; i++)
-        mask |= (uint16_t)(1u << (iv[i] % 12));
-    *rp = r;
-    *maskp = mask;
-    if (trk_vmode(t) != V_POLY) {                       /* one voice: the root */
-        out[0] = (uint8_t)clamp(r, 0, 127);
-        return 1;
-    }
-    switch (t->p[P_VOIC]) {
-    case VC_OPEN:                                       /* 1-5-3(-7): the second tone an octave up */
-        if (n >= 3u)
-            iv[1] += 12;
-        break;
-    case VC_INV2:
-    case VC_INV1:
-        for (j = 0; j < (t->p[P_VOIC] == VC_INV2 ? 2u : 1u); j++) {   /* the lowest tone an octave up */
-            x = iv[0] + 12;
-            for (i = 1; i < n; i++)
-                iv[i - 1u] = iv[i];
-            iv[n - 1u] = x;
+        ) {
+        if (!oct || trk_vmode(t) != V_POLY) {
+            out[0] = (uint8_t)clamp(r, 0, 127);
+            return 1;
         }
-        break;
-    case VC_BASS:                                       /* the root an octave down; a seventh drops its fifth */
-        if (n == CHORD_MAX) {
-            iv[2] = iv[3];
-            n--;
+        iv[0] = 0;
+        n = 1u;
+    } else {
+        n = chord_tones(t, mode, &r, iv);
+        for (i = 0; i < n; i++)
+            mask |= (uint16_t)(1u << (iv[i] % 12));
+        *rp = r;
+        *maskp = mask;
+        if (trk_vmode(t) != V_POLY) {                       /* one voice: the root */
+            out[0] = (uint8_t)clamp(r, 0, 127);
+            return 1;
         }
-        for (i = n; i > 0; i--)
-            iv[i] = iv[i - 1u];
-        iv[0] = -12;
-        n++;
-        break;
-    default:
-        break;
+        switch (t->p[P_VOIC]) {
+        case VC_OPEN:                                       /* 1-5-3(-7): the second tone an octave up */
+            if (n >= 3u)
+                iv[1] += 12;
+            break;
+        case VC_INV2:
+        case VC_INV1:
+            for (j = 0; j < (t->p[P_VOIC] == VC_INV2 ? 2u : 1u); j++) {   /* the lowest tone an octave up */
+                x = iv[0] + 12;
+                for (i = 1; i < n; i++)
+                    iv[i - 1u] = iv[i];
+                iv[n - 1u] = x;
+            }
+            break;
+        case VC_BASS:                                       /* the root an octave down; a seventh drops its fifth */
+            if (n == 4u) {
+                iv[2] = iv[3];
+                n--;
+            }
+            for (i = n; i > 0; i--)
+                iv[i] = iv[i - 1u];
+            iv[0] = -12;
+            n++;
+            break;
+        default:
+            break;
+        }
+    }
+    if (oct != CH_OCT_OFF) {
+        uint32_t base_n = n;
+        for (i = 0; i < base_n; i++) {
+            int32_t base_iv = iv[i];
+            if ((oct == CH_OCT_UP1 || oct == CH_OCT_PM1 || oct == CH_OCT_UP2) && n < CHORD_MAX)
+                iv[n++] = base_iv + 12;
+            if ((oct == CH_OCT_DN1 || oct == CH_OCT_PM1) && n < CHORD_MAX)
+                iv[n++] = base_iv - 12;
+            if (oct == CH_OCT_UP2 && n < CHORD_MAX)
+                iv[n++] = base_iv + 24;
+        }
     }
     for (i = 1; i < n; i++)                             /* ascending */
         for (j = i; j > 0 && iv[j - 1u] > iv[j]; j--) {

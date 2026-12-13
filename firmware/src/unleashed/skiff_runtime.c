@@ -88,47 +88,69 @@ static void sk_strum_cancel_note(uint32_t ti, uint32_t note)
             sk_strum_q[i].active = 0u;
 }
 
-static void sk_strum_play_chord(track_t *t, uint8_t *notes, uint32_t n, uint32_t vel)
+static void sk_strum_clear_seq_track(uint32_t ti)
+{
+    uint32_t i;
+    for (i = 0; i < SK_STRUM_Q; i++)
+        if (sk_strum_q[i].active == 2u && sk_strum_q[i].trk == ti)
+            sk_strum_q[i].active = 0u;
+}
+
+static void sk_strum_play_chord_ex(track_t *t, uint8_t *notes, uint32_t n, uint32_t vel,
+                                   uint32_t ms, uint32_t dir, int is_seq, int apply_fol)
 {
     uint32_t ti = trk_index(t), i;
-    uint32_t ms = ul_ext.sk[ti].strum;
     int up;
     if (!n) return;
-    for (i = 0; i < n; i++)
-        notes[i] = (uint8_t)sk_fol_apply(t, notes[i]);
-    if (!ms || n <= 1u || t->p[P_AMODE]) {
+    if (apply_fol) {
         for (i = 0; i < n; i++)
-            input_on(t, notes[i], vel);
+            notes[i] = (uint8_t)sk_fol_apply(t, notes[i]);
+    }
+    if (!ms || n <= 1u || (!is_seq && t->p[P_AMODE])) {
+        for (i = 0; i < n; i++) {
+            if (is_seq) trk_note_on(t, notes[i], vel);
+            else input_on(t, notes[i], vel);
+        }
         return;
     }
-    if (ul_ext.sk[ti].strum_dir == STRUM_UP) up = 1;
-    else if (ul_ext.sk[ti].strum_dir == STRUM_ALT) { up = sk_strum_alt[ti]; sk_strum_alt[ti] ^= 1u; }
+    if (dir == STRUM_UP) up = 1;
+    else if (dir == STRUM_ALT) { up = sk_strum_alt[ti]; sk_strum_alt[ti] ^= 1u; }
     else up = 0;
     {
         uint32_t total_samp = ms * 441u / 10u; /* ms @ 44.1 kHz */
         uint32_t idx0 = up ? (n - 1u) : 0u;
-        input_on(t, notes[idx0], vel);
+        if (is_seq) trk_note_on(t, notes[idx0], vel);
+        else input_on(t, notes[idx0], vel);
         for (i = 1; i < n; i++) {
             uint32_t ni = up ? (n - 1u - i) : i;
             uint32_t ds = total_samp * i / (n - 1u);
             uint32_t q;
             if (!ds) {
-                input_on(t, notes[ni], vel);
+                if (is_seq) trk_note_on(t, notes[ni], vel);
+                else input_on(t, notes[ni], vel);
                 continue;
             }
             for (q = 0; q < SK_STRUM_Q; q++)
                 if (!sk_strum_q[q].active) {
-                    sk_strum_q[q].active = 1u;
+                    sk_strum_q[q].active = is_seq ? 2u : 1u;
                     sk_strum_q[q].trk = (uint8_t)ti;
                     sk_strum_q[q].note = notes[ni];
                     sk_strum_q[q].vel = (uint8_t)vel;
                     sk_strum_q[q].samp_left = ds;
                     break;
                 }
-            if (q == SK_STRUM_Q)
-                input_on(t, notes[ni], vel);
+            if (q == SK_STRUM_Q) {
+                if (is_seq) trk_note_on(t, notes[ni], vel);
+                else input_on(t, notes[ni], vel);
+            }
         }
     }
+}
+
+static void sk_strum_play_chord(track_t *t, uint8_t *notes, uint32_t n, uint32_t vel)
+{
+    uint32_t ti = trk_index(t);
+    sk_strum_play_chord_ex(t, notes, n, vel, ul_ext.sk[ti].strum, ul_ext.sk[ti].strum_dir, 0, 1);
 }
 
 static void sk_strum_tick(uint32_t n)
@@ -138,9 +160,12 @@ static void sk_strum_tick(uint32_t n)
         sk_strum_ev_t *ev = &sk_strum_q[i];
         if (!ev->active) continue;
         if (ev->samp_left <= n) {
+            uint8_t kind = ev->active;
             ev->active = 0u;
-            if (ev->trk < NTRK)
-                input_on(&trk[ev->trk], ev->note, ev->vel);
+            if (ev->trk < NTRK) {
+                if (kind == 2u) trk_note_on(&trk[ev->trk], ev->note, ev->vel);
+                else input_on(&trk[ev->trk], ev->note, ev->vel);
+            }
         } else {
             ev->samp_left -= n;
         }

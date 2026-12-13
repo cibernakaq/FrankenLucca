@@ -24,7 +24,13 @@ typedef struct {
     uint32_t magic, palette, lowcut, zoom;
     panel_t panel;
     uint32_t bold;
-    struct { uint8_t factory[16][32]; uint32_t user, filter; } favorites;
+    struct {
+        uint8_t factory[16][32]; uint32_t user, filter;
+#if FELUCCA_UNLEASHED
+        uint8_t ul_factory[66][16];
+        uint32_t ext_hashes[256];
+#endif
+    } favorites;
 } persist_t;
 #define PERSIST_MAGIC 0x50455234u
 
@@ -32,10 +38,16 @@ typedef struct {
 static int settings_import(persist_t *p, int n)
 {
     int current = n == (int)sizeof *p && p->magic == PERSIST_MAGIC;
+#if FELUCCA_UNLEASHED
+    int old4_base = n == (int)(sizeof *p - sizeof p->favorites.ul_factory - sizeof p->favorites.ext_hashes) &&
+                    p->magic == PERSIST_MAGIC;
+#else
+    int old4_base = 0;
+#endif
     int old3 = n == (int)(sizeof *p - sizeof p->favorites) && p->magic == 0x50455233u;
     int old2 = n == (int)(sizeof *p - sizeof p->favorites - sizeof p->bold) && p->magic == 0x50455232u;
     int old1 = n == (int)(8u + sizeof(panel_t)) && p->magic == 0x50455231u;
-    if (!(current || old3 || old2 || old1)) return 0;
+    if (!(current || old4_base || old3 || old2 || old1)) return 0;
     if (old1) {
         panel_t old;
         memcpy(&old, (uint8_t *)p + 8, sizeof old);
@@ -43,7 +55,13 @@ static int settings_import(persist_t *p, int n)
         p->lowcut = p->zoom = 0;
     }
     if (old1 || old2) p->bold = 0;
-    if (!current) memset(&p->favorites, 0, sizeof p->favorites);
+    if (!(current || old4_base)) memset(&p->favorites, 0, sizeof p->favorites);
+#if FELUCCA_UNLEASHED
+    if (old4_base) {
+        memset(p->favorites.ul_factory, 0, sizeof p->favorites.ul_factory);
+        memset(p->favorites.ext_hashes, 0, sizeof p->favorites.ext_hashes);
+    }
+#endif
     if (p->favorites.factory[15][29] > 1u)        /* STYLE (ui.c ui_style): 2, the retired PIXEL = LINE; unknown = FLAT */
         p->favorites.factory[15][29] = p->favorites.factory[15][29] == 2u ? 1u : 0u;
     {   /* CLICK, CLICK LEVEL, COUNT-IN (ui.c ui_rec_prefs): two bits each, 3 is no value: the default (0) */
@@ -88,7 +106,9 @@ static int settings_import(persist_t *p, int n)
         favorites.factory[15][30] |= 128u;
     if (favorites.factory[ENGI_DIGITAL][29] > 3u)
         favorites.factory[ENGI_DIGITAL][29] = 0u;
-    gfx_set_tone((uint8_t)(favorites.factory[ENGI_DIGITAL][29] ? (favorites.factory[ENGI_DIGITAL][29] - 1u) % 3u : 1u));
+    if (favorites.factory[ENGI_DIGITAL][29] == 0u)
+        favorites.factory[ENGI_DIGITAL][29] = 1u; /* default LCD tone: VIVID (100% FULL) */
+    gfx_set_tone((uint8_t)((favorites.factory[ENGI_DIGITAL][29] - 1u) % 3u));
     favorites.factory[ENGI_DIGITAL][28] &= 0x0Fu;
     qr_persist_tab = favorites.factory[ENGI_DIGITAL];
 #endif

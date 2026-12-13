@@ -629,6 +629,16 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
                        : ((ui.frame / 4u) % show_n);
         int32_t off = (int32_t)ac->step_off % (int32_t)plen;
         if (off < 0) off += (int32_t)plen;
+        int step_empty = 0;
+        if (ac->pat_src == 0u) {
+            uint32_t k, any_n = 0u;
+            for (k = 0; k < plen; k++) {
+                ul_seqarp_step_t chk;
+                ul_arp_pat_read_step(t, ac, k, &chk, 0);
+                if (chk.time == ST_NOTE && chk.n > 0u) { any_n = 1u; break; }
+            }
+            if (!any_n) step_empty = 1;
+        }
         cv_rect(8, top - 3, 14, 2, T_ACCENT);
         for (i = 0; i < show_n; i++) {
             int32_t bx = 10 + (int32_t)i * 14;
@@ -652,17 +662,28 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
                 }
             }
         }
+        if (step_empty) {
+            int32_t cy = (top + bot) / 2 - 10;
+            cv_rrect(24, cy, 192, 20, 4, T_BG, T_SURF);
+            cv_frame(24, cy, 192, 20, T_THEME);
+            cv_text_in(24, cy + 4, 192, &AF_S, "STEP EMPTY -> HELD", T_THEME, T_BG);
+        }
 
         /* Footer: OFST + Transpose + ENTR % */
-        str_cpy(foot, "OFS ", sizeof foot);
-        fmt_int(foot + 4, (int32_t)ac->step_off);
-        if (t->p[P_AMODE] == AM_SEQARP && rt->seq_root_note) {
-            str_cpy(foot + str_len(foot), "  ", sizeof foot - str_len(foot));
-            if (rt->seq_last_trans >= 0) str_cpy(foot + str_len(foot), "+", sizeof foot - str_len(foot));
-            fmt_int(foot + str_len(foot), rt->seq_last_trans);
-            str_cpy(foot + str_len(foot), "st", sizeof foot - str_len(foot));
+        if (step_empty) {
+            str_cpy(foot, "EMPTY: PLAYS HELD", sizeof foot);
+            cv_text_on(8, h - 15, &AF_S, foot, T_THEME, T_SURF);
+        } else {
+            str_cpy(foot, "OFS ", sizeof foot);
+            fmt_int(foot + 4, (int32_t)ac->step_off);
+            if (t->p[P_AMODE] == AM_SEQARP && rt->seq_root_note) {
+                str_cpy(foot + str_len(foot), "  ", sizeof foot - str_len(foot));
+                if (rt->seq_last_trans >= 0) str_cpy(foot + str_len(foot), "+", sizeof foot - str_len(foot));
+                fmt_int(foot + str_len(foot), rt->seq_last_trans);
+                str_cpy(foot + str_len(foot), "st", sizeof foot - str_len(foot));
+            }
+            cv_text_on(8, h - 15, &AF_S, foot, T_MID, T_SURF);
         }
-        cv_text_on(8, h - 15, &AF_S, foot, T_MID, T_SURF);
 
         str_cpy(foot, "ENT ", sizeof foot);
         fmt_int(foot + 4, (int32_t)ac->entropy);

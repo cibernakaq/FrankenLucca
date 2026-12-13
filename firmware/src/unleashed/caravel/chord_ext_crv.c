@@ -210,4 +210,10 @@ static void cext_stop_all(void)
     }
 }
 
+static uint8_t cext_oct_stack_get(uint32_t ti) { return chord_oct_stack_get(ti); }
+static void cext_oct_stack_set(uint32_t ti, uint32_t v) { chord_oct_stack_set(ti, v); }
+static void cext_oct_stack_step(uint32_t ti, int32_t d) { chord_oct_stack_step(ti, d); }
+static const char *cext_oct_stack_name(uint32_t ti) { return chord_oct_stack_name(ti); }
+static const char *cext_oct_stack_short(uint32_t ti) { return chord_oct_stack_short(ti); }
+
 #endif /* UNLEASHED_CARAVEL_CHORD_EXT_H */

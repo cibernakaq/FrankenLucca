@@ -416,6 +416,17 @@ static void menu_switch(int32_t xr, int32_t y, int32_t h, int on, int sel)
     cv_rrect(on ? x + sw - kw - 2 : x + 2, ty + 2, kw, kw, -(kw / 2), knob, track);
 }
 
+#if FELUCCA_UNLEASHED
+static const char *menu_vname_disp(uint32_t row, uint32_t val)
+{
+    if (row == MI_TONE && (val % 3u) == 0u)
+        return "VIVID";
+    return menu_vname(row, val);
+}
+#else
+#define menu_vname_disp menu_vname
+#endif
+
 static void menu_row_at(uint32_t k, uint32_t row, int32_t y, int32_t h, int32_t rx, int32_t rw, int32_t lx, int32_t vr)
 {
     const aafont_t *f = h < 15 ? &AF_S : (h < 24 && rw > 230 ? &AF_S : &AF_M);
@@ -425,7 +436,7 @@ static void menu_row_at(uint32_t k, uint32_t row, int32_t y, int32_t h, int32_t 
     const char *v;
     if (!sel && MI_TCH(row) && song.g[G_ROUTE] != ROUTE_TRACK)
         val = T_MID;
-    v = menu_valued(row) ? menu_vname(row, menu_get(row)) : "";
+    v = menu_valued(row) ? menu_vname_disp(row, menu_get(row)) : "";
     if (sel)
         cv_rrect(rx, y, rw, h, 6, T_THEME, T_SURF);
     else if (k && row - 1u != ui.menu_sel)
@@ -482,7 +493,7 @@ static void menu_row(uint32_t k, uint32_t row)
     const char *v;
     if (!sel && MI_TCH(row) && song.g[G_ROUTE] != ROUTE_TRACK)
         val = T_MID;
-    v = menu_valued(row) ? menu_vname(row, menu_get(row)) : "";
+    v = menu_valued(row) ? menu_vname_disp(row, menu_get(row)) : "";
     if (sel)
         cv_rrect(MR_X, y, MR_W, h, 6, T_THEME, T_SURF);
     else if (k && row - 1u != ui.menu_sel)
@@ -549,7 +560,7 @@ static const char *menu_desc_text(uint32_t row)
 #if FELUCCA_UNLEASHED
     case MI_3D:    return "Selects 3D generative visualizer mode on supported pages.";
     case MI_VIEW:  return "Switches card density between STD and DETAIL companion.";
-    case MI_TONE:  return "Applies FULL, SOFT, or NIGHT display luma/saturation tone.";
+    case MI_TONE:  return "Applies VIVID, SOFT, or NIGHT display luma/saturation tone.";
     case MI_VALLOC:return "STEAL recycles oldest voice; ACTIVE keeps sounding voices.";
     case MI_TAKEOVER:return "JUMP applies knob immediately; JOIN waits for catch-up.";
     case MI_CURVE: return "PRO uses custom Unleashed response curves; STOCK keeps 1.8.";
@@ -597,7 +608,7 @@ static void menu_detail_pane(uint32_t body_h)
     uint32_t row = ui.menu_sel % MI_COUNT;
     uint32_t tab = menu_tab();
     int valued = menu_valued(row);
-    const char *vname = valued ? menu_vname(row, menu_get(row)) : "";
+    const char *vname = valued ? menu_vname_disp(row, menu_get(row)) : "";
     char vbuf[24];
     int32_t rx = MW_RP_X + 8, rw = MW_RP_W - 16;
 

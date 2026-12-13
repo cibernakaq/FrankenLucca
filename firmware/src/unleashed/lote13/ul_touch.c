@@ -409,9 +409,26 @@ static int32_t ul_touch_list_tap(uint32_t g, int32_t x, int32_t y)
         if (!total)
             return 1;
         target = preset_visible_n(cur, total, (uint32_t)row, (uint32_t)nrows);
-        if (target < total && target != cur) {
-            preset_go(target);
-            ui.force = 1;
+        if (target < total) {
+            if (rx >= 204) {
+                uint32_t pk = 0u, pe = preset_at(target, &pk);
+                if (pk == PRESET_INIT_SLOT) {
+                    ui_message("SAVE INIT FIRST");
+                } else {
+                    int now_fav = !favorite_has(pe, pk);
+                    if (favorite_set(pe, pk, now_fav)) {
+                        br_sig = 0u;
+                        settings_later();
+                        ui_message(now_fav ? "FAV ADDED" : "FAV REMOVED");
+                        ui.force = 1;
+                    }
+                }
+                return 1;
+            }
+            if (target != cur) {
+                preset_go(target);
+                ui.force = 1;
+            }
         }
         return 1;
     }
@@ -747,6 +764,21 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                     }
                 }
             }
+            if (!ui.home && (g == GR_GEN || g == GR_GEN2)) {
+                int32_t rx = x - (int32_t)ul_lay.graph_x;
+                int32_t ry = y - (int32_t)ul_lay.graph_y;
+                int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
+                if (rx >= 138 && rx < 236 && ry >= 2 && ry <= 22) {
+                    sgenu_print_to_step(TSEL);
+                    ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                    return 1;
+                }
+                if (g == GR_GEN2 && rx >= 0 && rx < 240 && ry >= gh - 20) {
+                    sgenu_print_to_step(TSEL);
+                    ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                    return 1;
+                }
+            }
             if (!ui.home && ul_view_full_panel_graph() &&
                 (g == GR_PATS || g == GR_SONG || (g == GR_TS_MIX && ul_scene_mat_has_activity()))) {
                 int32_t rx = x - (int32_t)ul_lay.graph_x;
@@ -1075,8 +1107,8 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             if (ry >= 4 && ry <= 28) {
                 uint32_t i;
                 for (i = 0; i < UL_EFAM_N; i++) {
-                    int32_t tx = 8 + (int32_t)i * 78;
-                    if (x >= tx && x < tx + 74) {
+                    int32_t tx = 8 + (int32_t)i * 67;
+                    if (x >= tx && x < tx + 63) {
                         ui.edit_fam = (uint8_t)i;
                         ui.force = 1;
                         return 1;
@@ -1114,6 +1146,14 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         if (zone == TOUCH_Z_CARD && !dragged && !ui.home) {
             uint32_t eff_g = (ul_touch_st.row == 1u && ul_view_dense_active() && ul_lay.comp_page < NPAGES)
                              ? PAGES[ul_lay.comp_page].graph : g;
+            if ((eff_g == GR_BROWSE || eff_g == GR_BFIND) && ul_touch_st.col == 2u) {
+                preset_mark(!preset_favorite());
+                return 1;
+            }
+            if (eff_g == GR_GEN2 && ul_touch_st.col == 3u) {
+                sgenu_print_to_step(TSEL);
+                return 1;
+            }
             if (eff_g == GR_TS_GEN2 && ul_touch_st.col == 3u) {
                 uint32_t ti = song.sel % NTRK;
                 uint32_t w = ts_print_to_steps(ti, ts_ui_print_bars);

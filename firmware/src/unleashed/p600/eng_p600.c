@@ -45,8 +45,8 @@ enum { P6_A_WAV, P6_A_FRQ, P6_B_WAV, P6_B_FRQ, P6_CUT, P6_RES, P6_MIX, P6_FENV }
 #define P6_L2AMT P_FM2_LEVEL     /* 127 - depth */
 #define P6_L2DST P_FM3_LEVEL     /* 0 PITCH, 1 PW A, 2 PW B, 3 FILT, 4 AMP, 5.. OFF */
 enum { P6L2_PITCH, P6L2_PWA, P6L2_PWB, P6L2_FILT, P6L2_AMP, P6L2_OFF };
-#define P6_POLY P_FM4_LEVEL      /* MIXER's POLY: 0 = eight voices, anything else six (DIGITAL's OP4 LEVEL, 127 in every
-                                  * stored sound: six, as the original; voice.c trk_nvoice) */
+#define P6_POLY P_FM4_LEVEL      /* MIXER's POLY: 0 = 16 voices (Unleashed default), 1 = 6 voices (original), 2 = 8 voices
+                                  * (note: DIGITAL's OP4 LEVEL = 127 in stored sounds resolves to 6 voices in voice.c) */
 
 /* the waves an oscillator sums: bit 0 saw, 1 triangle, 2 pulse */
 static const char *const N_P6_WAVE[] = {"OFF", "SAW", "TRI", "SAW+T", "PLS", "SAW+P", "TRI+P", "ALL"};
@@ -788,7 +788,7 @@ static uint32_t p600_store_track(const track_t *t, uint32_t dest)
     {   /* 1.4.0: the track's new values go with it (p6_put) */
         const int16_t *p = t->p;
         p6_put_x2.hpf = (uint8_t)p[P6_HPF]; p6_put_x2.sub = (uint8_t)p[P6_SUB]; p6_put_x2.nois = (uint8_t)p[P6_NOIS];
-        p6_put_x2.poly = (uint8_t)(p[P6_POLY] != 0); p6_put_x2.l2rate = (uint8_t)p[P6_L2RATE];
+        p6_put_x2.poly = (uint8_t)(p[P6_POLY] == 1 ? 1 : (p[P6_POLY] == 2 ? 2 : 0)); p6_put_x2.l2rate = (uint8_t)p[P6_L2RATE];
         p6_put_x2.l2amt = (uint8_t)p[P6_L2AMT]; p6_put_x2.l2dst = (uint8_t)p[P6_L2DST]; p6_put_x2.rsv = 0;
     }
     p6_bare_name(src < 255u ? src : dest, m.name);
@@ -946,7 +946,7 @@ static void p600_preset(int16_t *p, uint32_t pi)      /* (Guru-600: an array, a 
     p[P6_L2RATE] = 60;                                /* LFO B: OFF (its DEST past the names), no depth */
     p[P6_L2AMT] = 127;
     p[P6_L2DST] = P6L2_OFF;
-    p[P6_POLY] = 1;                                   /* six voices, as the original (Marc: eight only when chosen) */
+    p[P6_POLY] = 0;                                   /* 16 voices by default in Unleashed (1=6v classic, 2=8v) */
     if (at >= 0) {                                    /* a kept place: its own new values (1.4.0; version 1: neutral) */
         const p6x2_t *y = &p6st.x2[at];
         p[P6_HPF] = y->hpf; p[P6_SUB] = y->sub; p[P6_NOIS] = y->nois; p[P6_POLY] = y->poly;
@@ -970,7 +970,7 @@ static void p600_preset(int16_t *p, uint32_t pi)      /* (Guru-600: an array, a 
 }
 
 static engine_t ENG_P600 = {                         /* (not const: IMPORT grows npresets) */
-    .name = "P600",
+    .name = "POLY-600",
     .page_title = {"OSC", "FILTER"},
     .edit = {
         {"A WAV", F_ENUM, 0, 7, 1, N_P6_WAVE, 0},
@@ -987,7 +987,7 @@ static engine_t ENG_P600 = {                         /* (not const: IMPORT grows
     .note_on = p600_note_on,
     .render = p600_render,
     .knob = {P_E0 + P6_CUT, P_E0 + P6_RES, P_E0 + P6_FENV, P_E0 + P6_MIX},
-    .poly = 8,                   /* Guru-600 1.4.0 (Marc, 24/11): eight voices, two more than the original's six */
+    .poly = 16,                  /* Batch 3: lifted from 6/8 up to 16 voices (MIXER POLY selects 16 / 6 / 8) */
     .mem = sizeof(p6mem_t),      /* (EXTRAS 2's state, LFO B's) */
     .block = p600_block,
     .keep = 0xD3,                /* the ladder (s[0] s[1] s[6] s[7]) and the filter envelope's level (s[4]) */

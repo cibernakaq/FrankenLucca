@@ -4,15 +4,17 @@
 #ifndef UNLEASHED_TS_SCALES_H
 #define UNLEASHED_TS_SCALES_H
 
-#define TS_MICRO_COUNT 61u
+#define TS_MICRO_COUNT 73u
 
 typedef struct { uint8_t count; const int32_t *pitch; } ts_micro_scale_t;
 
 static const char *const TS_MICRO_NAMES[TS_MICRO_COUNT] = {
-    "5EDO", "7EDO", "9EDO", "10EDO", "13EDO", "14EDO", "15EDO", "16EDO", "17EDO", "18EDO", "19EDO", "20EDO", "21EDO", "22EDO", "23EDO", "24EDO", "26EDO", "27EDO", "29EDO", "31EDO", "34EDO", "36EDO", "41EDO", "53EDO", "JI-MAJ", "JI-MIN", "JI-12", "JI-7L", "JI-7", "HARM8", "HARM16", "PARTCH", "HARRIS", "PYTH", "MT-1/4", "MT-1/3", "MT-1/6", "WERCK3", "KIRN3", "VALLOT", "YOUNG2", "RAST-J", "SABA-J", "SHRUTI", "SLENDR", "PELOG", "BP-ET", "BP-JI", "RAST", "BAYATI", "HIJAZ", "SABA", "HUSAYN", "SIKAH", "IN", "YO", "HIRA", "IWATO", "KUMOI", "RYUKYU", "MINYO"
+    "5EDO", "7EDO", "9EDO", "10EDO", "13EDO", "14EDO", "15EDO", "16EDO", "17EDO", "18EDO", "19EDO", "20EDO", "21EDO", "22EDO", "23EDO", "24EDO", "26EDO", "27EDO", "29EDO", "31EDO", "34EDO", "36EDO", "41EDO", "53EDO", "JI-MAJ", "JI-MIN", "JI-12", "JI-7L", "JI-7", "HARM8", "HARM16", "PARTCH", "HARRIS", "PYTH", "MT-1/4", "MT-1/3", "MT-1/6", "WERCK3", "KIRN3", "VALLOT", "YOUNG2", "RAST-J", "SABA-J", "SHRUTI", "SLENDR", "PELOG", "BP-ET", "BP-JI", "RAST", "BAYATI", "HIJAZ", "SABA", "HUSAYN", "SIKAH", "IN", "YO", "HIRA", "IWATO", "KUMOI", "RYUKYU", "MINYO",
+    "ANDEAN", "SIKURI", "NAHAWD", "HIJAZK", "USSAK", "BHAIRO", "BHAIRV", "TODI", "YAMAN", "PELG-B", "SLND-J", "KORA-W"
 };
 static const char *const TS_MICRO_TITLES[TS_MICRO_COUNT] = {
-    "5-tone equal division", "7-tone equal division", "9-tone equal division", "10-tone equal division", "13-tone equal division", "14-tone equal division", "15-tone equal division", "16-tone equal division", "17-tone equal division", "18-tone equal division", "19-tone equal division", "20-tone equal division", "21-tone equal division", "22-tone equal division", "23-tone equal division", "24-tone equal division", "26-tone equal division", "27-tone equal division", "29-tone equal division", "31-tone equal division", "34-tone equal division", "36-tone equal division", "41-tone equal division", "53-tone equal division", "Just major", "Just minor", "Just chromatic", "7-limit chromatic", "Just diatonic", "Harmonic series 8", "Harmonic series 16", "Partch 43-tone", "Harrison 8-tone", "Pythagorean", "Quarter-comma meantone", "Third-comma meantone", "Sixth-comma meantone", "Werckmeister III", "Kirnberger III", "Vallotti", "Young II", "Rast 11-limit", "Saba just", "Indian 22 shruti", "Slendro average", "Pelog", "Bohlen-Pierce equal", "Bohlen-Pierce just", "Rast", "Bayati", "Hijaz", "Saba", "Husayni", "Sikah", "In (Miyako-bushi)", "Yo", "Hirajoshi", "Iwato", "Kumoi", "Ryukyu", "Min'yo"
+    "5-tone equal division", "7-tone equal division", "9-tone equal division", "10-tone equal division", "13-tone equal division", "14-tone equal division", "15-tone equal division", "16-tone equal division", "17-tone equal division", "18-tone equal division", "19-tone equal division", "20-tone equal division", "21-tone equal division", "22-tone equal division", "23-tone equal division", "24-tone equal division", "26-tone equal division", "27-tone equal division", "29-tone equal division", "31-tone equal division", "34-tone equal division", "36-tone equal division", "41-tone equal division", "53-tone equal division", "Just major", "Just minor", "Just chromatic", "7-limit chromatic", "Just diatonic", "Harmonic series 8", "Harmonic series 16", "Partch 43-tone", "Harrison 8-tone", "Pythagorean", "Quarter-comma meantone", "Third-comma meantone", "Sixth-comma meantone", "Werckmeister III", "Kirnberger III", "Vallotti", "Young II", "Rast 11-limit", "Saba just", "Indian 22 shruti", "Slendro average", "Pelog", "Bohlen-Pierce equal", "Bohlen-Pierce just", "Rast", "Bayati", "Hijaz", "Saba", "Husayni", "Sikah", "In (Miyako-bushi)", "Yo", "Hirajoshi", "Iwato", "Kumoi", "Ryukyu", "Min'yo",
+    "Andean 5-tone", "Andean Sikuri 7", "Maqam Nahawand", "Maqam Hijaz Kar", "Makam Ussak", "Raga Bhairav JI", "Raga Bhairavi JI", "Raga Todi JI", "Raga Yaman JI", "Balinese Pelog", "Javanese Slendro", "West African Kora"
 };
 
 static const int32_t TS_SCALE_P16[] = {0, 24000, 48000, 72000, 96000, 120000};
@@ -76,6 +78,18 @@ static const int32_t TS_SCALE_P73[] = {0, 10000, 50000, 60000, 100000, 120000};
 static const int32_t TS_SCALE_P74[] = {0, 20000, 30000, 70000, 90000, 120000};
 static const int32_t TS_SCALE_P75[] = {0, 40000, 50000, 70000, 110000, 120000};
 static const int32_t TS_SCALE_P76[] = {0, 30000, 50000, 70000, 100000, 120000};
+static const int32_t TS_SCALE_P77[] = {0, 29413, 49804, 70196, 99609, 120000};
+static const int32_t TS_SCALE_P78[] = {0, 20000, 35000, 50000, 70000, 88000, 105000, 120000};
+static const int32_t TS_SCALE_P79[] = {0, 20000, 30000, 50000, 70000, 80000, 110000, 120000};
+static const int32_t TS_SCALE_P80[] = {0, 10000, 40000, 50000, 70000, 80000, 110000, 120000};
+static const int32_t TS_SCALE_P81[] = {0, 15000, 30000, 50000, 70000, 80000, 100000, 120000};
+static const int32_t TS_SCALE_P82[] = {0, 11173, 38631, 49804, 70196, 81369, 108827, 120000};
+static const int32_t TS_SCALE_P83[] = {0, 11173, 31564, 49804, 70196, 81369, 101760, 120000};
+static const int32_t TS_SCALE_P84[] = {0, 11173, 31564, 59022, 70196, 81369, 108827, 120000};
+static const int32_t TS_SCALE_P85[] = {0, 20391, 38631, 59022, 70196, 90587, 108827, 120000};
+static const int32_t TS_SCALE_P86[] = {0, 12000, 27000, 67000, 79000, 120000};
+static const int32_t TS_SCALE_P87[] = {0, 23800, 47900, 71800, 95900, 120000};
+static const int32_t TS_SCALE_P88[] = {0, 20391, 38631, 49804, 70196, 88436, 108827, 120000};
 
 static const ts_micro_scale_t TS_MICRO_SCALE[TS_MICRO_COUNT] = {
     {5, TS_SCALE_P16}, /* 5EDO */
@@ -139,6 +153,18 @@ static const ts_micro_scale_t TS_MICRO_SCALE[TS_MICRO_COUNT] = {
     {5, TS_SCALE_P74}, /* KUMOI */
     {5, TS_SCALE_P75}, /* RYUKYU */
     {5, TS_SCALE_P76}, /* MINYO */
+    {5, TS_SCALE_P77}, /* ANDEAN */
+    {7, TS_SCALE_P78}, /* SIKURI */
+    {7, TS_SCALE_P79}, /* NAHAWD */
+    {7, TS_SCALE_P80}, /* HIJAZK */
+    {7, TS_SCALE_P81}, /* USSAK */
+    {7, TS_SCALE_P82}, /* BHAIRO */
+    {7, TS_SCALE_P83}, /* BHAIRV */
+    {7, TS_SCALE_P84}, /* TODI */
+    {7, TS_SCALE_P85}, /* YAMAN */
+    {5, TS_SCALE_P86}, /* PELG-B */
+    {5, TS_SCALE_P87}, /* SLND-J */
+    {7, TS_SCALE_P88}, /* KORA-W */
 };
 
 #endif /* UNLEASHED_TS_SCALES_H */

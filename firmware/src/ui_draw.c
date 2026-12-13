@@ -1852,6 +1852,11 @@ static void draw_columns_row(void)
             continue;
         }
         param_format(d, *vp, val, &unit);
+        if (cur_page()->graph == GR_CHORD && c == 1u && !chord_kit(TSEL)) {
+            const char *osh = chord_oct_stack_short(song.sel % NTRK);
+            if (osh[0])
+                unit = osh;
+        }
         card_mot_of(vp);                                /* (a global: never) */
         card_span_of(d);
         if (vp == &TSEL->p[P_ATDST]) {                  /* AFTERTOUCH's DEST: as MOD's (the engine's names) */

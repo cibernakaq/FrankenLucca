@@ -453,6 +453,16 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
             if (c->ch_when && ci == 3u && c->ch_by) {
                 out->note[0] = (uint8_t)clamp((int32_t)out->note[0] + (int32_t)c->ch_by - 4, 24, 108);
             }
+            if (c->ch_strum > 0u && out->n > 1u) {
+                uint32_t a, b;
+                for (a = 0; a < out->n; a++)
+                    for (b = a + 1u; b < out->n; b++)
+                        if (out->note[b] < out->note[a]) {
+                            uint8_t tmp = out->note[a];
+                            out->note[a] = out->note[b];
+                            out->note[b] = tmp;
+                        }
+            }
             step_set_vel(out, c->ch_strum ? (uint8_t)(88u + (ci & 1u) * 12u) : 96u);
             r->ch_idx = (uint8_t)((r->ch_idx + 1u) & 3u);
         }

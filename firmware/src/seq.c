@@ -1284,6 +1284,7 @@ static void seq_release(track_t *t)
 #if FELUCCA_UNLEASHED
     {
         uint32_t ti = trk_index(t);
+        sk_strum_clear_seq_track(ti);
         sk_seq_k[ti] = sk_seq_tm[ti] = 0u;
         sk_seq_h2[ti] = 0u;
     }
@@ -1393,6 +1394,23 @@ static int seq_miss(const track_t *t, const step_t *s, uint32_t idx)
 #define SEQ_ROLLED (1u << 17)   /* seq_tick rolled the chance already (before the step's parameter locks): it passed */
 #define SEQ_MISS (1u << 18)     /* .. it failed: nothing plays */
 #if FELUCCA_UNLEASHED
+static step_t sgen_prev_steps[NTRK][NSTEP] __attribute__((section(".pool")));
+static uint8_t sgen_prev_valid[NTRK] __attribute__((section(".pool")));
+static uint8_t sgen_prev_audition;
+static uint8_t sgen_prev_all;
+
+static inline const step_t *seq_eff_steps(const track_t *t)
+{
+    uint32_t ti = trk_index(t);
+    if (!chain.running && sgen_prev_audition && sgen_prev_valid[ti] &&
+        (ti == (song.sel % NTRK) || (sgen_prev_all && ti < 3u)))
+        return sgen_prev_steps[ti];
+    return seq_steps(t);
+}
+#else
+#define seq_eff_steps seq_steps
+#endif
+#if FELUCCA_UNLEASHED
 #include "unleashed/lote03/ul_spice.c"
 #endif
 
@@ -1405,7 +1423,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     uint32_t slide_in = t->seq_hold == 1u && t->seq_n && !(skip & SEQ_REP);
     uint32_t len = t->p[P_SLEN] ? (uint32_t)t->p[P_SLEN] : 1u;
     uint32_t nx = sk_seq_peek(t, len);
-    const step_t *ns = &seq_steps(t)[nx];
+    const step_t *ns = &seq_eff_steps(t)[nx];
     uint32_t next_tie = ns->time == ST_TIE;
     uint32_t hits = step_ratchet(s), flam = sk_step_flam(ti, idx), grace = flam && hits == 1u && !(skip & SEQ_REP);
     uint8_t nn[4 + NLANE], vv[4 + NLANE];
@@ -1501,9 +1519,28 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         }
         t->slide_glide = (uint8_t)slide_in;
         if (!held) seq_release(t);
-        for (i = 0; i < m; i++)
-            if (!(((sk | on | xs) >> i) & 1u))
-                trk_note_on(t, nn[i], vv[i]);
+        {
+            uint8_t strum_notes[4 + NLANE], strum_vels[4 + NLANE];
+            uint32_t fn = 0u;
+            for (i = 0; i < m; i++)
+                if (!(((sk | on | xs) >> i) & 1u)) {
+                    strum_notes[fn] = nn[i];
+                    strum_vels[fn] = vv[i];
+                    fn++;
+                }
+            if (fn > 1u && ts_cfg.trk[ti].mode == TS_ENG_CHORD && ts_cfg.trk[ti].ch_strum > 0u) {
+                uint32_t strum_ms = ts_cfg.trk[ti].ch_strum;
+                uint32_t strum_samp = strum_ms * 441u / 10u;
+                sk_strum_clear_seq_track(ti);
+                sk_strum_play_chord_ex(t, strum_notes, fn, strum_vels[0],
+                                       strum_ms, ts_cfg.trk[ti].ch_sdir, 1, 0);
+                if (gate < strum_samp + 441u)
+                    gate = strum_samp + 441u;
+            } else {
+                for (i = 0; i < fn; i++)
+                    trk_note_on(t, strum_notes[i], strum_vels[i]);
+            }
+        }
         for (i = 0; i < t->seq_n; i++) {
             for (j = 0; j < m && (nn[j] != t->seq_notes[i] || ((xs >> j) & 1u)); j++) ;
             if (j == m) trk_note_off(t, t->seq_notes[i]);
@@ -1526,7 +1563,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
 #else
     uint32_t slide_in = t->seq_hold && t->seq_n && !(skip & SEQ_REP);
     uint32_t len = t->p[P_SLEN] ? (uint32_t)t->p[P_SLEN] : 1u;
-    uint32_t next_tie = seq_steps(t)[(idx + 1u) % len].time == ST_TIE;
+    uint32_t next_tie = seq_eff_steps(t)[(idx + 1u) % len].time == ST_TIE;
     uint32_t hits = step_ratchet(s);
     uint8_t nn[4 + NLANE], vv[4 + NLANE];           /* the notes it plays: its notes, then its hits */
     uint32_t m = 0, sk = 0;
@@ -1620,7 +1657,7 @@ static __attribute__((noinline)) void seq_audition(void)
     t = &trk[i];
     at = t->seq_idx;
     t->seq_idx = (uint16_t)idx;
-    seq_step(t, &t->step[idx], idx, div_samples(2), SEQ_ROLLED);
+    seq_step(t, &seq_eff_steps(t)[idx], idx, div_samples(2), SEQ_ROLLED);
     t->seq_idx = at;
     t->seq_hold = 0;
     t->rat_left = 0;
@@ -1632,7 +1669,7 @@ static __attribute__((noinline)) void seq_audition(void)
 
 static __attribute__((noinline)) void seq_ratchet(track_t *t, uint32_t period)
 {
-    const step_t *s = &seq_steps(t)[t->seq_idx];
+    const step_t *s = &seq_eff_steps(t)[t->seq_idx];
     uint32_t hits = step_ratchet(s);
 #if FELUCCA_UNLEASHED
     uint32_t ti = trk_index(t);
@@ -1676,7 +1713,7 @@ static int32_t seq_nudge(const track_t *t, const step_t *s)
  * and KEY (mod.c mod_time). Not inlined: once a step, off the audio ISR's loop */
 static __attribute__((noinline)) uint32_t seq_time(track_t *t, uint32_t idx, uint32_t period)
 {
-    const step_t *s = &seq_steps(t)[idx];
+    const step_t *s = &seq_eff_steps(t)[idx];
     uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (step_vel(s) ? step_vel(s) : 96u);
     if (s->time != ST_NOTE || (!s->n && !s->hit) || step_ratchet(s) != 1u)
         return 0;
@@ -1695,7 +1732,7 @@ static const motion_store_t *chain_motion(const track_t *t)
  * already sounds left out (rskip), then its notes. On its start, or (NUDGE) at its start + its nudge */
 static __attribute__((noinline)) void seq_play(track_t *t, uint32_t idx, uint32_t period)
 {
-    const step_t *s = &seq_steps(t)[idx];
+    const step_t *s = &seq_eff_steps(t)[idx];
     const motion_store_t *m = chain_motion(t);
     uint32_t skip = SEQ_ROLLED, i, k;
 #if FELUCCA_UNLEASHED
@@ -1792,7 +1829,7 @@ static __attribute__((noinline)) void seq_nd_start(track_t *t, uint32_t period, 
         ;
     } else {
         uint32_t h = seq_time(t, t->seq_idx, period);
-        d = seq_nudge(t, t->seq_idx, &seq_steps(t)[t->seq_idx]);
+        d = seq_nudge(t, t->seq_idx, &seq_eff_steps(t)[t->seq_idx]);
         if (d > 0 || h)
             t->nd_late = (uint32_t)(d > 0 ? d : 0) * period / SK_NUDGE_DIV + h + 1u;
         else
@@ -1801,7 +1838,7 @@ static __attribute__((noinline)) void seq_nd_start(track_t *t, uint32_t period, 
     t->nd_fired = 0;
     sk_nd_fired[ti] = 0xFFFFu;
     if ((!chain.running || nx) && ul_ext.sk[ti].dir != DIR_RAND &&
-        (d = seq_nudge(t, nx, &seq_steps(t)[nx])) < 0) {
+        (d = seq_nudge(t, nx, &seq_eff_steps(t)[nx])) < 0) {
         uint32_t at = step_samples(t, period, t->seq_idx), back = (uint32_t)-d * period / SK_NUDGE_DIV;
         at = (at > back ? at - back : 0u) + 1u;
         t->nd_early = at < t->nd_late ? t->nd_late : at;

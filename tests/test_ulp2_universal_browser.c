@@ -404,8 +404,8 @@ int main(void)
                 if (k < lib_n) ext_seen++;
             }
         }
-        check("preset_all_at() covers all 70 internal engines + UP_SLOTS + external .u2p",
-              eng_cnt == NENG_SHOWN && NENG_SHOWN == 70u &&
+        check("preset_all_at() covers all 55 consolidated engines + UP_SLOTS + external .u2p",
+              eng_cnt == NENG_SHOWN && NENG_SHOWN == (55u + FELUCCA_FM4) &&
               up_seen == 1u && ext_seen == lib_n);
     }
 

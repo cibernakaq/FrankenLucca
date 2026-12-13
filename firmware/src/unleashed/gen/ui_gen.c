@@ -130,15 +130,78 @@ static int sgenu_card(int page2, uint32_t c, const char **lb, char *val, const c
         str_cpy(val, "--", 7);
         return 0;
     case 2u:
-        *lb = "--";
-        str_cpy(val, "--", 7);
-        return 0;
+        *lb = "REGEN";
+        str_cpy(val, "VAR", 7);
+        *ratio = 500;
+        return 1;
     default:
-        *lb = "APPLY";
-        str_cpy(val, "GO", 7);
-        *ratio = 1000;
+        *lb = "PRINT";
+        str_cpy(val, sgen_prev_valid[song.sel % NTRK] ? "->STP" : "SYNC", 7);
+        *ratio = sgen_prev_valid[song.sel % NTRK] ? 1000 : 0;
         return 1;
     }
+}
+
+static step_t sgen_snap_tmp[NTRK][NSTEP] __attribute__((section(".pool")));
+
+static void sgenu_build_preview(track_t *t)
+{
+    uint32_t k, ti = trk_index(t) % NTRK;
+    int16_t snap_slen[NTRK];
+    if (!t) return;
+    for (k = 0u; k < NTRK; k++) {
+        memcpy(sgen_snap_tmp[k], trk[k].step, sizeof sgen_snap_tmp[k]);
+        snap_slen[k] = trk[k].p[P_SLEN];
+    }
+    sgen_apply(t);
+    for (k = 0u; k < NTRK; k++)
+        memcpy(sgen_prev_steps[k], trk[k].step, sizeof sgen_prev_steps[k]);
+    for (k = 0u; k < NTRK; k++) {
+        memcpy(trk[k].step, sgen_snap_tmp[k], sizeof trk[k].step);
+        trk[k].p[P_SLEN] = snap_slen[k];
+    }
+    if (sgen.mode == SGEN_HARM && sgen.h_all) {
+        for (k = 0u; k < 3u; k++)
+            sgen_prev_valid[k] = 1u;
+        sgen_prev_all = 1u;
+    } else {
+        sgen_prev_valid[ti] = 1u;
+        sgen_prev_all = 0u;
+    }
+    sgen_prev_audition = 1u;
+}
+
+static int sgenu_print_to_step(track_t *t)
+{
+    uint32_t ti = trk_index(t) % NTRK, k;
+    if (!t) return 0;
+    if (chain_busy()) {
+        ui_message("STOP TO EDIT");
+        return 0;
+    }
+    if (!sgen_prev_valid[ti])
+        sgenu_build_preview(t);
+    load_begin(t, UNDO_PAT);
+    fm1_irq_off();
+    if (sgen.mode == SGEN_HARM && sgen.h_all && sgen_prev_all) {
+        for (k = 0u; k < 3u; k++) {
+            if (!drum_track(&trk[k]) && sgen_prev_valid[k]) {
+                memcpy(trk[k].step, sgen_prev_steps[k], sizeof trk[k].step);
+                sgen_prev_valid[k] = 0u;
+                pat_sig[k] = ~steps_sig(&trk[k]);
+            }
+        }
+    } else {
+        memcpy(t->step, sgen_prev_steps[ti], sizeof t->step);
+        sgen_prev_valid[ti] = 0u;
+        pat_sig[ti] = ~steps_sig(t);
+    }
+    sgen_prev_all = 0u;
+    fm1_irq_on();
+    load_end(t);
+    ui_message("PRINTED TO STEP");
+    ui.force = 1;
+    return 1;
 }
 
 static void sgenu_knob(int page2, uint32_t c, int32_t s)
@@ -204,9 +267,8 @@ static void sgenu_knob(int page2, uint32_t c, int32_t s)
                 return;
             break;
         case 2u:
-            return;
         default:
-            /* APPLY / GO: bump seed/variation and regenerate */
+            /* REGEN / PRINT knob turns always update non-destructive preview; PRINT tap commits */
             if (sgen.mode == SGEN_GRIDS)
                 sgen.g_chaos = (uint8_t)((sgen.g_chaos + 7u) & 127u);
             else if (sgen.mode == SGEN_MARBL)
@@ -219,7 +281,7 @@ static void sgenu_knob(int page2, uint32_t c, int32_t s)
         }
     }
 
-    sgen_apply(TSEL);
+    sgenu_build_preview(TSEL);
     ui.force = 1;
 }
 
@@ -237,6 +299,9 @@ static void sgenu_draw_step_strip(const track_t *t, int32_t x0, int32_t y0, int3
 {
     uint32_t i;
     int32_t cw = w / 16;
+    uint32_t ti = trk_index(t) % NTRK;
+    const step_t *steps = (sgen_prev_valid[ti] && (ti == (song.sel % NTRK) || (sgen_prev_all && ti < 3u)))
+                          ? sgen_prev_steps[ti] : t->step;
     uint32_t slen = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
     uint32_t ph = song.playing ? (t->seq_idx % slen) : 0xFFFFu;
     int is_drm = drum_track(t);
@@ -245,7 +310,7 @@ static void sgenu_draw_step_strip(const track_t *t, int32_t x0, int32_t y0, int3
     cv_line(x0, y0 + sh / 2, x0 + w, y0 + sh / 2, T_RAISE);
     for (i = 0u; i < 16u; i++) {
         uint32_t si = (base_s + i) % NSTEP;
-        const step_t *st = &t->step[si];
+        const step_t *st = &steps[si];
         int32_t bx = x0 + (int32_t)i * cw;
         int play = (si == ph);
         int active = (st->time == ST_NOTE && (st->n || st->hit));
@@ -273,28 +338,31 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
     uint16_t tc = T_TRK(ti);
     uint32_t i, active_n = 0u, acc_n = 0u, sld_n = 0u;
     uint32_t slen = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
+    const step_t *eff_s = (sgen_prev_valid[ti] && (ti == (song.sel % NTRK) || (sgen_prev_all && ti < 3u)))
+                          ? sgen_prev_steps[ti] : t->step;
+    int is_prev = (eff_s != t->step);
     char b[32];
     (void)c;
 
     sgen_ensure_defaults();
     for (i = 0u; i < slen; i++) {
-        if (t->step[i].time == ST_NOTE && (t->step[i].n || t->step[i].hit)) {
+        if (eff_s[i].time == ST_NOTE && (eff_s[i].n || eff_s[i].hit)) {
             active_n++;
-            if ((t->step[i].flags & SF_ACCENT) || t->step[i].acc) acc_n++;
-            if (t->step[i].flags & SF_SLIDE) sld_n++;
+            if ((eff_s[i].flags & SF_ACCENT) || eff_s[i].acc) acc_n++;
+            if (eff_s[i].flags & SF_SLIDE) sld_n++;
         }
     }
 
-    /* Header bar [4..235] x [4..20] */
+    /* Header bar [4..235] x [4..20] + clickable PRINT TO STEP pill [142..230] */
     cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
-    str_cpy(b, g == GR_GEN2 ? "GEN 2: " : "GEN: ", sizeof b);
+    str_cpy(b, g == GR_GEN2 ? "GEN2 " : "GEN ", sizeof b);
     str_cpy(b + str_len(b), N_SGEN[sgen.mode % SGEN_N], sizeof b - str_len(b));
-    cv_text_on(14, 6, &AF_S, b, tc, T_BG);
-    str_cpy(b, "ACT:", sizeof b);
+    cv_text_on(12, 6, &AF_S, b, tc, T_BG);
+    str_cpy(b, is_prev ? "PRV:" : "ACT:", sizeof b);
     fmt_int(b + 4, (int32_t)active_n);
-    str_cpy(b + str_len(b), "/", sizeof b - str_len(b));
-    fmt_int(b + str_len(b), (int32_t)slen);
-    cv_text_r(226, 6, &AF_S, b, active_n ? T_ACCENT : T_MID, T_BG);
+    cv_text_r(138, 6, &AF_S, b, is_prev ? T_ACCENT : T_MID, T_BG);
+    cv_rrect(142, 5, 88, 14, 3, is_prev ? T_ACCENT : T_RAISE, T_BG);
+    cv_text_in(142, 6, 88, &AF_S, "PRINT->STEP", is_prev ? T_INK : T_TEXT, is_prev ? T_ACCENT : T_RAISE);
 
     if (g == GR_GEN) {
         if (sgen.mode == SGEN_GRIDS) {
@@ -448,7 +516,7 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
     str_cpy(b, "ACC:", sizeof b); fmt_int(b + 4, (int32_t)acc_n);
     str_cpy(b + str_len(b), "  SLD:", sizeof b - str_len(b)); fmt_int(b + str_len(b), (int32_t)sld_n);
     cv_text_on(16, 29, &AF_S, b, T_TEXT, T_BG);
-    cv_text_r(224, 29, &AF_S, "K4: REGEN", T_ACCENT, T_BG);
+    cv_text_r(224, 29, &AF_S, is_prev ? "PREVIEW LIVE" : "STEP SYNCED", is_prev ? T_ACCENT : T_MID, T_BG);
 
     {
         int32_t y1 = 50, sh = (h - 74) / 2;
@@ -464,7 +532,8 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
             sgenu_draw_step_strip(t, 14, y2 + 16, 212, sh - 18, 16u, tc, T_BG);
         }
     }
-    cv_text_on(12, h - 16, &AF_S, "TURN KNOB 4 (GO) TO GENERATE", T_MID, T_SURF);
+    cv_text_on(12, h - 16, &AF_S, is_prev ? "TAP PRINT->STEP TO COMMIT" : "TURN KNOBS TO PREVIEW PATTERN",
+               is_prev ? T_ACCENT : T_MID, T_SURF);
 }
 
 static void sgenu_draw_cap(const track_t *t, int32_t h)

@@ -155,6 +155,7 @@ static const char *const N_UL_OV_B3_CV[UL_B3_CV_N] = {
 
 typedef struct {
     float    env;
+    float    ramp;
     float    hp_z;
     float    bp_z1, bp_z2;
     uint32_t rng;
@@ -162,7 +163,10 @@ typedef struct {
 
 static inline void ul_ov_b3_click_trig(ul_ov_b3_click_t *c, float amp01, uint32_t seed)
 {
-    c->env = (amp01 < 0.0f) ? 0.0f : (amp01 > 1.0f ? 1.0f : amp01);
+    float e = (amp01 < 0.0f) ? 0.0f : (amp01 > 1.0f ? 1.0f : amp01);
+    if (c->env < 1e-4f)
+        c->ramp = 0.0f;
+    c->env = (e > c->env) ? e : c->env;
     if (!c->rng)
         c->rng = seed ? seed : 0xB307C11Cu;
 }
@@ -171,6 +175,7 @@ static inline float ul_ov_b3_click_tick(ul_ov_b3_click_t *c, float fs_hz)
 {
     if (c->env < 1e-4f) {
         c->env = 0.0f;
+        c->ramp = 0.0f;
         return 0.0f;
     }
     uint32_t x = c->rng ? c->rng : 0xB307C11Cu;
@@ -178,13 +183,15 @@ static inline float ul_ov_b3_click_tick(ul_ov_b3_click_t *c, float fs_hz)
     c->rng = x;
     float wn = ((int32_t)(x >> 16) - 32768) * (1.0f / 32768.0f);
     float dec = (fs_hz > 1000.0f) ? fm_expf(-1.0f / (0.0015f * fs_hz)) : 0.985f;
+    float r = c->ramp;
+    c->ramp = (r + 0.0625f >= 1.0f) ? 1.0f : (r + 0.0625f);
     c->env *= dec;
     float hp = wn - c->hp_z;
     c->hp_z = c->hp_z * 0.72f + wn * 0.28f;
     /* Resonant busbar transient around ~3.2 kHz */
     c->bp_z1 = c->bp_z1 * 0.86f + hp * 0.14f;
     c->bp_z2 = c->bp_z2 * 0.78f + c->bp_z1 * 0.22f;
-    return fm_flush((hp - c->bp_z2) * c->env * 0.55f);
+    return fm_flush((hp - c->bp_z2) * c->env * r * 0.38f);
 }
 
 #define UL_OV_B3_CV_DLEN 64u

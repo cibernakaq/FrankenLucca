@@ -468,7 +468,7 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
  * 24 Modern Bass & Acid Presets (Reese, Neuro, Wobble, 808 Sub, Acid 303, BS2 Classic)
  * {WAVE, DET/O2, SUB, FLT FM, CUT, RES, ACID/OD, LFO GRD}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
-static const preset_t BSMONO_PRESETS[24] = {
+static const preset_t BSMONO_PRESETS[] = {
     /* Reese */
     { "REESE 98", { 56,  18, BS2_SUB_M1_SIN,  8, 56, 36,  42, BS2_GRID_OFF  }, { 0,  78, 108, 28 }, 38, 1, FX( 4, 24, 12, 16), PAT(2) },
     { "DARK REE", { 46,  24, BS2_SUB_M2_SIN, 12, 46, 44,  58, BS2_GRID_OFF  }, { 0,  82, 112, 30 }, 42, 1, FX( 8, 28, 14, 22), PAT(2) },
@@ -504,6 +504,14 @@ static const preset_t BSMONO_PRESETS[24] = {
     { "BS2 FUNK", { 94,  10, BS2_SUB_M1_PLS, 10, 52, 58,  38, BS2_GRID_OFF  }, { 0,  74,  96, 20 }, 52, 1, FX( 8, 16,  8, 14), PAT(3) },
     { "BS2 LEAD", { 58,  12, BS2_SUB_M1_SAW, 22, 88, 42,  54, BS2_GRID_OFF  }, { 0,  76, 110, 32 }, 32, 1, FX( 6, 20, 24, 26), PAT(4) },
     { "BS2 SUB",  { 40, -48, BS2_SUB_M1_SIN,  8, 60, 40,  46, BS2_GRID_OFF  }, { 0,  74,  96, 26 }, 44, 1, FX( 4,  8,  0, 12), PAT(2) },
+
+    /* Folded ACID + Optional Polyphonic Modes */
+    { "ACID LINE",{ 44,   0, BS2_SUB_OFF,     8, 42,104,  72, BS2_GRID_OFF  }, { 0,  68,  84, 16 }, 58, 1, FX( 8,  0, 20, 10), PAT(1) },
+    { "ACID SQR", { 96,   0, BS2_SUB_OFF,     6, 36, 94,  68, BS2_GRID_OFF  }, { 0,  64,  76, 14 }, 54, 1, FX( 8,  0, 20, 10), PAT(1) },
+    { "ACID RAGE",{ 52,   0, BS2_SUB_M1_SAW, 18, 56,116, 116, BS2_GRID_OFF  }, { 0,  68,  88, 18 }, 60, 1, FX(14,  0, 12,  4), PAT(1) },
+    { "ACID DUB", { 38,   0, BS2_SUB_M1_SIN, 10, 32, 74,  52, BS2_GRID_OFF  }, { 0,  82,  92, 24 }, 46, 1, FX( 4,  0, 48, 28), PAT(1) },
+    { "BS2 POLY", { 56,   7, BS2_SUB_M1_SAW, 14, 78, 36,  32, BS2_GRID_OFF  }, { 6,  82, 110, 44 }, 32, 0, FX( 4, 28, 22, 40), PAT(6) },
+    { "ACID POLY",{ 84,  12, BS2_SUB_OFF,    18, 58, 92,  78, BS2_GRID_OFF  }, { 0,  74,  88, 28 }, 48, 0, FX( 8, 22, 26, 32), PAT(3) },
 };
 
 static const engine_t ENG_BSMONO = {
