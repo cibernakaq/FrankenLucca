@@ -142,20 +142,27 @@ static inline float ul_pf_get(const track_t *t, uint32_t id)
 }
 #endif
 
+#define MODW_KMAX (NMSLOT_ALL + 1u)
 typedef struct {                 /* a part's, while mix_part renders it (one per part: two cores render at once, fx.c mix_block) */
     uint8_t on;                  /* a slot is active: track_render calls mod_voice */
     uint8_t amp;                 /* an AMP slot: the voice gain applies */
     uint8_t nv, nk;              /* voice terms, per-block parameters held */
     int32_t pit, cut, shp, gain; /* per voice, from the per-track sources (gain Q15) */
     int32_t ldep;                /* DEPTH: the track LFO's gain (Q15; 32767 = none, track_render leaves it alone) */
+#if FELUCCA_UNLEASHED
+    int32_t mw_pit, mw_fine;     /* default expressive CC1 pitch vibrato (1/16 st + fine) */
+#endif
     uint8_t vsrc[NMSLOT_ALL], vdst[NMSLOT_ALL];
     int8_t vamt[NMSLOT_ALL];
-    uint8_t kid[NMSLOT_ALL];     /* per-block: the parameter, its stored value */
-    int16_t keep[NMSLOT_ALL];
+    uint8_t kid[MODW_KMAX];      /* per-block: the parameter, its stored value */
+    int16_t keep[MODW_KMAX];
 #if !defined(__PI32V2__)
-    float keep_f[NMSLOT_ALL];
+    float keep_f[MODW_KMAX];
 #endif
 } modw_t;
+#if FELUCCA_UNLEASHED
+static uint32_t mw_lfo_ph[NTRK];
+#endif
 #if FELUCCA_CPU2
 static modw_t mod_w[NTRK];
 #define MOD(t) (mod_w[C1_PI(t)])
@@ -330,16 +337,39 @@ static inline __attribute__((always_inline)) void mod_slot(track_t *t, modw_t *m
     }
 }
 
+#if FELUCCA_UNLEASHED
+static int mod_has_explicit_mw(const track_t *t)
+{
+    const int16_t *p = t->p;
+    uint32_t k, ti, i;
+    for (k = 0u; k < NMSLOT; k++)
+        if (p[P_M1SRC + 3u * k] == MS_MODW && p[P_M1DST + 3u * k] && p[P_M1AMT + 3u * k])
+            return 1;
+    ti = (uint32_t)(t - trk) % NTRK;
+    for (i = 0u; i < UL_SMAT_SLOTS; i++) {
+        const ul_smod_slot_t *sl = &ul_smat[ti][i];
+        if ((sl->flags & SM_FLG_BYPASS) || !sl->dst)
+            continue;
+        if (sl->src == SM_SRC_MODW && (sl->amt || sl->scale_vca))
+            return 1;
+        if (sl->ctrl_src == SM_SRC_MODW && sl->ctrl_amt && sl->src)
+            return 1;
+    }
+    return 0;
+}
+#endif
+
 /* before a part's block (fx.c mix_part): the per-track offsets, the per-block destinations into t->p.
  * 0 = no slot active (then nothing changed) */
 static __attribute__((noinline)) int mod_begin(track_t *t)
 {
     const int16_t *p = t->p;
-    int32_t lfo, off[NMSLOT_ALL];
+    int32_t lfo, off[MODW_KMAX];
 #if !defined(__PI32V2__)
-    float off_f[NMSLOT_ALL];
+    float off_f[MODW_KMAX];
 #endif
     uint32_t k, j, at = p[P_ATDST] && p[P_ATAMT] && (p[P_ATDST] < MD_VEL || p[P_ATDST] >= MD_CUT2);
+    int mw_def_active = 0;
     modw_t *mw = &MOD(t);
 #if FELUCCA_UNLEASHED
     {
@@ -348,13 +378,16 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
         ul_f2_mod_res[ti] = 0;
         ul_mac_block_mrph[ti] = 0;
     }
+    mw->mw_pit = 0;
+    mw->mw_fine = 0;
+    mw_def_active = (t->mw > 0 && mw_default_mode < 3u && !mod_has_explicit_mw(t));
 #endif
     mw->on = 0;
     for (k = 0; k < NMSLOT; k++)                        /* (VEL and TIME: at the notes, not here) */
         if (p[P_M1SRC + 3u * k] && p[P_M1DST + 3u * k] && p[P_M1AMT + 3u * k] &&
             (p[P_M1DST + 3u * k] < MD_VEL || p[P_M1DST + 3u * k] >= MD_CUT2))
             break;
-    if (k == NMSLOT && !at)
+    if (k == NMSLOT && !at && !mw_def_active)
         return 0;
 #if !defined(__PI32V2__)
     ul_pf_sync_track(t);
@@ -380,9 +413,87 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
                  off_f,
 #endif
                  lfo, MS_AT, (uint32_t)p[P_ATDST], p[P_ATAMT]);
+#if FELUCCA_UNLEASHED
+    if (mw_def_active) {
+        uint32_t ti_m = (uint32_t)(t - trk) % NTRK;
+        uint32_t mode = mw_default_mode;
+        uint32_t eng_r = t->eng_req % NENGINES;
+        uint32_t ph = mw_lfo_ph[ti_m];
+        mw_lfo_ph[ti_m] = ph + (uint32_t)((5.5 * (double)CTL / (double)FS) * 4294967296.0);
+        uint32_t idx = ph >> 22;
+        int32_t frac = (int32_t)((ph >> 10) & 0xFFFu);
+        int32_t s0 = SINE[idx], s1 = SINE[(idx + 1u) & 1023u];
+        int32_t sin_q15 = s0 + (((s1 - s0) * frac) >> 12);
+        if (mode == 0u && eng_r == ENGI_WHEEL) {
+            uint32_t id = P_E7;
+            int32_t boost = (t->mw >= 64u) ? 2 : 1;
+            for (j = 0u; j < mw->nk && mw->kid[j] != id; j++)
+                ;
+            if (j == mw->nk && mw->nk < MODW_KMAX) {
+                mw->kid[j] = (uint8_t)id;
+                mw->keep[j] = p[id];
+                off[j] = 0;
+#if !defined(__PI32V2__)
+                mw->keep_f[j] = ti_m < NTRK ? ul_pf[ti_m][id] : (float)p[id];
+                off_f[j] = 0.0f;
+#endif
+                mw->nk++;
+            }
+            if (j < mw->nk) {
+                off[j] += boost;
+#if !defined(__PI32V2__)
+                off_f[j] += (float)boost;
+#endif
+            }
+        } else if (mode == 0u && eng_r == ENGI_FRODHES) {
+            uint32_t id = P_E5;
+            int32_t boost = (int32_t)t->mw;
+            for (j = 0u; j < mw->nk && mw->kid[j] != id; j++)
+                ;
+            if (j == mw->nk && mw->nk < MODW_KMAX) {
+                mw->kid[j] = (uint8_t)id;
+                mw->keep[j] = p[id];
+                off[j] = 0;
+#if !defined(__PI32V2__)
+                mw->keep_f[j] = ti_m < NTRK ? ul_pf[ti_m][id] : (float)p[id];
+                off_f[j] = 0.0f;
+#endif
+                mw->nk++;
+            }
+            if (j < mw->nk) {
+                off[j] += boost;
+#if !defined(__PI32V2__)
+                off_f[j] += (float)boost;
+#endif
+            }
+        } else if (mode == 0u) {
+            int32_t mw_scale = ((int32_t)t->mw * 2048) / 127;
+            int32_t vib_q8 = (sin_q15 * mw_scale) >> 15;
+            int32_t vp = vib_q8 >= 0 ? (vib_q8 >> 8) : -((-vib_q8) >> 8);
+            int32_t vrem = vib_q8 - (vp << 8);
+            mw->mw_pit = vp;
+            mw->mw_fine = (vrem * 3787) >> 16;
+        } else if (mode == 1u) {
+            int32_t u_down = (32767 - sin_q15) >> 1;
+            int32_t depth_q15 = ((int32_t)t->mw * 27852) / 127;
+            int32_t tg = 32767 - mulq15(u_down, depth_q15);
+            mw->amp = 1u;
+            mw->gain = mulq15(mw->gain, clamp(tg, 0, 32767));
+        } else if (mode == 2u) {
+            mw->cut += ((int32_t)t->mw * 258 * 63) >> 7;
+        }
+    }
+#endif
     for (j = 0; j < mw->nk; j++) {
         uint32_t id = mw->kid[j];
+#if FELUCCA_UNLEASHED
+        uint32_t pd_eng = (t->engine == t->eng_req) ? t->engine
+                        : (((id == P_E7 && t->eng_req == ENGI_WHEEL) || (id == P_E5 && t->eng_req == ENGI_FRODHES))
+                           ? t->eng_req : t->engine);
+        const param_desc_t *pd = id >= P_E0 ? &ENGINES[pd_eng % NENGINES]->edit[id - P_E0] : &TP[id];
+#else
         const param_desc_t *pd = id >= P_E0 ? &ENGINES[t->engine]->edit[id - P_E0] : &TP[id];
+#endif
 #if !defined(__PI32V2__)
         ul_pf_set(t, id, mw->keep_f[j] + off_f[j], pd->min, pd->max);
         (void)off;
@@ -412,6 +523,10 @@ static __attribute__((noinline)) void mod_end(track_t *t)
 #endif
     }
     mw->on = 0;
+#if FELUCCA_UNLEASHED
+    mw->mw_pit = 0;
+    mw->mw_fine = 0;
+#endif
 }
 
 /* a voice's modulation (voice.c track_render, when mw->on), onto its vmod_t m as track_render made it:
@@ -421,7 +536,14 @@ static __attribute__((noinline)) void mod_voice(track_t *t, voice_t *v, vmod_t *
 {
     const modw_t *mw = &MOD(t);
     int32_t pit = mw->on ? mw->pit : 0, cut = mw->on ? mw->cut : 0, shp = mw->on ? mw->shp : 0, gain = mw->on ? mw->gain : 32767, env = m->envq15;
+#if FELUCCA_UNLEASHED
+    int32_t mw_f = mw->on ? mw->mw_fine : 0;
+#endif
     uint32_t k;
+#if FELUCCA_UNLEASHED
+    if (mw->on)
+        pit += mw->mw_pit;
+#endif
     if (v == &t->v[t->m_vi])
         t->m_env = env;                                 /* ENV of the latest note, for per-block destinations */
     for (k = 0; mw->on && k < mw->nv; k++) {
@@ -439,12 +561,23 @@ static __attribute__((noinline)) void mod_voice(track_t *t, voice_t *v, vmod_t *
     ts_cord_voice(t, v, &pit, &cut, &shp, &gain);
     ul_smat_voice(t, v, &pit, &cut, &shp, &gain, env);
 #endif
+#if FELUCCA_UNLEASHED
+    if (pit || mw_f) {
+        int32_t tot_fine = fine + mw_f;
+        m->pitch16 = clamp(m->pitch16 + pit, 0, 2047);
+        m->inc = pitch_inc(m->pitch16);
+        m->fine = tot_fine;
+        if (tot_fine)
+            m->inc += (uint32_t)((int32_t)(m->inc >> 12) * tot_fine);
+    }
+#else
     if (pit) {
         m->pitch16 = clamp(m->pitch16 + pit, 0, 2047);
         m->inc = pitch_inc(m->pitch16);
         if (fine)
             m->inc += (uint32_t)((int32_t)(m->inc >> 12) * fine);
     }
+#endif
     m->cutoff = clamp(m->cutoff + cut, -150 * 256, 150 * 256);
     m->shape = clamp(m->shape + shp, -62 * 256, 190 * 256);
 #if FELUCCA_UNLEASHED

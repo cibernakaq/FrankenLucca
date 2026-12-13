@@ -300,7 +300,7 @@ static void attractor_note_on(track_t *t, voice_t *v)
     vs->inited = 1u;
 
     if (vi == 0u) {
-        ul_attractor_vis_t *av = &ul_attractor_vis[p & 3u];
+        ul_attractor_vis_t *av = &ul_attractor_vis[p % UL_VIS_NTRK];
         av->system = (uint8_t)sys;
         av->bifurc = bifurc01;
         av->ca_row = vs->ca_state;
@@ -723,7 +723,7 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
         while (first_vi < ATTRACTOR_POLY && !t->v[first_vi].active)
             first_vi++;
         if (vi == first_vi || (first_vi >= ATTRACTOR_POLY && vi == 0u)) {
-            ul_attractor_vis_t *av = &ul_attractor_vis[ti & 3u];
+            ul_attractor_vis_t *av = &ul_attractor_vis[ti % UL_VIS_NTRK];
             uint32_t k;
             uint8_t h = (uint8_t)((av->head + 1u) & (UL_ATTRACTOR_ORBIT_N - 1u));
             av->ox[h] = att_clampf(vis_ox, -1.0f, 1.0f);

@@ -51,9 +51,9 @@ typedef struct {
     uint8_t  ts_num;
     uint8_t  ts_den;
     uint32_t total_steps;
-    uint16_t imported_steps[4];
-    uint16_t imported_notes[4];
-    uint8_t  trk_role[4];   /* ul_smf_role_t assigned to T1..T4 */
+    uint16_t imported_steps[NTRK];
+    uint16_t imported_notes[NTRK];
+    uint8_t  trk_role[NTRK];   /* ul_smf_role_t assigned to T1..T8 */
     uint8_t  chain_sections;/* > 0 if split into Song Chain */
     uint8_t  truncated;     /* 1 if events or steps hit capacity */
     uint16_t gm_ch_mask;    /* 16-bit mask of MIDI channels armed on ul_gm_bus */

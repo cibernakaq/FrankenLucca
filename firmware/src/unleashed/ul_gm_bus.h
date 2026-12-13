@@ -18,8 +18,30 @@ enum {
     UL_GM_MODE_T2   = 2,
     UL_GM_MODE_T3   = 3,
     UL_GM_MODE_T4   = 4,
-    UL_GM_MODE_MUTE = 5
+    UL_GM_MODE_MUTE = 5,
+    UL_GM_MODE_T5   = 6,
+    UL_GM_MODE_T6   = 7,
+    UL_GM_MODE_T7   = 8,
+    UL_GM_MODE_T8   = 9
 };
+
+#if NTRK >= 8u
+#define UL_GM_MODE_MAX UL_GM_MODE_T8
+#else
+#define UL_GM_MODE_MAX UL_GM_MODE_MUTE
+#endif
+
+static inline uint8_t ul_gm_mode_for_trk(uint32_t ti)
+{
+    return (uint8_t)(ti < 4u ? (UL_GM_MODE_T1 + ti) : (UL_GM_MODE_T5 + (ti - 4u)));
+}
+
+static inline int32_t ul_gm_trk_for_mode(uint8_t mode)
+{
+    if (mode >= UL_GM_MODE_T1 && mode <= UL_GM_MODE_T4) return (int32_t)(mode - UL_GM_MODE_T1);
+    if (mode >= UL_GM_MODE_T5 && mode <= UL_GM_MODE_T8) return (int32_t)(4u + (mode - UL_GM_MODE_T5));
+    return -1;
+}
 
 enum {
     UL_GM_ST_OFF = 0,

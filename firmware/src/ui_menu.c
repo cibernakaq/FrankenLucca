@@ -309,17 +309,32 @@ static const uint16_t MTAB_ICON[MTAB_COUNT] = {ICON_X_EYE, ICON_X_KNOB, ICON_X_S
 static int menu_large(void) { return (ui_prefs & PREF_LARGE) != 0u; }
 static uint32_t menu_tab(void) { return MI_TAB[ui.menu_sel % MI_COUNT]; }
 
+static void menu_win(uint32_t first, uint32_t n, uint32_t max_vis, uint32_t *out_scroll, uint32_t *out_vis)
+{
+    uint32_t vis = n > max_vis ? max_vis : n;
+    uint32_t sk = ui.menu_sel >= first ? ui.menu_sel - first : 0u;
+    uint32_t sc = 0u;
+    if (n > vis) {
+        if (sk > vis / 2u) sc = sk - vis / 2u;
+        if (sc + vis > n) sc = n - vis;
+    }
+    *out_scroll = sc;
+    *out_vis = vis;
+}
+
 static int32_t mr_h(void)
 {
     uint32_t n = mtab_rows(menu_tab());
-    return n > 10u ? 13 : n > 9u ? 15 : n > 8u ? 16 : n > 7u ? 18 : n > 6u ? 21 : menu_large() && n <= 5u ? 28 : 24;
+    if (n > 10u) n = 10u;
+    return n > 9u ? 15 : n > 8u ? 16 : n > 7u ? 18 : n > 6u ? 21 : menu_large() && n <= 5u ? 28 : 24;
 }
 static int32_t mr_gap(void) { return mtab_rows(menu_tab()) <= 5u ? 2 : 1; }
 static int32_t mr_y(uint32_t k) { return MP_Y + MP_PAD + (int32_t)k * (mr_h() + mr_gap()); }
 
 static int32_t mwr_h(uint32_t n)
 {
-    return n > 10u ? 22 : n > 8u ? 25 : n > 6u ? 29 : 34;
+    if (n > 12u) n = 12u;
+    return n > 10u ? 20 : n > 8u ? 25 : n > 6u ? 29 : 34;
 }
 static int32_t mwr_gap(uint32_t n) { return n <= 6u ? 2 : 1; }
 static int32_t mwr_y(uint32_t k, uint32_t n) { return MW_BODY_Y + 6 + (int32_t)k * (mwr_h(n) + mwr_gap(n)); }
@@ -567,6 +582,7 @@ static const char *menu_desc_text(uint32_t row)
     case MI_FXOFF: return "Global master/insert effects bypass switch.";
     case MI_TEMPER:return "Selects microtonal temperament scale for FuMi-1 tuning.";
     case MI_MKNOBS:return "Enables MIDI CC16-19 control of KNOB 1..4.";
+    case MI_MWDEF: return "Default MIDI CC1 Mod Wheel target when patch has none.";
     case MI_AUTOSAVE:return "Automatically saves and restores last session state.";
 #endif
     case MI_HOLD:  return "Hold duration (0.3-0.6s) to open quick layers and menu.";
@@ -585,6 +601,9 @@ static const char *menu_desc_text(uint32_t row)
     case MI_TUNE:  return "Project master fine tuning offset in cents (-50..+50).";
     case MI_MIDIIN:return "Project MIDI IN routing across tracks and channels.";
     case MI_TCH1: case MI_TCH2: case MI_TCH3: case MI_TCH4:
+#if NTRK >= 8u
+    case MI_TCH5: case MI_TCH6: case MI_TCH7: case MI_TCH8:
+#endif
         return "Assigned MIDI receive channel when MIDI IN is set to TRACK.";
     case MI_MFOLLOW:return "Auto-selects track when incoming MIDI notes trigger it.";
     case MI_SCRWAKE:return "Wakes slept screen from panel only or panel + MIDI notes.";
@@ -818,15 +837,28 @@ static void info_wide_body(uint32_t body_h)
     cv_text_on(254, y0 + 8, &AF_M, "TRACKS & THEME", T_THEME, T_SURF);
     cv_rect(254, y0 + 28, 212, 1, T_RAISE);
     for (ti = 0; ti < NTRK; ti++) {
-        int32_t ry = y0 + 36 + (int32_t)ti * 32;
-        uint16_t tc = trk[ti].p[P_MUTE] ? T_DIM : T_TRK(ti);
+        int off = part_off(ti);
+        uint16_t tc = (off || trk[ti].p[P_MUTE]) ? T_DIM : T_TRK(ti);
         b[0] = 'T'; b[1] = (char)('1' + ti); b[2] = 0;
-        cv_rrect(254, ry, 212, 26, 4, T_BG, T_SURF);
-        cv_rrect(258, ry + 4, 24, 18, 3, tc, T_BG);
-        cv_text_in(258, ry + 5, 24, &AF_S, b, T_INK, tc);
-        cv_free_text(288, ry + 6, &AF_S, ENGINES[trk[ti].eng_req % NENGINES]->name, T_TEXT, T_BG, 110);
-        cv_text_r(460, ry + 6, &AF_S, trk[ti].p[P_MUTE] ? "MUTE" : ((song.rec >> ti) & 1u) ? "ARM" : "ON",
-                  ((song.rec >> ti) & 1u) ? T_REC : trk[ti].p[P_MUTE] ? T_DIM : T_THEME, T_BG);
+        if (NTRK > 4u) {
+            int32_t col = (int32_t)(ti / 4u), row = (int32_t)(ti % 4u);
+            int32_t rx = 254 + col * 108, rw = 104, ry = y0 + 36 + row * 32;
+            cv_rrect(rx, ry, rw, 26, 4, T_BG, T_SURF);
+            cv_rrect(rx + 3, ry + 4, 22, 18, 3, tc, T_BG);
+            cv_text_in(rx + 3, ry + 5, 22, &AF_S, b, T_INK, tc);
+            cv_free_text(rx + 28, ry + 6, &AF_S, ENGINES[trk[ti].eng_req % NENGINES]->name,
+                         off ? T_DIM : T_TEXT, T_BG, rw - 52);
+            cv_text_r(rx + rw - 3, ry + 6, &AF_S, off ? "OFF" : trk[ti].p[P_MUTE] ? "M" : ((song.rec >> ti) & 1u) ? "R" : "ON",
+                      off ? T_DIM : ((song.rec >> ti) & 1u) ? T_REC : trk[ti].p[P_MUTE] ? T_DIM : T_THEME, T_BG);
+        } else {
+            int32_t ry = y0 + 36 + (int32_t)ti * 32;
+            cv_rrect(254, ry, 212, 26, 4, T_BG, T_SURF);
+            cv_rrect(258, ry + 4, 24, 18, 3, tc, T_BG);
+            cv_text_in(258, ry + 5, 24, &AF_S, b, T_INK, tc);
+            cv_free_text(288, ry + 6, &AF_S, ENGINES[trk[ti].eng_req % NENGINES]->name, T_TEXT, T_BG, 110);
+            cv_text_r(460, ry + 6, &AF_S, off ? "OFF" : trk[ti].p[P_MUTE] ? "MUTE" : ((song.rec >> ti) & 1u) ? "ARM" : "ON",
+                      off ? T_DIM : ((song.rec >> ti) & 1u) ? T_REC : trk[ti].p[P_MUTE] ? T_DIM : T_THEME, T_BG);
+        }
     }
     cv_text_on(254, y0 + 174, &AF_S, "ACTIVE PALETTE", T_MID, T_SURF);
     cv_text_r(466, y0 + 174, &AF_S, palette_name(palette_cur()), T_THEME, T_SURF);
@@ -871,9 +903,14 @@ static void draw_menu(void)
           (uint32_t)(song.g[G_TUNE] + 64) * 8191u + (uint32_t)song.g[G_ROUTE] * 27449u +
           (song.mch[0] | (uint32_t)song.mch[1] << 8 | (uint32_t)song.mch[2] << 16 | (uint32_t)song.mch[3] << 24) *
           2246822519u +
+#if NTRK >= 8u
+          (song.mch[4] | (uint32_t)song.mch[5] << 8 | (uint32_t)song.mch[6] << 16 | (uint32_t)song.mch[7] << 24) *
+          3266489917u +
+#endif
           (ui.menu == 2 ? ui.menu_scroll * 48611u : 0u) + (ui.menu == 3 ? info_sig() * 2654435761u : 0u) +
 #if FELUCCA_UNLEASHED
           ux.tone * 33554431u + ui_ul_prefs * 16777213u + ui_ul_g3d * 100003u + (uint32_t)ul_ext.fumi_temper * 99991u +
+          (uint32_t)(mw_default_mode & 3u) * 1000003u +
 #endif
           sw * 65537u + sh * 257u;
     if (!ui.force && sig == ui.menu_sig) {
@@ -976,18 +1013,20 @@ static void draw_menu(void)
         n = mtab_rows(menu_tab());
         {
             uint32_t body_h = fy > MW_BODY_Y + 2u ? fy - MW_BODY_Y - 2u : 260u;
-            uint32_t cy = MW_BODY_Y;
-            int32_t rh = mwr_h(n);
+            uint32_t cy = MW_BODY_Y, sc = 0u, vis = n;
+            int32_t rh;
+            menu_win(first, n, 12u, &sc, &vis);
+            rh = mwr_h(vis);
             while (cy < fy) {
                 uint32_t bh = (fy - cy) > slice_h ? slice_h : (fy - cy);
                 cv_begin(sw, bh, T_BG);
                 cv_oy = -(int32_t)cy;
                 if (!ux.style)
                     cv_rrect(MW_LP_X, MW_BODY_Y, MW_LP_W, (int32_t)body_h, 6, T_SURF, T_BG);
-                for (k = 0; k < n; k++) {
-                    int32_t ry = mwr_y(k, n);
+                for (k = 0; k < vis; k++) {
+                    int32_t ry = mwr_y(k, vis);
                     if (ry + rh > (int32_t)cy && ry - 1 < (int32_t)(cy + bh))
-                        menu_row_at(k, first + k, ry, rh, MW_ROW_X, MW_ROW_W, MW_ROW_LX, MW_ROW_VR);
+                        menu_row_at(k, first + sc + k, ry, rh, MW_ROW_X, MW_ROW_W, MW_ROW_LX, MW_ROW_VR);
                 }
                 menu_detail_pane(body_h);
                 cv_oy = 0;
@@ -1036,22 +1075,26 @@ static void draw_menu(void)
     }
     first = mtab_first(menu_tab());
     n = mtab_rows(menu_tab());
-    split = menu_split(n);
-    for (pass = 0; pass < 2u; pass++) {
-        int32_t top_y = pass ? (int32_t)split : H_HEAD;
-        cv_begin(240, pass ? 240u - split : split - H_HEAD, T_BG);
-        cv_oy = -top_y;
-        if (!pass)
-            menu_tabs();
-        if (!ux.style)
-            cv_rrect(4, MP_Y, 232, mr_y(n) - mr_gap() + MP_PAD - MP_Y, 8, T_SURF, T_BG);
-        for (k = 0; k < n; k++)
-            if (mr_y(k) + mr_h() > top_y && mr_y(k) - 1 < top_y + (int32_t)cv_h)
-                menu_row(k, first + k);
-        if (pass)
-            cv_key_row(8, 232, MK_Y, KEYS[ui.menu_sel == MI_LCLEAR ? 2 : !menu_valued(ui.menu_sel)], 3, 7u, T_BG);
-        cv_oy = 0;
-        cv_blit(ox, (uint32_t)top_y + oy);
+    {
+        uint32_t sc = 0u, vis = n;
+        menu_win(first, n, 10u, &sc, &vis);
+        split = menu_split(vis);
+        for (pass = 0; pass < 2u; pass++) {
+            int32_t top_y = pass ? (int32_t)split : H_HEAD;
+            cv_begin(240, pass ? 240u - split : split - H_HEAD, T_BG);
+            cv_oy = -top_y;
+            if (!pass)
+                menu_tabs();
+            if (!ux.style)
+                cv_rrect(4, MP_Y, 232, mr_y(vis) - mr_gap() + MP_PAD - MP_Y, 8, T_SURF, T_BG);
+            for (k = 0; k < vis; k++)
+                if (mr_y(k) + mr_h() > top_y && mr_y(k) - 1 < top_y + (int32_t)cv_h)
+                    menu_row(k, first + sc + k);
+            if (pass)
+                cv_key_row(8, 232, MK_Y, KEYS[ui.menu_sel == MI_LCLEAR ? 2 : !menu_valued(ui.menu_sel)], 3, 7u, T_BG);
+            cv_oy = 0;
+            cv_blit(ox, (uint32_t)top_y + oy);
+        }
     }
 }
 static void enc_drop(void)                             /* knob turns nobody takes */
@@ -1200,15 +1243,17 @@ static int menu_touch(uint32_t kind, int32_t x, int32_t y)
 
     /* Left Pane: Settings Rows */
     if (x >= MW_ROW_X && x < MW_ROW_X + MW_ROW_W && y >= MW_BODY_Y) {
-        uint32_t first = mtab_first(menu_tab()), n = mtab_rows(menu_tab()), k;
-        int32_t rh = mwr_h(n);
-        for (k = 0; k < n; k++) {
-            int32_t ry = mwr_y(k, n);
+        uint32_t first = mtab_first(menu_tab()), n = mtab_rows(menu_tab()), sc = 0u, vis = n, k;
+        int32_t rh;
+        menu_win(first, n, 12u, &sc, &vis);
+        rh = mwr_h(vis);
+        for (k = 0; k < vis; k++) {
+            int32_t ry = mwr_y(k, vis);
             if (y >= ry && y < ry + rh) {
-                uint32_t target = first + k;
+                uint32_t target = first + sc + k;
                 int was_sel = (ui.menu_sel == target);
                 ui.menu_sel = (uint8_t)target;
-                ui.menu_row[menu_tab()] = (uint8_t)k;
+                ui.menu_row[menu_tab()] = (uint8_t)(sc + k);
                 if (was_sel || x >= MW_ROW_X + 160) {
                     if (menu_valued(target))
                         menu_put(target, menu_step(target, 1));

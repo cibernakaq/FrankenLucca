@@ -49,7 +49,16 @@ typedef struct {
     uint8_t active;
 } ul_spectra_vis_t;
 
-static ul_spectra_vis_t ul_spectra_vis[4] __attribute__((section(".pool")));
+#ifndef UL_VIS_NTRK
+#ifdef NTRK
+#define UL_VIS_NTRK NTRK
+#elif !defined(__PI32V2__)
+#define UL_VIS_NTRK 8u
+#else
+#define UL_VIS_NTRK 4u
+#endif
+#endif
+static ul_spectra_vis_t ul_spectra_vis[UL_VIS_NTRK] __attribute__((section(".pool")));
 
 #endif /* UNLEASHED_UL_SPECTRA_VIS_H */
 
@@ -61,7 +70,7 @@ static ul_spectra_vis_t ul_spectra_vis[4] __attribute__((section(".pool")));
 
 static void ul_spectra_draw_240(const track_t *t, uint16_t col, int32_t gh)
 {
-    uint32_t ti = trk_index(t) % 4u;
+    uint32_t ti = trk_index(t) % UL_VIS_NTRK;
     const ul_spectra_vis_t *sv = &ul_spectra_vis[ti];
     uint32_t model = (uint32_t)clamp(t->p[P_E0], 0, SPC_MODEL_N - 1);
     float form01 = sv->active ? fm_clampf(sv->formant01, 0.0f, 1.0f)

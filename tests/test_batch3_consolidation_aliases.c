@@ -239,18 +239,18 @@ int main(void)
         track_defaults(&trk[i]);
 
     /* 1. Counts & Enum Preservation */
-    check("NENGINES == 71", NENGINES == 71u);
-    check("NENG_SHOWN == 55 + FELUCCA_FM4", NENG_SHOWN == (55u + FELUCCA_FM4));
+    check("NENGINES == 74", NENGINES == 74u);
+    check("NENG_SHOWN == 58 + FELUCCA_FM4", NENG_SHOWN == (58u + FELUCCA_FM4));
     check("UL_EFAM_N == 7", UL_EFAM_N == 7u);
 
-    /* 2. 7-Family Sums & Complete 1:1 Coverage of ENGINE_ORDER[55] */
+    /* 2. 7-Family Sums & Complete 1:1 Coverage of ENGINE_ORDER[58] */
     {
         uint32_t sum = 0u;
         uint8_t seen[NENGINES] = {0};
-        const uint8_t exp_cnt[7] = {11u, 14u, (uint8_t)(5u + FELUCCA_FM4), 8u, 9u, 5u, 3u};
+        const uint8_t exp_cnt[7] = {11u, 14u, (uint8_t)(6u + FELUCCA_FM4), 9u, 9u, 6u, 3u};
         for (i = 0; i < UL_EFAM_N; i++) {
             check("UL_ENG_FAM start == running sum", UL_ENG_FAM[i].start == sum);
-            check("UL_ENG_FAM count matches spec [11,14,5,8,9,5,3]", UL_ENG_FAM[i].count == exp_cnt[i]);
+            check("UL_ENG_FAM count matches spec [11,14,6,9,9,6,3]", UL_ENG_FAM[i].count == exp_cnt[i]);
             sum += UL_ENG_FAM[i].count;
         }
         check("UL_ENG_FAM total == NENG_SHOWN", sum == NENG_SHOWN);
@@ -294,7 +294,7 @@ int main(void)
     /* 4. Tier-1 Legal Renames + OSS Name Preservation */
     check("ENGINES[ENGI_CS80]->name == CS-POLY", str_eq(ENGINES[ENGI_CS80]->name, "CS-POLY") && str_eq(N_ENGNAME[ENGI_CS80], "CS-POLY"));
     check("ENGINES[ENGI_JUNO]->name == J-106", str_eq(ENGINES[ENGI_JUNO]->name, "J-106") && str_eq(N_ENGNAME[ENGI_JUNO], "J-106"));
-    check("ENGINES[ENGI_P5]->name == REV-5", str_eq(ENGINES[ENGI_P5]->name, "REV-5") && str_eq(N_ENGNAME[ENGI_P5], "REV-5"));
+    check("ENGINES[ENGI_P5]->name == P5", str_eq(ENGINES[ENGI_P5]->name, "P5") && str_eq(N_ENGNAME[ENGI_P5], "P5"));
     check("ENGINES[ENGI_SEM]->name == SVF-ANALOG", str_eq(ENGINES[ENGI_SEM]->name, "SVF-ANALOG") && str_eq(N_ENGNAME[ENGI_SEM], "SVF-ANALOG"));
     check("ENGINES[ENGI_HADES]->name == BASS-DRIVE", str_eq(ENGINES[ENGI_HADES]->name, "BASS-DRIVE") && str_eq(N_ENGNAME[ENGI_HADES], "BASS-DRIVE"));
     check("ENGINES[ENGI_P600]->name == POLY-600", str_eq(ENGINES[ENGI_P600]->name, "POLY-600") && str_eq(N_ENGNAME[ENGI_P600], "POLY-600"));

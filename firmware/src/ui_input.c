@@ -1268,8 +1268,8 @@ static void edit_param(uint32_t slot, int32_t steps)
         crv_filt_knob(steps);
         return;
     }
-    if (pg->graph == GR_GEN || pg->graph == GR_GEN2) {   /* SEQ > GEN / GEN 2: Generative Sequencers (ui_gen.c) */
-        sgenu_knob(pg->graph == GR_GEN2, slot, steps);
+    if (pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3) {   /* SEQ > GEN / GEN 2 / GEN 3 (ui_gen.c) */
+        sgenu_knob(pg->graph == GR_GEN3 ? 2 : (pg->graph == GR_GEN2 ? 1 : 0), slot, steps);
         return;
     }
     if (duell_inline_slot(pg, slot)) {
@@ -2100,10 +2100,10 @@ static int ul_edit_row2_knob(uint32_t k, int32_t s)
         return 1;
     }
     ul_lay_sync();
-    if (ul_view_dense_active() && ul_lay.card2_h) {   /* DETAIL: ARP + K1..K4 edits Row 2 */
+        if (ul_view_dense_active() && ul_lay.card2_h) {   /* DETAIL: ARP + K1..K4 edits Row 2 */
         if (ui.home) {
             int edit_lv = !home_levels();
-            track_t *ht = edit_lv ? &trk[k & 3u] : TSEL;
+            track_t *ht = edit_lv ? &trk[ui_bank_trk(k)] : TSEL;
             uint32_t pid = edit_lv ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
             int16_t *vp = &ht->p[pid];
             const param_desc_t *d = track_desc(ht, pid);
@@ -2471,6 +2471,12 @@ static void ui_input(void)
             if (act_cols() || layer_set_open() || ui.ml.on)   /* action pages: enter / back (below); SET layers: OCT-; */
                 break;                                  /* MIDI LEARN: clear / done (below) */
 #if FELUCCA_UNLEASHED
+            if (NTRK > 4u && !ui.menu && (fm1_in.buttons & both) != both &&
+                (!ui.home && (cur_page()->graph == GR_PARTS || cur_page()->graph == GR_PARTS2 || cur_page()->scope == SC_TRK))) {
+                ui.trk_bank = (b == B_OCTUP) ? 1u : 0u;
+                ui.force = 1;
+                break;
+            }
             if (!ui.home && !ui.menu && (fm1_in.buttons & both) != both &&
                 ((ts_ui_page(cur_page()->graph) && ts_ui_key_any(cur_page()->graph, b)) ||
                  ul_smat_ui_key(cur_page()->graph, b) || ul_modpro_ui_key(cur_page()->graph, b) ||
@@ -2634,7 +2640,7 @@ static void ui_input(void)
             || pg->graph == GR_SONG || (pg->graph == GR_SLICES && k < 2u) || fop_page(pg->graph)
 #if FELUCCA_UNLEASHED
             || p5u_page(pg->graph) || pg->graph == GR_QGDLY || pg->graph == GR_MIFX
-            || pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_AFTER
+            || pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3 || pg->graph == GR_AFTER
             || pg->graph == GR_LFO2A || (pg->graph == GR_LFO2B && k < 3u)
             || pg->graph == GR_CEXT || pg->graph == GR_CAP
             || pg->graph == GR_PARTS || pg->graph == GR_PARTS2
@@ -2656,7 +2662,7 @@ static void ui_input(void)
             int16_t *vp;
             const param_desc_t *d = home_param(k, &vp);
 #if FELUCCA_UNLEASHED
-            if (part_off(home_levels() ? k : song.sel)) {
+            if (part_off(home_levels() ? ui_bank_trk(k) : song.sel)) {
                 ui_message("PART OFF (PARTS 2)");
                 continue;
             }

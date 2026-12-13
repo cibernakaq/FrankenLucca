@@ -716,6 +716,7 @@ static void draw_column_tall(uint32_t c, const char *label, const char *val, con
  * vc: the value's colour (T_THEME, T_DIM inactive, T_ACCENT the knob just turned) */
 #if FELUCCA_UNLEASHED
 /* Workstation 8-slot telemetry mirror updated during ui_draw() (zero audio DSP overhead). */
+#ifndef UL_WS_TELEM_DEFINED
 #define UL_WS_TELEM_DEFINED 1
 typedef struct {
     char lbl[7];
@@ -729,6 +730,7 @@ typedef struct {
 } ul_ws_telem_t;
 
 static ul_ws_telem_t ul_ws_telem;
+#endif
 static uint8_t ul_ws_row2_drawn;
 
 static void ul_ws_telem_record(uint32_t idx, const char *label, int32_t ratio)
@@ -765,6 +767,7 @@ static void ul_ws_telem_clear_row2(void)
     }
 }
 
+#define UL_WS_TELEM_HASH_DEFINED 1
 static uint32_t ul_ws_telem_state_hash(void)
 {
     uint32_t ti = song.sel % NTRK;
@@ -1179,7 +1182,7 @@ static void draw_foot(void)
                 char mid_s[32];
 #if FELUCCA_UNLEASHED
                 if (!ui.home && pg->fam == FAM_SEQ) {
-                    str_cpy(mid_s, ul_seq_is_tessera(pg->graph) ? "TESSERA GENERATIVE" : "STEP SEQUENCER", sizeof mid_s);
+                    str_cpy(mid_s, ul_seq_group_tag(pg->graph), sizeof mid_s);
                 } else {
                     str_cpy(mid_s, "T", sizeof mid_s);
                     mid_s[1] = (char)('1' + (song.sel % NTRK));
@@ -1263,9 +1266,10 @@ static void draw_columns_row(void)
         for (c = 0; c < 4u; c++) {
             int16_t *vp;
             const param_desc_t *d;
+            uint32_t ti = ui_bank_trk(c);
             if (show_lv) {
-                vp = &trk[c].p[P_LEVEL];
-                d = track_desc(&trk[c], P_LEVEL);
+                vp = &trk[ti].p[P_LEVEL];
+                d = track_desc(&trk[ti], P_LEVEL);
             } else {
                 uint32_t id = ENGINES[TSEL->eng_req % NENGINES]->knob[c];
                 vp = &TSEL->p[id];
@@ -1274,13 +1278,13 @@ static void draw_columns_row(void)
             param_format(d, *vp, val, &unit);
             card_mot_of(vp);
             card_span_of(d);
-            if (show_lv)                               /* T1..T4 LEVEL, muted / PART OFF: DIM */
+            if (show_lv)                               /* T1..T8 LEVEL (4-track bank), muted / PART OFF: DIM */
                 draw_column(c, "LEVEL", val, unit,
-                            (trk[c].p[P_MUTE]
+                            (trk[ti].p[P_MUTE]
 #if FELUCCA_UNLEASHED
-                             || part_off(c)
+                             || part_off(ti)
 #endif
-                             ) ? T_DIM : VAL(c), RATIO(d, *vp), trk_icon(c, 1));
+                             ) ? T_DIM : VAL(c), RATIO(d, *vp), trk_icon(ti, 1));
             else
                 draw_column(c, d->label, val, unit, VAL(c), RATIO(d, enum_rank(d, *vp)), param_icon(d, *vp));
         }
@@ -1651,8 +1655,8 @@ static void draw_columns_row(void)
         }
         return;
     }
-    if (cur_page()->graph == GR_GEN || cur_page()->graph == GR_GEN2) {   /* SEQ > GEN / GEN 2 (ui_gen.c) */
-        int p2 = cur_page()->graph == GR_GEN2;
+    if (cur_page()->graph == GR_GEN || cur_page()->graph == GR_GEN2 || cur_page()->graph == GR_GEN3) {   /* SEQ > GEN / GEN 2 / GEN 3 (ui_gen.c) */
+        int p2 = cur_page()->graph == GR_GEN3 ? 2 : (cur_page()->graph == GR_GEN2 ? 1 : 0);
         for (c = 0; c < 4u; c++) {
             const char *lb, *u;
             int32_t r;
@@ -1937,9 +1941,10 @@ static void draw_columns(void)
         cv_begin(234, ch, T_BG);
         cv_rrect(0, 0, 234, (int32_t)ch, 4, T_SURF, T_BG);
         if (pg->fam == FAM_SEQ) {
-            int is_ts = ul_seq_is_tessera(pg->graph);
-            cv_rrect(6, 5, 114, 15, 3, is_ts ? T_THEME : T_ACCENT, T_SURF);
-            cv_text_in(6, 7, 114, &AF_S, is_ts ? "TESSERA GENERATIVE" : "STEP SEQUENCER", T_INK, is_ts ? T_THEME : T_ACCENT);
+            int grp = ul_seq_group(pg->graph);
+            uint16_t gc = grp == 3 ? T_OK : (grp == 2 ? T_THEME : T_ACCENT);
+            cv_rrect(6, 5, 114, 15, 3, gc, T_SURF);
+            cv_text_in(6, 7, 114, &AF_S, ul_seq_group_tag(pg->graph), T_INK, gc);
             str_cpy(l1, "T", sizeof l1);
             l1[1] = (char)('1' + ti);
             l1[2] = ' ';
@@ -2343,6 +2348,7 @@ static void draw_wide_aux(void)
     h = UI_FOOT_Y - y0 - 4u;
     sig = y0 * 131u + h * 17u + (uint32_t)song.sel * 997u + (uint32_t)ul_lay.comp_page * 7919u +
           (uint32_t)ui.home * 313u + (uint32_t)ui.page * 509u + (uint32_t)(ul_lay.card2_h > 0u) * 173u +
+          (uint32_t)ui.trk_bank * 27449u +
           (uint32_t)song.g[G_BPM] * 61u + ((uint32_t)(song.octave + 8) << 20) + ((uint32_t)song.playing << 24) +
           play_src_sig() * 131u + (uint32_t)TSEL->p[P_ROOT] * 19u + (uint32_t)TSEL->p[P_SCALE] * 37u +
           (uint32_t)song.g[G_CLOCK] * 83u;
@@ -2360,20 +2366,21 @@ static void draw_wide_aux(void)
     if (!ul_lay.card2_h) {
         uint32_t cy = ul_lay.card_y ? ul_lay.card_y : Y_LABEL, ch = card_h();
         draw_gaps_at(240u, cy, ch);
-        for (c = 0; c < NTRK; c++) {
-            int sel = c == song.sel, muted = trk[c].p[P_MUTE] || part_off(c);
-            uint16_t tc = muted ? T_DIM : T_TRK(c);
-            const char *en = ENGINES[trk[c].eng_req % NENGINES]->name;
+        for (c = 0; c < 4u; c++) {
+            uint32_t ti = ui_bank_trk(c);
+            int sel = ti == song.sel, muted = trk[ti].p[P_MUTE] || part_off(ti);
+            uint16_t tc = muted ? T_DIM : T_TRK(ti);
+            const char *en = ENGINES[trk[ti].eng_req % NENGINES]->name;
             char lb[6], val[8];
-            int32_t lv = clamp(trk[c].p[P_LEVEL], 0, 127), gw = COL_W - 10, fx = lv * gw / 127;
-            lb[0] = 'T'; lb[1] = (char)('1' + c); lb[2] = 0;
+            int32_t lv = clamp(trk[ti].p[P_LEVEL], 0, 127), gw = COL_W - 10, fx = lv * gw / 127;
+            lb[0] = 'T'; lb[1] = (char)('1' + ti); lb[2] = 0;
             cv_begin(COL_W, ch, T_BG);
             cv_rrect(0, 0, COL_W, (int32_t)ch, 4, T_SURF, T_BG);
             if (!muted)
                 cv_rect(4, 1, COL_W - 8, 2, tc);
             cv_text_on(5, 4, &AF_S, lb, sel ? T_ACCENT : tc, T_SURF);
             if (muted)
-                cv_text_r(COL_W - 4, 4, &AF_S, part_off(c) ? "OFF" : "M", T_DIM, T_SURF);
+                cv_text_r(COL_W - 4, 4, &AF_S, part_off(ti) ? "OFF" : "M", T_DIM, T_SURF);
             cv_free_text(5, 17, &AF_S, en, muted ? T_DIM : T_TEXT, T_SURF, COL_W - 10);
             cv_rrect(5, (int32_t)ch - 7, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);
             cv_rrect(5, (int32_t)ch - 7, fx < 3 ? 3 : fx, 3, 1, tc, T_BG);

@@ -313,13 +313,15 @@ extern "C" void mi_wrp_process(uint32_t ti, int32_t easter_egg, const int32_t *i
   }
 }
 
+#define MI_NTRK 8u
+
 /* Dedicated 20-Band Vocoder instances with true dual-input carrier & modulator */
-static warps::Modulator wrp_voc[4];
-static uint8_t wrp_voc_ready[4] = {0, 0, 0, 0};
-static uint8_t wrp_voc_dirty[4] = {0, 0, 0, 0};
+static warps::Modulator wrp_voc[MI_NTRK];
+static uint8_t wrp_voc_ready[MI_NTRK] = {0};
+static uint8_t wrp_voc_dirty[MI_NTRK] = {0};
 
 extern "C" void mi_wrp_vocoder_reset(uint32_t ti) {
-  if (ti >= 4u) return;
+  if (ti >= MI_NTRK) return;
   wrp_voc[ti].Init(44100.0f);
   wrp_voc_ready[ti] = 1;
   wrp_voc_dirty[ti] = 1;
@@ -328,7 +330,7 @@ extern "C" void mi_wrp_vocoder_reset(uint32_t ti) {
 extern "C" void mi_wrp_vocoder(uint32_t ti, const int32_t *carrier, const int32_t *modulator,
                                int32_t *out_l, int32_t *out_r, uint32_t n,
                                float release01, float formant01, float mod_gain, float car_gain) {
-  if (ti >= 4u) return;
+  if (ti >= MI_NTRK) return;
   if (!wrp_voc_ready[ti]) {
     mi_wrp_vocoder_reset(ti);
   }
@@ -373,10 +375,10 @@ struct BdsVoiceInst {
 };
 static_assert(sizeof(BdsVoiceInst) <= MI_BSV_STRIDE, "MI_BSV_STRIDE too small for BdsVoiceInst");
 
-static beads::Reverb bsv_rev[4];
-static beads::Limiter bsv_lim[4];
-static uint16_t bsv_rev_buf[4][32768];
-static uint8_t bsv_rev_ready[4] = {0, 0, 0, 0};
+static beads::Reverb bsv_rev[MI_NTRK];
+static beads::Limiter bsv_lim[MI_NTRK];
+static uint16_t bsv_rev_buf[MI_NTRK][32768];
+static uint8_t bsv_rev_ready[MI_NTRK] = {0};
 
 extern "C" void mi_bsv_init(void *mem) {
   BdsVoiceInst *v = new (mem) BdsVoiceInst();
@@ -456,7 +458,7 @@ extern "C" void mi_bsv_render(void *mem, int32_t bank, int32_t res_mode,
 }
 
 extern "C" void mi_bsv_rev_init(uint32_t part) {
-  if (part >= 4u) return;
+  if (part >= MI_NTRK) return;
   memset(bsv_rev_buf[part], 0, sizeof(bsv_rev_buf[part]));
   bsv_rev[part].Init(bsv_rev_buf[part], 44100.0f);
   bsv_lim[part].Init(1.0f / (44100.0f * 6.0f), 0.9f);
@@ -465,7 +467,7 @@ extern "C" void mi_bsv_rev_init(uint32_t part) {
 
 extern "C" void mi_bsv_rev_process(uint32_t part, float rev_amt,
                                    float *io_l, float *io_r, uint32_t n) {
-  if (part >= 4u) return;
+  if (part >= MI_NTRK) return;
   if (!bsv_rev_ready[part]) {
     mi_bsv_rev_init(part);
   }
@@ -1487,13 +1489,13 @@ struct W3VocoderStage {
   }
 };
 
-static W3VocoderStage w3_voc_stages[4];
+static W3VocoderStage w3_voc_stages[MI_NTRK];
 
 static void w3_vocoder_f32(uint32_t ti, const float *carrier, const float *modulator,
                            float *out_l, float *out_r, uint32_t n,
                            float release01, float formant01, float mod_gain, float car_gain,
                            uint8_t *mod_bands20, uint8_t *car_bands20) {
-  if (ti >= 4u || !carrier || !modulator || !out_l || !out_r || n == 0u) return;
+  if (ti >= MI_NTRK || !carrier || !modulator || !out_l || !out_r || n == 0u) return;
   W3VocoderStage &v = w3_voc_stages[ti];
   if (!v.ready_ || wrp_voc_dirty[ti]) {
     v.init();

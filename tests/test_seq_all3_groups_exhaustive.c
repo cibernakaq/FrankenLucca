@@ -902,12 +902,345 @@ static void test_group3_gen12_preview_print_undo(void)
     }
 }
 
+/* ============================================================================
+ * T2-A: 3-Group Contiguous Ordering, Tessera Pro Octaves/Params/Anim, GEN 3 & ED_CRV ns=2
+ * ============================================================================ */
+static uint8_t seq_wire[512];
+static uint32_t seq_wire_n = 0u;
+static uint32_t seq_send_crv_op(uint8_t op, const uint8_t *args, uint32_t nargs)
+{
+    uint32_t i;
+    seq_wire_n = 0u;
+    ota_frame_done();
+    sysex_byte(0xF0u);
+    sysex_byte(ED_HDR0);
+    sysex_byte(ED_HDR1);
+    sysex_byte(ED_HDR2);
+    sysex_byte(ED_CRV);
+    sysex_byte(op);
+    for (i = 0u; i < nargs; i++) sysex_byte(args[i]);
+    sysex_byte(0xF7u);
+    ed_service();
+    while (so_r != so_w) {
+        uint32_t p = sx_out_q[so_r++ % SXQ], cin = p & 15u;
+        uint32_t n = cin == 4u || cin == 7u ? 3u : cin == 6u ? 2u : 1u;
+        for (i = 0u; i < n && seq_wire_n < sizeof seq_wire; i++)
+            seq_wire[seq_wire_n++] = (uint8_t)(p >> (8u * (i + 1u)));
+    }
+    return seq_wire_n;
+}
+
+static void test_t2a_3group_tessera_pro_gen3(void)
+{
+    printf("\n[T2-A] 3-Group Ordering, Tessera Pro Octaves/Params/Anim, GEN 3 & ED_CRV ns=2...\n");
+
+    /* 1. Exact 3-group contiguous ordering in FAM_SEQ */
+    {
+        static const char *const EXPECTED_SEQ_TITLES[22] = {
+            /* G1:STEP (10) */
+            "STEP", "DETAIL", "NOTES", "FEEL", "TAKE", "AUTOMATION", "MOD LNS", "SPICE", "CAPTURE", "CHNCE+TX",
+            /* G2:TESSERA (9) */
+            "SEQ MIX", "LIVE GEN", "GEN MOD", "EVOLVE", "TWEAK", "LOGIC", "FORM", "LENGTH", "TIMING",
+            /* G3:GEN LAB (3) */
+            "GEN", "GEN 2", "GEN 3"
+        };
+        static const int EXPECTED_GROUPS[22] = {
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+            2, 2, 2, 2, 2, 2, 2, 2, 2,
+            3, 3, 3
+        };
+        uint32_t seq_idx[32], cnt = 0u, i;
+        int order_ok = 1, grp_ok = 1, contiguous_ok = 1;
+        int seen_grp = 0;
+
+        for (i = 0u; i < NPAGES; i++) {
+            if (PAGES[i].fam == FAM_SEQ) {
+                int g = ul_seq_group(PAGES[i].graph);
+                if (g < seen_grp) contiguous_ok = 0;
+                seen_grp = g;
+                if (cnt < 32u) seq_idx[cnt] = i;
+                cnt++;
+            }
+        }
+        if (cnt != 22u) order_ok = 0;
+        for (i = 0u; i < cnt && i < 22u; i++) {
+            const page_t *pg = &PAGES[seq_idx[i]];
+            if (!str_eq(pg->title, EXPECTED_SEQ_TITLES[i])) order_ok = 0;
+            if (ul_seq_group(pg->graph) != EXPECTED_GROUPS[i]) grp_ok = 0;
+        }
+        check("FAM_SEQ has exact 22 contiguous pages in 3 groups (10 STEP, 9 TESSERA, 3 GEN LAB)",
+              order_ok && grp_ok && contiguous_ok);
+        check("Group tag labels match G1:STEP, G2:TESSERA, G3:GEN LAB",
+              str_eq(ul_seq_group_tag(GR_ROLL), "G1:STEP") &&
+              str_eq(ul_seq_group_tag(GR_OPQ), "G1:STEP") &&
+              str_eq(ul_seq_group_tag(GR_TS_MIX), "G2:TESSERA") &&
+              str_eq(ul_seq_group_tag(GR_TS_GEN), "G2:TESSERA") &&
+              str_eq(ul_seq_group_tag(GR_GEN3), "G3:GEN LAB"));
+    }
+
+    /* 2. Tessera Pro: base_oct (1..6) & oct_span (1..4) shift/bound all melodic Tessera engines + 0 stuck notes */
+    {
+        uint32_t m;
+        int all_oct_ok = 1, all_span_ok = 1, zero_stuck = 1;
+        for (m = TS_ENG_TURING; m <= TS_ENG_ANSWER; m++) {
+            track_t *t = &trk[0];
+            ts_trk_cfg_t *c = &ts_cfg.trk[0];
+            uint32_t s;
+            uint8_t min_lo = 255u, max_lo = 0u, min_hi = 255u, max_hi = 0u;
+            uint8_t min_sp = 255u, max_sp = 0u;
+
+            if (m == TS_ENG_ATLAS) continue; /* ATLAS is drum-lane hit generator */
+
+            /* Pass A: base_oct = 2, oct_span = 1 (C2..B2 = 36..47) */
+            reset_env();
+            t->p[P_ROOT] = 0; t->p[P_SCALE] = 2; t->p[P_TRANS] = 0;
+            ts_ensure_defaults();
+            c->mode = (uint8_t)m; c->lyr_mode = TS_LYR_OVR;
+            c->base_oct = 2u; c->oct_span = 1u;
+            c->tur_span = 2u; c->mkv_span = 2u; c->mrp_span = 2u; c->poly_span = 2u;
+            c->tur_len = 8u; c->tur_prob = 40u;
+            c->euc_steps = 16u; c->euc_pulses = 9u;
+            c->mkv_leap = 5u; c->mkv_dens = 95u;
+            c->mrp_pos = 50u; c->mrp_a = 0u; c->mrp_b = 5u;
+            c->bnc_speed = 24u; c->bnc_angle = 35u; c->bnc_balls = 3u;
+            c->awk_lena = 8u; c->awk_lenb = 5u; c->awk_prob = 95u;
+            c->poly_div[0] = 2u; c->poly_pitch[0] = 0; c->poly_pitch[1] = 2; c->poly_pitch[2] = 4; c->poly_pitch[3] = 7;
+            c->qd_prob = 100u; c->qd_range = 0u;
+            ts_quad.grid[0][0] = 0; ts_quad.grid[0][1] = 2; ts_quad.grid[0][2] = 4; ts_quad.grid[0][3] = 7;
+            c->cs_y = 7u; c->cs_size = 6u; c->cs_dens = 95u; c->cs_len = 8u;
+            c->sr_start = 0u; c->sr_intv = 2u; c->sr_loop = 8u;
+            c->ch_prog = 0u; c->ch_bars = 1u; c->ch_hit = 2u; c->ch_oct = 0;
+            c->an_mode = 0u; c->an_fade = 4u; c->an_vary = 0u;
+            ts_reset_track_seed(0u);
+            if (m == TS_ENG_ANSWER) { ts_note_in(0u, 60u, 100u); ts_note_in(0u, 63u, 100u); ts_note_in(0u, 67u, 100u); }
+            for (s = 0u; s < 64u; s++) {
+                step_t out;
+                ts_gen_step(t, 0u, s, &out);
+                if (out.time == ST_NOTE) {
+                    for (uint32_t k = 0u; k < out.n; k++) {
+                        if (out.note[k] < min_lo) min_lo = out.note[k];
+                        if (out.note[k] > max_lo) max_lo = out.note[k];
+                    }
+                }
+            }
+
+            /* Pass B: base_oct = 5, oct_span = 1 (C5..B5 = 72..83) */
+            c->base_oct = 5u; c->oct_span = 1u;
+            ts_reset_track_seed(0u);
+            if (m == TS_ENG_ANSWER) {
+                ts_run[0].an_n = 0u; ts_run[0].an_playing = 0u; ts_run[0].an_wait_silence = 0u;
+                ts_note_in(0u, 60u, 100u); ts_note_in(0u, 63u, 100u); ts_note_in(0u, 67u, 100u);
+            }
+            for (s = 0u; s < 64u; s++) {
+                step_t out;
+                ts_gen_step(t, 0u, s, &out);
+                if (out.time == ST_NOTE) {
+                    for (uint32_t k = 0u; k < out.n; k++) {
+                        if (out.note[k] < min_hi) min_hi = out.note[k];
+                        if (out.note[k] > max_hi) max_hi = out.note[k];
+                    }
+                }
+            }
+            if (!(min_lo >= 36u && max_lo <= 47u && min_hi >= 72u && max_hi <= 83u && min_hi > max_lo)) {
+                printf("    [DEBUG oct] mode %u: lo=[%u..%u] hi=[%u..%u]\n", m, min_lo, max_lo, min_hi, max_hi);
+                all_oct_ok = 0;
+            }
+
+            /* Pass C: base_oct = 3, oct_span = 3 (C3..B5 = 48..83) */
+            c->base_oct = 3u; c->oct_span = 3u;
+            ts_reset_track_seed(0u);
+            for (s = 0u; s < 64u; s++) {
+                step_t out;
+                ts_gen_step(t, 0u, s, &out);
+                if (out.time == ST_NOTE) {
+                    for (uint32_t k = 0u; k < out.n; k++) {
+                        if (out.note[k] < min_sp) min_sp = out.note[k];
+                        if (out.note[k] > max_sp) max_sp = out.note[k];
+                    }
+                }
+            }
+            if (min_sp < 48u || max_sp > 83u) {
+                printf("    [DEBUG span] mode %u: sp=[%u..%u]\n", m, min_sp, max_sp);
+                all_span_ok = 0;
+            }
+
+            /* Verify stop/panic leaves 0 stuck notes */
+            seq_start();
+            seq_tick(t, CTL);
+            seq_stop();
+            panic_req = (1u << NTRK) - 1u;
+            events_block(CTL);
+            if (count_gated_voices(t) != 0u || t->seq_n != 0u) zero_stuck = 0;
+        }
+        check("Tessera Pro base_oct=2 vs 5 shifts & bounds all 12 melodic engines cleanly", all_oct_ok);
+        check("Tessera Pro oct_span=3 bounds all engines within [48..83] & 0 stuck notes", all_span_ok && zero_stuck);
+    }
+
+    /* 3. Tessera Pro UI: no ROT/Y fallback on GR_TS_GEN2, sublayer OCT/SPAN exposed, and smooth ui.frame anim */
+    {
+        uint32_t m;
+        int no_roty = 1;
+        reset_env();
+        ts_ensure_defaults();
+        ts_ui_sublayer = 0u;
+        for (m = TS_ENG_TURING; m < TS_ENG_COUNT; m++) {
+            const char *lb = 0, *unit = 0;
+            char val[16];
+            int32_t ratio = 0;
+            ts_cfg.trk[0].mode = (uint8_t)m;
+            ts_ui_card(GR_TS_GEN2, 0u, &lb, val, &unit, &ratio);
+            if (!lb || str_eq(lb, "ROT/Y")) no_roty = 0;
+        }
+        check("GR_TS_GEN2 Knob 0 exposes mode-specific parameter across all 13 Tessera engines (no ROT/Y fallback)",
+              no_roty);
+
+        ts_ui_sublayer = 1u;
+        {
+            const char *lb0 = 0, *lb1 = 0, *u = 0;
+            char v0[16], v1[16];
+            int32_t r0 = 0, r1 = 0;
+            ts_ui_card(GR_TS_GEN, 0u, &lb0, v0, &u, &r0);
+            ts_ui_card(GR_TS_GEN, 1u, &lb1, v1, &u, &r1);
+            check("GR_TS_GEN sublayer exposes OCT & SPAN knobs",
+                  lb0 && str_eq(lb0, "OCT") && lb1 && str_eq(lb1, "SPAN"));
+        }
+        ts_ui_sublayer = 0u;
+
+        /* Smooth continuous animation signatures while playing */
+        song.playing = 1u;
+        ui.frame = 0u; ts_cfg.trk[0].mode = TS_ENG_BOUNCE;
+        uint32_t s_b0 = ts_ui_sig(GR_TS_GEN);
+        ui.frame = 4u;
+        uint32_t s_b1 = ts_ui_sig(GR_TS_GEN);
+        ui.frame = 0u; ts_cfg.trk[0].mode = TS_ENG_CONSTEL;
+        uint32_t s_c0 = ts_ui_sig(GR_TS_GEN);
+        ui.frame = 4u;
+        uint32_t s_c1 = ts_ui_sig(GR_TS_GEN);
+        ui.frame = 0u; ts_cfg.trk[0].mode = TS_ENG_QUAD;
+        uint32_t s_q0 = ts_ui_sig(GR_TS_GEN);
+        ui.frame = 4u;
+        uint32_t s_q1 = ts_ui_sig(GR_TS_GEN);
+        ui.frame = 0u;
+        uint32_t s_cd0 = ts_ui_sig(GR_TS_CORDS);
+        uint32_t s_ld0 = ts_ui_sig(GR_TS_LAND);
+        ui.frame = 4u;
+        uint32_t s_cd1 = ts_ui_sig(GR_TS_CORDS);
+        uint32_t s_ld1 = ts_ui_sig(GR_TS_LAND);
+        song.playing = 0u;
+        check("ts_ui_sig animates smoothly via ui.frame/2 on BOUNCE/CONSTEL/QUAD/CORDS/LANDSCPE",
+              s_b0 != s_b1 && s_c0 != s_c1 && s_q0 != s_q1 && s_cd0 != s_cd1 && s_ld0 != s_ld1);
+    }
+
+    /* 4. SGEN_HARM participates across all NTRK (including track 3 >= 3) */
+    {
+        step_t orig3[NSTEP];
+        reset_env();
+        for (uint32_t ti = 0u; ti < NTRK; ti++) {
+            set_engine_of(&trk[ti], 0u); /* ensure melodic, non-drum */
+            trk[ti].p[P_SLEN] = 16;
+            memset(trk[ti].step, 0, sizeof trk[ti].step);
+        }
+        memcpy(orig3, trk[3].step, sizeof orig3);
+        sgen_ensure_defaults();
+        sgen.mode = SGEN_HARM;
+        sgen.h_all = 1u;
+        sgenu_build_preview(&trk[0]);
+        uint32_t prev3_notes = 0u;
+        for (uint32_t i = 0u; i < 16u; i++)
+            if (sgen_prev_steps[3][i].time == ST_NOTE && sgen_prev_steps[3][i].n) prev3_notes++;
+        check("SGEN_HARM generates non-destructive preview on Track 4 (ti=3) with NTRK=4",
+              sgen_prev_valid[3] == 1u && prev3_notes > 0u &&
+              memcmp(trk[3].step, orig3, sizeof orig3) == 0 &&
+              seq_eff_steps(&trk[3]) == sgen_prev_steps[3]);
+        sgenu_print_to_step(&trk[0]);
+        uint32_t real3_notes = 0u;
+        for (uint32_t i = 0u; i < 16u; i++)
+            if (trk[3].step[i].time == ST_NOTE && trk[3].step[i].n) real3_notes++;
+        check("SGEN_HARM PRINT TO STEP commits Track 4 (ti=3) steps cleanly", real3_notes == prev3_notes);
+    }
+
+    /* 5. GEN 3 Frontier Algorithms (SGEN_CA1D, SGEN_EUCMKV, SGEN_CNTRPT) non-destructive + PRINT + ED_CRV ns=2 */
+    {
+        static const uint8_t FMODES[3] = {SGEN_CA1D, SGEN_EUCMKV, SGEN_CNTRPT};
+        int32_t pg_g3 = find_page_by_graph(GR_GEN3);
+        step_t orig[NSTEP];
+        check("GR_GEN3 page exists in FAM_SEQ", pg_g3 >= 0);
+
+        reset_env();
+        trk[0].p[P_ROOT] = 0; trk[0].p[P_SCALE] = 2; trk[0].p[P_SLEN] = 16;
+        memset(trk[0].step, 0, sizeof trk[0].step);
+        trk[0].step[0] = (step_t){{60}, 1, ST_NOTE, 0, 0};
+        step_set_vel(&trk[0].step[0], 100u);
+        memcpy(orig, trk[0].step, sizeof orig);
+
+        ui.home = 0u;
+        ui.page = (uint8_t)pg_g3;
+        page_entered();
+
+        for (uint32_t fi = 0u; fi < 3u; fi++) {
+            sgen.mode = FMODES[fi];
+            sgenu_knob(2, 1u, 1);
+            sgenu_knob(2, 2u, 2);
+            sgenu_knob(2, 3u, 1);
+            uint32_t cnt = 0u;
+            int valid_scale = 1;
+            for (uint32_t i = 0u; i < 16u; i++) {
+                const step_t *st = &sgen_prev_steps[0][i];
+                if (st->time == ST_NOTE && st->n) {
+                    cnt++;
+                    for (uint32_t k = 0u; k < st->n; k++) {
+                        if (st->note[k] > 127u || !note_in_scale(&trk[0], st->note[k])) valid_scale = 0;
+                    }
+                }
+            }
+            check(fi == 0u ? "SGEN_CA1D preview non-destructive, populated & scale-valid" :
+                  fi == 1u ? "SGEN_EUCMKV preview non-destructive, populated & scale-valid" :
+                             "SGEN_CNTRPT preview non-destructive, populated & scale-valid",
+                  cnt > 0u && valid_scale && memcmp(trk[0].step, orig, sizeof orig) == 0 &&
+                  seq_eff_steps(&trk[0]) == sgen_prev_steps[0]);
+        }
+
+        /* ED_CRV op 87 ns=2 query + octave set + GEN 3 preview + PRINT TO STEP */
+        uint8_t a[16];
+        uint32_t wn;
+        a[0] = 2u; a[1] = 0u;
+        wn = seq_send_crv_op(87u, a, 2u);
+        check("ED_CRV op 87 ns=2 sub=0 reports active SEQ group 3 (GEN LAB)",
+              wn >= 14u && seq_wire[5] == 87u && seq_wire[6] == 2u && seq_wire[8] == 0u && seq_wire[9] == 3u);
+
+        a[0] = 2u; a[1] = 1u; a[2] = 0u; a[3] = 3u; a[4] = 4u;
+        wn = seq_send_crv_op(87u, a, 5u);
+        check("ED_CRV op 87 ns=2 sub=1 sets Tessera base_oct=3 oct_span=4",
+              wn >= 12u && seq_wire[8] == 0u && ts_cfg.trk[0].base_oct == 3u && ts_cfg.trk[0].oct_span == 4u);
+
+        a[0] = 2u; a[1] = 2u; a[2] = 0u; a[3] = SGEN_CA1D; a[4] = 2u; a[5] = 85u; a[6] = 2u; a[7] = 7u;
+        wn = seq_send_crv_op(87u, a, 8u);
+        check("ED_CRV op 87 ns=2 sub=2 triggers GEN 3 CA1D preview without overwriting STEP",
+              wn >= 12u && seq_wire[8] == 0u && sgen.mode == SGEN_CA1D && sgen.ca_rule == 2u &&
+              sgen_prev_valid[0] == 1u && memcmp(trk[0].step, orig, sizeof orig) == 0);
+
+        step_t expected[NSTEP];
+        memcpy(expected, sgen_prev_steps[0], sizeof expected);
+        a[0] = 2u; a[1] = 3u; a[2] = 0u;
+        wn = seq_send_crv_op(87u, a, 3u);
+        check("ED_CRV op 87 ns=2 sub=3 triggers PRINT TO STEP and snapshots UNDO_PAT",
+              wn >= 11u && seq_wire[8] == 0u && seq_wire[10] > 0u &&
+              memcmp(trk[0].step, expected, sizeof expected) == 0 &&
+              undo.keep == 1u && (undo.what & UNDO_PAT) != 0u);
+
+        undo_swap();
+        check("UNDO after ED_CRV GEN 3 PRINT restores original STEP pattern",
+              memcmp(trk[0].step, orig, sizeof orig) == 0);
+    }
+}
+
 int main(void)
 {
-    printf("=== Batch 2 Track 2C: Exhaustive 3-Group SEQ Test Suite ===\n");
+    printf("=== Batch 2 Track 2C + T2-A: Exhaustive 3-Group SEQ Test Suite ===\n");
     test_group1_step_modlns_arp_spice();
     test_group2_tessera_all13_strum_panic();
     test_group3_gen12_preview_print_undo();
+    test_t2a_3group_tessera_pro_gen3();
     printf("\nSUMMARY: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

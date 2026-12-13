@@ -265,8 +265,9 @@ static void layer_opened(uint32_t l)
         if (l == LAYER_SEQ) {
             lys.v[k] = TSEL->p[P_SLEN + k];
         } else if (l == LAYER_GLO) {
-            lys.v[k] = trk[k].p[P_MUTE];
-            lys.v[4u + k] = trk[k].p[P_LEVEL];
+            uint32_t ti = ui_bank_trk(k);
+            lys.v[k] = trk[ti].p[P_MUTE];
+            lys.v[4u + k] = trk[ti].p[P_LEVEL];
         } else {
             lys.v[k] = TSEL->p[P_ROOT + k];
             lys.v[4u + k] = k < 2u ? TSEL->p[P_CHRD + k] : 0;
@@ -676,9 +677,11 @@ static void layer_key(uint32_t l, uint32_t k)
             lys.fxk = (uint8_t)(k + 1u);                /* (PRESETS assigns it while held) */
     } else if (l == LAYER_GLO) {
         if (key_black(k)) {
-            if (p < NTRK)
-                trk[p].p[P_MUTE] = (int16_t)!trk[p].p[P_MUTE];
-        } else if (p < NTRK) {
+            if (p < 4u) {
+                uint32_t ti = ui_bank_trk(p);
+                trk[ti].p[P_MUTE] = (int16_t)!trk[ti].p[P_MUTE];
+            }
+        } else if (p < 4u) {
             lys.solo |= 1u << k;                        /* (layer_masks: perf_solo while held) */
         } else if (p == 4u) {
             for (i = 0; i < NTRK; i++)
@@ -1067,9 +1070,10 @@ static void layer_fx(void)
         lcell(LC_X(p % 4u), 4 + (LF_H + 4) * (int32_t)(p / 4u), LF_H, n, 0, 0, e < PF_NFX ? PF_CELL[e] : "",
               st | (p & 1u ? LS_ALT : 0u), 0);           /* (#173: the 2nd and 4th columns' idle cells their own fill) */
     }
-    for (e = 0; e < NTRK; e++) {                        /* the mutes of the black keys 1..4 */
+    for (e = 0; e < 4u; e++) {                        /* the mutes of the black keys 1..4 */
+        uint32_t ti = ui_bank_trk(e);
         bnote(n, e);
-        lcell(LC_X(e), LM_Y, LM_H, n, ICON_MUTE, trk_icon(e, 0), 0, (held >> (PF_M1 + e)) & 1u ? LS_MUTE : LS_OFF, 0);
+        lcell(LC_X(e), LM_Y, LM_H, n, ICON_MUTE, trk_icon(ti, 0), 0, (held >> (PF_M1 + ti)) & 1u ? LS_MUTE : LS_OFF, 0);
     }
 }
 #if FELUCCA_UNLEASHED
@@ -1198,8 +1202,9 @@ static void layer_fx_wide(void)
     }
     cv_rect(248, 22, 222, 1, T_RAISE);
 
-    for (ti = 0u; ti < NTRK; ti++) {
-        int32_t ry = LFW_ROW_Y0 + (int32_t)ti * (row_h + 4);
+    for (uint32_t k = 0u; k < 4u; k++) {
+        ti = ui_bank_trk(k);
+        int32_t ry = LFW_ROW_Y0 + (int32_t)k * (row_h + 4);
         int muted = trk[ti].p[P_MUTE] != 0 || ((held >> (PF_M1 + ti)) & 1u) != 0u;
         int soloed = ((perf_solo >> ti) & 1u) != 0u;
         int sel = (ti == (song.sel % NTRK));
@@ -1342,8 +1347,9 @@ static int layer_fx_touch(uint32_t kind, int32_t x, int32_t y)
             return 1;
         }
     }
-    for (ti = 0u; ti < NTRK; ti++) {
-        int32_t rry = LFW_ROW_Y0 + (int32_t)ti * (row_h + 4);
+    for (uint32_t k = 0u; k < 4u; k++) {
+        ti = ui_bank_trk(k);
+        int32_t rry = LFW_ROW_Y0 + (int32_t)k * (row_h + 4);
         if (layer_fx_touch_in(rx, ry, LFW_MUTE_X, rry + 3, LFW_BTN_W, LFW_BTN_H)) {
             trk[ti].p[P_MUTE] = trk[ti].p[P_MUTE] ? 0 : 1;
             ui.force = 1;
@@ -1394,9 +1400,10 @@ static void layer_glo(void)
 {
     uint32_t e;
     char n[3] = {0, 0, 0};
-    for (e = 0; e < NTRK; e++) {                        /* F3 .. B3: SOLO while held */
+    for (e = 0; e < 4u; e++) {                        /* F3 .. B3: SOLO while held */
+        uint32_t ti = ui_bank_trk(e);
         n[0] = W_NOTE[e];
-        lcell(LC_X(e), 4, LC_H, n, trk_icon(e, 0), 0, "SOLO", (perf_solo >> e) & 1u ? LS_HELD : LS_OFF, 1);
+        lcell(LC_X(e), 4, LC_H, n, trk_icon(ti, 0), 0, "SOLO", (perf_solo >> ti) & 1u ? LS_HELD : LS_OFF, 1);
     }
     n[0] = 'C';
     lcell(LC_X(0), 50, LC_H, n, ICON_MUTE, 0, "ALL", LS_OFF, 0);   /* (unmute all) */
@@ -1406,9 +1413,10 @@ static void layer_glo(void)
     lcell(LC_X(2), 50, LC_H, n, ICON_STEPS, 0, "FILL", seq_fill ? LS_HELD : LS_OFF, 1);   /* (FILL while held, 1.5.5) */
     n[0] = 'F';
     lcell(LC_X(3), 50, LC_H, n, ICON_TEMPO, 0, "TAP", song.g[G_CLOCK] ? LS_DIM : LS_OFF, 0);
-    for (e = 0; e < NTRK; e++) {                        /* the black keys 1..4: MUTE, latched */
+    for (e = 0; e < 4u; e++) {                        /* the black keys 1..4: MUTE, latched */
+        uint32_t ti = ui_bank_trk(e);
         bnote(n, e);
-        lcell(LC_X(e), LM_Y, LM_H, n, ICON_MUTE, trk_icon(e, 0), 0, trk[e].p[P_MUTE] ? LS_MUTE : LS_OFF, 0);
+        lcell(LC_X(e), LM_Y, LM_H, n, ICON_MUTE, trk_icon(ti, 0), 0, trk[ti].p[P_MUTE] ? LS_MUTE : LS_OFF, 0);
     }
 }
 static void layer_scl(void)                             /* KNOB 2's scales, 4 x 4, the one now selected */
@@ -1872,8 +1880,9 @@ static void layer_glo_wide(void)
     cv_text_r(470, 7, &AF_S, b, cpu > 80u ? T_WARN : T_MID, T_SURF);
     cv_rect(250, 23, 220, 1, T_RAISE);
 
-    for (ti = 0; ti < NTRK; ti++) {
-        int32_t ry = 26 + (int32_t)ti * 35;
+    for (uint32_t k = 0; k < 4u; k++) {
+        ti = ui_bank_trk(k);
+        int32_t ry = 26 + (int32_t)k * 35;
         int muted = trk[ti].p[P_MUTE] != 0;
         int soloed = ((perf_solo >> ti) & 1u) != 0u;
         int sel = (ti == song.sel % NTRK);
@@ -1991,8 +2000,9 @@ static int layer_glo_touch(uint32_t kind, int32_t x, int32_t y)
             return 1;
         }
     }
-    for (ti = 0; ti < NTRK; ti++) {
-        int32_t try_y = 26 + (int32_t)ti * 35;
+    for (uint32_t k = 0; k < 4u; k++) {
+        ti = ui_bank_trk(k);
+        int32_t try_y = 26 + (int32_t)k * 35;
         if (layer_wide_in(rx, ry, 396, try_y + 6, 34, 20)) {
             trk[ti].p[P_MUTE] = (int16_t)!trk[ti].p[P_MUTE];
             ui.force = 1;
@@ -2719,11 +2729,12 @@ static void layer_cards(uint32_t l)
             fmt_int(val, 100 - perf_k[3]);
             draw_column(3, "DEPTH", val, "%", VAL(3u), (100 - perf_k[3]) * 10, ICON_MIX);
         }
-    } else if (l == LAYER_GLO) {                        /* T1..T4 LEVEL (the track's icon; muted: dim) */
-        for (c = 0; c < NTRK; c++) {
-            param_format(&TP[P_LEVEL], trk[c].p[P_LEVEL], val, &unit);
-            draw_column(c, "LEVEL", val, unit, glo_sounding(c) ? VAL(c) : T_DIM, RATIO(&TP[P_LEVEL], trk[c].p[P_LEVEL]),
-                        trk_icon(c, 1));
+    } else if (l == LAYER_GLO) {                        /* T1..T4 / T5..T8 LEVEL (the track's icon; muted: dim) */
+        for (c = 0; c < 4u; c++) {
+            uint32_t ti = ui_bank_trk(c);
+            param_format(&TP[P_LEVEL], trk[ti].p[P_LEVEL], val, &unit);
+            draw_column(c, "LEVEL", val, unit, glo_sounding(ti) ? VAL(c) : T_DIM, RATIO(&TP[P_LEVEL], trk[ti].p[P_LEVEL]),
+                        trk_icon(ti, 1));
         }
     } else if (l == LAYER_EDIT) {
         engine_columns();
@@ -2799,15 +2810,17 @@ static void draw_layer(void)
         for (p = 0; p < 4u; p++)
             sig = sig * 33u + (uint32_t)(uint8_t)perf_k[p];
     }
-    else if (l == LAYER_GLO)
+    else if (l == LAYER_GLO) {
         sig += perf_solo * 31u + (uint32_t)song.g[G_CLOCK] * 5u + ui.ml.on * 7u + seq_fill * 1009u +
                (uint32_t)song.g[G_BPM] * 17u + (uint32_t)song.g[G_SWING] * 41u + (uint32_t)song.playing * 19u +
-               (uint32_t)song.rec * 37u + (uint32_t)song.sel * 59u + (uint32_t)ui_rec_prefs * 73u +
+               (uint32_t)song.rec * 37u + (uint32_t)song.sel * 59u + (uint32_t)ui_rec_prefs * 73u + (uint32_t)ui.trk_bank * 139u +
 #if FELUCCA_UNLEASHED
                (uint32_t)ux.tone * 193u + (uint32_t)(ts.meter[0] | ts.meter[1] << 8 | ts.meter[2] << 16 | ts.meter[3] << 24) * 3u +
-               (uint32_t)(trk[0].p[P_LEVEL] + trk[1].p[P_LEVEL] * 3 + trk[2].p[P_LEVEL] * 7 + trk[3].p[P_LEVEL] * 13) +
 #endif
-               (uint32_t)(trk[0].p[P_MUTE] | trk[1].p[P_MUTE] << 1 | trk[2].p[P_MUTE] << 2 | trk[3].p[P_MUTE] << 3) * 131u;
+               0u;
+        for (uint32_t p = 0; p < NTRK; p++)
+            sig = sig * 33u + (uint32_t)trk[p].p[P_LEVEL] + ((uint32_t)trk[p].p[P_MUTE] << 8);
+    }
     else if (l == LAYER_SCL)
         sig += (uint32_t)TSEL->p[P_SCALE] * 31u + (uint32_t)TSEL->p[P_ROOT] * 131u + (uint32_t)TSEL->p[P_CHRD] * 7u +
                (uint32_t)TSEL->p[P_VOIC] * 17u + (uint32_t)TSEL->p[P_QUANT] * 41u + (uint32_t)TSEL->p[P_TRANS] * 59u +

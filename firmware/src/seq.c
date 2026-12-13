@@ -99,9 +99,15 @@ static uint32_t trk_midi_ch(uint32_t i)
         return (uint32_t)((ul_opq[i % NTRK].tx_ch - 1u) & 15u);
 #endif
     int32_t b = midi_base();
+    uint32_t r = (uint32_t)song.g[G_ROUTE];
+    uint32_t span = (r == 0u
+#if FELUCCA_UNLEASHED
+                     || r == ROUTE_FOLW
+#endif
+                    ) ? NPART : 4u;
     if (b == -2)
         return mch_get(i) < 16u ? mch_get(i) : i % NTRK;
-    return (b > 0 ? (uint32_t)b : 0u) + i % NTRK;
+    return (b > 0 ? (uint32_t)b : 0u) + i % span;
 }
 
 #if FELUCCA_UNLEASHED
@@ -1403,7 +1409,7 @@ static inline const step_t *seq_eff_steps(const track_t *t)
 {
     uint32_t ti = trk_index(t);
     if (!chain.running && sgen_prev_audition && sgen_prev_valid[ti] &&
-        (ti == (song.sel % NTRK) || (sgen_prev_all && ti < 3u)))
+        (ti == (song.sel % NTRK) || (sgen_prev_all && ti < NTRK)))
         return sgen_prev_steps[ti];
     return seq_steps(t);
 }
@@ -1999,9 +2005,11 @@ static uint32_t midi_mask(uint32_t ch, int32_t note)
         }
         return m ? m : omni;
     }
-    if (ch - (uint32_t)b >= NPART)
+    uint32_t r = (uint32_t)song.g[G_ROUTE];
+    uint32_t span = (r == 0u || r == ROUTE_FOLW) ? NPART : 4u;
+    if (ch - (uint32_t)b >= span)
         return 0u;
-    if (ch == (uint32_t)b && (song.g[G_ROUTE] == ROUTE_FOLW || parts_mode() != PT_MONO))
+    if (ch == (uint32_t)b && (r == ROUTE_FOLW || parts_mode() != PT_MONO))
         return parts_perf_mask(note);
     return (1u << (ch - (uint32_t)b)) & on;
 }

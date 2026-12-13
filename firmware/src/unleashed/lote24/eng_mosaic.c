@@ -94,8 +94,8 @@ static mosaic_atom_t mosaic_bank_atoms[MOSAIC_BANKS][MOSAIC_ATOMS] UL_MOSAIC_POO
 static uint8_t       mosaic_corpus_ready UL_MOSAIC_POOL;
 
 #ifdef UL_AIN_LEN
-static mosaic_atom_t mosaic_live_atoms[4][MOSAIC_ATOMS] UL_MOSAIC_POOL;
-static uint8_t       mosaic_live_ready[4] UL_MOSAIC_POOL;
+static mosaic_atom_t mosaic_live_atoms[UL_VIS_NTRK][MOSAIC_ATOMS] UL_MOSAIC_POOL;
+static uint8_t       mosaic_live_ready[UL_VIS_NTRK] UL_MOSAIC_POOL;
 #endif
 
 #ifdef UL_USR_SMP_SLOTS
@@ -393,7 +393,7 @@ static void mosaic_ensure_corpus(void)
 #ifdef UL_AIN_LEN
 static void mosaic_refresh_live_atoms(uint32_t ti)
 {
-    uint32_t p = ti % 4u;
+    uint32_t p = ti % UL_VIS_NTRK;
     uint32_t w_base = ul_ain_w;
     uint32_t step = UL_AIN_LEN / MOSAIC_ATOMS; /* 64 samples stride over 4096 ring */
     uint32_t slice_len = 256u;
@@ -437,7 +437,7 @@ static uint8_t mosaic_resolve_corpus(uint32_t ti, uint32_t src_req,
                                      const int16_t **out_pcm, uint32_t *out_mask,
                                      const mosaic_atom_t **out_atoms, const char **out_label)
 {
-    uint32_t p = ti % 4u;
+    uint32_t p = ti % UL_VIS_NTRK;
     mosaic_ensure_corpus();
 
 #ifdef UL_AIN_LEN
@@ -643,7 +643,7 @@ static void mosaic_spawn_grain(mosaic_vst_t *vs, uint32_t ti, uint32_t vi, uint8
 
         /* Record triggered atom into 16-grain scatter telemetry ring */
         if (vi < 4u) {
-            ul_mosaic_vis_t *mv = &ul_mosaic_vis[ti % 4u];
+            ul_mosaic_vis_t *mv = &ul_mosaic_vis[ti % UL_VIS_NTRK];
             uint32_t wr = mv->ring_wr & (MOSAIC_VIS_GRAINS - 1u);
             mv->grains[wr].x_cent = at->cent;
             mv->grains[wr].y_f0 = at->f0_est;
@@ -706,7 +706,7 @@ static void mosaic_note_on(track_t *t, voice_t *v)
     vs->inited = 1u;
 
     if (vi == 0u) {
-        ul_mosaic_vis_t *mv = &ul_mosaic_vis[p % 4u];
+        ul_mosaic_vis_t *mv = &ul_mosaic_vis[p % UL_VIS_NTRK];
         uint32_t a;
         mv->src_id = (uint8_t)src_req;
         mv->lock_mode = (uint8_t)lock_m;
@@ -842,7 +842,7 @@ static void mosaic_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
 
     /* Update live 240x241 scatter map & grain telemetry on primary voice */
     if (vi == 0u) {
-        ul_mosaic_vis_t *mv = &ul_mosaic_vis[ti % 4u];
+        ul_mosaic_vis_t *mv = &ul_mosaic_vis[ti % UL_VIS_NTRK];
         uint32_t act_cnt = 0u;
         uint32_t k, vk;
         for (vk = 0u; vk < MOSAIC_POLY; vk++) {

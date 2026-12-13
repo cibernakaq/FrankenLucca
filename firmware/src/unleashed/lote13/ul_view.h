@@ -47,6 +47,8 @@ static int      ul_view_on(void);
 static int      ul_view_wide(void);
 static int      ul_view_dense_active(void);
 static int      ul_view_full_panel_graph(void);
+static int      ul_seq_group(uint32_t g);
+static const char *ul_seq_group_tag(uint32_t g);
 static int      ul_seq_is_tessera(uint32_t g);
 static uint32_t ul_companion_page(uint32_t pg_idx);
 static void     ul_lay_sync(void);

@@ -325,6 +325,9 @@ static const char *const PRESET_CAT[] = {
     "KLLPBPFKUPBFPKLPBFPUKLLB",  /* 68 MOSAIC (24 presets) */
     "PKLPBFUPPKBPLKLPBFUPPLKB",  /* 69 ATTRACTOR (24 presets) */
     "KLPUBPFKKLUPBFOKLPBFPUKB",  /* 70 SPECTRA (24 presets) */
+    "UBDKLPFDBUBPKULKULDKPFKP",  /* 71 TZFM-LPG (24 presets) */
+    "LLLLLBLLLLLLBBLLLLLBLLLLLBPP", /* 72 WIND-BOW (28 presets) */
+    "FFPFFPBPFFPLFFPUFUKPFBPFFUPPFBPK", /* 73 TEXTURA (32 presets) */
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -335,6 +338,9 @@ _Static_assert(sizeof("KKLPBFPKUPBFPKLPBFPUKLLB") - 1u == 24u, "NEURAL category 
 _Static_assert(sizeof("KLLPBPFKUPBFPKLPBFPUKLLB") - 1u == 24u, "MOSAIC category string == 24 presets");
 _Static_assert(sizeof("PKLPBFUPPKBPLKLPBFUPPLKB") - 1u == 24u, "ATTRACTOR category string == 24 presets");
 _Static_assert(sizeof("KLPUBPFKKLUPBFOKLPBFPUKB") - 1u == 24u, "SPECTRA category string == 24 presets");
+_Static_assert(sizeof("UBDKLPFDBUBPKULKULDKPFKP") - 1u == 24u, "TZFM-LPG category string == 24 presets");
+_Static_assert(sizeof("LLLLLBLLLLLLBBLLLLLBLLLLLBPP") - 1u == 28u, "WIND-BOW category string == 28 presets");
+_Static_assert(sizeof("FFPFFPBPFFPLFFPUFUKPFBPFFUPPFBPK") - 1u == 32u, "TEXTURA category string == 32 presets");
 _Static_assert(sizeof("PUBLKFPLUBKFPLUBKFPLUBKF") - 1u == 24u, "SEEDS category string == 24 presets");
 _Static_assert(sizeof("KKKKKKKKKKKKKKKKKKKKBKKKKKKKKKKK") - 1u == 32u, "WHEEL B3 category string == 32 presets");
 _Static_assert(sizeof("KKKKKKKKKKKKKKKUUUUUUUUK") - 1u == 24u, "FRODHES category string == 24 presets");

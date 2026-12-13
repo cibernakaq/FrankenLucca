@@ -557,7 +557,7 @@ static void spectra_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 
     /* Update live 240x241 visualizer telemetry on primary sounding voice */
     if (vi == 0u) {
-        ul_spectra_vis_t *sv = &ul_spectra_vis[ti % 4u];
+        ul_spectra_vis_t *sv = &ul_spectra_vis[ti % UL_VIS_NTRK];
         for (k = 0u; k < UL_SPECTRA_VIS_N; k++)
             sv->part32[k] = part32[k];
         for (k = 0u; k < 4u; k++)

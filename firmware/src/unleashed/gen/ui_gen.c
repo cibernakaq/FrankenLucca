@@ -1,20 +1,69 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
- * UI handler for Generative Sequencer pages (SEQ > GEN & SEQ > GEN 2)
- * + Wave 3 480x360 Full-Height Left-Pane Visualizers (GR_GEN, GR_GEN2, GR_CAP, GR_OPQ):
- *   GR_GEN  (page2 = 0): GEN | (MAP X / DEJA / DENS / PROG) | (MAP Y / BIAS / ACC / DENS) | (FILL / SEED)
- *   GR_GEN2 (page2 = 1): (CHAOS / STEPS / SLIDE / OCT) | (-- / -- / OCT / SCOPE) | -- | GO */
+ * UI handler for Generative Sequencer pages (SEQ > GEN, GEN 2 & GEN 3)
+ * + Wave 3 480x360 Full-Height Left-Pane Visualizers (GR_GEN, GR_GEN2, GR_GEN3, GR_CAP, GR_OPQ):
+ *   GR_GEN  (page_idx = 0): GEN | Param 1 | Param 2 | Param 3 (Grids/Marbles/TB3PO/HARM/CA1D/EUCMKV/CNTRPT)
+ *   GR_GEN2 (page_idx = 1): Secondary param | Scope/Oct | REGEN | PRINT->STEP
+ *   GR_GEN3 (page_idx = 2): Frontier Mode (CA 1D/EUCMK/CNTPT) | Frontier P1 | Frontier P2 | PRINT->STEP */
 #ifndef UNLEASHED_UI_GEN_H
 #define UNLEASHED_UI_GEN_H
 
-static int sgenu_card(int page2, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
+static int sgenu_card(int page_idx, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
 {
     sgen_ensure_defaults();
     *unit = "";
     *ratio = -1;
     val[0] = 0;
 
-    if (!page2) {
+    if (page_idx == 2) {
+        /* SEQ > GEN 3: Frontier Algorithmic Lab (CA 1D, EUCMKV, CNTRPT) */
+        uint32_t fmode = (sgen.mode >= SGEN_CA1D) ? sgen.mode : SGEN_CA1D;
+        switch (c & 3u) {
+        case 0u:
+            *lb = "FRONT";
+            str_cpy(val, N_SGEN[fmode % SGEN_N], 7);
+            *ratio = (int32_t)((fmode - SGEN_CA1D) * 500u);
+            return 1;
+        case 1u:
+            if (fmode == SGEN_CA1D) {
+                *lb = "RULE";
+                str_cpy(val, N_CA_RULE[sgen.ca_rule & 3u], 7);
+                *ratio = (int32_t)(sgen.ca_rule & 3u) * 333;
+            } else if (fmode == SGEN_EUCMKV) {
+                *lb = "PULSE";
+                fmt_int(val, sgen.em_pulses);
+                *ratio = (int32_t)sgen.em_pulses * 1000 / (sgen.em_steps ? sgen.em_steps : 16);
+            } else {
+                *lb = "MOTN";
+                str_cpy(val, N_CP_MOT[sgen.cp_motion & 3u], 7);
+                *ratio = (int32_t)(sgen.cp_motion & 3u) * 333;
+            }
+            return 1;
+        case 2u:
+            if (fmode == SGEN_CA1D) {
+                *lb = "DENS";
+                fmt_int(val, sgen.ca_dens); *unit = "%";
+                *ratio = (int32_t)sgen.ca_dens * 10;
+            } else if (fmode == SGEN_EUCMKV) {
+                *lb = "LEAP";
+                fmt_int(val, sgen.em_leap); *unit = "%";
+                *ratio = (int32_t)sgen.em_leap * 10;
+            } else {
+                *lb = "REF";
+                if (!sgen.cp_ref) str_cpy(val, "MOTIF", 7);
+                else { val[0] = 'T'; fmt_int(val + 1, sgen.cp_ref); }
+                *ratio = (int32_t)sgen.cp_ref * 1000 / (int32_t)NTRK;
+            }
+            return 1;
+        default:
+            *lb = "PRINT";
+            str_cpy(val, sgen_prev_valid[song.sel % NTRK] ? "->STP" : "SYNC", 7);
+            *ratio = sgen_prev_valid[song.sel % NTRK] ? 1000 : 0;
+            return 1;
+        }
+    }
+
+    if (page_idx == 0) {
         switch (c & 3u) {
         case 0u:
             *lb = "GEN";
@@ -37,10 +86,22 @@ static int sgenu_card(int page2, uint32_t c, const char **lb, char *val, const c
                 fmt_int(val, sgen.t_dens);
                 *unit = "%";
                 *ratio = ((int32_t)sgen.t_dens * 1000) / 100;
-            } else {
+            } else if (sgen.mode == SGEN_HARM) {
                 *lb = "PROG";
                 str_cpy(val, N_HPROG[sgen.h_prog % 6u], 7);
                 *ratio = (int32_t)((sgen.h_prog % 6u) * 1000u / 5u);
+            } else if (sgen.mode == SGEN_CA1D) {
+                *lb = "RULE";
+                str_cpy(val, N_CA_RULE[sgen.ca_rule & 3u], 7);
+                *ratio = (int32_t)(sgen.ca_rule & 3u) * 333;
+            } else if (sgen.mode == SGEN_EUCMKV) {
+                *lb = "STEPS";
+                fmt_int(val, sgen.em_steps);
+                *ratio = (int32_t)(sgen.em_steps - 4) * 1000 / 28;
+            } else {
+                *lb = "MOTN";
+                str_cpy(val, N_CP_MOT[sgen.cp_motion & 3u], 7);
+                *ratio = (int32_t)(sgen.cp_motion & 3u) * 333;
             }
             return 1;
         case 2u:
@@ -59,11 +120,24 @@ static int sgenu_card(int page2, uint32_t c, const char **lb, char *val, const c
                 fmt_int(val, sgen.t_acc);
                 *unit = "%";
                 *ratio = ((int32_t)sgen.t_acc * 1000) / 100;
-            } else {
+            } else if (sgen.mode == SGEN_HARM) {
                 *lb = "DENS";
                 fmt_int(val, ((int32_t)sgen.h_dens * 100 + 63) / 127);
                 *unit = "%";
                 *ratio = ((int32_t)sgen.h_dens * 1000) / 127;
+            } else if (sgen.mode == SGEN_CA1D) {
+                *lb = "DENS";
+                fmt_int(val, sgen.ca_dens); *unit = "%";
+                *ratio = (int32_t)sgen.ca_dens * 10;
+            } else if (sgen.mode == SGEN_EUCMKV) {
+                *lb = "PULSE";
+                fmt_int(val, sgen.em_pulses);
+                *ratio = (int32_t)sgen.em_pulses * 1000 / (sgen.em_steps ? sgen.em_steps : 16);
+            } else {
+                *lb = "REF";
+                if (!sgen.cp_ref) str_cpy(val, "MOTIF", 7);
+                else { val[0] = 'T'; fmt_int(val + 1, sgen.cp_ref); }
+                *ratio = (int32_t)sgen.cp_ref * 1000 / (int32_t)NTRK;
             }
             return 1;
         default:
@@ -80,10 +154,22 @@ static int sgenu_card(int page2, uint32_t c, const char **lb, char *val, const c
                 *lb = "SEED";
                 fmt_int(val, sgen.t_seed);
                 *ratio = ((int32_t)sgen.t_seed * 1000) / 127;
-            } else {
+            } else if (sgen.mode == SGEN_HARM) {
                 *lb = "SEED";
                 fmt_int(val, sgen.h_seed);
                 *ratio = ((int32_t)sgen.h_seed * 1000) / 127;
+            } else if (sgen.mode == SGEN_CA1D) {
+                *lb = "SEED";
+                fmt_int(val, sgen.ca_seed);
+                *ratio = ((int32_t)sgen.ca_seed * 1000) / 127;
+            } else if (sgen.mode == SGEN_EUCMKV) {
+                *lb = "SEED";
+                fmt_int(val, sgen.em_seed);
+                *ratio = ((int32_t)sgen.em_seed * 1000) / 127;
+            } else {
+                *lb = "SEED";
+                fmt_int(val, sgen.cp_seed);
+                *ratio = ((int32_t)sgen.cp_seed * 1000) / 127;
             }
             return 1;
         }
@@ -107,10 +193,22 @@ static int sgenu_card(int page2, uint32_t c, const char **lb, char *val, const c
             fmt_int(val, sgen.t_slide);
             *unit = "%";
             *ratio = ((int32_t)sgen.t_slide * 1000) / 100;
-        } else {
+        } else if (sgen.mode == SGEN_HARM) {
             *lb = "OCT";
             fmt_int(val, sgen.h_oct);
             *ratio = ((int32_t)(sgen.h_oct - 1) * 1000) / 4;
+        } else if (sgen.mode == SGEN_CA1D) {
+            *lb = "OCT";
+            fmt_int(val, sgen.ca_oct);
+            *ratio = ((int32_t)(sgen.ca_oct - 1) * 1000) / 2;
+        } else if (sgen.mode == SGEN_EUCMKV) {
+            *lb = "LEAP";
+            fmt_int(val, sgen.em_leap); *unit = "%";
+            *ratio = (int32_t)sgen.em_leap * 10;
+        } else {
+            *lb = "DENS";
+            fmt_int(val, sgen.cp_dens); *unit = "%";
+            *ratio = (int32_t)sgen.cp_dens * 10;
         }
         return 1;
     case 1u:
@@ -161,7 +259,7 @@ static void sgenu_build_preview(track_t *t)
         trk[k].p[P_SLEN] = snap_slen[k];
     }
     if (sgen.mode == SGEN_HARM && sgen.h_all) {
-        for (k = 0u; k < 3u; k++)
+        for (k = 0u; k < NTRK; k++)
             sgen_prev_valid[k] = 1u;
         sgen_prev_all = 1u;
     } else {
@@ -184,7 +282,7 @@ static int sgenu_print_to_step(track_t *t)
     load_begin(t, UNDO_PAT);
     fm1_irq_off();
     if (sgen.mode == SGEN_HARM && sgen.h_all && sgen_prev_all) {
-        for (k = 0u; k < 3u; k++) {
+        for (k = 0u; k < NTRK; k++) {
             if (!drum_track(&trk[k]) && sgen_prev_valid[k]) {
                 memcpy(trk[k].step, sgen_prev_steps[k], sizeof trk[k].step);
                 sgen_prev_valid[k] = 0u;
@@ -204,13 +302,50 @@ static int sgenu_print_to_step(track_t *t)
     return 1;
 }
 
-static void sgenu_knob(int page2, uint32_t c, int32_t s)
+static void sgenu_knob(int page_idx, uint32_t c, int32_t s)
 {
     sgen_ensure_defaults();
     if (!s)
         return;
 
-    if (!page2) {
+    if (page_idx == 2) {
+        /* SEQ > GEN 3: Frontier Lab Knobs (non-destructive preview) */
+        if (sgen.mode < SGEN_CA1D) sgen.mode = SGEN_CA1D;
+        switch (c & 3u) {
+        case 0u: {
+            int32_t fm = (int32_t)sgen.mode + (s > 0 ? 1 : -1);
+            if (fm < (int32_t)SGEN_CA1D) fm = (int32_t)SGEN_CNTRPT;
+            if (fm >= (int32_t)SGEN_N) fm = (int32_t)SGEN_CA1D;
+            sgen.mode = (uint8_t)fm;
+            break;
+        }
+        case 1u:
+            if (sgen.mode == SGEN_CA1D)
+                sgen.ca_rule = (uint8_t)((sgen.ca_rule + 4u + (s > 0 ? 1 : -1)) & 3u);
+            else if (sgen.mode == SGEN_EUCMKV)
+                sgen.em_pulses = (uint8_t)clamp((int32_t)sgen.em_pulses + (s > 0 ? 1 : -1), 1, sgen.em_steps ? sgen.em_steps : 16);
+            else
+                sgen.cp_motion = (uint8_t)((sgen.cp_motion + 4u + (s > 0 ? 1 : -1)) & 3u);
+            break;
+        case 2u:
+            if (sgen.mode == SGEN_CA1D)
+                sgen.ca_dens = (uint8_t)clamp((int32_t)sgen.ca_dens + s * 2, 10, 100);
+            else if (sgen.mode == SGEN_EUCMKV)
+                sgen.em_leap = (uint8_t)clamp((int32_t)sgen.em_leap + s * 2, 0, 100);
+            else
+                sgen.cp_ref = (uint8_t)((sgen.cp_ref + (NTRK + 1u) + (s > 0 ? 1 : -1)) % (NTRK + 1u));
+            break;
+        default:
+            /* Turning PRINT rotates frontier seed in preview; tap PRINT->STEP commits */
+            if (sgen.mode == SGEN_CA1D)
+                sgen.ca_seed = (uint8_t)((sgen.ca_seed % 126u) + 1u);
+            else if (sgen.mode == SGEN_EUCMKV)
+                sgen.em_seed = (uint8_t)((sgen.em_seed % 126u) + 1u);
+            else
+                sgen.cp_seed = (uint8_t)((sgen.cp_seed % 126u) + 1u);
+            break;
+        }
+    } else if (page_idx == 0) {
         switch (c & 3u) {
         case 0u:
             sgen.mode = (uint8_t)clamp((int32_t)sgen.mode + (s > 0 ? 1 : -1), 0, SGEN_N - 1);
@@ -222,8 +357,15 @@ static void sgenu_knob(int page2, uint32_t c, int32_t s)
                 sgen.m_deja = (uint8_t)clamp((int32_t)sgen.m_deja + s * 2, 0, 127);
             else if (sgen.mode == SGEN_TB3PO)
                 sgen.t_dens = (uint8_t)clamp((int32_t)sgen.t_dens + s * 2, 5, 100);
-            else
+            else if (sgen.mode == SGEN_HARM)
                 sgen.h_prog = (uint8_t)clamp((int32_t)sgen.h_prog + (s > 0 ? 1 : -1), 0, 5);
+            else if (sgen.mode == SGEN_CA1D)
+                sgen.ca_rule = (uint8_t)((sgen.ca_rule + 4u + (s > 0 ? 1 : -1)) & 3u);
+            else if (sgen.mode == SGEN_EUCMKV) {
+                sgen.em_steps = (uint8_t)clamp((int32_t)sgen.em_steps + (s > 0 ? 1 : -1), 4, 32);
+                if (sgen.em_pulses > sgen.em_steps) sgen.em_pulses = sgen.em_steps;
+            } else
+                sgen.cp_motion = (uint8_t)((sgen.cp_motion + 4u + (s > 0 ? 1 : -1)) & 3u);
             break;
         case 2u:
             if (sgen.mode == SGEN_GRIDS)
@@ -232,8 +374,14 @@ static void sgenu_knob(int page2, uint32_t c, int32_t s)
                 sgen.m_bias = (uint8_t)clamp((int32_t)sgen.m_bias + s * 2, 0, 127);
             else if (sgen.mode == SGEN_TB3PO)
                 sgen.t_acc = (uint8_t)clamp((int32_t)sgen.t_acc + s * 2, 0, 100);
-            else
+            else if (sgen.mode == SGEN_HARM)
                 sgen.h_dens = (uint8_t)clamp((int32_t)sgen.h_dens + s * 2, 16, 127);
+            else if (sgen.mode == SGEN_CA1D)
+                sgen.ca_dens = (uint8_t)clamp((int32_t)sgen.ca_dens + s * 2, 10, 100);
+            else if (sgen.mode == SGEN_EUCMKV)
+                sgen.em_pulses = (uint8_t)clamp((int32_t)sgen.em_pulses + (s > 0 ? 1 : -1), 1, sgen.em_steps ? sgen.em_steps : 16);
+            else
+                sgen.cp_ref = (uint8_t)((sgen.cp_ref + (NTRK + 1u) + (s > 0 ? 1 : -1)) % (NTRK + 1u));
             break;
         default:
             if (sgen.mode == SGEN_GRIDS)
@@ -242,8 +390,14 @@ static void sgenu_knob(int page2, uint32_t c, int32_t s)
                 sgen.m_seed = (uint8_t)clamp((int32_t)sgen.m_seed + s, 1, 127);
             else if (sgen.mode == SGEN_TB3PO)
                 sgen.t_seed = (uint8_t)clamp((int32_t)sgen.t_seed + s, 1, 127);
-            else
+            else if (sgen.mode == SGEN_HARM)
                 sgen.h_seed = (uint8_t)clamp((int32_t)sgen.h_seed + s, 1, 127);
+            else if (sgen.mode == SGEN_CA1D)
+                sgen.ca_seed = (uint8_t)clamp((int32_t)sgen.ca_seed + s, 1, 127);
+            else if (sgen.mode == SGEN_EUCMKV)
+                sgen.em_seed = (uint8_t)clamp((int32_t)sgen.em_seed + s, 1, 127);
+            else
+                sgen.cp_seed = (uint8_t)clamp((int32_t)sgen.cp_seed + s, 1, 127);
             break;
         }
     } else {
@@ -255,8 +409,14 @@ static void sgenu_knob(int page2, uint32_t c, int32_t s)
                 sgen.m_steps = (uint8_t)clamp((int32_t)sgen.m_steps + s * 2, 0, 127);
             else if (sgen.mode == SGEN_TB3PO)
                 sgen.t_slide = (uint8_t)clamp((int32_t)sgen.t_slide + s * 2, 0, 100);
-            else
+            else if (sgen.mode == SGEN_HARM)
                 sgen.h_oct = (uint8_t)clamp((int32_t)sgen.h_oct + (s > 0 ? 1 : -1), 1, 5);
+            else if (sgen.mode == SGEN_CA1D)
+                sgen.ca_oct = (uint8_t)clamp((int32_t)sgen.ca_oct + (s > 0 ? 1 : -1), 1, 3);
+            else if (sgen.mode == SGEN_EUCMKV)
+                sgen.em_leap = (uint8_t)clamp((int32_t)sgen.em_leap + s * 2, 0, 100);
+            else
+                sgen.cp_dens = (uint8_t)clamp((int32_t)sgen.cp_dens + s * 2, 16, 100);
             break;
         case 1u:
             if (sgen.mode == SGEN_TB3PO)
@@ -275,8 +435,14 @@ static void sgenu_knob(int page2, uint32_t c, int32_t s)
                 sgen.m_seed = (uint8_t)(((sgen.m_seed % 126u) + 1u));
             else if (sgen.mode == SGEN_TB3PO)
                 sgen.t_seed = (uint8_t)(((sgen.t_seed % 126u) + 1u));
-            else
+            else if (sgen.mode == SGEN_HARM)
                 sgen.h_seed = (uint8_t)(((sgen.h_seed % 126u) + 1u));
+            else if (sgen.mode == SGEN_CA1D)
+                sgen.ca_seed = (uint8_t)(((sgen.ca_seed % 126u) + 1u));
+            else if (sgen.mode == SGEN_EUCMKV)
+                sgen.em_seed = (uint8_t)(((sgen.em_seed % 126u) + 1u));
+            else
+                sgen.cp_seed = (uint8_t)(((sgen.cp_seed % 126u) + 1u));
             break;
         }
     }
@@ -300,7 +466,7 @@ static void sgenu_draw_step_strip(const track_t *t, int32_t x0, int32_t y0, int3
     uint32_t i;
     int32_t cw = w / 16;
     uint32_t ti = trk_index(t) % NTRK;
-    const step_t *steps = (sgen_prev_valid[ti] && (ti == (song.sel % NTRK) || (sgen_prev_all && ti < 3u)))
+    const step_t *steps = (sgen_prev_valid[ti] && (ti == (song.sel % NTRK) || (sgen_prev_all && ti < NTRK)))
                           ? sgen_prev_steps[ti] : t->step;
     uint32_t slen = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
     uint32_t ph = song.playing ? (t->seq_idx % slen) : 0xFFFFu;
@@ -338,7 +504,7 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
     uint16_t tc = T_TRK(ti);
     uint32_t i, active_n = 0u, acc_n = 0u, sld_n = 0u;
     uint32_t slen = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
-    const step_t *eff_s = (sgen_prev_valid[ti] && (ti == (song.sel % NTRK) || (sgen_prev_all && ti < 3u)))
+    const step_t *eff_s = (sgen_prev_valid[ti] && (ti == (song.sel % NTRK) || (sgen_prev_all && ti < NTRK)))
                           ? sgen_prev_steps[ti] : t->step;
     int is_prev = (eff_s != t->step);
     char b[32];
@@ -353,10 +519,11 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
         }
     }
 
+    uint32_t draw_mode = (g == GR_GEN3 && sgen.mode < SGEN_CA1D) ? SGEN_CA1D : sgen.mode;
     /* Header bar [4..235] x [4..20] + clickable PRINT TO STEP pill [142..230] */
     cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
-    str_cpy(b, g == GR_GEN2 ? "GEN2 " : "GEN ", sizeof b);
-    str_cpy(b + str_len(b), N_SGEN[sgen.mode % SGEN_N], sizeof b - str_len(b));
+    str_cpy(b, g == GR_GEN3 ? "GEN3 " : (g == GR_GEN2 ? "GEN2 " : "GEN "), sizeof b);
+    str_cpy(b + str_len(b), N_SGEN[draw_mode % SGEN_N], sizeof b - str_len(b));
     cv_text_on(12, 6, &AF_S, b, tc, T_BG);
     str_cpy(b, is_prev ? "PRV:" : "ACT:", sizeof b);
     fmt_int(b + 4, (int32_t)active_n);
@@ -364,8 +531,8 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
     cv_rrect(142, 5, 88, 14, 3, is_prev ? T_ACCENT : T_RAISE, T_BG);
     cv_text_in(142, 6, 88, &AF_S, "PRINT->STEP", is_prev ? T_INK : T_TEXT, is_prev ? T_ACCENT : T_RAISE);
 
-    if (g == GR_GEN) {
-        if (sgen.mode == SGEN_GRIDS) {
+    if (g == GR_GEN || g == GR_GEN3) {
+        if (draw_mode == SGEN_GRIDS) {
             /* 5x5 Topographic map (left) + 3-lane BD/SD/HH density bars (right) */
             int32_t mx = 10, my = 24, ms = h >= 190 ? 104 : 76;
             uint32_t gx, gy;
@@ -414,7 +581,7 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
             return;
         }
 
-        if (sgen.mode == SGEN_MARBL) {
+        if (draw_mode == SGEN_MARBL) {
             int32_t y_top = 24, card_h = h >= 190 ? 74 : 56;
             uint32_t loop_n = (sgen.m_deja >= 64u) ? 8u : 16u;
             cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
@@ -449,7 +616,7 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
             return;
         }
 
-        if (sgen.mode == SGEN_TB3PO) {
+        if (draw_mode == SGEN_TB3PO) {
             int32_t y_top = 24, card_h = h >= 190 ? 54 : 44;
             cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
             str_cpy(b, "DENS:", sizeof b); fmt_int(b + 5, sgen.t_dens);
@@ -472,8 +639,7 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
             return;
         }
 
-        /* SGEN_HARM */
-        {
+        if (draw_mode == SGEN_HARM) {
             uint32_t prog = (uint32_t)(sgen.h_prog % 6u);
             uint32_t nch = HARM_PN[prog];
             int32_t y_top = 24, bw = (220 - (int32_t)(nch - 1u) * 4) / (int32_t)nch;
@@ -486,26 +652,119 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
                 cv_rrect(bx, y_top, bw, 34, 3, bg, T_SURF);
                 cv_text_in(bx, y_top + 10, bw, &AF_S, ROM[deg], cur ? T_INK : T_TEXT, bg);
             }
-            /* 3-track Bass/Chord/Lead summary */
-            static const char *const RN[3] = {"T1 BAS", "T2 CHD", "T3 LED"};
+            /* 4-track Bass/Chord/Lead/Counter summary */
+            static const char *const RN[4] = {"T1 BAS", "T2 CHD", "T3 LED", "T4 CTR"};
             int32_t ly0 = y_top + 40;
-            for (i = 0u; i < 3u; i++) {
-                int32_t ry = ly0 + (int32_t)i * 22;
+            for (i = 0u; i < NTRK; i++) {
+                int32_t ry = ly0 + (int32_t)i * 18;
                 uint32_t j, cnt = 0u;
-                if (ry + 18 > h - 38) break;
+                const step_t *ts_p = (sgen_prev_valid[i] && sgen_prev_all) ? sgen_prev_steps[i] : trk[i].step;
+                if (ry + 16 > h - 38) break;
                 for (j = 0u; j < 16u; j++)
-                    if (trk[i].step[j].time == ST_NOTE) cnt++;
-                cv_rrect(10, ry, 220, 18, 3, T_BG, T_SURF);
-                cv_text_on(16, ry + 3, &AF_S, RN[i], T_TRK(i), T_BG);
-                cv_rrect(72, ry + 5, 114, 8, 2, T_RAISE, T_BG);
-                cv_rrect(72, ry + 5, clamp((int32_t)cnt * 114 / 16, 2, 114), 8, 2, T_TRK(i), T_RAISE);
+                    if (ts_p[j].time == ST_NOTE) cnt++;
+                cv_rrect(10, ry, 220, 15, 3, T_BG, T_SURF);
+                cv_text_on(16, ry + 2, &AF_S, RN[i], T_TRK(i), T_BG);
+                cv_rrect(72, ry + 4, 114, 7, 2, T_RAISE, T_BG);
+                cv_rrect(72, ry + 4, clamp((int32_t)cnt * 114 / 16, 2, 114), 7, 2, T_TRK(i), T_RAISE);
                 fmt_int(b, (int32_t)cnt);
-                cv_text_r(224, ry + 3, &AF_S, b, T_TEXT, T_BG);
+                cv_text_r(224, ry + 2, &AF_S, b, T_TEXT, T_BG);
             }
             if (h >= 190) {
-                int32_t sy = ly0 + 70, sh = h - sy - 6;
+                int32_t sy = ly0 + 76, sh = h - sy - 6;
                 cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
                 sgenu_draw_step_strip(t, 14, sy + 4, 212, sh - 8, ui.bank * 16u, tc, T_BG);
+            }
+            return;
+        }
+
+        if (draw_mode == SGEN_CA1D) {
+            /* Wolfram 1D Cellular Automaton Space-Time Lattice (16 cols x 8 rows) */
+            int32_t y_top = 24, lat_h = h >= 190 ? 84 : 60;
+            int32_t cw = 208 / 16, rh = (lat_h - 20) / 8;
+            uint32_t row_i, col_i;
+            cv_rrect(10, y_top, 220, lat_h, 4, T_BG, T_SURF);
+            str_cpy(b, "WOLFRAM ", sizeof b);
+            str_cpy(b + 8, N_CA_RULE[sgen.ca_rule & 3u], sizeof b - 8);
+            cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
+            str_cpy(b, "D:", sizeof b); fmt_int(b + 2, sgen.ca_dens); str_cpy(b + str_len(b), "%", 2);
+            cv_text_r(224, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
+            for (row_i = 0u; row_i < 8u; row_i++) {
+                uint16_t rw = sgen_ca_hist[row_i];
+                for (col_i = 0u; col_i < 16u; col_i++) {
+                    int on = (rw >> col_i) & 1u;
+                    int play_c = song.playing && ((t->seq_idx & 15u) == col_i);
+                    int32_t px = 16 + (int32_t)col_i * cw;
+                    int32_t py = y_top + 18 + (int32_t)row_i * rh;
+                    cv_rect(px, py, cw - 1, rh - 1, on ? (play_c ? T_TEXT : tc) : T_RAISE);
+                }
+            }
+            if (h >= 190) {
+                int32_t sy = y_top + lat_h + 6, sh = h - sy - 6;
+                cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                cv_text_on(16, sy + 4, &AF_S, "1D CA QUANTIZED OUTPUT", T_MID, T_BG);
+                sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+            }
+            return;
+        }
+
+        if (draw_mode == SGEN_EUCMKV) {
+            /* Dual Polyrhythmic Euclidean + Markov Leap Arcs */
+            int32_t y_top = 24, card_h = h >= 190 ? 84 : 60;
+            cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
+            str_cpy(b, "EUC ", sizeof b);
+            fmt_int(b + 4, sgen.em_pulses);
+            str_cpy(b + str_len(b), "/", sizeof b - str_len(b));
+            fmt_int(b + str_len(b), sgen.em_steps);
+            cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
+            str_cpy(b, "LEAP:", sizeof b); fmt_int(b + 5, sgen.em_leap); str_cpy(b + str_len(b), "%", 2);
+            cv_text_r(224, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
+            for (i = 0u; i < 16u; i++) {
+                int32_t px = 16 + (int32_t)i * 13;
+                int h1 = (sgen_em_pri >> i) & 1u;
+                int h2 = (sgen_em_sec >> i) & 1u;
+                int cur = song.playing && ((t->seq_idx & 15u) == i);
+                cv_rrect(px, y_top + 22, 10, 12, 2, cur ? T_TEXT : (h1 ? tc : T_RAISE), T_BG);
+                cv_rrect(px, y_top + 38, 10, 10, 2, h2 ? T_ACCENT : T_DIM, T_BG);
+                if (h1) {
+                    int32_t dh = clamp((int32_t)sgen_em_deg[i] * 20 / 13, 3, 20);
+                    cv_rrect(px + 2, y_top + card_h - 4 - dh, 6, dh, 1, T_THEME, T_BG);
+                }
+            }
+            if (h >= 190) {
+                int32_t sy = y_top + card_h + 6, sh = h - sy - 6;
+                cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                cv_text_on(16, sy + 4, &AF_S, "EUCLID-MARKOV CONTOUR", T_MID, T_BG);
+                sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+            }
+            return;
+        }
+
+        /* SGEN_CNTRPT */
+        {
+            int32_t y_top = 24, card_h = h >= 190 ? 84 : 60;
+            cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
+            str_cpy(b, "CNTRPT: ", sizeof b);
+            str_cpy(b + 8, N_CP_MOT[sgen.cp_motion & 3u], sizeof b - 8);
+            cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
+            if (!sgen.cp_ref) str_cpy(b, "MOTIF", 7);
+            else { str_cpy(b, "REF:T", 6); fmt_int(b + 5, sgen.cp_ref); }
+            cv_text_r(224, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
+            for (i = 0u; i < 16u; i++) {
+                int32_t px = 20 + (int32_t)i * 13;
+                if (sgen_cp_v1[i]) {
+                    int32_t y1 = y_top + card_h - 8 - clamp(((int32_t)sgen_cp_v1[i] - 36) * (card_h - 28) / 48, 0, card_h - 28);
+                    sgenu_draw_disc(px, y1, 2, T_THEME, T_BG);
+                }
+                if (sgen_cp_v2[i]) {
+                    int32_t y2 = y_top + card_h - 8 - clamp(((int32_t)sgen_cp_v2[i] - 36) * (card_h - 28) / 48, 0, card_h - 28);
+                    sgenu_draw_disc(px, y2, 3, tc, T_BG);
+                }
+            }
+            if (h >= 190) {
+                int32_t sy = y_top + card_h + 6, sh = h - sy - 6;
+                cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                cv_text_on(16, sy + 4, &AF_S, "2-VOICE COUNTERPOINT", T_MID, T_BG);
+                sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
             }
             return;
         }
@@ -684,7 +943,7 @@ static void sgenu_draw_opq(const track_t *t, int32_t h)
 
 static int sgenu_draw_left_480(uint32_t g, const track_t *t, uint16_t c, int32_t h)
 {
-    if (g == GR_GEN || g == GR_GEN2) {
+    if (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3) {
         sgenu_draw_gen(g, t, c, h);
         return 1;
     }

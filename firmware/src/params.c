@@ -81,7 +81,12 @@ static const char *const N_CLOCK[] = {"INT", "USB", "TRS"};
 static const char *const N_MIDI_INPUT[] = {"USB", "TRS"};
 /* MIDI IN (seq.c midi_base): 1..4 -> parts, 5..16 ignored / all -> selected / (1.2, append-only) 5..8, 9..12, 13..16 -> parts
  * / (1.5.5, #202) TRACK: each track its own channel (song.mch, MENU > MIDI > T1..T4 CHANNEL) */
-static const char *const N_ROUTE[] = {"CH1-4", "SEL", "CH5-8", "CH9-12", "CH13-16", "TRACK"
+static const char *const N_ROUTE[] = {
+#if NTRK >= 8u
+    "CH1-8", "SEL", "CH5-8", "CH9-12", "CH13-16", "TRACK"
+#else
+    "CH1-4", "SEL", "CH5-8", "CH9-12", "CH13-16", "TRACK"
+#endif
 #if FELUCCA_UNLEASHED
     , "MPE", "FOLW"
 #endif
@@ -165,7 +170,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "VPS", "STRINGS", "WSEQ", "CS-POLY", "DRONE", "SUPER",
                                              "TERRAIN", "VECTOR", "SID", "PROPHET",
                                              "PL:LIT", "J-106", "CZ", "ACID",
-                                             "WAVE", "STRETCH", "TONE", "REV-5", "ADDTV", "DRUM-X",
+                                             "WAVE", "STRETCH", "TONE", "P5", "ADDTV", "DRUM-X",
                                              "PLAITS", "ELEM", "RINGS", "BRAIDS", "BEADS", "HEX",
                                              "SVF-ANALOG", "BASS-DRIVE", "ENSEMB",
                                              "RODEO", "MARE", "FMX", "HYBRID", "POLY-600", "DWAVE", "GRNSM", "PHYS 2", "VOX PRO", "SURGE",
@@ -173,6 +178,7 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "FRODHES", "BS-MONO", "GRIMM", "VITALIS", "FAUNA", "USER DSP", "NOISE PRO",
                                              "PULSAR", "SCANNED", "NEURAL",
                                              "MOSAIC", "ATTRACTOR", "SPECTRA",
+                                             "TZFM-LPG", "WIND-BOW", "TEXTURA",
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -727,7 +733,7 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_FORM, GR_TS_LEN, GR_TS_TIMING, GR_TS_ENERGY,
        GR_TS_MATRIX, GR_TS_KEY, GR_TS_CHAIN, GR_TS_PERF,
        GR_KOMPLEX, GR_NLOCK, GR_FFT_SPEC, GR_DIGI_FRM, GR_PLAITS_PRO, GR_BRAIDS_PRO,
-       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS
+       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS, GR_GEN3
 }; /* (+ Skiff..Wave4) */
 
 typedef struct {
@@ -918,8 +924,8 @@ static const page_t PAGES[] = {
     {"ARP SEQ", FAM_ARP, SC_TRACK, GR_ARP_SEQ, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"ARP TAP", FAM_ARP, SC_TRACK, GR_ARP_TAP, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
-    /* 9. SEQUENCER: --- STEP SEQUENCER --- -> --- TESSERA GENERATIVE --- */
-    /* 9A. STEP SEQUENCER */
+    /* 9. SEQUENCER: 3 Contiguous Groups — G1:STEP -> G2:TESSERA -> G3:GEN LAB */
+    /* 9A. Group 1: STEP / SKIFF */
     {"STEP", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},
     {"DETAIL", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},
 #if FELUCCA_UNLEASHED
@@ -929,20 +935,22 @@ static const page_t PAGES[] = {
     {"AUTOMATION", FAM_SEQ, SC_TRACK, GR_EVENTS, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"MOD LNS", FAM_SEQ, SC_TRACK, GR_MLANES, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"SPICE", FAM_SEQ, SC_TRACK, GR_SPICE, {0xFF, 0xFF, 0xFF, 0xFF}},
-    /* 9B. TESSERA GENERATIVE */
+    {"CAPTURE", FAM_SEQ, SC_TRACK, GR_CAP, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"CHNCE+TX", FAM_SEQ, SC_TRACK, GR_OPQ, {0xFF, 0xFF, 0xFF, 0xFF}},
+    /* 9B. Group 2: TESSERA PRO */
     {"SEQ MIX", FAM_SEQ, SC_TRACK, GR_TS_MIX, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"LIVE GEN", FAM_SEQ, SC_TRACK, GR_TS_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"GEN MOD", FAM_SEQ, SC_TRACK, GR_TS_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"EVOLVE", FAM_SEQ, SC_TRACK, GR_TS_SEVO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"TWEAK", FAM_SEQ, SC_TRACK, GR_TS_TWK1, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"LOGIC", FAM_SEQ, SC_TRACK, GR_TS_TWK2, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"GEN", FAM_SEQ, SC_TRACK, GR_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"GEN 2", FAM_SEQ, SC_TRACK, GR_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"CAPTURE", FAM_SEQ, SC_TRACK, GR_CAP, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"CHNCE+TX", FAM_SEQ, SC_TRACK, GR_OPQ, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"FORM", FAM_SEQ, SC_TRACK, GR_TS_FORM, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"LENGTH", FAM_SEQ, SC_TRACK, GR_TS_LEN, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"TIMING", FAM_SEQ, SC_TRACK, GR_TS_TIMING, {0xFF, 0xFF, 0xFF, 0xFF}},
+    /* 9C. Group 3: GEN LAB */
+    {"GEN", FAM_SEQ, SC_TRACK, GR_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"GEN 2", FAM_SEQ, SC_TRACK, GR_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"GEN 3", FAM_SEQ, SC_TRACK, GR_GEN3, {0xFF, 0xFF, 0xFF, 0xFF}},
 #else
     {"AUTOMATION", FAM_SEQ, SC_TRACK, GR_EVENTS, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif

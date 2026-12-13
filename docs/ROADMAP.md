@@ -36,17 +36,12 @@
 - **Tier-1 Trademark Hygiene:** Renamed commercial references to clean descriptive equivalents (`REV-5`, `POLY-600`, `J-106`, `CS-POLY`, `SVF-ANALOG`, `BASS-DRIVE`, `TONEWHEEL`, `TAPE ECHO 3H`) while preserving all open-source upstream engine names (`FRODHES`, `SURGE`, `VITALIS`, `PLAITS`, `BRAIDS`, `RINGS`, `ELEM`, `BEADS`, etc.).
 - **Hardware Cap Lifts:** Lifted artificial `.rfm1` voice limits (`POLY-600` expanded from `6/8` up to `16` voices with selectable `16 / 6 / 8` poly modes; `BS-MONO` includes polyphonic presets).
 
-### v3.1 — Float32 End-to-End Bus, Expressive Surfaces & Intelligent Runtime
-- **End-to-End `float32` DSP Bus:** Upgrade the remaining fixed-point voice-to-insert-to-master mixer path on native/SBC/Android targets to full 32-bit floating-point headroom and noise-floor parity.
-- **Dedicated `XYZ 3D` Surface:** Elevate the 3-axis XY+Z matrix into a first-class performance surface on tablet and touch displays while keeping the optional `RibbonStrip`.
-- **3-Group `SEQ` + Tessera Pro + `GEN LAB` Frontier:** Unify Step, Generative, and Clip/Scene workflows into a dedicated composition lab with expanded cross-track harmony and Euclidean/Markov evolution.
-- **`.f12` TLV & `ULP3` Meta-Presets:** Extensible Type-Length-Value project container (`.f12`) and unified multi-engine meta-preset container (`ULP3`) with embedded wavetable/sample references and zero positional fragility.
-- **Audio-to-MIDI (`Basic Pitch` LiteRT + `pYIN`):** Offline/live polyphonic (LiteRT) and low-latency monophonic (`pYIN`) Audio-to-MIDI capture into step lanes and `.mid` export.
-- **Full `.wasm` MIDI/MPE/Clock Ringbuffer (`docs/USER-DSP-PLUGDATA-FAUST-ROADMAP.md`):** Zero on-device compilation; auto-detect `fl_dsp_*`, Heavy (`hvcc`), and Faust `-lang wasm` ABIs inside `wasm3` with full Note/MPE/CC/Macro/Learn routing and Android SAF `.wasm` import.
-
-### v3.2 — Wave 5 DSP Frontier & Benchmark-Driven Track Scaling
-- **Wave 5 Synthesis Engines:**
-  - **West Coast `TZFM + LPG`:** Linear/exponential Through-Zero FM complex oscillator paired with vactrol-modeled Low Pass Gate dynamics and Buchla-style wavefolding.
-  - **Coupled `Waveguide Winds & Bowed Strings`:** Breath-pressure reed/flute bore and Helmholtz bowed-string physical models with sympathetic bridge coupling.
-  - **`TEXTURA` Biome & Foley Engine:** Procedural multi-layer nature, rain, fire, wind, crowd, and organic texture generator built for soundscapes and live ambience.
-- **Benchmark-Driven `NTRK` `4 -> 6/8` Decision:** Expand active multi-timbral track count from `4` to `6` or `8` on native/ARM64/Android targets strictly gated by multi-core RT budget benchmarks (`< 55%` load at 8 voices/track).
+### v3.1 & v3.2 — Shipped in `v3.20 / Studio 3.2.0`
+- **End-to-End `float32` DSP Bus (`ul_f32_bus.h`):** Direct voice-to-insert-to-master IEEE-754 `float32` path across voices, summing, Chorus/Delay/RE-201 sends, and `mc_part_slot` (`test_float32_bus_parity`: `12/12`).
+- **Dedicated `XYZ 3D` Surface (`Xyz3dSurface.kt`):** Generalized capacitive XY+Z touchscreen matrix in FrankenLucca Studio mapping cleanly to `VECTOR`, `GRIDS`, `WAYPNTS`, `MOSAIC`, `CC 85-88`, and `MPE/AT` while automatically hiding the 1D ribbon.
+- **3-Group `SEQ` (`G1:STEP | G2:TESSERA | G3:GEN LAB`):** 22 contiguous `FAM_SEQ` pages, unified `1..4` octave range & continuous animation across all 13 Tessera engines, and `GEN LAB` Cellular Automata / Markov / Counterpoint generators with non-destructive `PREVIEW` + `PRINT TO STEP` (`test_seq_all3_groups_exhaustive`: `59/59`).
+- **`.f12` TLV Projects, `ULP3` Meta-Presets & `NOTE LOCK v2`:** Extensible `.f12` (`"F12T"`) & `ULP3` containers (`test_f12_ulp3_roundtrip`: `64/64`) plus `16`-variation per-note parameter/engine delegation (`test_nlock_v2`: `969/969`).
+- **Offline Audio-to-MIDI (`Basic Pitch` LiteRT + `pYIN`):** Embedded Apache-2.0 Spotify `basic_pitch.tflite` (`204,448` B) + native C++ `pYIN` HMM tracker in **Sound Lab › `AUDIO→MIDI`**.
+- **Full `.wasm` MIDI/MPE/Clock Host (`docs/USER-DSP-PLUGDATA-FAUST-ROADMAP.md`):** SPSC lock-free MIDI/MPE/Clock ringbuffer + `setPolyVoices(1/2/4)` auto-detecting `fl_dsp_*`, Heavy (`hvcc`), and Faust `-lang wasm` inside `Sound Lab › DSP/AI`.
+- **Wave 5 Synthesis Engines (`55 -> 58` Engines, `NENGINES = 74`):** `#71 TZFM-LPG` (`24` presets), `#72 WIND-BOW` (`28` presets), and `#73 TEXTURA` (`32` presets), RMS- and melody/poly-audited across all `58` engines (`2,104` presets, `0` failures).
+- **Disableable 8-Track Scaling (`NTRK = 8`, `0%` Idle DSP Cost):** Boots with `T1..T4` ON and `T5..T8` OFF (`0xF0u`), toggling live over `ED_CRV op 87 ns=4 sub=1` and banked `4+4` track controls (`test_ntrk8_scaling`: `44/44`, Tier 2 peak `32.5%`, `0` xruns).

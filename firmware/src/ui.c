@@ -67,6 +67,34 @@ static const ul_ulp1_rec_t *fs1_lib_rec(uint32_t idx);
 static const ul_lib_meta_t *fs1_lib_meta(uint32_t idx);
 static int fs1_lib_apply(track_t *t, uint32_t idx);
 static uint32_t ul_ext_fav_hash_of(uint32_t idx);
+#ifndef UL_WS_TELEM_DEFINED
+#define UL_WS_TELEM_DEFINED 1
+typedef struct {
+    char lbl[7];
+    uint8_t val7;
+} ul_ws_telem_slot_t;
+
+typedef struct {
+    ul_ws_telem_slot_t slot[8];
+    uint32_t hash;
+    uint8_t dirty;
+} ul_ws_telem_t;
+
+static ul_ws_telem_t ul_ws_telem;
+#endif
+static uint8_t br_sort_az;
+static uint8_t br_find[4];
+static uint32_t br_sig;
+static uint8_t ul_keep_browser_filter;
+static void ul_browser_reset_filters(void)
+{
+    br_sig = 0u;
+    favorites.filter = 0u;
+    ul_list_cat = 0u;
+    br_sort_az = 0u;
+    memset(br_find, 0, sizeof br_find);
+    ul_ws_telem.dirty = 1u;
+}
 #endif
 /* MENU's two-valued settings (ui_menu.c MENU_FLAGS), a bit each in a byte no engine uses (as ui_layer.c layer_seen):
  * saved with the settings; 0 in older ones = every setting's default (append-only: a new setting takes a new bit,
@@ -281,6 +309,7 @@ static struct {
     uint32_t play_t0;
     uint8_t play_src;
     uint8_t edit_fam;
+    uint8_t trk_bank;            /* 0: T1..T4, 1: T5..T8 on 4-knob banks */
 #endif
 } ui;
 
@@ -294,13 +323,13 @@ typedef struct { const char *short_name, *full_name; uint8_t start, count; } ul_
 static const ul_efam_t UL_ENG_FAM[UL_EFAM_N] = {
     {"HYB/WT", "FLAGSHIP HYBRID & WT", 0u, 11u},
     {"VA/CLS", "VIRTUAL ANALOG & CLS", 11u, 14u},
-    {"FM/CHS", "FM, PHASE & CHAOS",    25u, (uint8_t)(5u + FELUCCA_FM4)},
-    {"PHYS",   "PHYSICAL, KEYS & ORG", (uint8_t)(30u + FELUCCA_FM4), 8u},
-    {"SMP/VX", "GRANULAR, SMP & VOX",  (uint8_t)(38u + FELUCCA_FM4), 9u},
-    {"BIO/PR", "BIO, NOISE & PERC",    (uint8_t)(47u + FELUCCA_FM4), 5u},
-    {"MOD/AI", "MODULAR, AI & WASM",   (uint8_t)(52u + FELUCCA_FM4), 3u},
+    {"FM/CHS", "FM, PHASE & CHAOS",    25u, (uint8_t)(6u + FELUCCA_FM4)},
+    {"PHYS",   "PHYSICAL, KEYS & ORG", (uint8_t)(31u + FELUCCA_FM4), 9u},
+    {"SMP/VX", "GRANULAR, SMP & VOX",  (uint8_t)(40u + FELUCCA_FM4), 9u},
+    {"BIO/PR", "BIO, NOISE & PERC",    (uint8_t)(49u + FELUCCA_FM4), 6u},
+    {"MOD/AI", "MODULAR, AI & WASM",   (uint8_t)(55u + FELUCCA_FM4), 3u},
 };
-typedef char ul_efam_fits[(55u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
+typedef char ul_efam_fits[(58u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
 static uint32_t ul_efam_of_eng(uint32_t eng)
 {
     uint32_t rk = eng_rank(eng), f;
@@ -754,7 +783,7 @@ static void page_entered(void)
 #if FELUCCA_UNLEASHED
     if (!ui.home && pg->graph == GR_FILES)
         fs1_ui_ensure_scan();
-    sgen_prev_audition = (!ui.home && (pg->graph == GR_GEN || pg->graph == GR_GEN2)) ? 1u : 0u;
+    sgen_prev_audition = (!ui.home && (pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3)) ? 1u : 0u;
 #endif
     if (!ui.home && lock_page_ok(ui.page))
         ui.plk_src = (uint8_t)(ui.page + 1u);
@@ -1690,23 +1719,31 @@ static int param_kept(uint32_t i)
 /* a retired preset kept as an alias, so stored preset numbers stay valid: SAMPLE 1, once TRANH, is PIANO
  * (tools/gen_samples.py SMP_SET_ORIG). It loads as the original; browsing skips it. -> the preset k stands for.
  * (SAMPLE 4, once PERC, is past SMP_NPRESETS: apply_preset_to loads it as DRUM) */
+static int eng_is_smp_presets(const engine_t *e)
+{
+#if FELUCCA_UNLEASHED
+    return e->presets == SMP_PRESET_TABLE || e->presets == SMP_PRO_PRESETS;
+#else
+    return e->presets == SMP_PRESET_TABLE;
+#endif
+}
 static uint32_t preset_orig(const engine_t *e, uint32_t k)
 {
-    return e->presets == SMP_PRESET_TABLE && k < SMP_NSETS ? SMP_SET_ORIG[k] : k;
+    return eng_is_smp_presets(e) && k < SMP_NSETS ? SMP_SET_ORIG[k] : k;
 }
 
 /* the presets of engine e that browsing shows before preset k (k = npresets: all of them) */
 static uint32_t preset_rank(const engine_t *e, uint32_t k)
 {
     uint32_t i, n = 0;
-    if (e->presets != SMP_PRESET_TABLE)
+    if (!eng_is_smp_presets(e))
         return k;
     for (i = 0; i < k; i++)
         n += preset_orig(e, i) == i;
     return n;
 }
 
-#define preset_shown(e) (ENGINES[e]->npresets - (ENGINES[e]->presets == SMP_PRESET_TABLE ? SMP_NALIAS : 0u))
+#define preset_shown(e) (ENGINES[e]->npresets - (eng_is_smp_presets(ENGINES[e]) ? SMP_NALIAS : 0u))
 
 #if !FELUCCA_FM4
 /* DIGITAL (engine 1, retired): t's sound = p, values as DIGITAL has them, converted to FM6 with a patch of its own
@@ -1886,6 +1923,8 @@ static void set_engine_of(track_t *t, uint32_t ei)
 #if FELUCCA_UNLEASHED
     apply_preset_to(t, first_showcase_preset(ei));
     ul_preset_base_capture(t);
+    if (t == TSEL && !ul_keep_browser_filter)
+        ul_browser_reset_filters();
 #else
     apply_preset_to(t, 0);
 #endif
@@ -2696,8 +2735,8 @@ static uint32_t preset_all_at(uint32_t n, uint32_t *k)
  * OTHER, category.c): the list mode 0 ALL, 1 FAV, 1 + CAT_* a category. The category is kept with the settings in a
  * byte no engine uses (ui_lcat: 0 = none; firmware before reads ALL there, and favorites.filter stays 0 / 1 for it, the
  * editor and backups); the PRESETS knob and page browse that list */
-#define ui_lcat (favorites.factory[15][11])
 #if FELUCCA_UNLEASHED
+/* ul_list_cat is declared in core.h (persisted in favorites.ul_factory[65][0], never aliasing favorites.factory[15][11]) */
 #define LIST_N (1u + CAT2_N)                             /* ALL FAV INIT + 19 CAT2_* rich categories */
 static const uint8_t LIST_CAT2_ORDER[CAT2_N - 1u] = {
     CAT2_INIT,
@@ -2711,9 +2750,9 @@ static uint32_t list_mode(void)
     uint32_t i;
     if (favorites.filter)
         return 1u;
-    if (ui_lcat && ui_lcat < CAT2_N) {
+    if (ul_list_cat && ul_list_cat < CAT2_N) {
         for (i = 0u; i < CAT2_N - 1u; i++)
-            if (LIST_CAT2_ORDER[i] == ui_lcat)
+            if (LIST_CAT2_ORDER[i] == ul_list_cat)
                 return 2u + i;
     }
     return 0u;
@@ -2721,7 +2760,7 @@ static uint32_t list_mode(void)
 static void list_set(uint32_t m)
 {
     favorites.filter = m == 1u;
-    ui_lcat = (uint8_t)(m >= 2u && m < LIST_N ? LIST_CAT2_ORDER[m - 2u] : 0u);
+    ul_list_cat = (uint8_t)(m >= 2u && m < LIST_N ? LIST_CAT2_ORDER[m - 2u] : 0u);
 }
 static const char *list_name(uint32_t m)
 {
@@ -2761,6 +2800,7 @@ static int list_keep(uint32_t e, uint32_t k)
     return k != PRESET_INIT_SLOT && sound_cat(e, k) == LIST_CAT2_ORDER[m - 2u];
 }
 #else
+#define ui_lcat (favorites.factory[15][11])
 #define LIST_N (1u + CAT_N)                              /* ALL FAV BASS LEAD PAD PLUCK KEYS DRUM FX OTHER */
 static uint32_t list_mode(void) { return favorites.filter ? 1u : ui_lcat && ui_lcat < CAT_N ? 1u + ui_lcat : 0u; }
 static void list_set(uint32_t m)
@@ -2798,11 +2838,8 @@ static uint32_t track_cat(const track_t *t)
 #define BR_MAX_CACHE 8192u
 static const char BR_ALPHA[] = "_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 #define BR_ALPHA_N (sizeof(BR_ALPHA) - 1u)
-static uint8_t br_sort_az;
-static uint8_t br_find[4];
 static uint16_t br_list[BR_MAX_CACHE] __attribute__((section(".pool")));
 static uint16_t br_n;
-static uint32_t br_sig;
 
 static int br_has_find(void)
 {
@@ -3122,11 +3159,20 @@ static void preset_go(uint32_t n)                    /* load list index n into t
             ul_preset_base[ti].ext_lib = trk_ext_lib[ti];
         }
     } else if (k == PRESET_INIT_SLOT) {
+        ul_keep_browser_filter = 1u;
         preset_load_init_of(TSEL, e);
+        ul_keep_browser_filter = 0u;
 #endif
     } else {
-        if (e != TSEL->eng_req)
+        if (e != TSEL->eng_req) {
+#if FELUCCA_UNLEASHED
+            ul_keep_browser_filter = 1u;
+#endif
             select_engine(e);
+#if FELUCCA_UNLEASHED
+            ul_keep_browser_filter = 0u;
+#endif
+        }
         apply_preset(k);
     }
     preset_hinted();
@@ -3234,9 +3280,31 @@ static uint32_t preset_visible(uint32_t cur, uint32_t total, uint32_t row)
     return preset_visible_n(cur, total, row, 7u);
 }
 
-/* HOME: the track KNOB k edits (MENU > HOME LEVELS, 1.5: track k; else the selected one) and what: the engine's four
+static uint32_t ui_bank_base(void)
+{
+#if FELUCCA_UNLEASHED
+    return (NTRK > 4u && ui.trk_bank) ? 4u : 0u;
+#else
+    return 0u;
+#endif
+}
+static uint32_t ui_bank_trk(uint32_t k)
+{
+    return (ui_bank_base() + (k & 3u)) % NTRK;
+}
+static void ui_trk_bank_toggle(void)
+{
+#if FELUCCA_UNLEASHED
+    if (NTRK > 4u) {
+        ui.trk_bank ^= 1u;
+        ui.force = 1;
+    }
+#endif
+}
+
+/* HOME: the track KNOB k edits (MENU > HOME LEVELS, 1.5: track k in active bank; else the selected one) and what: the engine's four
  * main parameters, or (LEVELS) the track's LEVEL, as the GLO layer's knobs */
-static track_t *home_trk(uint32_t k) { return home_levels() ? &trk[k & 3u] : TSEL; }
+static track_t *home_trk(uint32_t k) { return home_levels() ? &trk[ui_bank_trk(k)] : TSEL; }
 static const param_desc_t *home_param(uint32_t k, int16_t **vp)
 {
     uint32_t id = home_levels() ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
@@ -3250,6 +3318,9 @@ static void track_select(uint32_t i)
     if (i >= NTRK || i == song.sel)
         return;
     song.sel = (uint8_t)i;
+#if FELUCCA_UNLEASHED
+    ui.trk_bank = (NTRK > 4u && i >= 4u) ? 1u : 0u;
+#endif
     ui.entry_open = 0;
     ui.hot_t = 0;
     ui.ev_keep = 0;                              /* (AUTOMATION: a row kept at its default was the other track's) */

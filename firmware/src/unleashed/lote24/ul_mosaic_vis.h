@@ -92,7 +92,16 @@ typedef struct {
 #define UL_MOSAIC_POOL
 #endif
 
-static ul_mosaic_vis_t ul_mosaic_vis[4] UL_MOSAIC_POOL;
+#ifndef UL_VIS_NTRK
+#ifdef NTRK
+#define UL_VIS_NTRK NTRK
+#elif !defined(__PI32V2__)
+#define UL_VIS_NTRK 8u
+#else
+#define UL_VIS_NTRK 4u
+#endif
+#endif
+static ul_mosaic_vis_t ul_mosaic_vis[UL_VIS_NTRK] UL_MOSAIC_POOL;
 
 #ifdef __cplusplus
 }
@@ -168,7 +177,7 @@ static void ul_mosaic_fmt_kv(char *out, int32_t cap, const char *prefix, int32_t
 /* Primary 240x241 Left/Right Corpus Scatter Map + Grain Telemetry Drawer */
 static void ul_mosaic_draw_240(const track_t *t, uint16_t col, int32_t gh)
 {
-    uint32_t ti = trk_index(t) % 4u;
+    uint32_t ti = trk_index(t) % UL_VIS_NTRK;
     const ul_mosaic_vis_t *mv = &ul_mosaic_vis[ti];
     uint32_t src = (uint32_t)clamp(t->p[P_E0], 0, MOSAIC_SRC_N - 1);
     float qx = mv->active ? fm_clampf(mv->target_x, 0.0f, 1.0f) : ((float)clamp(t->p[P_E1], 0, 127) * (1.0f / 127.0f));
@@ -333,7 +342,7 @@ static void ul_mosaic_draw_left(const track_t *t, uint16_t col, int32_t gh)
 
 static void ul_mosaic_draw_right(const track_t *t, uint16_t col, int32_t gh)
 {
-    uint32_t ti = trk_index(t) % 4u;
+    uint32_t ti = trk_index(t) % UL_VIS_NTRK;
     const ul_mosaic_vis_t *mv = &ul_mosaic_vis[ti];
     uint32_t src = (uint32_t)clamp(t->p[P_E0], 0, MOSAIC_SRC_N - 1);
     const char *src_lbl = (mv->active && mv->src_label[0]) ? mv->src_label : N_MOSAIC_SRC[src];

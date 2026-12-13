@@ -19,10 +19,10 @@ static int partsu_card(int p2, uint32_t c, const char **lb, char *val, const cha
     *unit = "";
     *ratio = -1;
     if (p2) {
-        static const char *const L2[4] = {"T1", "T2", "T3", "T4"};
-        uint32_t ti = c & 3u;
+        static const char *const L2[8] = {"T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"};
+        uint32_t ti = ui_bank_trk(c);
         int off = part_off(ti);
-        *lb = L2[ti];
+        *lb = L2[ti % 8u];
         str_cpy(val, off ? "OFF" : "ON", 7);
         *ratio = off ? 0 : 1000;
         return !off;
@@ -45,13 +45,13 @@ static int partsu_card(int p2, uint32_t c, const char **lb, char *val, const cha
             return !part_off(sel);
         }
         if (c == 2u) {
-            uint32_t on_cnt = parts_pop4(parts_on_mask());
+            uint32_t on_cnt = parts_popN(parts_on_mask());
             *lb = "PARTS";
             val[0] = (char)('0' + on_cnt);
             val[1] = '/';
-            val[2] = '4';
+            val[2] = (char)('0' + NTRK);
             val[3] = 0;
-            *ratio = (int32_t)on_cnt * 250;
+            *ratio = (int32_t)(on_cnt * 1000u / NTRK);
             return 1;
         }
         *lb = "";
@@ -60,7 +60,7 @@ static int partsu_card(int p2, uint32_t c, const char **lb, char *val, const cha
     }
     if (mode == PT_LAYER || mode == PT_RR || mode == PT_RND) {
         if (c == 1u) {
-            uint8_t list[11];
+            uint8_t list[12];
             uint32_t n = parts_valid_stacks(list), cur = parts_lyr_mask(), idx = 0;
             *lb = "STACK";
             parts_stack_label(cur, val);
@@ -77,16 +77,16 @@ static int partsu_card(int p2, uint32_t c, const char **lb, char *val, const cha
             return 1;
         }
         if (c == 2u) {
-            uint32_t pi = parts_ui_part & 3u;
+            uint32_t pi = parts_ui_part % NTRK;
             *lb = "PART";
             val[0] = 'T';
             val[1] = (char)('1' + pi);
             val[2] = 0;
-            *ratio = (int32_t)pi * 333;
+            *ratio = (int32_t)(pi * 1000u / (NTRK > 1u ? NTRK - 1u : 1u));
             return !part_off(pi);
         }
         {
-            uint32_t pi = parts_ui_part & 3u;
+            uint32_t pi = parts_ui_part % NTRK;
             int off = part_off(pi);
             int inl = !off && (((parts_lyr_mask() >> pi) & 1u) != 0u);
             *lb = (mode == PT_LAYER) ? "IN LYR" : "IN RR";
@@ -104,16 +104,16 @@ static int partsu_card(int p2, uint32_t c, const char **lb, char *val, const cha
         return 1;
     }
     if (c == 2u) {
-        uint32_t pi = parts_ui_part & 3u;
+        uint32_t pi = parts_ui_part % NTRK;
         *lb = "PART";
         val[0] = 'T';
         val[1] = (char)('1' + pi);
         val[2] = 0;
-        *ratio = (int32_t)pi * 333;
+        *ratio = (int32_t)(pi * 1000u / (NTRK > 1u ? NTRK - 1u : 1u));
         return !part_off(pi);
     }
     {
-        uint32_t pi = parts_ui_part & 3u;
+        uint32_t pi = parts_ui_part % NTRK;
         int off = part_off(pi);
         uint32_t z = parts_zone_get(pi);
         *lb = "ZONE";
@@ -130,7 +130,7 @@ static void partsu_knob(int p2, uint32_t c, int32_t s)
         return;
     parts_normalize();
     if (p2) {
-        uint32_t ti = c & 3u;
+        uint32_t ti = ui_bank_trk(c);
         if (s < 0) {
             if (!parts_set_off(ti, 1))
                 ui_message("MIN 1 PART ON");
@@ -299,13 +299,14 @@ static void graph_parts(uint16_t c)
         const char *tag_on = mode == PT_RR ? "RR" : mode == PT_RND ? "RND" : "LAYER";
         cv_rrect(8, 34, 34, 78, 4, (mode != PT_LAYER) ? T_THEME : T_RAISE, T_SURF);
         cv_text_in(8, 66, 34, &AF_S, in_box, (mode != PT_LAYER) ? T_INK : T_TEXT, (mode != PT_LAYER) ? T_THEME : T_RAISE);
-        for (i = 0; i < NTRK; i++) {
+        for (i = 0; i < (graph_h() < 200u ? 4u : NTRK); i++) {
+            uint32_t ti = (graph_h() < 200u) ? ui_bank_trk(i) : i;
             int32_t y = 34 + (int32_t)i * 20;
-            int off = part_off(i);
-            int inl = !off && (((lyr >> i) & 1u) != 0u);
-            int hit = (mode != PT_LAYER) && inl && (i == parts_rr_last_trk);
-            int cur = (i == (parts_ui_part & 3u));
-            uint16_t tc = T_TRK(i);
+            int off = part_off(ti);
+            int inl = !off && (((lyr >> ti) & 1u) != 0u);
+            int hit = (mode != PT_LAYER) && inl && (ti == parts_rr_last_trk);
+            int cur = (ti == (parts_ui_part % NTRK));
+            uint16_t tc = T_TRK(ti);
             uint16_t bar = off ? T_BG : inl ? ((hit || cur) ? T_ACCENT : tc) : T_RAISE;
             uint16_t txt = off ? T_DIM : inl ? T_INK : T_MID;
             char nm[16];
@@ -315,12 +316,12 @@ static void graph_parts(uint16_t c)
                 cv_rect(42, y + 8, 12, 1, T_DIM);
             cv_rrect(54, y, 178, 17, 3, bar, T_SURF);
             nm[0] = 'T';
-            nm[1] = (char)('1' + i);
+            nm[1] = (char)('1' + ti);
             nm[2] = ' ';
             if (off) {
                 str_cpy(nm + 3, "PART OFF", 12);
             } else {
-                str_cpy(nm + 3, ENGINES[trk[i].eng_req % NENGINES]->name, 12);
+                str_cpy(nm + 3, ENGINES[trk[ti].eng_req % NENGINES]->name, 12);
             }
             cv_text_on(60, y + 3, &AF_S, nm, txt, bar);
             cv_text_r(226, y + 3, &AF_S, off ? "OFF" : hit ? "HIT" : inl ? tag_on : "SEQ", txt, bar);
@@ -384,21 +385,22 @@ static void graph_parts2(uint16_t c)
     parts_normalize();
 
     if (tall) {
-        uint32_t on_cnt = parts_pop4(parts_on_mask());
+        uint32_t on_cnt = parts_popN(parts_on_mask());
         uint32_t tot_v = 0u, vi;
-        char hdr[20];
+        char hdr[24];
         for (i = 0u; i < NTRK; i++)
             for (vi = 0u; vi < NVOICE; vi++)
                 if (trk[i].v[vi].active) tot_v++;
-        cv_text_on(8, 3, &AF_S, "PARTS 2: POWER & CPU", c, T_SURF);
+        cv_text_on(8, 3, &AF_S, (NTRK > 4u) ? (ui.trk_bank ? "PARTS 2 [T5-8]" : "PARTS 2 [T1-4]") : "PARTS 2: POWER & CPU", c, T_SURF);
         fmt_int(hdr, (int32_t)on_cnt);
-        str_cpy(hdr + str_len(hdr), "/4  V:", sizeof hdr - str_len(hdr));
+        str_cpy(hdr + str_len(hdr), NTRK >= 8u ? "/8  V:" : "/4  V:", sizeof hdr - str_len(hdr));
         fmt_int(hdr + str_len(hdr), (int32_t)tot_v);
         cv_text_r(232, 3, &AF_S, hdr, tot_v ? T_ACCENT : T_MID, T_SURF);
     }
 
-    for (i = 0u; i < NTRK; i++) {
-        int32_t x = 6 + (int32_t)i * 58;
+    for (uint32_t k = 0u; k < 4u; k++) {
+        i = ui_bank_trk(k);
+        int32_t x = 6 + (int32_t)k * 58;
         int32_t y0 = tall ? 22 : 6;
         int32_t ch = tall ? (h - 28) : 108;
         int off = part_off(i);

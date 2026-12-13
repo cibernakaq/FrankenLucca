@@ -5,24 +5,30 @@
  * Portions Copyright (C) 2026 Charles Vestal / djphazer / Ariel Muchnik (TB-3PO acid generator, GPL-3.0)
  * Portions Copyright (C) 2026 Juan Ignacio Antonucci (JIANT FM Harmony composer, GPL-3.0-only)
  *
- * Generative Sequencer Suite (SEQ > GEN & SEQ > GEN 2, plus ED_GEN cmd 98):
+ * Generative Sequencer Suite (SEQ > GEN, GEN 2 & GEN 3, plus ED_GEN cmd 98 / ED_CRV 87 ns=2):
  *   0: GRIDS  - Mutable Instruments Grids 5x5 topographic drum pattern generator
  *   1: MARBL  - Mutable Instruments Marbles Deja Vu stochastic melody & rhythm generator
  *   2: TB3PO  - TB-3PO Acid 303 line generator (notes, accents, slides, octaves)
- *   3: HARM   - Multi-Track Harmony Composer (BASS + voice-led poly CHRD + motif LEAD) */
+ *   3: HARM   - Multi-Track Harmony Composer (BASS + voice-led poly CHRD + motif LEAD + CTR)
+ *   4: CA1D   - Wolfram 1D Cellular Automata (Rules 30, 90, 110, 184)
+ *   5: EUCMKV - Conditioned Polyrhythmic Euclidean + Markov interval chains
+ *   6: CNTRPT - Generative 2-Voice / Multi-Track Counterpoint & Canon */
 #ifndef UNLEASHED_SEQ_GEN_H
 #define UNLEASHED_SEQ_GEN_H
 
 #include "grids_maps.h"
 
-enum { SGEN_GRIDS, SGEN_MARBL, SGEN_TB3PO, SGEN_HARM, SGEN_N };
+enum { SGEN_GRIDS, SGEN_MARBL, SGEN_TB3PO, SGEN_HARM, SGEN_CA1D, SGEN_EUCMKV, SGEN_CNTRPT, SGEN_N };
 
-static const char *const N_SGEN[SGEN_N] = {"GRIDS", "MARBL", "TB3PO", "HARM"};
+static const char *const N_SGEN[SGEN_N] = {"GRIDS", "MARBL", "TB3PO", "HARM", "CA 1D", "EUCMK", "CNTPT"};
 static const char *const N_HPROG[6] = {"DRONE", "SWAY", "DEEP", "EPIC", "POP", "MOOD"};
+static const uint8_t SGEN_CA_RULES[4] = {30u, 90u, 110u, 184u};
+static const char *const N_CA_RULE[4] = {"R 30", "R 90", "R 110", "R 184"};
+static const char *const N_CP_MOT[4] = {"CONTR", "PARAL", "CANON", "SUSP5"};
 
 /* Per-generator parameters (live state; generated patterns persist in track_t.step[]) */
 static struct {
-    uint8_t mode;      /* 0..3: SGEN_GRIDS .. SGEN_HARM */
+    uint8_t mode;      /* 0..6: SGEN_GRIDS .. SGEN_CNTRPT */
     /* GRIDS */
     uint8_t g_x, g_y, g_fill, g_chaos;
     /* MARBLES */
@@ -32,7 +38,17 @@ static struct {
     /* HARMONY */
     uint8_t h_prog, h_dens, h_oct, h_seed, h_all;
     uint8_t inited;
+    /* GEN 3 Frontier: CA 1D / EUCMKV / CNTRPT */
+    uint8_t ca_rule, ca_dens, ca_oct, ca_seed;
+    uint8_t em_steps, em_pulses, em_leap, em_seed;
+    uint8_t cp_motion, cp_ref, cp_dens, cp_seed;
 } sgen;
+
+/* Visualizer telemetry buffers for GEN 3 frontier algorithms */
+static uint16_t sgen_ca_hist[16];
+static uint32_t sgen_em_pri, sgen_em_sec;
+static uint8_t  sgen_em_deg[16];
+static uint8_t  sgen_cp_v1[16], sgen_cp_v2[16];
 
 static void sgen_ensure_defaults(void)
 {
@@ -43,8 +59,19 @@ static void sgen_ensure_defaults(void)
         sgen.t_dens = 68; sgen.t_acc = 32; sgen.t_slide = 24; sgen.t_oct = 2; sgen.t_seed = 1;
         sgen.h_prog = 4; /* POP i-bVI-III-bVII */
         sgen.h_dens = 72; sgen.h_oct = 3; sgen.h_seed = 1; sgen.h_all = 1;
+        sgen.ca_rule = 0; sgen.ca_dens = 70; sgen.ca_oct = 2; sgen.ca_seed = 1;
+        sgen.em_steps = 16; sgen.em_pulses = 7; sgen.em_leap = 45; sgen.em_seed = 1;
+        sgen.cp_motion = 0; sgen.cp_ref = 0; sgen.cp_dens = 75; sgen.cp_seed = 1;
         sgen.inited = 1;
     }
+    if (!sgen.ca_oct) sgen.ca_oct = 2u;
+    if (!sgen.ca_seed) sgen.ca_seed = 1u;
+    if (!sgen.ca_dens) sgen.ca_dens = 70u;
+    if (!sgen.em_steps) sgen.em_steps = 16u;
+    if (!sgen.em_pulses) sgen.em_pulses = 7u;
+    if (!sgen.em_seed) sgen.em_seed = 1u;
+    if (!sgen.cp_dens) sgen.cp_dens = 75u;
+    if (!sgen.cp_seed) sgen.cp_seed = 1u;
 }
 
 static inline uint32_t sgen_xorshift(uint32_t *st)
@@ -439,7 +466,7 @@ static void sgen_harmony_track(track_t *t, uint32_t role, uint32_t root, uint32_
                 s->time = ST_TIE;
             }
         }
-    } else {
+    } else if (role == 2u) {
         /* LEAD: 1-bar motif developed over the loop (A A B A'), landing on chord tones on beats */
         uint16_t cell = 1u;
         int8_t moff[16];
@@ -471,6 +498,24 @@ static void sgen_harmony_track(track_t *t, uint32_t role, uint32_t root, uint32_
                 s->time = ST_REST;
             }
         }
+    } else {
+        /* CTR (Track 4+): rhythmic arpeggio / counter-melody locking to chord tones */
+        static const int8_t ARP_OFF[4] = {4, 2, 7, 0};
+        for (i = 0; i < len; i++) {
+            step_t *s = &t->step[i];
+            uint32_t ci = (i / cst) < nch ? (i / cst) : (nch - 1u);
+            uint32_t cdeg = HARM_PROG[prog][ci];
+            memset(s, 0, sizeof *s);
+            if (((i & 1u) == 0u && sgen_randf(rng) < (0.35f + dens * 0.55f)) || (i % cst) == 0u) {
+                int32_t deg = (int32_t)cdeg + (int32_t)ARP_OFF[(i + (sgen_xorshift(rng) & 1u)) & 3u];
+                s->time = ST_NOTE;
+                s->n = 1;
+                s->note[0] = sgen_scale_note(root, mode, deg, base_oct);
+                s->vel = (i & 3u) == 2u ? 104u : 84u;
+            } else {
+                s->time = ST_REST;
+            }
+        }
     }
     sgen_mark_active(t);
 }
@@ -482,24 +527,272 @@ static void sgen_run_harmony(track_t *sel_t)
     uint32_t rng = 0xD1B54A32u ^ ((uint32_t)sgen.h_seed * 2654435761u) ^ ((uint32_t)sgen.h_prog << 11);
     if (sgen.h_all) {
         uint32_t ti;
-        for (ti = 0; ti < 3u; ti++) {
+        for (ti = 0; ti < NTRK; ti++) {
             if (!drum_track(&trk[ti]))
                 sgen_harmony_track(&trk[ti], ti, root, mode, &rng);
         }
     } else {
         uint32_t ti = (uint32_t)(sel_t - trk) % NTRK;
-        sgen_harmony_track(sel_t, ti % 3u, root, mode, &rng);
+        sgen_harmony_track(sel_t, ti, root, mode, &rng);
     }
+}
+
+/* ============================================================================
+ * 5. CA1D — Wolfram 1D Cellular Automata (Rules 30, 90, 110, 184)
+ * ============================================================================ */
+static void sgen_run_ca1d(track_t *t)
+{
+    uint32_t len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP), i;
+    uint32_t root = (uint32_t)clamp(t->p[P_ROOT], 0, 11);
+    uint32_t mode = sgen_mode_of_scale(t->p[P_SCALE]);
+    uint8_t rule = SGEN_CA_RULES[sgen.ca_rule & 3u];
+    int32_t oct_span = clamp((int32_t)sgen.ca_oct, 1, 3);
+    uint32_t dens = (uint32_t)clamp((int32_t)sgen.ca_dens, 10, 100);
+    uint32_t rng = 0x6C8E9CF5u ^ ((uint32_t)sgen.ca_seed * 2654435761u) ^ ((uint32_t)rule << 8);
+    uint16_t row = (uint16_t)((1u << 7) | ((uint16_t)(sgen.ca_seed * 37u) & 0x0FFFu));
+    int is_drum = drum_track(t);
+    int any = 0;
+
+    if (!row) row = 0x0180u;
+    for (i = 0; i < 16u; i++) sgen_ca_hist[i] = 0u;
+
+    for (i = 0; i < len; i++) {
+        step_t *s = &t->step[i];
+        uint16_t next_row = 0u;
+        uint32_t c, pop = 0u;
+        for (c = 0; c < 16u; c++) {
+            uint32_t l = (row >> ((c + 15u) & 15u)) & 1u;
+            uint32_t m = (row >> c) & 1u;
+            uint32_t r = (row >> ((c + 1u) & 15u)) & 1u;
+            uint32_t nb = (rule >> ((l << 2) | (m << 1) | r)) & 1u;
+            if (nb) { next_row |= (uint16_t)(1u << c); pop++; }
+        }
+        row = next_row ? next_row : (uint16_t)(1u << (i & 15u));
+        if (i < 16u) sgen_ca_hist[i] = row;
+
+        memset(s, 0, sizeof *s);
+        uint32_t active_bit = (row >> (i & 15u)) & 1u;
+        uint32_t gate_score = (pop * 100u) / 16u;
+        int fire = (active_bit && ((sgen_xorshift(&rng) % 100u) < dens)) ||
+                   (!active_bit && gate_score > (110u - dens) && (i & 3u) == 0u);
+        if (fire) {
+            if (is_drum) {
+                uint8_t hit = (uint8_t)(row & 0x3Fu);
+                if (!hit) hit = (1u << DV_KICK);
+                s->time = ST_NOTE;
+                s->hit = hit;
+                if ((row >> 8) & 1u) s->acc = (uint8_t)(hit & 0x0Fu);
+                s->vel = (uint8_t)clamp(78 + (int32_t)pop * 3, 72, 127);
+            } else {
+                uint32_t nib = (row >> ((i * 3u) & 11u)) & 15u;
+                int32_t deg = (int32_t)(nib % (uint32_t)(7 * oct_span));
+                s->time = ST_NOTE;
+                s->n = 1u;
+                s->note[0] = sgen_scale_note(root, mode, deg, 3);
+                s->vel = (uint8_t)clamp(76 + (int32_t)pop * 3, 72, 127);
+                if (((row >> 4) & 3u) == 3u) s->flags |= SF_ACCENT;
+            }
+            any = 1;
+        } else {
+            s->time = ST_REST;
+        }
+    }
+    if (!any) {
+        t->step[0].time = ST_NOTE;
+        if (is_drum) t->step[0].hit = (1u << DV_KICK);
+        else { t->step[0].n = 1u; t->step[0].note[0] = sgen_scale_note(root, mode, 0, 3); }
+        t->step[0].vel = 104u;
+    }
+    sgen_mark_active(t);
+}
+
+/* ============================================================================
+ * 6. EUCMKV — Conditioned Polyrhythmic Euclidean + Markov Interval Chains
+ * ============================================================================ */
+static void sgen_run_eucmkv(track_t *t)
+{
+    uint32_t len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP), i;
+    uint32_t root = (uint32_t)clamp(t->p[P_ROOT], 0, 11);
+    uint32_t mode = sgen_mode_of_scale(t->p[P_SCALE]);
+    uint32_t steps1 = (uint32_t)clamp((int32_t)sgen.em_steps, 4, 32);
+    uint32_t pulses1 = (uint32_t)clamp((int32_t)sgen.em_pulses, 1, (int32_t)steps1);
+    uint32_t steps2 = (steps1 > 5u) ? (steps1 - 3u) : 5u;
+    uint32_t pulses2 = (pulses1 > 2u) ? (pulses1 / 2u) : 1u;
+    uint32_t rot1 = (uint32_t)sgen.em_seed % steps1;
+    uint32_t rot2 = ((uint32_t)sgen.em_seed * 3u) % steps2;
+    uint32_t leap = (uint32_t)clamp((int32_t)sgen.em_leap, 0, 100);
+    uint32_t rng = 0x93D765A1u ^ ((uint32_t)sgen.em_seed * 2654435761u) ^ (steps1 << 8) ^ (pulses1 << 16);
+    int is_drum = drum_track(t);
+    int32_t cur_deg = 0;
+
+    sgen_em_pri = 0u;
+    sgen_em_sec = 0u;
+    for (i = 0; i < 16u; i++) sgen_em_deg[i] = 0u;
+
+    for (i = 0; i < len; i++) {
+        step_t *s = &t->step[i];
+        int h1 = (((((i + rot1) % steps1) * pulses1) % steps1) < pulses1);
+        int h2 = (((((i + rot2) % steps2) * pulses2) % steps2) < pulses2);
+        if (i < 32u) {
+            if (h1) sgen_em_pri |= (1u << i);
+            if (h2) sgen_em_sec |= (1u << i);
+        }
+        memset(s, 0, sizeof *s);
+        if (h1 || (h2 && (sgen_xorshift(&rng) % 100u) < (leap / 2u))) {
+            /* Markov transition conditioned on leap amount + polyrhythmic bounce */
+            uint32_t roll = sgen_xorshift(&rng) % 100u;
+            int32_t delta;
+            if (roll >= leap) {
+                static const int8_t STEPWISE[4] = {-1, 1, 2, -2};
+                delta = STEPWISE[sgen_xorshift(&rng) & 3u];
+            } else if (h1 && h2) {
+                delta = (cur_deg < 7) ? 7 : -7; /* Octave bounce on dual Euclidean coincidence */
+            } else {
+                static const int8_t LEAPS[4] = {3, -3, 4, -4};
+                delta = LEAPS[sgen_xorshift(&rng) & 3u];
+            }
+            cur_deg = clamp(cur_deg + delta, 0, 13);
+            if (i < 16u) sgen_em_deg[i] = (uint8_t)cur_deg;
+
+            s->time = ST_NOTE;
+            if (is_drum) {
+                uint8_t hit = 0u;
+                if (h1) hit |= (1u << ((i & 3u) == 0u ? DV_KICK : DV_HATC));
+                if (h2) hit |= (1u << DV_SNARE);
+                s->hit = hit;
+                if (h1 && h2) s->acc = hit;
+                s->vel = (h1 && h2) ? 120u : 94u;
+            } else {
+                s->n = 1u;
+                s->note[0] = sgen_scale_note(root, mode, cur_deg, 3);
+                s->vel = (h1 && h2) ? 120u : 92u;
+                if (h1 && h2) s->flags |= SF_ACCENT;
+                else if (delta >= -1 && delta <= 1 && (sgen_xorshift(&rng) & 3u) == 0u) s->flags |= SF_SLIDE;
+            }
+        } else {
+            s->time = ST_REST;
+        }
+    }
+    sgen_mark_active(t);
+}
+
+/* ============================================================================
+ * 7. CNTRPT — Generative 2-Voice / Multi-Track Counterpoint & Canon
+ * ============================================================================ */
+static void sgen_run_cntrpt(track_t *t)
+{
+    uint32_t len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP), i;
+    uint32_t root = (uint32_t)clamp(t->p[P_ROOT], 0, 11);
+    uint32_t mode = sgen_mode_of_scale(t->p[P_SCALE]);
+    uint32_t mot = sgen.cp_motion & 3u;
+    uint32_t dens = (uint32_t)clamp((int32_t)sgen.cp_dens, 16, 100);
+    uint32_t rng = 0x5A827999u ^ ((uint32_t)sgen.cp_seed * 2654435761u) ^ (mot << 12);
+    uint32_t ti = trk_index(t) % NTRK;
+    int is_drum = drum_track(t);
+
+    /* Build or extract 16-step subject cantus firmus */
+    int32_t subj_deg[16];
+    uint8_t subj_hit[16];
+    int use_ref = (sgen.cp_ref >= 1u && sgen.cp_ref <= NTRK && (sgen.cp_ref - 1u) != ti);
+    if (use_ref) {
+        const track_t *rt = &trk[sgen.cp_ref - 1u];
+        int any_ref = 0;
+        for (i = 0; i < 16u; i++) {
+            if (rt->step[i].time == ST_NOTE && rt->step[i].n) { any_ref = 1; break; }
+        }
+        if (!any_ref) use_ref = 0;
+        else {
+            for (i = 0; i < 16u; i++) {
+                const step_t *rs = &rt->step[i];
+                subj_hit[i] = (rs->time == ST_NOTE && rs->n) ? 1u : 0u;
+                subj_deg[i] = subj_hit[i] ? clamp(((int32_t)rs->note[0] - 48 - (int32_t)root) / 2, 0, 13) : 0;
+            }
+        }
+    }
+    if (!use_ref) {
+        static const int8_t MOTIF[8] = {0, 2, 4, 3, 5, 4, 2, 0};
+        int32_t sh = (int32_t)(sgen.cp_seed % 5u);
+        for (i = 0; i < 16u; i++) {
+            subj_hit[i] = ((i & 1u) == 0u || (sgen_xorshift(&rng) % 100u) < (dens / 2u)) ? 1u : 0u;
+            subj_deg[i] = (MOTIF[i & 7u] + ((i >= 8u) ? sh : 0)) % 7;
+        }
+        subj_hit[0] = 1u;
+    }
+
+    int32_t cp_deg = 4;
+    for (i = 0; i < 16u; i++) { sgen_cp_v1[i] = 0u; sgen_cp_v2[i] = 0u; }
+
+    for (i = 0; i < len; i++) {
+        step_t *s = &t->step[i];
+        uint32_t si = i & 15u, prev_si = (si + 15u) & 15u;
+        int32_t sd = subj_deg[si];
+        int32_t delta = sd - subj_deg[prev_si];
+        int hit_sub = subj_hit[si] != 0u;
+        int hit_cp = hit_sub || ((sgen_xorshift(&rng) % 100u) < (dens / 3u));
+
+        memset(s, 0, sizeof *s);
+        if (mot == 0u) {
+            /* CONTRARY: invert melodic motion around upper fifth */
+            cp_deg = clamp(cp_deg - delta, 2, 13);
+            if (cp_deg == sd) cp_deg += 2;
+        } else if (mot == 1u) {
+            /* PARALLEL: diatonic 3rds & 6ths */
+            cp_deg = sd + ((si & 2u) ? 5 : 2);
+        } else if (mot == 2u) {
+            /* CANON: 4-step delayed imitation up a 5th/octave */
+            uint32_t csi = (si + 12u) & 15u;
+            hit_cp = subj_hit[csi] != 0u;
+            cp_deg = subj_deg[csi] + 4;
+        } else {
+            /* SUSP5TH: hold previous voice across beat, resolve downward by step */
+            if ((si & 3u) == 0u && i > 0u && t->step[i - 1u].time == ST_NOTE) {
+                s->time = ST_TIE;
+                if (i < 16u) { sgen_cp_v1[i] = sgen_cp_v1[i - 1u]; sgen_cp_v2[i] = sgen_cp_v2[i - 1u]; }
+                continue;
+            }
+            cp_deg = sd + ((si & 3u) == 1u ? 3 : 4);
+        }
+
+        if (hit_cp || hit_sub) {
+            if (is_drum) {
+                s->time = ST_NOTE;
+                s->hit = (uint8_t)((hit_sub ? (1u << DV_KICK) : 0u) | (hit_cp ? (1u << (DV_TOM + (mot & 1u))) : 0u));
+                if (!s->hit) s->hit = (1u << DV_RIM);
+                s->vel = 96u;
+            } else {
+                uint8_t n1 = sgen_scale_note(root, mode, sd, 3);
+                uint8_t n2 = sgen_scale_note(root, mode, cp_deg, 4);
+                s->time = ST_NOTE;
+                if (use_ref) {
+                    s->n = 1u;
+                    s->note[0] = n2;
+                } else {
+                    s->n = 2u;
+                    s->note[0] = n1;
+                    s->note[1] = n2;
+                }
+                s->vel = (si & 3u) == 0u ? 112u : 90u;
+                if (si == 0u) s->flags |= SF_ACCENT;
+                if (i < 16u) { sgen_cp_v1[i] = n1; sgen_cp_v2[i] = n2; }
+            }
+        } else {
+            s->time = ST_REST;
+        }
+    }
+    sgen_mark_active(t);
 }
 
 static void sgen_apply(track_t *t)
 {
     sgen_ensure_defaults();
     switch (sgen.mode) {
-    case SGEN_GRIDS: sgen_run_grids(t); break;
-    case SGEN_MARBL: sgen_run_marbles(t); break;
-    case SGEN_TB3PO: sgen_run_tb3po(t); break;
-    case SGEN_HARM:  sgen_run_harmony(t); break;
+    case SGEN_GRIDS:  sgen_run_grids(t); break;
+    case SGEN_MARBL:  sgen_run_marbles(t); break;
+    case SGEN_TB3PO:  sgen_run_tb3po(t); break;
+    case SGEN_HARM:   sgen_run_harmony(t); break;
+    case SGEN_CA1D:   sgen_run_ca1d(t); break;
+    case SGEN_EUCMKV: sgen_run_eucmkv(t); break;
+    case SGEN_CNTRPT: sgen_run_cntrpt(t); break;
     default: break;
     }
 }

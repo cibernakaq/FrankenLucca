@@ -325,6 +325,9 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/lote24/eng_mosaic.c"         /* 68 MOSAIC: Corpus-Based Concatenative Synthesis */
 #include "unleashed/lote24/eng_attractor.c"      /* 69 ATTRACTOR: Audio-Rate Chaotic ODEs & Cellular Automata */
 #include "unleashed/lote24/eng_spectra_sms.c"    /* 70 SPECTRA: Sinusoidal + Noise + Transient SMS */
+#include "unleashed/wave5/eng_tzfm_lpg.c"        /* 71 TZFM-LPG: West Coast TZFM + Buchla Wavefolder + Vactrol LPG */
+#include "unleashed/wave5/eng_wind_bow.c"        /* 72 WIND-BOW: Coupled Waveguide Winds & Helmholtz Bowed Strings */
+#include "unleashed/wave5/eng_textura.c"         /* 73 TEXTURA: Clean-Room Procedural Biome, Nature & Foley Soundscape */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -429,6 +432,9 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_MOSAIC,                 /* 68 (ENGI_MOSAIC) */
     &ENG_ATTRACTOR,              /* 69 (ENGI_ATTRACTOR) */
     &ENG_SPECTRA,                /* 70 (ENGI_SPECTRA) */
+    &ENG_TZFM_LPG,               /* 71 (ENGI_TZFM_LPG) */
+    &ENG_WIND_BOW,               /* 72 (ENGI_WIND_BOW) */
+    &ENG_TEXTURA,                /* 73 (ENGI_TEXTURA) */
 #endif
 };
 
@@ -493,7 +499,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_TERRAIN,                /* TERRAIN */
     ENGI_MOSAIC,                 /* MOSAIC */
     /* Family 2: Virtual Analog & Classics (14) */
-    ENGI_P5,                     /* REV-5 */
+    ENGI_P5,                     /* P5 */
     ENGI_P600,                   /* POLY-600 */
     ENGI_JUNO,                   /* J-106 */
     ENGI_CS80,                   /* CS-POLY */
@@ -507,7 +513,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_STRINGS,                /* STRINGS */
     ENGI_SID,                    /* SID */
     3,                           /* LOFI */
-    /* Family 3: FM, Phase & Chaos (5 + FM4) */
+    /* Family 3: FM, Phase & Chaos (6 + FM4) */
     ENGI_FMX,                    /* FMX */
     12,                          /* FM6 */
 #if FELUCCA_FM4
@@ -515,11 +521,13 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #endif
     ENGI_TONE,                   /* TONE */
     ENGI_CZ,                     /* CZ */
+    ENGI_TZFM_LPG,               /* TZFM-LPG */
     ENGI_ATTRACTOR,              /* ATTRACTOR */
-    /* Family 4: Physical Modeling, Keys & Organs (8) */
+    /* Family 4: Physical Modeling, Keys & Organs (9) */
     ENGI_FRODHES,                /* FRODHES */
     7,                           /* TONEWHEEL */
     ENGI_PHYS2,                  /* PHYS 2 */
+    ENGI_WIND_BOW,               /* WIND-BOW */
     ENGI_RINGS,                  /* RINGS */
     ENGI_ELEM,                   /* ELEM */
     ENGI_MACRO,                  /* BRAIDS */
@@ -535,8 +543,9 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_VOXSING,                /* VOX SING */
     ENGI_DRONE,                  /* DRONE */
     ENGI_HYBRID,                 /* HYBRID */
-    /* Family 6: Bio-Acoustic, Organic & Percussion (5) */
+    /* Family 6: Bio-Acoustic, Organic & Percussion (6) */
     ENGI_FAUNA,                  /* FAUNA */
+    ENGI_TEXTURA,                /* TEXTURA */
     ENGI_NOISEPRO,               /* NOISE PRO */
     ENGI_DRUMX,                  /* DRUM-X */
     ENGI_HEX,                    /* HEX */
@@ -630,6 +639,15 @@ static const struct {
 #define NPATTERNS (sizeof PATTERNS / sizeof PATTERNS[0])
 
 /* the parts at power-on (engine, preset, PATTERNS[n - 1] in the sequencer, 0 = empty: all are): bass, pad, lead, drums */
-static const uint8_t TRK_DEF[NPART][3] = {{0, 4, 0}, {ENGI_FM6, 4, 0}, {3, 0, 0}, {ENGI_DRUM, 0, 0}}; /* ANALOG ACID,
-                                                                       * FM6 PAD (was DIGITAL PAD), LOFI PULSE LD, DRUM KIT */
+static const uint8_t TRK_DEF[NPART][3] = {
+    {0, 4, 0}, {ENGI_FM6, 4, 0}, {3, 0, 0}, {ENGI_DRUM, 0, 0}, /* ANALOG ACID,
+                                                                 * FM6 PAD (was DIGITAL PAD), LOFI PULSE LD, DRUM KIT */
+#if NPART >= 8u
+#if FELUCCA_UNLEASHED
+    {ENGI_SURGE, 0, 0}, {ENGI_FRODHES, 0, 0}, {ENGI_BSMONO, 0, 0}, {ENGI_TEXTURA, 0, 0},
+#else
+    {0, 4, 0}, {ENGI_FM6, 4, 0}, {3, 0, 0}, {ENGI_DRUM, 0, 0},
+#endif
+#endif
+};
 static uint32_t trk_def_engine(uint32_t i) { return TRK_DEF[i % NPART][0]; }

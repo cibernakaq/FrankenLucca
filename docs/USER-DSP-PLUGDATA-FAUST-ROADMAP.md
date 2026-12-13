@@ -16,13 +16,11 @@
 
 ---
 
-## Planned Target Architecture (Pre-Compiled Execution Only)
+## Shipped Architecture (`v3.20` / `Studio 3.2.0` — All Goals Completed)
 
-1. **Zero-Lock MIDI + MPE + Clock Bridge (`RFMEngine` → `UserDspWasm`):**
-   - Add an SPSC lock-free ringbuffer feeding every channel MIDI event (`Note On/Off + Velocity`, `Pitch Bend 14-bit`, `CC 0..127` incl. `RibbonStrip` `MOD/XYZ/SPICE`, `Macros CC 56..63`, `PARAM 8`, Sustain `CC 64`, `Channel AT`, `Poly-AT`, `MPE`, auto-mapped controller profiles, `MIDI Learn`, and Beat Clock/Transport) into the `.wasm` block loop before `process()`.
+1. **Zero-Lock MIDI + MPE + Clock Bridge (`RFMEngine` -> `UserDspWasm`):**
+   - **Shipped:** Lock-free SPSC ringbuffer delivers Note On/Off + Velocity, 14-bit Pitch Bend, CC `0..127`, Channel/Poly Aftertouch (`0xD0`/`0xA0`), MPE (`CC 74` Slide + RPN `00 00` Bend + `ALL | ACTIVE | CH 1..16 | MPE`), UDSP1..UDSP8 MIDI Learn targets, and fixed 1-byte `0xF8` Clock / Transport events directly before `UserDspWasm::process()`, with live `setPolyVoices(1/2/4)`.
 2. **Multi-ABI Auto-Detection inside `wasm3` (`UserDspWasm.cpp`):**
-   - **Felucca ABI (`fl_dsp_*`) + optional `fl_dsp_midi(uint8 status, uint8 d1, uint8 d2)`** (and update `tools/dsp2felucca.py` `_compile_hvcc` / `_compile_faust` wrappers for creators who use the CLI).
-   - **Standard Heavy (`hvcc`) WASM:** auto-bind Heavy exported entrypoints + standard receivers (`__hv_notein`, `__hv_ctlin`, `__hv_bendin`, `__hv_touchin`, `__hv_polytouchin`, `__hv_pgmin`, and `@hv_param` parameters mapped dynamically to Sound Lab sliders).
-   - **Standard Faust (`faust -lang wasm` / Faust IDE Export):** host math table (`env.sinf`, `env.cosf`, `env.powf`, `env.expf`, etc.) inside `wasm3` + polyphonic/MIDI convention (`freq`, `gain`, `gate`, `[midi:ctrl]`) and dynamic slider binding.
+   - **Shipped:** Auto-detects **Extended Felucca ABI** (`fl_dsp_*`, `fl_dsp_midi`, `fl_dsp_transport` synced in `tools/dsp2felucca.py`), **Standard Heavy (`hvcc`) WASM** (standard receivers incl. `__hv_notein`, `__hv_ctlin`, `__hv_bendin`, `__hv_touchin`, `__hv_polytouchin`, `__hv_clock`, `__hv_start`/`__hv_stop`/`__hv_continue`, `@hv_param`), and **Standard Faust (`faust -lang wasm`)** (`env.*` fast-math imports, `freq`/`gain`/`gate`, `[midi:ctrl]`, `[midi:clock]`).
 3. **Android Tablet Import & Folder UX (`Sound Lab › DSP/AI`):**
-   - Add **Import `.wasm`** (SAF picker) alongside scanning `/sdcard/Documents/felucca_unleashed/dsp/` and `filesDir/dsp/`, persisting loaded metadata (`PROG HASH`, `SYNTH`/`INSERT`, parameter names).
+   - **Shipped:** SAF `.wasm` + `.json` importer alongside `/sdcard/Documents/felucca_unleashed/dsp/` scanning, `UDSP1..UDSP8` MIDI Learn, and channel/polyphony selectors.

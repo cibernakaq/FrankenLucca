@@ -133,6 +133,8 @@ typedef struct {
     int8_t  flourish;
     /* Lote B: Skiff+Tessera Hybrid Layering (zero-default = OVERRIDE) */
     uint8_t lyr_mode, live_src, prt_mode;
+    /* Tessera Pro: Unified Octave Range (0 => defaults base_oct=4, oct_span=2) */
+    uint8_t base_oct, oct_span;
 } ts_trk_cfg_t;
 
 enum { TS_LYR_OVR = 0, TS_LYR_FILL, TS_LYR_HARM, TS_LYR_ACCOMP, TS_LYR_N };
@@ -340,6 +342,8 @@ static void ts_ensure_defaults(void)
         if (!c->an_time) c->an_time = 4u;
         if (!c->an_fade) c->an_fade = 4u;
         if (!c->acc_lim) c->acc_lim = 7u;
+        if (!c->base_oct) c->base_oct = 4u;
+        if (!c->oct_span) c->oct_span = 2u;
         ts_run[i].rng = (uint32_t)c->seed * 2654435761u + 1u;
         ts_run[i].reg = (uint16_t)(0xACE1u ^ (i * 0x1357u));
         ts_rt.ent_fade_q12[i] = 4096;
@@ -357,7 +361,7 @@ static void ts_ensure_defaults(void)
     if (!ts_cfg.lf.pl_peak) ts_cfg.lf.pl_peak = 60u;
     if (!ts_cfg.lf.en_depth[0] && !(ts_cfg.en_depth_set & 1u)) {
         for (i = 0; i < NTRK; i++) ts_cfg.lf.en_depth[i] = 100u;
-        ts_cfg.en_depth_set = 0x0Fu;
+        ts_cfg.en_depth_set = (uint8_t)((1u << NTRK) - 1u);
     }
 }
 

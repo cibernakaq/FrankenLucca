@@ -253,7 +253,9 @@ static int st_erase(uint32_t off) { (void)off; return -1; }
 #include "../firmware/src/upreset.c"
 #undef up_pat_count
 #undef ul_up_pat_read
-#define ST_PAYLOAD_MAX 3840u
+#ifndef ST_PAYLOAD_MAX
+#define ST_PAYLOAD_MAX 32512u
+#endif
 #include "../firmware/src/project.c"
 #include "../firmware/src/unleashed/fs1_ul.c"
 
@@ -557,6 +559,29 @@ static void test_7_track_smart_fold(void)
     ul_smf_import_defaults(&opts);
     int rc = ul_smf_import(sb.buf, sb.pos, &opts, &info);
     check("7-trk import rc==0 & eff_tracks==7", rc == 0 && info.eff_tracks == 7u && info.bpm == 130u);
+#if NTRK >= 8u
+    /* On NTRK=8, 7 tracks map 1:1 to T1..T7 without folding */
+    check("7-trk maps 1:1 across T1..T7 (drums on T1/T2, Bass T3, Ocarina T4, Poly T5..T7)",
+          info.trk_role[0] == UL_SMF_ROLE_DRUM && info.trk_role[1] == UL_SMF_ROLE_DRUM &&
+          info.trk_role[2] == UL_SMF_ROLE_BASS && info.trk_role[3] == UL_SMF_ROLE_LEAD &&
+          info.trk_role[4] == UL_SMF_ROLE_CHORD && info.trk_role[5] == UL_SMF_ROLE_CHORD &&
+          info.trk_role[6] == UL_SMF_ROLE_CHORD);
+    check("7-trk T4 Ocarina engine + ST_TIE + RATCH x3",
+          trk[3].eng_req == ENGI_PHYS2 && trk[3].preset == 26u &&
+          trk[3].step[1].time == ST_TIE && trk[3].step[2].time == ST_TIE &&
+          step_ratchet(&trk[3].step[4]) == 3u);
+    check("7-trk T5 Piano chord preserved & T2 Hat ratch x3",
+          trk[4].step[0].n == 3u && trk[4].step[0].note[0] == 48u &&
+          (trk[1].step[2].hit & (1u << 3)) && step_ratchet(&trk[1].step[2]) == 3u);
+    /* Explicitly test Smart 4-Track Role Fold via UL_SMF_STRAT_MERGE_ROLE */
+    reset_all();
+    opts.strat = UL_SMF_STRAT_MERGE_ROLE;
+    rc = ul_smf_import(sb.buf, sb.pos, &opts, &info);
+    check("7-trk MERGE_ROLE fold: Bass->T1, Chord->T2, Lead/Pad->T3, Merged Drums->T4",
+          rc == 0 && info.trk_role[0] == UL_SMF_ROLE_BASS &&
+          (trk[3].step[0].hit & 1u) && (trk[3].step[2].hit & (1u << 3)) &&
+          step_ratchet(&trk[3].step[2]) == 3u && (trk[3].step[4].hit & 2u));
+#else
     check("7-trk Bass->T1, Lead->T2, Poly->T3, Drums->T4",
           info.trk_role[0] == UL_SMF_ROLE_BASS && info.trk_role[1] == UL_SMF_ROLE_LEAD &&
           info.trk_role[2] == UL_SMF_ROLE_CHORD && info.trk_role[3] == UL_SMF_ROLE_DRUM);
@@ -569,6 +594,7 @@ static void test_7_track_smart_fold(void)
     check("7-trk T4 merged drums (kick, hat ratch x3, snare)",
           (trk[3].step[0].hit & 1u) && (trk[3].step[2].hit & (1u << 3)) &&
           step_ratchet(&trk[3].step[2]) == 3u && (trk[3].step[4].hit & 2u));
+#endif
 }
 
 static void test_export_and_roundtrip(void)
@@ -603,7 +629,7 @@ static void test_export_and_roundtrip(void)
 
     ul_smf_export_defaults(&eopts);
     uint32_t bytes = ul_smf_export(exp_buf, sizeof exp_buf, &eopts, &einfo);
-    check("Export Type 1 succeeded (5 MTrks, BPM=136)", bytes > 32u && einfo.mtrk_count == 5u && einfo.bpm == 136u);
+    check("Export Type 1 succeeded (1+NTRK MTrks, BPM=136)", bytes > 32u && einfo.mtrk_count == (1u + NTRK) && einfo.bpm == 136u);
 
     /* Wipe and re-import */
     reset_all();
@@ -940,8 +966,8 @@ static void test_hybrid_16ch_and_gm_bus(void)
     opts.strat = UL_SMF_STRAT_HYBRID_16CH;
     int rc = ul_smf_import(sb.buf, sb.pos, &opts, &info);
     check("10-ch HYBRID_16CH import rc==0 & eff_tracks==10", rc == 0 && info.eff_tracks == 10u);
-    check("10-ch HYBRID_16CH keeps 4 hero tracks T1..T4 + 6 GM bus channels",
-          info.gm_channels == 6u && ul_gm_bus.bus_enabled == 1u && ul_gm_bus.seq_loaded == 1u);
+    check("10-ch HYBRID_16CH keeps NTRK hero tracks + remaining GM bus channels",
+          info.gm_channels == (10u - NTRK) && ul_gm_bus.bus_enabled == 1u && ul_gm_bus.seq_loaded == 1u);
 
     /* 7B: 16-channel Type 1 .mid in UL_SMF_STRAT_HYBRID_16CH */
     reset_all();
@@ -964,19 +990,21 @@ static void test_hybrid_16ch_and_gm_bus(void)
         sb_mtrk_end(&sb);
     }
     rc = ul_smf_import(sb.buf, sb.pos, &opts, &info);
-    check("16-ch HYBRID_16CH import rc==0 & eff_tracks==16 & gm_channels==12",
-          rc == 0 && info.eff_tracks == 16u && info.gm_channels == 12u);
+    check("16-ch HYBRID_16CH import rc==0 & eff_tracks==16 & remaining on GM bus",
+          rc == 0 && info.eff_tracks == 16u && info.gm_channels == (16u - NTRK));
 
-    uint32_t t14_cnt = 0u, bus_cnt = 0u;
+    uint32_t t_cnt = 0u, bus_cnt = 0u;
     for (uint32_t c = 0u; c < 16u; c++) {
-        if (ul_gm_bus.ch_mode[c] >= UL_GM_MODE_T1 && ul_gm_bus.ch_mode[c] <= UL_GM_MODE_T4) t14_cnt++;
+        if (ul_gm_trk_for_mode(ul_gm_bus.ch_mode[c]) >= 0) t_cnt++;
         else if (ul_gm_bus.ch_mode[c] == UL_GM_MODE_BUS) bus_cnt++;
     }
-    check("16-ch HYBRID_16CH routes 4 channels to T1..T4 and 12 to GM Bus", t14_cnt == 4u && bus_cnt == 12u);
+    check("16-ch HYBRID_16CH routes NTRK channels to Tracks and rest to GM Bus",
+          t_cnt == NTRK && bus_cnt == (16u - NTRK));
 
-    /* Render GM Bus alongside T1..T4 via algorithmic fallback (zero files on disk) */
+    /* Render GM Bus alongside Tracks via algorithmic fallback (zero files on disk) */
     ul_gm_bus_tick_step(0u);
-    check("ul_gm_bus_tick_step(0) triggers >= 10 voices on GM Bus", ul_gm_bus_active_voices() >= 10u);
+    check("ul_gm_bus_tick_step(0) triggers active voices on GM Bus",
+          ul_gm_bus_active_voices() >= (16u - NTRK - 1u));
 
     int32_t out_l[CTL], out_r[CTL], trk_lr[2 * CTL];
     double gm_sq = 0.0, t_sq = 0.0;

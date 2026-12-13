@@ -147,12 +147,36 @@ static const uint8_t TS_CH_PROGS[7][4] = {
     {0, 2, 5, 4}, /* WALK I-iii-vi-V */
 };
 
+static uint8_t ts_clamp_oct_note(const track_t *t, uint8_t note, int32_t base_oct, int32_t oct_span)
+{
+    uint32_t ti = trk_index(t);
+    uint32_t ms = ts_cfg.trk[ti].micro_scl;
+    if (ms >= 1u && ms <= TS_MICRO_COUNT) {
+        int32_t cnt = (int32_t)(TS_MICRO_SCALE[ms - 1u].count ? TS_MICRO_SCALE[ms - 1u].count : 12u);
+        int32_t lo = clamp(60 + (base_oct - 4) * cnt, 24, 108);
+        int32_t hi = clamp(lo + oct_span * cnt - 1, lo, 108);
+        int32_t n = (int32_t)note;
+        while (n < lo && n + cnt <= hi) n += cnt;
+        while (n > hi && n - cnt >= lo) n -= cnt;
+        return (uint8_t)clamp(n, 24, 108);
+    }
+    int32_t root = t->p[P_ROOT] + t->p[P_TRANS];
+    int32_t lo = clamp(root + (base_oct + 1) * 12, 24, 108);
+    int32_t hi = clamp(lo + oct_span * 12 - 1, lo, 108);
+    int32_t n = (int32_t)note;
+    while (n < lo && n + 12 <= hi) n += 12;
+    while (n > hi && n - 12 >= lo) n -= 12;
+    return (uint8_t)clamp(n, 24, 108);
+}
+
 /* Single-step generative synthesis engine: returns step_t to play on this step */
 static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
 {
     ts_trk_cfg_t *c = &ts_cfg.trk[ti];
     ts_trk_run_t *r = &ts_run[ti];
-    uint32_t i, base_oct = 4u;
+    uint32_t i;
+    int32_t base_oct = c->base_oct ? clamp((int32_t)c->base_oct, 1, 6) : 4;
+    int32_t oct_span = c->oct_span ? clamp((int32_t)c->oct_span, 1, 4) : 2;
     memset(out, 0, sizeof *out);
     out->time = ST_REST;
     if (!c->mode) return;
@@ -163,16 +187,17 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     switch (c->mode) {
     case TS_ENG_TURING: {
         uint32_t len = clamp(c->tur_len, 2, 16);
+        int32_t span = (c->tur_span && c->tur_span != 2u) ? clamp((int32_t)c->tur_span, 1, 4) : oct_span;
         uint32_t lsb = (r->reg >> (len - 1u)) & 1u;
         if ((ts_rng(&r->rng) % 100u) < c->tur_prob) lsb ^= 1u;
         r->reg = (uint16_t)(((r->reg << 1) | lsb) & ((1u << len) - 1u));
         r->step_idx = (uint8_t)((r->step_idx + 1u) % len);
         r->cv_q7 = (uint8_t)(r->reg & 127u);
         if (r->reg & 1u) {
-            int32_t deg = (int32_t)((r->reg & 0x3Eu) >> 1) % (7 * clamp(c->tur_span, 1, 3));
-            uint8_t nt = ts_deg_to_note(t, deg, (int32_t)base_oct - 1);
+            int32_t deg = (int32_t)((r->reg & 0x3Eu) >> 1) % (7 * span);
+            uint8_t nt = ts_deg_to_note(t, deg, base_oct);
             if (c->sd_src && r->src_len && (c->sd_keep == TS_KEEP_PITCH || (ts_rng(&r->rng) % 100u) < c->sd_gravity))
-                nt = r->src_notes[r->step_idx % r->src_len];
+                nt = ts_clamp_oct_note(t, r->src_notes[r->step_idx % r->src_len], base_oct, span);
             out->note[0] = nt; out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, 88u + (r->cv_q7 & 31u));
         }
@@ -186,9 +211,10 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
             hit = (st->step[step_idx % (uint32_t)clamp(st->p[P_SLEN], 1, (int32_t)NSTEP)].time == ST_NOTE);
         }
         if (hit) {
-            int32_t deg = (int32_t)(ts_hash(c->seed, r->step_idx) % 8u);
-            uint8_t nt = ts_deg_to_note(t, deg, (int32_t)base_oct);
-            if (c->sd_src && r->src_len) nt = r->src_notes[r->step_idx % r->src_len];
+            int32_t deg = (int32_t)(ts_hash(c->seed, r->step_idx) % (uint32_t)(7 * oct_span));
+            uint8_t nt = ts_deg_to_note(t, deg, base_oct);
+            if (c->sd_src && r->src_len)
+                nt = ts_clamp_oct_note(t, r->src_notes[r->step_idx % r->src_len], base_oct, oct_span);
             out->note[0] = nt; out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, (r->step_idx % 4u == 0u) ? 115u : 92u);
         }
@@ -197,17 +223,18 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     }
     case TS_ENG_MARKOV: {
         uint32_t dens = clamp(c->mkv_dens, 5, 100);
+        int32_t span = (c->mkv_span && c->mkv_span != 2u) ? clamp((int32_t)c->mkv_span, 1, 4) : oct_span;
         if ((ts_rng(&r->rng) % 100u) < dens) {
-            uint32_t st = r->cur_state & 7u, nxt;
+            uint32_t st = (uint32_t)clamp((int32_t)r->cur_state, 0, 7 * span - 1), nxt;
             if (c->sd_src && r->src_len >= 2u && (ts_rng(&r->rng) % 100u) >= c->mkv_leap / 2u) {
-                nxt = r->mk_hist[st][ts_rng(&r->rng) & 3u];
+                nxt = r->mk_hist[st & 7u][ts_rng(&r->rng) & 3u] % (uint32_t)(7 * span);
             } else {
                 int32_t max_j = 1 + (int32_t)(c->mkv_leap * 6u / 100u);
                 int32_t delta = (int32_t)(ts_rng(&r->rng) % (uint32_t)(2 * max_j + 1)) - max_j;
-                nxt = (uint32_t)clamp((int32_t)st + delta, 0, 7 * clamp(c->mkv_span, 1, 3) - 1);
+                nxt = (uint32_t)clamp((int32_t)st + delta, 0, 7 * span - 1);
             }
-            r->cur_state = (uint8_t)(nxt & 7u);
-            out->note[0] = ts_deg_to_note(t, (int32_t)nxt, (int32_t)base_oct - 1);
+            r->cur_state = (uint8_t)nxt;
+            out->note[0] = ts_deg_to_note(t, (int32_t)nxt, base_oct);
             out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, 80u + (ts_rng(&r->rng) & 39u));
             r->cv_q7 = (uint8_t)((nxt * 16u) & 127u);
@@ -217,11 +244,12 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     case TS_ENG_MORPH: {
         uint16_t ma = TS_MORPH_PATS[c->mrp_a & 7u], mb = TS_MORPH_PATS[c->mrp_b & 7u];
         uint32_t bit = r->step_idx & 15u;
+        int32_t span = (c->mrp_span && c->mrp_span != 2u) ? clamp((int32_t)c->mrp_span, 1, 4) : oct_span;
         int ha = (ma >> (15u - bit)) & 1u, hb = (mb >> (15u - bit)) & 1u;
         int hit = (ha && hb) ? 1 : (!ha && !hb) ? 0 : ((ts_rng(&r->rng) & 127u) < c->mrp_pos ? hb : ha);
         if (hit) {
-            int32_t deg = (int32_t)(bit % (7u * clamp(c->mrp_span, 1, 3)));
-            out->note[0] = ts_deg_to_note(t, deg, (int32_t)base_oct - 1);
+            int32_t deg = (int32_t)(bit % (uint32_t)(7 * span));
+            out->note[0] = ts_deg_to_note(t, deg, base_oct);
             out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, bit % 4u == 0u ? 114u : 90u);
         }
@@ -289,8 +317,8 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
                 int32_t wind = ((int32_t)c->bnc_angle - 45) / 6;
                 r->lx[i] = (uint8_t)clamp((int32_t)r->lx[i] + wind + ((int32_t)(ts_rng(&r->rng) % 7u) - 3), 0, 255);
                 if (r->ly[i] <= drop) {
-                    int32_t deg = (int32_t)(r->lx[i] >> 4);
-                    out->note[out->n++] = ts_deg_to_note(t, deg, 3 + ((i & 1u) ? 0 : 1));
+                    int32_t deg = (int32_t)(r->lx[i] >> 4) % (7 * oct_span);
+                    out->note[out->n++] = ts_deg_to_note(t, deg, base_oct);
                     out->time = ST_NOTE;
                     step_set_vel(out, 72u + (r->lv[i] * 3u));
                     r->ly[i] = 255u;
@@ -320,7 +348,8 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
                 r->bx[i] = (uint8_t)clamp(nx, 0, 255);
                 r->by[i] = (uint8_t)clamp(ny, 0, 255);
                 if (hit) {
-                    out->note[out->n++] = ts_deg_to_note(t, (int32_t)(r->bx[i] >> 4), 4);
+                    int32_t deg = (int32_t)(r->bx[i] >> 4) % (7 * oct_span);
+                    out->note[out->n++] = ts_deg_to_note(t, deg, base_oct);
                     out->time = ST_NOTE;
                     step_set_vel(out, 96u + (r->by[i] >> 3));
                 }
@@ -335,7 +364,8 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         uint8_t vb = (ts_cfg.awake_b[ti][pb >> 1] >> ((pb & 1u) * 4u)) & 15u;
         if (!va) va = (uint8_t)((ts_hash(c->seed, pa) % 8u));
         if (va && (ts_rng(&r->rng) % 100u) < c->awk_prob) {
-            out->note[0] = ts_deg_to_note(t, (int32_t)(va - 1u + (vb & 7u)), 4);
+            int32_t deg = (int32_t)(va - 1u + (vb & 7u)) % (7 * oct_span);
+            out->note[0] = ts_deg_to_note(t, deg, base_oct);
             out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, 96u);
         }
@@ -345,12 +375,14 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     }
     case TS_ENG_POLY: {
         uint32_t fires = 0u, k;
+        int32_t span = (c->poly_span && c->poly_span != 2u) ? clamp((int32_t)c->poly_span, 1, 4) : oct_span;
         r->poly_step++;
         for (k = 0; k < 4u; k++)
             if (c->poly_div[k] && (r->poly_step % c->poly_div[k]) == 0u) fires++;
         if (fires) {
-            int32_t deg = c->poly_pitch[r->poly_idx & 3u] + (int32_t)(r->poly_idx / 4u) * 7;
-            out->note[0] = ts_deg_to_note(t, deg, 3 + (int32_t)(r->poly_idx % clamp(c->poly_span, 1, 3)));
+            int32_t deg = c->poly_pitch[r->poly_idx & 3u];
+            int32_t oct_off = (int32_t)(r->poly_idx % (uint32_t)span);
+            out->note[0] = ts_clamp_oct_note(t, ts_deg_to_note(t, deg, base_oct + oct_off), base_oct, span);
             out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, clamp(75 + (int32_t)fires * 18, 60, 127));
             r->poly_idx = (uint8_t)((r->poly_idx + 1u) & 3u);
@@ -360,9 +392,11 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     case TS_ENG_QUAD: {
         uint32_t pos = (ts_quad.pos[ti] + ts_cfg.qcol[ti]) & 3u;
         if ((ts_rng(&r->rng) % 100u) < c->qd_prob) {
-            int32_t oct = (c->qd_range == 1u) ? 4 : (c->qd_range == 2u) ? 3 : 3 + (int32_t)(pos & 1u);
-            int32_t deg = ts_quad.grid[ti][pos];
-            out->note[0] = ts_deg_to_note(t, deg, oct);
+            int32_t qspan = (c->qd_range == 1u) ? 1 : oct_span;
+            int32_t qbase = (c->qd_range == 2u) ? clamp(base_oct - 1, 1, 6) : base_oct;
+            int32_t oct = (c->qd_range == 1u) ? qbase : (qbase + (int32_t)(pos % (uint32_t)qspan));
+            int32_t deg = (int32_t)(ts_quad.grid[ti][pos] % (uint8_t)(7 * qspan));
+            out->note[0] = ts_clamp_oct_note(t, ts_deg_to_note(t, deg, oct), qbase, qspan);
             out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, 95u);
         }
@@ -403,13 +437,14 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
             }
         }
         if (hit_row < 15u && (!c->cs_lock || r->cs_cap_n < len)) {
-            uint8_t nt = ts_deg_to_note(t, (int32_t)hit_row - 4, 4);
+            int32_t deg = (int32_t)hit_row % (7 * oct_span);
+            uint8_t nt = ts_deg_to_note(t, deg, base_oct);
             if (r->cs_cap_n < 16u) r->cs_cap[r->cs_cap_n++] = nt;
             else                   r->cs_cap[r->cs_pos % len] = nt;
             out->note[0] = nt; out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, 98u);
         } else if (r->cs_cap_n && (c->cs_lock || c->cs_arp)) {
-            out->note[0] = r->cs_cap[r->cs_pos % r->cs_cap_n];
+            out->note[0] = ts_clamp_oct_note(t, r->cs_cap[r->cs_pos % r->cs_cap_n], base_oct, oct_span);
             out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, c->cs_lock ? 92u : 78u);
         }
@@ -420,7 +455,9 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         uint32_t lp = c->sr_loop ? clamp(c->sr_loop, 1, 16) : 65536u;
         uint32_t idx = (uint32_t)c->sr_start + (r->sr_n % lp);
         int32_t val = ts_infinity_series(idx) * (int32_t)clamp(c->sr_intv, 1, 7);
-        out->note[0] = ts_deg_to_note(t, val, 4);
+        int32_t span_deg = 7 * oct_span;
+        int32_t deg = ((val % span_deg) + span_deg) % span_deg;
+        out->note[0] = ts_deg_to_note(t, deg, base_oct);
         out->n = 1u; out->time = ST_NOTE;
         step_set_vel(out, (r->sr_n & 3u) == 0u ? 112u : 94u);
         r->sr_n++;
@@ -437,11 +474,11 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
             int32_t next_deg = (pr == 7u && ts_cfg.chord_user_n)
                              ? (int32_t)ts_cfg.chord_user[(r->ch_idx + 1u) % ts_cfg.chord_user_n]
                              : (int32_t)TS_CH_PROGS[pr < 7u ? pr : 0u][ni];
-            int32_t oct = 3 + clamp(c->ch_oct, -2, 2);
+            int32_t oct = clamp(base_oct + clamp((int32_t)c->ch_oct, -2, 2), 1, 6);
             for (i = 0; i < 3u; i++) {
-                uint8_t nt = ts_deg_to_note(t, root_deg + (int32_t)i * 2 + (int32_t)c->ch_rot, oct);
+                uint8_t nt = ts_clamp_oct_note(t, ts_deg_to_note(t, root_deg + (int32_t)i * 2 + (int32_t)c->ch_rot, oct), oct, oct_span);
                 r->ch_cur_notes[i] = nt;
-                r->ch_next_notes[i] = ts_deg_to_note(t, next_deg + (int32_t)i * 2 + (int32_t)c->ch_rot, oct);
+                r->ch_next_notes[i] = ts_clamp_oct_note(t, ts_deg_to_note(t, next_deg + (int32_t)i * 2 + (int32_t)c->ch_rot, oct), oct, oct_span);
                 out->note[i] = nt;
             }
             r->ch_cur_n = 3u;
@@ -451,7 +488,7 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
                 out->n = 2u;
             /* MOVE when/by: ornament final chord of phrase */
             if (c->ch_when && ci == 3u && c->ch_by) {
-                out->note[0] = (uint8_t)clamp((int32_t)out->note[0] + (int32_t)c->ch_by - 4, 24, 108);
+                out->note[0] = ts_clamp_oct_note(t, (uint8_t)clamp((int32_t)out->note[0] + (int32_t)c->ch_by - 4, 24, 108), oct, oct_span);
             }
             if (c->ch_strum > 0u && out->n > 1u) {
                 uint32_t a, b;
@@ -479,12 +516,15 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
                     ts_bend[ti][i].delay_steps--;
                 } else {
                     uint8_t nt = ts_bend[ti][i].note;
+                    if (base_oct != 4)
+                        nt = (uint8_t)clamp((int32_t)nt + (base_oct - 4) * 12, 24, 108);
                     if (c->an_vary && (ts_rng(&r->rng) % 100u) < c->an_vary)
                         nt = (uint8_t)clamp((int32_t)nt + (int32_t)(ts_rng(&r->rng) % 5u) - 2, 24, 108);
                     if (c->an_brk && (ts_rng(&r->rng) % 100u) < c->an_brk) {
                         if (ts_rng(&r->rng) & 1u) nt = (uint8_t)clamp((int32_t)nt + 12, 24, 108);
                         else { ts_bend[ti][i].active = 0u; continue; }
                     }
+                    nt = ts_clamp_oct_note(t, nt, base_oct, oct_span);
                     if (out->n < 4u) {
                         out->note[out->n++] = nt;
                         out->time = ST_NOTE;
@@ -512,14 +552,17 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
                                       : (r->an_at[src_i] % len);
                     if (tgt_step == r->an_step) {
                         uint8_t nt = r->an_note[src_i];
+                        if (base_oct != 4)
+                            nt = (uint8_t)clamp((int32_t)nt + (base_oct - 4) * 12, 24, 108);
                         if (c->an_vary && (ts_rng(&r->rng) % 100u) < c->an_vary)
                             nt = (uint8_t)clamp((int32_t)nt + ((int32_t)(ts_rng(&r->rng) % 5u) - 2), 24, 108);
                         if (c->an_shift && (r->an_pass & 1u))
                             nt = (uint8_t)clamp((int32_t)nt + (int32_t)c->an_shift, 24, 108);
+                        nt = ts_clamp_oct_note(t, nt, base_oct, oct_span);
                         out->note[out->n++] = nt;
                         out->time = ST_NOTE;
                         if (c->an_echo && out->n < 4u)
-                            out->note[out->n++] = (uint8_t)clamp((int32_t)nt + 12, 24, 108);
+                            out->note[out->n++] = ts_clamp_oct_note(t, (uint8_t)clamp((int32_t)nt + 12, 24, 108), base_oct, oct_span);
                         step_set_vel(out, (uint8_t)clamp((int32_t)r->an_vel[src_i] - (int32_t)r->an_pass * 8, 35, 127));
                     }
                 }
@@ -622,6 +665,11 @@ static void ts_step_post_process(track_t *t, uint32_t ti, uint32_t idx, step_t *
         int32_t lim = clamp(c->acc_lim, 1, 14);
         int32_t offset = (int32_t)cur * acc;
         if (c->acc_mode == TS_ACC_CLAMP)      offset = clamp(offset, -lim, lim);
+        else if (c->acc_mode == TS_ACC_PING) {
+            int32_t span2 = lim * 2;
+            int32_t m = ((offset % span2) + span2) % span2;
+            offset = (m > lim) ? (span2 - m) : m;
+        }
         else if (c->acc_mode == TS_ACC_WRAP)  offset = ((offset % lim) + lim) % lim;
         for (i = 0; i < s->n; i++)
             s->note[i] = (uint8_t)clamp((int32_t)s->note[i] + offset, 24, 108);
@@ -629,13 +677,16 @@ static void ts_step_post_process(track_t *t, uint32_t ti, uint32_t idx, step_t *
     }
 
     /* STEP EVOLVE: non-destructive DRIFT / ORNAMENT / SERIAL mutations */
-    if (!c->mode && c->se_amount && (ts_rng(&r->rng) % 100u) >= c->se_lock) {
+    uint8_t ev_ev = c->mode ? c->ev_every : c->se_every;
+    if (!c->mode && c->se_amount && (ev_ev <= 1u || ((r->step_cnt / 16u) % ev_ev) == 0u) &&
+        (ts_rng(&r->rng) % 100u) >= c->se_lock) {
         if ((ts_rng(&r->rng) % 100u) < c->se_amount) {
             if (c->se_how == TS_SEVO_DRIFT && s->time == ST_NOTE && s->n) {
                 int32_t d = (int32_t)(ts_rng(&r->rng) % 5u) - 2;
                 s->note[0] = (uint8_t)clamp((int32_t)s->note[0] + d, 24, 108);
             } else if (c->se_how == TS_SEVO_ORN && s->time == ST_REST) {
-                s->note[0] = ts_deg_to_note(t, (int32_t)(ts_rng(&r->rng) & 7u), 4);
+                int32_t boct = c->base_oct ? clamp((int32_t)c->base_oct, 1, 6) : 4;
+                s->note[0] = ts_deg_to_note(t, (int32_t)(ts_rng(&r->rng) & 7u), boct);
                 s->n = 1u; s->time = ST_NOTE;
                 step_set_vel(s, 68u);
             } else if (c->se_how >= TS_SEVO_SER_RET && s->time == ST_NOTE && s->n) {
@@ -644,6 +695,11 @@ static void ts_step_post_process(track_t *t, uint32_t ti, uint32_t idx, step_t *
                     s->note[0] = (uint8_t)clamp(120 - (int32_t)s->note[0], 24, 108);
             }
         }
+    }
+
+    /* FORM FLOURISH on phrase boundary */
+    if (c->flourish && (idx & 15u) == 15u && s->time == ST_NOTE && s->n) {
+        s->note[0] = (uint8_t)clamp((int32_t)s->note[0] + (int32_t)c->flourish, 24, 108);
     }
 
     /* TWEAK 1: DROP / SHIFT / FOLLOW (SAME, CHORD, CONTRA, BASS, CANON2, HARM) */

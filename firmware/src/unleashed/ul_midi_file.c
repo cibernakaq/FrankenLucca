@@ -900,8 +900,15 @@ static void ul_smf_assign_mapping(uint32_t eff_n, const ul_smf_import_opts_t *op
         vtrk_to_trk[i] = dst;
         if (trk_prog[dst] == 0xFFu) trk_prog[dst] = ul_smf_vtrks[i].prog;
         if (trk_role[dst] == UL_SMF_ROLE_NONE) trk_role[dst] = UL_SMF_ROLE_CHORD;
-        if (!has_drum && next_poly == 2u) next_poly = 3u;
-        else if (!has_drum && next_poly == 3u) next_poly = 2u;
+        if (NTRK > 4u) {
+            uint8_t nxt = (uint8_t)((next_poly + 1u) % NTRK);
+            while (nxt == 0u || nxt == 1u || (has_drum && nxt == 3u))
+                nxt = (uint8_t)((nxt + 1u) % NTRK);
+            next_poly = nxt;
+        } else {
+            if (!has_drum && next_poly == 2u) next_poly = 3u;
+            else if (!has_drum && next_poly == 3u) next_poly = 2u;
+        }
     }
 }
 
@@ -1202,6 +1209,8 @@ static int ul_smf_import(const uint8_t *buf, uint32_t len, const ul_smf_import_o
             t->p[P_SDIV] = (int16_t)(opts.quant_div <= 3u ? opts.quant_div : 2u);
             t->p[P_SQNT] = has_nd ? 0 : 1;
             t->seq_active = nnotes > 0u ? 1u : 0u;
+            if (nnotes > 0u)
+                parts_set_off(ti, 0);
         } else {
             t->p[P_SLEN] = 16;
             t->p[P_SDIV] = 2;
@@ -1277,7 +1286,7 @@ static int ul_smf_import(const uint8_t *buf, uint32_t len, const ul_smf_import_o
                 if (!((v->ch_mask >> c) & 1u)) continue;
                 if (mapped_ti < NTRK) {
                     if (ul_gm_bus.ch_mode[c] != UL_GM_MODE_BUS)
-                        ul_gm_bus.ch_mode[c] = (uint8_t)(UL_GM_MODE_T1 + mapped_ti);
+                        ul_gm_bus.ch_mode[c] = ul_gm_mode_for_trk(mapped_ti);
                 } else {
                     ul_gm_bus.ch_mode[c] = UL_GM_MODE_BUS;
                     info.gm_ch_mask |= (uint16_t)(1u << c);
@@ -1390,7 +1399,7 @@ static void ul_smf_emit_step_span(uint32_t ti, const step_t *steps, uint32_t len
 {
     uint32_t base_t = ul_smf_step_ticks(ppqn, div);
     uint32_t tick = origin_tick, idx = 0u, steps_emitted = 0u;
-    uint8_t ch = is_drum ? 9u : (uint8_t)(ti & 3u);
+    uint8_t ch = is_drum ? 9u : (uint8_t)(ti % NTRK);
 
     if (len == 0u || len > NSTEP) len = 16u;
     while (tick < end_limit_tick) {

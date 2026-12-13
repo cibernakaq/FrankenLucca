@@ -59,7 +59,16 @@ typedef struct {
     uint8_t  rsv;
 } ul_attractor_vis_t;
 
-static ul_attractor_vis_t ul_attractor_vis[4] __attribute__((section(".pool")));
+#ifndef UL_VIS_NTRK
+#ifdef NTRK
+#define UL_VIS_NTRK NTRK
+#elif !defined(__PI32V2__)
+#define UL_VIS_NTRK 8u
+#else
+#define UL_VIS_NTRK 4u
+#endif
+#endif
+static ul_attractor_vis_t ul_attractor_vis[UL_VIS_NTRK] __attribute__((section(".pool")));
 
 #ifdef __cplusplus
 }
@@ -126,7 +135,7 @@ static uint16_t ul_att_ca_step_idle(uint16_t row, uint8_t rule)
 static void ul_attractor_draw_240(const track_t *t, uint16_t col, int32_t gh)
 {
     uint32_t ti = (t >= trk && t < trk + NTRK) ? (uint32_t)(t - trk) : 0u;
-    const ul_attractor_vis_t *av = &ul_attractor_vis[ti & 3u];
+    const ul_attractor_vis_t *av = &ul_attractor_vis[ti % UL_VIS_NTRK];
     uint32_t sys = (uint32_t)clamp((int32_t)t->p[P_E0], 0, ATT_SYS_N - 1);
     float chaos01  = (float)clamp((int32_t)t->p[P_E1], 0, 127) * (1.0f / 127.0f);
     float couple01 = (float)clamp((int32_t)t->p[P_E2], 0, 127) * (1.0f / 127.0f);

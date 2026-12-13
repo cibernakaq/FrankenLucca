@@ -11,6 +11,8 @@
 #ifndef UNLEASHED_FS1_UL_C
 #define UNLEASHED_FS1_UL_C
 
+#include "ul_f12_ulp3.h"
+
 enum {
     FS1_OP_STAT = 1,
     FS1_OP_LIST = 2,
@@ -50,7 +52,12 @@ enum {
 #define FS1_MAX_LIB   4096u
 #define FS1_LIB_BLOB_CAP (1024u * 1024u)
 #define FS1_NAME_LEN  24u
+#if !defined(__PI32V2__)
 #define FS1_BUF_CAP   (2048u * 1024u)
+#else
+#define FS1_BUF_CAP   (2048u * 1024u)
+#endif
+_Static_assert(FS1_BUF_CAP >= 262144u, "FS1_BUF_CAP must be >= 256 KiB for .f12 / ULP3");
 #define FS1_CHUNK_CAP (512u * 1024u)
 #define FS1_SOUNDFONTS_DIR "/data/soundfonts"
 #define FS1_VOCODER_DIR    "/data/vocoder"
@@ -241,10 +248,12 @@ static void fs1_build_path(char *out, uint32_t cap, uint32_t kind, const char *n
         dir = FS1_SOUNDFONTS_DIR;
         dl = fs1_str_len(dir);
         has_ext = 1;
+    } else if (kind == FS1_KIND_PROJ && fs1_is_ext_ci(name, ".f12")) {
+        has_ext = 1;
     } else if (kind == FS1_KIND_TUN && fs1_is_ext_ci(name, ".kbm")) {
         has_ext = 1;
     } else if (kind == FS1_KIND_PRST &&
-               (fs1_is_ext_ci(name, ".u2p") || fs1_is_ext_ci(name, ".ulb") || fs1_is_ext_ci(name, ".u2b"))) {
+               (fs1_is_ext_ci(name, ".u2p") || fs1_is_ext_ci(name, ".u3p") || fs1_is_ext_ci(name, ".ulb") || fs1_is_ext_ci(name, ".u2b"))) {
         has_ext = 1;
     } else if (kind == FS1_KIND_MIDI && nl >= 5u && name[nl - 5u] == '.' && fs1_is_ext_ci(name, "midi")) {
         has_ext = 1;
@@ -1989,7 +1998,12 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
     int ok = 0;
     if (rc == FS1_OK && bytes > 0u) {
         if (fs1.job_kind == FS1_KIND_PROJ) {
-            if (proj_import(&proj_scratch, fs1.buf, (int)bytes) && !project_restore_runtime(&proj_scratch)) {
+            if (bytes >= F12_HDR_SZ && memcmp(fs1.buf, F12_MAGIC_STR, 4u) == 0) {
+                if (proj_load_f12(fs1.buf, bytes)) {
+                    ok = 1;
+                    ui_message("PROJECT LOADED");
+                }
+            } else if (proj_import(&proj_scratch, fs1.buf, (int)bytes) && !project_restore_runtime(&proj_scratch)) {
                 ok = 1;
                 proj_kept_now();
                 ui_message("PROJECT LOADED");
@@ -2138,6 +2152,12 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                     fs1.bank_open = 0;
                     ok = 1;
                     ui_message("PRESET LOADED");
+                }
+            } else if (bytes >= ULP3_HDR_SZ && memcmp(fs1.buf, ULP3_MAGIC_STR, 4u) == 0) {
+                if (ulp3_apply(fs1.buf, bytes)) {
+                    fs1.bank_open = 0;
+                    ok = 1;
+                    ui_message("META PRESET LOADED");
                 }
             } else if (bytes >= 8u && memcmp(fs1.buf, "ULB1", 4u) == 0) {
                 uint32_t cnt = fs1_rd16(fs1.buf + 4);
@@ -2367,13 +2387,17 @@ static int fs1_save_named(uint32_t kind, const char *name)
     else
         fs1_auto_name(kind, nm, sizeof nm);
     if (kind == FS1_KIND_PROJ) {
-        project_capture(&proj_scratch);
-        str_cpy(proj_scratch.name, nm, PROJ_NAME_LEN);
-        if (!proj_pack(&proj_wire, &proj_scratch))
-            return 2;
-        bytes = proj_store_bytes(&proj_wire);
-        if (bytes > FS1_BUF_CAP) return 2;
-        memcpy(fs1.buf, &proj_wire, bytes);
+        if (fs1_is_ext_ci(nm, ".f12")) {
+            bytes = proj_save_f12(fs1.buf, FS1_BUF_CAP);
+        } else {
+            project_capture(&proj_scratch);
+            str_cpy(proj_scratch.name, nm, PROJ_NAME_LEN);
+            if (!proj_pack(&proj_wire, &proj_scratch))
+                return 2;
+            bytes = proj_store_bytes(&proj_wire);
+            if (bytes > FS1_BUF_CAP) return 2;
+            memcpy(fs1.buf, &proj_wire, bytes);
+        }
     } else if (kind == FS1_KIND_PAT) {
         bytes = fs1_pack_pattern(fs1.buf, FS1_BUF_CAP, TSEL);
     } else if (kind == FS1_KIND_SONG) {
@@ -2404,26 +2428,30 @@ static int fs1_save_named(uint32_t kind, const char *name)
         }
         bytes = ul_usr_export_wav(slot, fs1.buf, FS1_BUF_CAP);
     } else if (kind == FS1_KIND_PRST) {
-        ul_ulp1_rec_t rec;
-        bytes = ul_ulp1_pack(TSEL, nm, &rec);
-        if (bytes + 68u <= FS1_BUF_CAP) {
-            memcpy(fs1.buf, &rec, bytes);
-            if (TSEL->eng_req % NENGINES == ENGI_VOXSING) {
-                uint32_t ti = trk_index(TSEL) % NTRK;
-                uint8_t *tx = fs1.buf + bytes;
-                uint32_t tlen = (uint32_t)str_len(ul_sing_cfg[ti].text);
-                if (tlen > UL_SING_TXT_MAX) tlen = UL_SING_TXT_MAX;
-                tx[0] = 'S'; tx[1] = 'G'; tx[2] = 'T'; tx[3] = 'X';
-                tx[4] = ul_sing_cfg[ti].lang;
-                tx[5] = ul_sing_cfg[ti].adv_mode;
-                tx[6] = ul_sing_cfg[ti].speed;
-                tx[7] = (uint8_t)tlen;
-                memset(tx + 8u, 0, UL_SING_TXT_MAX);
-                memcpy(tx + 8u, ul_sing_cfg[ti].text, tlen);
-                bytes += 68u;
-            }
+        if (fs1_is_ext_ci(nm, ".u3p")) {
+            bytes = ulp3_build_from_track_mask(parts_on_mask(), 0, nm, 0, 0, 0, fs1.buf, FS1_BUF_CAP);
         } else {
-            bytes = 0u;
+            ul_ulp1_rec_t rec;
+            bytes = ul_ulp1_pack(TSEL, nm, &rec);
+            if (bytes + 68u <= FS1_BUF_CAP) {
+                memcpy(fs1.buf, &rec, bytes);
+                if (TSEL->eng_req % NENGINES == ENGI_VOXSING) {
+                    uint32_t ti = trk_index(TSEL) % NTRK;
+                    uint8_t *tx = fs1.buf + bytes;
+                    uint32_t tlen = (uint32_t)str_len(ul_sing_cfg[ti].text);
+                    if (tlen > UL_SING_TXT_MAX) tlen = UL_SING_TXT_MAX;
+                    tx[0] = 'S'; tx[1] = 'G'; tx[2] = 'T'; tx[3] = 'X';
+                    tx[4] = ul_sing_cfg[ti].lang;
+                    tx[5] = ul_sing_cfg[ti].adv_mode;
+                    tx[6] = ul_sing_cfg[ti].speed;
+                    tx[7] = (uint8_t)tlen;
+                    memset(tx + 8u, 0, UL_SING_TXT_MAX);
+                    memcpy(tx + 8u, ul_sing_cfg[ti].text, tlen);
+                    bytes += 68u;
+                }
+            } else {
+                bytes = 0u;
+            }
         }
     } else if (kind == FS1_KIND_TXT) {
         uint32_t ti = trk_index(TSEL) % NTRK;

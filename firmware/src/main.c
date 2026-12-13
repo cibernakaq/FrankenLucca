@@ -55,6 +55,8 @@ static void felucca_init(void)
     chain_defaults(&chain_config);
 #if FELUCCA_UNLEASHED
     ul_ext_ins2_normalize();
+    parts_reset_defaults();
+    parts_normalize();
 #endif
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;

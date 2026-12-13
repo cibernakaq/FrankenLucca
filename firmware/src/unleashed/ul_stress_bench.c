@@ -58,6 +58,7 @@ typedef struct {
     uint8_t fx_raw[sizeof(fx)];
     uint8_t hl_raw[sizeof(hl)];
     uint8_t ins_raw[sizeof(ins)];
+    uint8_t parts_off_save;
     double tim_us[UL_BENCH_MAX_BUFS];
 } ul_bench_ctx_t;
 
@@ -65,6 +66,7 @@ static void ul_bench_snapshot(ul_bench_ctx_t *ctx)
 {
     memcpy(&ctx->song, &song, sizeof song);
     memcpy(ctx->trk, trk, sizeof trk);
+    ctx->parts_off_save = parts_off_mask();
     memcpy(ctx->ul_ext_raw, &ul_ext, sizeof ul_ext);
     memcpy(ctx->ul_ins3, ul_ins3, sizeof ul_ins3);
     memcpy(ctx->ul_smat, ul_smat, sizeof ul_smat);
@@ -109,6 +111,7 @@ static void ul_bench_restore(const ul_bench_ctx_t *ctx)
     memcpy(&hl, ctx->hl_raw, sizeof hl);
     memcpy(ins, ctx->ins_raw, sizeof ins);
     for (i = 0u; i < NTRK; i++) {
+        parts_set_off(i, (ctx->parts_off_save >> i) & 1u);
         eng_mem_claim(&trk[i]);
         trk_all_off(&trk[i]);
     }
@@ -278,6 +281,7 @@ static void ul_bench_run_stage(
 
     for (ti = 0u; ti < NTRK; ti++) {
         if (voices_per_trk[ti] > 0u) {
+            parts_set_off(ti, 0);
             ul_bench_init_track(ti, engines[ti]);
             trk[ti].p[P_VOICE] = V_POLY;
             trk[ti].p[P_MUTE] = 0;
@@ -515,11 +519,36 @@ static int ul_stress_bench_run_struct(int tier, ul_stress_report_t *out)
         }
     } else {
         /* Tier 2: Maximum — 4 simultaneous heavy multi-timbral tracks (32v) + INS1..3 + Reverb + SMAT40 */
-        static const uint32_t MT_A[NTRK] = { ENGI_SURGE, ENGI_VITALIS, ENGI_HYPER8, ENGI_SEEDS };
-        static const uint32_t MT_B[NTRK] = { ENGI_VITALIS, ENGI_ATTRACTOR, ENGI_FAUNA, ENGI_SURGE };
-        static const uint32_t MT_C[NTRK] = { ENGI_HYPER8, ENGI_SEEDS, ENGI_VITALIS, ENGI_ATTRACTOR };
-        static const uint32_t V8[NTRK]   = { 8u, 8u, 8u, 8u };
-        static const uint32_t V4_1[NTRK] = { 4u, 4u, 4u, 4u };
+        static const uint32_t MT_A[NTRK] = {
+            ENGI_SURGE, ENGI_VITALIS, ENGI_HYPER8, ENGI_SEEDS,
+#if NTRK >= 8u
+            ENGI_SURGE, ENGI_VITALIS, ENGI_HYPER8, ENGI_SEEDS,
+#endif
+        };
+        static const uint32_t MT_B[NTRK] = {
+            ENGI_VITALIS, ENGI_ATTRACTOR, ENGI_FAUNA, ENGI_SURGE,
+#if NTRK >= 8u
+            ENGI_VITALIS, ENGI_ATTRACTOR, ENGI_FAUNA, ENGI_SURGE,
+#endif
+        };
+        static const uint32_t MT_C[NTRK] = {
+            ENGI_HYPER8, ENGI_SEEDS, ENGI_VITALIS, ENGI_ATTRACTOR,
+#if NTRK >= 8u
+            ENGI_HYPER8, ENGI_SEEDS, ENGI_VITALIS, ENGI_ATTRACTOR,
+#endif
+        };
+        static const uint32_t V8[NTRK] = {
+            8u, 8u, 8u, 8u,
+#if NTRK >= 8u
+            0u, 0u, 0u, 0u,
+#endif
+        };
+        static const uint32_t V4_1[NTRK] = {
+            4u, 4u, 4u, 4u,
+#if NTRK >= 8u
+            0u, 0u, 0u, 0u,
+#endif
+        };
         ul_bench_run_stage(ctx, out, "4-Trk 16v Warmup + INS1-3 + Rev", "MULTI-4T", MT_A, V4_1, 3, 1, 1, 96u, 3000000000ull);
         ul_bench_run_stage(ctx, out, "4-Trk 32v Heavy A + INS1-3 + SMAT40", "MULTI-4T", MT_A, V8, 3, 1, 4, 172u, 6000000000ull);
         ul_bench_run_stage(ctx, out, "4-Trk 32v Heavy B + INS1-3 + SMAT40", "MULTI-4T", MT_B, V8, 3, 1, 4, 172u, 6000000000ull);

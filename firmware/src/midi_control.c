@@ -404,6 +404,7 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x45,   /* SEEDS..USER DSP (0), NOISE PRO (CUT/RES -> E4/E5) */
     0x32, 0x23, 0x67,                                 /* PULSAR (FORM/DUTY), SCANNED (STIF/DAMP), NEURAL (BRGT/WARM) */
     0x25, 0x25, 0x24,                                 /* MOSAIC (CENT/LEN), ATTRACTOR (CHAOS/DAMP), SPECTRA (FORM/SMEAR) */
+    0x80, 0x67, 0x56,                                 /* TZFM-LPG (VACTROL), WIND-BOW (TONE/BODY), TEXTURA (BODY/RESO) */
 #endif
 };
 static volatile uint16_t cc_hit;

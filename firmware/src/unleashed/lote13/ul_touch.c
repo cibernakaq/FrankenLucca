@@ -81,7 +81,7 @@ static void ul_touch_card_turn(uint32_t row, uint32_t col, int32_t s)
             int16_t *vp = 0;
             const param_desc_t *d = home_param(col, &vp);
             if (!d || !vp) return;
-            if (part_off(home_levels() ? col : song.sel)) {
+            if (part_off(home_levels() ? ui_bank_trk(col) : song.sel)) {
                 ui_message("PART OFF (PARTS 2)");
                 return;
             }
@@ -97,7 +97,7 @@ static void ul_touch_card_turn(uint32_t row, uint32_t col, int32_t s)
     } else if (row == 1u && ul_view_dense_active() && ul_lay.card2_h) {
         if (ui.home) {
             int edit_lv = !home_levels();
-            track_t *ht = edit_lv ? &trk[col] : TSEL;
+            track_t *ht = edit_lv ? &trk[ui_bank_trk(col)] : TSEL;
             uint32_t pid = edit_lv ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[col];
             int16_t *vp = &ht->p[pid];
             const param_desc_t *d = track_desc(ht, pid);
@@ -595,7 +595,7 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         if (ul_view_wide() && !ul_view_full_panel_graph() && x >= 240 && y >= (int32_t)ul_lay.graph_y && y < (int32_t)ul_lay.foot_y) {
             int32_t gh = (int32_t)(ul_lay.foot_y - ul_lay.graph_y);
             int32_t footer_sp = gh >= 180 ? 64 : (gh >= 140 ? 28 : 4);
-            int32_t max_rh = gh >= 180 ? 34 : 25;
+            int32_t max_rh = (NTRK > 4u) ? 26 : (gh >= 180 ? 34 : 25);
             int32_t row_h = (gh - 24 - footer_sp) / (int32_t)NTRK;
             if (row_h > max_rh) row_h = max_rh;
             if (row_h < 10) row_h = 10;
@@ -764,7 +764,7 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                     }
                 }
             }
-            if (!ui.home && (g == GR_GEN || g == GR_GEN2)) {
+            if (!ui.home && (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3)) {
                 int32_t rx = x - (int32_t)ul_lay.graph_x;
                 int32_t ry = y - (int32_t)ul_lay.graph_y;
                 int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
@@ -773,7 +773,7 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                     ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
                     return 1;
                 }
-                if (g == GR_GEN2 && rx >= 0 && rx < 240 && ry >= gh - 20) {
+                if ((g == GR_GEN2 || g == GR_GEN3) && rx >= 0 && rx < 240 && ry >= gh - 20) {
                     sgenu_print_to_step(TSEL);
                     ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
                     return 1;
@@ -1150,7 +1150,7 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 preset_mark(!preset_favorite());
                 return 1;
             }
-            if (eff_g == GR_GEN2 && ul_touch_st.col == 3u) {
+            if ((eff_g == GR_GEN2 || eff_g == GR_GEN3) && ul_touch_st.col == 3u) {
                 sgenu_print_to_step(TSEL);
                 return 1;
             }
@@ -1218,10 +1218,11 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 122u);
             uint32_t row = (uint32_t)clamp(((y - gy) * 4) / (gh ? gh : 1), 0, 3);
             if (g == GR_PARTS2) {
-                edit_param(row, part_off(row) ? 1 : -1);
+                uint32_t ti = ui_bank_trk(row);
+                edit_param(row, part_off(ti) ? 1 : -1);
                 ui.force = 1;
             } else if (!chain_busy()) {
-                track_select(row);
+                track_select(ui_bank_trk(row));
             }
             return 1;
         }

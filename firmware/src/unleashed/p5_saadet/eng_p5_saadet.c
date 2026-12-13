@@ -760,7 +760,7 @@ static const preset_t P5S_PRESETS[] = {
 _Static_assert(NELEM(P5S_PRESETS) == P5S_NRECIPES + NELEM(P5F_RECIPES), "P5S_PRESETS count must match recipes");
 
 static const engine_t ENG_P5_SAADET = {
-    .name = "REV-5",
+    .name = "P5",
     .page_title = {"FILTER/TUNE", "PW/MIX"},
     .edit = {
         {"CUT",  F_INT,  -63, 63, 0, 0, 0},

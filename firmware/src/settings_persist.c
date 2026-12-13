@@ -73,8 +73,10 @@ static int settings_import(persist_t *p, int n)
     }
     if (p->favorites.factory[15][27] > 7u)         /* SCREEN OFF (1.1.5, ui.c SCR_CODE): unknown = 0 (NEVER since 1.1.5.1) */
         p->favorites.factory[15][27] = 0;
+#if !FELUCCA_UNLEASHED
     if (p->favorites.factory[15][11] > 8u)         /* PRESETS LIST's category (1.2, ui.c ui_lcat, CAT_*): unknown = none */
         p->favorites.factory[15][11] = 0;
+#endif
     /* [15][26] HOME (1.3, ui.c ui_home_view): kept as saved; a value this firmware does not know draws SCOPE */
     {   /* CUSTOM (1.6, #244, favorites.c ui_cpal): [15][0..9] five RGB565 colours, [12] bit 0 stored, bit 1 in use, bit 2 the 1.7 layout. Anything else
          * in [12], or colours without the stored flag: none (zero). The colours themselves are whatever the user chose */
@@ -109,7 +111,9 @@ static int settings_import(persist_t *p, int n)
     if (favorites.factory[ENGI_DIGITAL][29] == 0u)
         favorites.factory[ENGI_DIGITAL][29] = 1u; /* default LCD tone: VIVID (100% FULL) */
     gfx_set_tone((uint8_t)((favorites.factory[ENGI_DIGITAL][29] - 1u) % 3u));
-    favorites.factory[ENGI_DIGITAL][28] &= 0x0Fu;
+    mw_default_mode = (uint8_t)((favorites.factory[ENGI_DIGITAL][28] >> 4) & 3u);
+    favorites.factory[ENGI_DIGITAL][28] &= 0x3Fu;
+    ul_list_cat = favorites.ul_factory[65][0] < 20u ? favorites.ul_factory[65][0] : 0u;
     qr_persist_tab = favorites.factory[ENGI_DIGITAL];
 #endif
 #if defined(FM4_NPRESETS) && !FELUCCA_FM4
@@ -149,6 +153,8 @@ static void settings_export(persist_t *p)
 #ifdef FELUCCA_FAVORITES
 #if FELUCCA_UNLEASHED
     qr_persist_tab = favorites.factory[ENGI_DIGITAL];
+    favorites.factory[ENGI_DIGITAL][28] = (uint8_t)((favorites.factory[ENGI_DIGITAL][28] & 0x0Fu) | ((mw_default_mode & 3u) << 4));
+    favorites.ul_factory[65][0] = ul_list_cat < 20u ? ul_list_cat : 0u;
 #endif
     memcpy(&p->favorites, &favorites, sizeof favorites);
 #endif

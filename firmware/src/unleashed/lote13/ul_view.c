@@ -14,11 +14,30 @@ static int ul_view_wide(void)
     return 1;
 }
 
+static int ul_seq_group(uint32_t g)
+{
+    if (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3)
+        return 3;
+    if ((g >= GR_TS_GEN && g <= GR_TS_SCL) || g == GR_TS_MIX ||
+        (g >= GR_TS_FORM && g <= GR_TS_PERF))
+        return 2;
+    if (g == GR_ROLL || g == GR_SK_NOTES || g == GR_SK_FEEL || g == GR_SK_TAKE ||
+        g == GR_EVENTS || g == GR_MLANES || g == GR_SPICE || g == GR_CAP || g == GR_OPQ)
+        return 1;
+    return 0;
+}
+
+static const char *ul_seq_group_tag(uint32_t g)
+{
+    int grp = ul_seq_group(g);
+    if (grp == 3) return "G3:GEN LAB";
+    if (grp == 2) return "G2:TESSERA";
+    return "G1:STEP";
+}
+
 static int ul_seq_is_tessera(uint32_t g)
 {
-    return (g >= GR_TS_GEN && g <= GR_TS_SCL) || g == GR_TS_MIX ||
-           (g >= GR_TS_FORM && g <= GR_TS_PERF) ||
-           g == GR_GEN || g == GR_GEN2 || g == GR_CAP || g == GR_OPQ;
+    return ul_seq_group(g) == 2;
 }
 
 static int ul_is_full_480_graph(uint32_t g)
@@ -41,7 +60,7 @@ static int ul_is_full_480_graph(uint32_t g)
            g == GR_EVENTS || g == GR_MLANES || g == GR_SPICE || g == GR_TS_MIX ||
            (g >= GR_TS_GEN && g <= GR_TS_SCL) ||
            (g >= GR_TS_FORM && g <= GR_TS_PERF) ||
-           g == GR_GEN || g == GR_GEN2 || g == GR_CAP || g == GR_OPQ ||
+           g == GR_GEN || g == GR_GEN2 || g == GR_GEN3 || g == GR_CAP || g == GR_OPQ ||
            g == GR_MOD || g == GR_SMAT || g == GR_SMGRID || g == GR_MORPH ||
            g == GR_KOMPLEX || g == GR_NLOCK || g == GR_DIGI_FRM ||
            g == GR_TWIN1 || g == GR_TWIN2 || g == GR_AR_FM ||

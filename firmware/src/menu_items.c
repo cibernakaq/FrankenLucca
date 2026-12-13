@@ -29,9 +29,13 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
 #if FELUCCA_UNLEASHED
        MI_CURVE, MI_FXOFF, MI_TEMPER,
 #endif
-       MI_MIDIIN, MI_TCH1, MI_TCH2, MI_TCH3, MI_TCH4, MI_MFOLLOW, MI_SCRWAKE,
+       MI_MIDIIN, MI_TCH1, MI_TCH2, MI_TCH3, MI_TCH4,
+#if NTRK >= 8u
+       MI_TCH5, MI_TCH6, MI_TCH7, MI_TCH8,
+#endif
+       MI_MFOLLOW, MI_SCRWAKE,
 #if FELUCCA_UNLEASHED
-       MI_MKNOBS,
+       MI_MKNOBS, MI_MWDEF,
 #endif
        MI_LCLEAR, MI_SERIAL, MI_RESTORE,
 #if FELUCCA_UNLEASHED
@@ -55,13 +59,18 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
 #define MI_TEXT(row) 0
 #endif
 static int menu_valued(uint32_t row) { return row < MI_VALUES && row != MI_LCLEAR; }   /* (a row with a value) */
-#if FELUCCA_UNLEASHED
-#define MI_PROJECT(row) ((row) == MI_TUNE || (row) == MI_TEMPER || ((row) >= MI_MIDIIN && (row) <= MI_TCH4))   /* the project's values (song.g, song.mch, ul_ext) */
+#if NTRK >= 8u
+#define MI_TCH_LAST MI_TCH8
 #else
-#define MI_PROJECT(row) ((row) == MI_TUNE || ((row) >= MI_MIDIIN && (row) <= MI_TCH4))   /* the project's values (song.g,
+#define MI_TCH_LAST MI_TCH4
+#endif
+#if FELUCCA_UNLEASHED
+#define MI_PROJECT(row) ((row) == MI_TUNE || (row) == MI_TEMPER || ((row) >= MI_MIDIIN && (row) <= MI_TCH_LAST))   /* the project's values (song.g, song.mch, ul_ext) */
+#else
+#define MI_PROJECT(row) ((row) == MI_TUNE || ((row) >= MI_MIDIIN && (row) <= MI_TCH_LAST))   /* the project's values (song.g,
                                                                                          * song.mch), not settings */
 #endif
-#define MI_TCH(row) ((row) >= MI_TCH1 && (row) <= MI_TCH4)   /* 1.5.5 (#202): T1..T4 CHANNEL, MIDI IN TRACK's */
+#define MI_TCH(row) ((row) >= MI_TCH1 && (row) <= MI_TCH_LAST)   /* 1.5.5 (#202): T1..T8 CHANNEL, MIDI IN TRACK's */
 static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM", "LEDS", "SCREEN OFF", "SCOPE", "HOME",
 #if FELUCCA_UNLEASHED
                                               "3D", "VIEW", "TONE",
@@ -76,9 +85,12 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
                                               "CURVE", "EFFECTS", "TEMPER",
 #endif
                                               "MIDI IN", "T1 CHANNEL", "T2 CHANNEL", "T3 CHANNEL", "T4 CHANNEL",
+#if NTRK >= 8u
+                                              "T5 CHANNEL", "T6 CHANNEL", "T7 CHANNEL", "T8 CHANNEL",
+#endif
                                               "AUTO SELECT", "SCREEN WAKE",
 #if FELUCCA_UNLEASHED
-                                              "MIDI KNOBS",
+                                              "MIDI KNOBS", "MW DEFAULT",
 #endif
                                               "LEARN CLEAR", "USB SERIAL", "RESTORE LAST",
 #if FELUCCA_UNLEASHED
@@ -98,9 +110,9 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
  * (1.2: MIDI came in before SYSTEM, SYSTEM's index 3 -> 4) */
 enum { MTAB_DISPLAY, MTAB_CONTROL, MTAB_AUDIO, MTAB_MIDI, MTAB_SYSTEM, MTAB_COUNT };
 #if FELUCCA_UNLEASHED
-#define MTAB_ROWS 11u
+#define MTAB_ROWS (11u + (NTRK >= 8u ? 4u : 0u))
 #else
-#define MTAB_ROWS 10u
+#define MTAB_ROWS (10u + (NTRK >= 8u ? 4u : 0u))
 #endif
 static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "MIDI", "SYSTEM"};
 static const uint8_t MI_TAB[MI_COUNT] = {
@@ -128,10 +140,14 @@ static const uint8_t MI_TAB[MI_COUNT] = {
 #endif
     MTAB_MIDI,                                                              /* MIDI IN (1.2) */
     MTAB_MIDI, MTAB_MIDI, MTAB_MIDI, MTAB_MIDI,                             /* T1..T4 CHANNEL (1.5.5) */
+#if NTRK >= 8u
+    MTAB_MIDI, MTAB_MIDI, MTAB_MIDI, MTAB_MIDI,                             /* T5..T8 CHANNEL */
+#endif
     MTAB_MIDI,                                                              /* AUTO SELECT (1.5.5) */
     MTAB_MIDI,                                                              /* SCREEN WAKE (1.5.5: DISPLAY is full) */
 #if FELUCCA_UNLEASHED
     MTAB_MIDI,                                                              /* MIDI KNOBS (Guru-600) */
+    MTAB_MIDI,                                                              /* MW DEFAULT (Lote 0) */
 #endif
     MTAB_MIDI,                                                              /* LEARN CLEAR (1.5) */
     MTAB_SYSTEM, MTAB_SYSTEM,                                               /* USB SERIAL, RESTORE LAST */
@@ -207,6 +223,7 @@ static const char *const VIEW_N[2] = {"STD", "DETAIL"};
 static const char *const TONE_N[3] = {"FULL", "SOFT", "NIGHT"};
 static const char *const VALLOC_N[2] = {"STEAL", "ACTIVE"};
 static const char *const TAKEOVER_N[2] = {"JUMP", "JOIN"};
+static const char *const MWDEF_N[4] = {"VIBRATO", "TREMOLO", "CUTOFF", "OFF"};
 #endif
 /* 1.1.5: SCREEN OFF (ui.c scr_*: the screen dark after this long without panel input; NEVER the default since 1.1.5.1) */
 static const char *const SCROFF_N[5] = {"NEVER", "5 MIN", "15 MIN", "30 MIN", "60 MIN"};
@@ -264,7 +281,7 @@ static uint32_t menu_n(uint32_t row)
            row == MI_HOLD ? 4u : row == MI_LEDS ? LEDS_ROWS : row == MI_SCROFF ? NELEM(SCROFF_N) :
            row == MI_TUNE ? TUNE_N : row == MI_MIDIIN ? NELEM(N_ROUTE) : MI_TCH(row) ? MCH_N : row == MI_ANIM ? 3u : row == MI_HOME ? HV_COUNT :
 #if FELUCCA_UNLEASHED
-           row == MI_3D ? NELEM(G3D_N) : row == MI_TONE ? 3u : row == MI_TEMPER ? FUMI_TN_N :
+           row == MI_3D ? NELEM(G3D_N) : row == MI_TONE ? 3u : row == MI_TEMPER ? FUMI_TN_N : row == MI_MWDEF ? 4u :
 #endif
            row == MI_SELECT ? SEL_N : 2u;
 }
@@ -295,10 +312,15 @@ static uint32_t menu_get(uint32_t row)
     case MI_CURVE: return (ui_ul_prefs & UL_PREF_STOCK) != 0u;
     case MI_FXOFF: return (ui_ul_prefs & UL_PREF_FX_OFF) != 0u;
     case MI_MKNOBS: return (ui_ul_prefs & UL_PREF_MKNOBS_OFF) != 0u;
+    case MI_MWDEF: return mw_default_mode & 3u;
     case MI_TEMPER: return ul_ext.fumi_temper % FUMI_TN_N;
 #endif
     case MI_MIDIIN: return (uint32_t)clamp(song.g[G_ROUTE], 0, (int32_t)NELEM(N_ROUTE) - 1);
-    case MI_TCH1: case MI_TCH2: case MI_TCH3: case MI_TCH4: return mch_get(row - MI_TCH1);
+    case MI_TCH1: case MI_TCH2: case MI_TCH3: case MI_TCH4:
+#if NTRK >= 8u
+    case MI_TCH5: case MI_TCH6: case MI_TCH7: case MI_TCH8:
+#endif
+        return mch_get(row - MI_TCH1);
     case MI_LEDS:
         while (i + 1u < LEDS_COUNT && LEDS_MENU[i] != settings_leds)
             i++;
@@ -333,11 +355,16 @@ static const char *menu_vname(uint32_t row, uint32_t v)
     case MI_CURVE: return CURVE_N[v & 1u];
     case MI_FXOFF: return N_ONOFF[(v & 1u) ^ 1u];   /* 0 = EFFECTS ON, 1 = EFFECTS OFF */
     case MI_MKNOBS: return N_ONOFF[(v & 1u) ^ 1u];  /* 0 = MIDI KNOBS ON, 1 = OFF */
+    case MI_MWDEF: return MWDEF_N[v & 3u];
     case MI_TEMPER: return FUMI_TN_NAMES[v % FUMI_TN_N];
 #endif
     case MI_LEDS: return LEDS_ROW_N[v % LEDS_ROWS];
     case MI_MIDIIN: return N_ROUTE[v % NELEM(N_ROUTE)];
-    case MI_TCH1: case MI_TCH2: case MI_TCH3: case MI_TCH4: {   /* "1".."16", OMNI, OFF */
+    case MI_TCH1: case MI_TCH2: case MI_TCH3: case MI_TCH4:
+#if NTRK >= 8u
+    case MI_TCH5: case MI_TCH6: case MI_TCH7: case MI_TCH8:
+#endif
+    {   /* "1".."16", OMNI, OFF */
         static char b[4];
         if (v >= 16u)
             return v == MCH_OMNI ? "OMNI" : "OFF";
@@ -465,6 +492,11 @@ static void menu_put(uint32_t row, uint32_t v)
         ul_mknobs_off = (ui_ul_prefs & UL_PREF_MKNOBS_OFF) != 0u;
         ui.force = 1;
         break;
+    case MI_MWDEF:
+        mw_default_mode = (uint8_t)(v & 3u);
+        favorites.factory[ENGI_DIGITAL][28] = (uint8_t)((favorites.factory[ENGI_DIGITAL][28] & 0x0Fu) | ((mw_default_mode & 3u) << 4));
+        ui.force = 1;
+        break;
     case MI_TEMPER:
         ul_ext.fumi_temper = (uint8_t)(v % FUMI_TN_N);
         ui.force = 1;
@@ -472,6 +504,9 @@ static void menu_put(uint32_t row, uint32_t v)
 #endif
     case MI_MIDIIN: song.g[G_ROUTE] = (int16_t)v; break;
     case MI_TCH1: case MI_TCH2: case MI_TCH3: case MI_TCH4:   /* (MIDI IN TRACK: what the channel no longer hears let */
+#if NTRK >= 8u
+    case MI_TCH5: case MI_TCH6: case MI_TCH7: case MI_TCH8:
+#endif
         mch_set(row - MI_TCH1, v);                     /* go, seq.c events_block) */
         midi_route = MIDI_ROUTE_AGAIN;
         break;

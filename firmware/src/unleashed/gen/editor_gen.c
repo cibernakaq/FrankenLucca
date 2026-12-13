@@ -23,8 +23,14 @@ static int ed_gen_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             ed_b(sgen.m_deja); ed_b(sgen.m_bias); ed_b(sgen.m_steps); ed_b(sgen.m_seed); ed_b(0u);
         } else if (sgen.mode == SGEN_TB3PO) {
             ed_b(sgen.t_dens); ed_b(sgen.t_acc); ed_b(sgen.t_slide); ed_b(sgen.t_oct); ed_b(sgen.t_seed);
-        } else {
+        } else if (sgen.mode == SGEN_HARM) {
             ed_b(sgen.h_prog); ed_b(sgen.h_dens); ed_b(sgen.h_oct); ed_b(sgen.h_seed); ed_b(sgen.h_all);
+        } else if (sgen.mode == SGEN_CA1D) {
+            ed_b(sgen.ca_rule); ed_b(sgen.ca_dens); ed_b(sgen.ca_oct); ed_b(sgen.ca_seed); ed_b(0u);
+        } else if (sgen.mode == SGEN_EUCMKV) {
+            ed_b(sgen.em_steps); ed_b(sgen.em_pulses); ed_b(sgen.em_leap); ed_b(sgen.em_seed); ed_b(0u);
+        } else {
+            ed_b(sgen.cp_motion); ed_b(sgen.cp_ref); ed_b(sgen.cp_dens); ed_b(sgen.cp_seed); ed_b(0u);
         }
         return 1;
     }
@@ -47,12 +53,27 @@ static int ed_gen_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 sgen.t_slide = (uint8_t)clamp((int32_t)a[5], 0, 100);
                 sgen.t_oct = (uint8_t)clamp((int32_t)a[6], 1, 3);
                 sgen.t_seed = a[7] ? a[7] : 1u;
-            } else {
+            } else if (sgen.mode == SGEN_HARM) {
                 sgen.h_prog = (uint8_t)(a[3] % 6u);
                 sgen.h_dens = (uint8_t)clamp((int32_t)a[4], 16, 127);
                 sgen.h_oct = (uint8_t)clamp((int32_t)a[5], 1, 5);
                 sgen.h_seed = a[6] ? a[6] : 1u;
                 sgen.h_all = a[7] ? 1u : 0u;
+            } else if (sgen.mode == SGEN_CA1D) {
+                sgen.ca_rule = (uint8_t)(a[3] & 3u);
+                sgen.ca_dens = (uint8_t)clamp((int32_t)a[4], 10, 100);
+                sgen.ca_oct = (uint8_t)clamp((int32_t)a[5], 1, 3);
+                sgen.ca_seed = a[6] ? a[6] : 1u;
+            } else if (sgen.mode == SGEN_EUCMKV) {
+                sgen.em_steps = (uint8_t)clamp((int32_t)a[3], 4, 32);
+                sgen.em_pulses = (uint8_t)clamp((int32_t)a[4], 1, sgen.em_steps);
+                sgen.em_leap = (uint8_t)clamp((int32_t)a[5], 0, 100);
+                sgen.em_seed = a[6] ? a[6] : 1u;
+            } else {
+                sgen.cp_motion = (uint8_t)(a[3] & 3u);
+                sgen.cp_ref = (uint8_t)clamp((int32_t)a[4], 0, (int32_t)NTRK);
+                sgen.cp_dens = (uint8_t)clamp((int32_t)a[5], 16, 100);
+                sgen.cp_seed = a[6] ? a[6] : 1u;
             }
             sgen_apply(t);
             ui.force = 1;

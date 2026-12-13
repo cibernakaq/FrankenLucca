@@ -1,6 +1,6 @@
-# FrankenLucca Unleashed — Engine Specification Guide (55 Consolidated Engines)
+# FrankenLucca Unleashed — Engine Specification Guide (58 Consolidated Engines)
 
-FrankenLucca Unleashed organizes **55 curated synthesis engines** across **7 Flagship-First families**. Legacy engine IDs `0..70` remain intact internally (`core.h`): the 15 retired redundant engines redirect automatically to their consolidated parents via `ul_engine_resolve_alias()` so existing `.f11` projects, `.ulp2` presets, user slots, and SysEx scripts continue to load without breakage.
+FrankenLucca Unleashed organizes **58 curated synthesis engines** across **7 Flagship-First families** (`NENGINES = 74`). Legacy engine IDs `0..70` remain intact internally (`core.h`): the 15 retired redundant engines redirect automatically to their consolidated parents via `ul_engine_resolve_alias()` so existing `.f11`/`.f12` projects, `.ulp2`/`.u3p` presets, user slots, and SysEx scripts continue to load without breakage.
 
 ---
 
@@ -26,7 +26,7 @@ FrankenLucca Unleashed organizes **55 curated synthesis engines** across **7 Fla
 
 | ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
 |---|---|---|---|---|
-| 32 | **REV-5** | Dual VCO + 2x OS SSI (Rev1/2) & Curtis (Rev3/4) VCF + Poly-Mod + VINTAGE drift | Authentic classic 5-voice warmth, hard sync, self-oscillation | Classic brass, sync leads, poly keys, warm pads, funk bass |
+| 32 | **P5** | Dual VCO + 2x OS SSI (Rev1/2) & Curtis (Rev3/4) VCF + Poly-Mod + VINTAGE drift | Authentic classic 5-voice warmth, hard sync, self-oscillation | Classic brass, sync leads, poly keys, warm pads, funk bass |
 | 48 | **POLY-600** | Dual VCO + resonant VCF + Poly-Mod + `16 / 6 / 8`-voice polyphony | Punchy 80s dual-VCO polyphony with subtle voice-to-voice character | Poly brass, arps, synth keys, stacked unison chords |
 | 26 | **J-106** | DCO saw/pulse + sub-oscillator + Dual-BBD stereo chorus + HPF | Instant mix-ready sweet spots, lush stereo width | Warm pads, synthwave bass, classic strings, stabs |
 | 18 | **CS-POLY** | Dual-layer VCO + serial HP/LP resonant filters + ring mod | Expressive swelling brass/strings, sweeping filter expression | Vangelis-style brass, soaring leads, expressive pads |
@@ -43,7 +43,7 @@ FrankenLucca Unleashed organizes **55 curated synthesis engines** across **7 Fla
 
 ---
 
-## Family 3: FM, Phase & Chaos (`5` Engines)
+## Family 3: FM, Phase & Chaos (`6` Engines)
 
 | ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
 |---|---|---|---|---|
@@ -52,10 +52,11 @@ FrankenLucca Unleashed organizes **55 curated synthesis engines** across **7 Fla
 | 31 | **TONE** | uPD933-style phase & ring modulation synthesis | Crispy, biting early-digital phase/ring spectra | Metallic keys, sharp digital basses, resonant synth brass |
 | 27 | **CZ** | Double-DCW Casio-style phase distortion + ring/noise modulation | Warm-to-nasal PD sweeps without resonant filter loss | PD brass, hollow organs, glass bells, resonant sweeps |
 | 69 | **ATTRACTOR** | Chaotic dynamical oscillator (Lorenz/Rossler) + harmonic folding | Organic non-repeating pitch/timbre drift and grit | Experimental leads, evolving drones, chaotic textures |
+| 71 | **TZFM-LPG** | Clean-room West Coast Through-Zero PM + Bessel Wavefolder + Vactrol Low-Pass Gate (`24` presets) | Elastic zero-crossing FM symmetry & natural woody vactrol ring-out | West Coast bongo/plucks, metallic bells, rubbery TZFM basses |
 
 ---
 
-## Family 4: Physical Modeling, Keys & Organs (`8` Engines)
+## Family 4: Physical Modeling, Keys & Organs (`9` Engines)
 
 | ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
 |---|---|---|---|---|
@@ -67,6 +68,7 @@ FrankenLucca Unleashed organizes **55 curated synthesis engines** across **7 Fla
 | 38 | **BRAIDS** | 48-shape macro oscillator covering VA, FM, physical, vocal & wavefold (MIT) | Instant access to classic modular oscillator archetypes | Plucks, chord stabs, FM bells, vowel tones, chiptune |
 | 66 | **SCANNED** | 2D spring-mass scanned synthesis mesh | Slow organic morphing spectra with tactile hammer attacks | Evolving hybrid keys, woody basses, bowed drones |
 | 65 | **PULSAR** | Pulsar & Formant-Wave-Function (FOF) train synthesis | Elastic formant bursts, vocal-electronic hybrid timbres | Talking leads, pulsar textures, resonant bells |
+| 72 | **WIND-BOW** | Clean-room coupled conical/cylindrical bore jet-flute, single-reed & Helmholtz bowed string (`28` presets) | Expression-responsive acoustic embouchure, overblow harmonics & bow slip-stick bite | Shakuhachi, Quena, Duduk, Ney, Cello, Erhu, Bowed Vibraphone |
 
 ---
 
@@ -86,11 +88,12 @@ FrankenLucca Unleashed organizes **55 curated synthesis engines** across **7 Fla
 
 ---
 
-## Family 6: Bio-Acoustic, Organic & Percussion (`5` Engines)
+## Family 6: Bio-Acoustic, Organic & Percussion (`6` Engines)
 
 | ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
 |---|---|---|---|---|
 | 62 | **FAUNA** | Dynamical avian syrinx ODEs (`Hopf`/`Bogdanov-Takens`) + bioacoustic tracts | Zero-sample living nature voices (songbirds, frogs, cicadas, whales, wolves) | Organic foley layers, expressive bird/animal leads, ambient soundscapes |
+| 73 | **TEXTURA** | Clean-room procedural multi-layer nature & environmental acoustic biome synth (`32` presets) | Lush evolving zero-sample soundscapes across weather, forests, ocean & hearths | Rainstorms, surf, alpine wind, tropical dusk, volcanic vents, cinematic foley |
 | 64 | **NOISE PRO** | 8-algo procedural noise (`VELVET`, `PERLIN`, `WDFNZ`, `RESO3`, `SHPRD`, `CRACKL`, `BITGLCH`, `DUST3D`) | Rich non-fatiguing noise, vinyl crackle, Shepard risers, 3D sparks | Wind/rain textures, lo-fi crackle, risers, synthesized hats/snares |
 | 34 | **DRUM-X** | Extended 8-lane synthesized analog/FM drum machine | Crisp electronic kicks, snares, hats & pitched FM percussion | Techno/electro kits, punchy layered percussion |
 | 40 | **HEX** | 6-voice multi-algo digital/FM/Karplus drum DSP | Snappy transient punch and metallic industrial percussion | Industrial drums, FM percussion, IDM kits |
@@ -120,7 +123,7 @@ FrankenLucca Unleashed organizes **55 curated synthesis engines** across **7 Fla
 | `11` | `NOISE` | `64` **NOISE PRO** | `WIND ANLG`, `RAIN DUST`, `ARCADE 7B`, `META NOIZ` folded into `NOISE PRO` |
 | `14` | `ADPCM` | `4` **SAMPLE** | `BITS` bit-crushing + `12BIT BRAS`/`LOFI VINYL` cover retro grit in `SAMPLE` |
 | `20` | `SUPER` | `56` **VA PRO** | `SUPER LEAD`, `SUPER PAD`, `HOOVER SAW` folded into `VA PRO` |
-| `24` | `PROPHET` | `32` **REV-5** | `P5 BRASS CL`, `P5 SYNC SWP`, `P5 PMOD BEL`, `P5 WAH SWP`, `UL OBXPRF`, `UL TIDES P` folded into `REV-5` |
+| `24` | `PROPHET` | `32` **P5** | `P5 BRASS CL`, `P5 SYNC SWP`, `P5 PMOD BEL`, `P5 WAH SWP`, `UL OBXPRF`, `UL TIDES P` folded into `P5` |
 | `25` | `PL:LIT` | `35` **PLAITS** | Full 24-model `PLAITS` supersedes the 4-model Lite variant |
 | `28` | `ACID` | `59` **BS-MONO** | `ACID LINE`, `ACID SQR`, `ACID RAGE`, `ACID DUB` + poly modes (`BS2 POLY`, `ACID POLY`) folded into `BS-MONO` |
 | `30` | `STRETCH` | `50` **GRNSM** | `GLACIER`, `FROZEN ST`, `FOG WASH` folded into `GRNSM` WSOLA/Freeze modes |

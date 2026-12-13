@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>FrankenLucca Unleashed — Open-Source Multi-Engine Workstation</title>
-  <meta name="description" content="Flagship Open Source (GPL-3.0-only) 55-engine (7 Flagship-First families), 32-voice, 4-part synthesizer workstation with Qualcomm Hexagon NPU AI, runs on Android Tablets (FrankenLucca Studio 3.0.0), Windows/Linux DAWs (VST3/CLAP/LV2) &amp; ARM64 SBCs." />
+  <meta name="description" content="Flagship Open Source (GPL-3.0-only) 58-engine (7 Flagship-First families), 32-voice, 8-track disableable synthesizer workstation with Spotify Basic Pitch + Hexagon NPU AI, runs on Android Tablets (FrankenLucca Studio 3.2.0), Windows/Linux DAWs (VST3/CLAP/LV2) &amp; ARM64 SBCs." />
   <meta name="theme-color" content="#11141B" />
   <link rel="icon" type="image/svg+xml" href="assets/frankenlucca-icon.svg" />
   <link rel="stylesheet" href="styles.css" />
@@ -38,14 +38,14 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <div class="pill-row">
-            <span class="pill pill-accent">v3.00 Flagship &bull; 55 Engines (7 Families) &bull; USB Audio + Universal MIDI Learn</span>
+            <span class="pill pill-accent">v3.20 Flagship &bull; 58 Engines &bull; 8 Disableable Tracks &bull; Wave 5 DSP &amp; float32 Bus</span>
             <span class="pill">GPL-3.0-only</span>
-            <span class="pill">Android 3.0.0 &bull; Win11 &bull; Linux &bull; ARM64 SBC</span>
+            <span class="pill">Android 3.2.0 &bull; Win11 &bull; Linux &bull; ARM64 SBC</span>
           </div>
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
-            Open Source (<code>GPL-3.0-only</code>) <strong>55 consolidated Flagship-First engine</strong> (<code>NENGINES = 71</code> compatible), <strong>1,971-factory + 3,563-Surge preset</strong>, <strong>32-voice</strong>, <strong>4-part</strong> synthesizer workstation.
-            Runs natively on Android Tablets via <strong>FrankenLucca Studio 3.0.0</strong> (<code>NATIVE MC</code> ARM64 <code>float32</code> &bull; <strong>System-Native USB Audio Routing</strong> &bull; <strong>Conservative MIDI + Universal MIDI Learn Across All Controls</strong> &bull; <strong>Dedicated 3-Tier 32-Voice Stress Benchmark</strong> &bull; <strong>7 Deep Core DSP Rescues</strong> &bull; <strong><code>FAUNA</code> + <code>MYTHOS</code> (67 Presets) + World Instruments Pack + <code>OCT STACK</code></strong> &bull; <strong>Universal <code>ULP2</code> Preset Browser + Dual-Scene <code>#53 SURGE v2</code> + Plugdata/Faust <code>.wasm</code> + LiteRT Hexagon NPU</strong>),
+            Open Source (<code>GPL-3.0-only</code>) <strong>58 consolidated Flagship-First engine</strong> (<code>NENGINES = 74</code> compatible), <strong>2,055-factory + 3,563-Surge preset</strong>, <strong>32-voice</strong>, <strong>8 disableable track</strong> synthesizer workstation.
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio 3.2.0</strong> (end-to-end <code>float32</code> <code>NATIVE MC</code> ARM64 &bull; <strong>Wave 5 <code>#71 TZFM-LPG</code>, <code>#72 WIND-BOW</code>, <code>#73 TEXTURA</code></strong> &bull; <strong>Capacitive <code>XYZ 3D</code> Surface</strong> &bull; <strong><code>.f12</code> TLV &amp; <code>ULP3</code> Meta-Presets + <code>NOTE LOCK v2</code></strong> &bull; <strong>3-Group <code>SEQ</code> (<code>STEP | TESSERA PRO | GEN LAB</code>)</strong> &bull; <strong>Embedded Spotify <code>Basic Pitch</code> + <code>pYIN</code> Audio-to-MIDI</strong> &bull; <strong>Full <code>.wasm</code> MIDI/MPE/Clock Host</strong>),
             in any browser with Turbo Wasm, Mic-In &amp; drag-and-drop at <a href="demo/"><strong><code>/demo/</code></strong></a>, on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code> w/ Sidechain), and targets 2027+ ARM64 SBCs.
           </p>
           <div class="hero-actions">
@@ -63,8 +63,8 @@
             </a>
           </div>
           <dl class="hero-metrics" aria-label="Verified Workstation Metrics">
-            <div><dt>55</dt><dd>Flagship-First Engines</dd></div>
-            <div><dt>32</dt><dd>Shared Voices / 4 Parts</dd></div>
+            <div><dt>58</dt><dd>Flagship-First Engines</dd></div>
+            <div><dt>32</dt><dd>Float32 Voices / 8 Tracks</dd></div>
             <div><dt>512</dt><dd>Skiff + Tessera Steps</dd></div>
             <div><dt>50</dt><dd>Insert FX &amp; 40-Slot Mod</dd></div>
           </dl>
@@ -100,6 +100,10 @@
               data-title="Live Browser Wasm Workstation (/demo/)"
               data-sub="Android-Parity KEYS | 2ROW | PADS | SKIFF, KN1..K8 &amp; Themes">Browser /demo/</button>
             <button class="stage-tab" role="tab" aria-selected="false"
+              data-img="assets/img/tablet_xyz_3d.png"
+              data-title="Capacitive XYZ 3D Surface &bull; 8-Track WS"
+              data-sub="VECTOR, GRIDS, WAYPNTS, MOSAIC, CC 85-88 &amp; MPE/AT">XYZ 3D</button>
+            <button class="stage-tab" role="tab" aria-selected="false"
               data-img="assets/img/tablet_ctrl_view.png"
               data-title="CTRL Faceplate &bull; External Rig Mode"
               data-sub="PARAM 8 Mod Rings &amp; 8 Auto-Mapped Controllers">CTRL Rig</button>
@@ -122,46 +126,46 @@
         <div class="pillars-grid">
           <article class="card">
             <div class="card-tag">Synthesis Core</div>
-            <h3>55 Consolidated Engines, 7 Rescues &amp; <code>FAUNA + MYTHOS</code></h3>
+            <h3>58 Consolidated Engines, Wave 5 DSP &amp; <code>FAUNA + MYTHOS</code></h3>
             <p>
-              Seven Flagship-First families powered by genuine <strong>SignalsmithStretch</strong>, <strong><code>ADAA2</code> / <code>HIIR 2&times; OS</code></strong>, <strong><code>RTNeural::ModelT</code></strong>, Tier-1 cleanups (<code>REV-5</code>, <code>POLY-600</code>, <code>J-106</code>, <code>CS-POLY</code>, <code>SVF-ANALOG</code>, <code>BASS-DRIVE</code>, <code>TONEWHEEL</code>, <code>TAPE ECHO 3H</code>), and 7 deep rescues (<code>HYPER8</code>, <code>FRODHES</code>, <code>VITALIS</code>, <code>WAVE</code>, <code>WSEQ</code>, <code>VECTOR</code>, <code>SEEDS</code>) alongside <code>#68 MOSAIC</code>, <code>#69 ATTRACTOR</code>, <code>#70 SPECTRA</code>, <code>#62 FAUNA + MYTHOS</code> (67 presets), World Traditions (<code>PHYS 2</code>/<code>ELEM</code>/<code>RINGS</code>), and <code>OCT STACK</code>.
+              Seven Flagship-First families adding Wave 5 <strong><code>#71 TZFM-LPG</code></strong>, <strong><code>#72 WIND-BOW</code></strong>, and <strong><code>#73 TEXTURA</code></strong> alongside <code>P5</code>, <code>#68 MOSAIC</code>, <code>#69 ATTRACTOR</code>, <code>#70 SPECTRA</code>, <code>#62 FAUNA + MYTHOS</code>, World Traditions, <code>OCT STACK</code>, and all 7 deep DSP rescues (<code>HYPER8</code>, <code>FRODHES</code>, <code>VITALIS</code>, <code>WAVE</code>, <code>WSEQ</code>, <code>VECTOR</code>, <code>SEEDS</code>).
             </p>
             <ul class="mini-list">
-              <li>1,971 catalog / 2,019 audited preset slots (`0` silent/NaN/clip/clicks) + 3,563 Surge XT patches + 73 scales &amp; 9 <code>.scl</code></li>
-              <li>Data Pack 2: 19 <code>CC0 1.0</code> <code>.sf2</code> + 3 <code>.sfz</code> banks + Universal persistent <code>FAV ★</code> (<code>op 86</code>) + 15 legacy aliases</li>
+              <li>2,055 catalog / 2,104 audited preset slots (<code>0</code> silent/NaN/clip/clicks) + 3,563 Surge XT patches + <code>.f12</code> / <code>ULP3</code> meta-presets</li>
+              <li>Data Pack 2: 19 <code>CC0 1.0</code> <code>.sf2</code> + 3 <code>.sfz</code> banks + Universal persistent <code>FAV ★</code> (<code>op 86</code>) + <code>PRST+/-</code> in-engine lock</li>
             </ul>
           </article>
 
           <article class="card">
-            <div class="card-tag">Sequencing &amp; 16-Ch GM Bus</div>
-            <h3><code>Skiff + Tessera</code>, <code>4 Synth + 12 GM Bus</code> &amp; <code>.mid</code></h3>
+            <div class="card-tag">8 Disableable Tracks &amp; 3-Group SEQ</div>
+            <h3><code>NTRK = 8</code>, <code>G1:STEP | G2:TESSERA | G3:GEN LAB</code> &amp; <code>.mid</code></h3>
             <p>
-              4 independent multitimbral parts sharing 32 voices with 23 ms soft voice steal.
-              Combine 512-step <code>Skiff</code> recording with 13 <code>Tessera</code> generators, 26 ARP modes, quantized <code>SCENE MATRIX 4&times;4</code>, and <strong>Bidirectional <code>.mid</code> Import &amp; Export</strong> backed by the <strong>16-Channel GM Backing Bus (<code>ul_gm_bus</code>)</strong>.
+              Eight multitimbral tracks (<code>T1..T4</code> ON / <code>T5..T8</code> OFF by default with <code>0%</code> idle DSP cost) sharing 32 end-to-end <code>float32</code> voices.
+              Combine 512-step <code>Skiff</code> with <code>NOTE LOCK v2</code> (<code>16</code> keys/track), 13 <code>Tessera Pro</code> generators, <code>GEN LAB</code> Cellular Automata/Markov/Counterpoint, <code>SCENE MATRIX 4&times;8</code>, and <strong>16-Ch GM Bus + Bidirectional <code>.mid</code></strong>.
             </p>
             <ul class="mini-list">
-              <li><code>4 Synth + GM Bus</code> keeps <code>T1..T4</code> live while playing up to 16 GM channels (<code>/data/soundfonts/gm_default.sf2</code> + Data Pack 2)</li>
-              <li><code>Smart 4-Track Fold</code>, <code>Merge Roles</code>, <code>Long Song (&gt;512)</code> &amp; Type 1 / Type 0 <code>.mid</code> export (<code>ED_CRV op 125</code>)</li>
+              <li>Zero-breakage toggling via long-press <code>T1..T8</code> pills (<code>ED_CRV op 87 ns=4 sub=1</code>) and banked <code>4+4</code> track bar</li>
+              <li><code>Smart 4-Track / 8-Track</code> &amp; Type 1 / Type 0 <code>.mid</code> export (<code>ED_CRV op 125</code>)</li>
             </ul>
           </article>
 
           <article class="card">
-            <div class="card-tag">Modulation &amp; Effects</div>
-            <h3>20-Band Float32 Vocoder, <code>SMAT 40</code> &amp; 50 Insert FX</h3>
+            <div class="card-tag">Modulation, Audio-to-MIDI &amp; FX</div>
+            <h3><code>float32</code> Bus, <code>Basic Pitch</code>+<code>pYIN</code> &amp; 50 Insert FX</h3>
             <p>
-              Modulate any track via <strong>20-Band Float32 Vocoder</strong> from loaded <strong><code>WAV/MP3/FLAC/OGG</code></strong> files, live <strong>Mic (`ain1`)</strong>, or <strong>DAW Sidechain</strong>, alongside interactive Tessera <code>CHORD STRUM</code>, <code>GEN 1/2</code> Preview + <code>PRINT TO STEP</code>, <code>PATH 2D</code>, <code>DRAW FLT</code> EQ, <code>CONVL</code>, <code>NNTUBE</code>, <code>ORBIT360</code>, and <code>TAPE ECHO 3H</code> (3-head echo).
+              Transcribe mic humming or audio files straight into sequencer tracks using embedded Apache-2.0 <strong>Spotify <code>Basic Pitch</code></strong> (<code>LiteRT</code>) + native C++ <strong><code>pYIN</code></strong>, alongside 20-Band Float32 Vocoder, capacitive <strong><code>XYZ 3D</code></strong> pad, <code>SMAT 40</code>, <code>PATH 2D</code>, <code>DRAW FLT</code>, <code>CONVL</code>, <code>NNTUBE</code>, and <code>TAPE ECHO 3H</code>.
             </p>
             <ul class="mini-list">
-              <li>16 live <code>HOLD=FX</code> punch-in performance pads + <code>RST</code> fix</li>
-              <li>880+ verified exhaustive FX / Mod / Seq unit checks + C1 limiter</li>
+              <li>16 live <code>HOLD=FX</code> punch-in pads + <code>MW DEFAULT</code> (<code>VIBRATO</code> on CC 1)</li>
+              <li><code>1,250+</code> Core C tests (<code>29/29</code> Wave 5, <code>969/969</code> Note Lock v2, <code>783/783</code> FX)</li>
             </ul>
           </article>
 
           <article class="card">
             <div class="card-tag">Native Multi-Core &amp; Host</div>
-            <h3><code>NATIVE MC</code>, USB Audio &amp; Universal MIDI Learn</h3>
+            <h3><code>NATIVE MC</code>, Complete <code>.wasm</code> &amp; MIDI Learn</h3>
             <p>
-              <strong>FrankenLucca Studio 3.0.0</strong> (Android) embeds the <code>NATIVE MC</code> ARM64 <code>float32</code> core + <strong>System-Native USB Audio Routing</strong> + <strong>Conservative Class-Compliant MIDI &amp; Universal MIDI Learn</strong> across all Studio UI controls + <strong>3-Tier 32-Voice Stress Benchmark</strong> + <strong>Universal 4-Column Preset Browser</strong> (`1,971` factory + `3,563` Surge) + <strong>Dual-Scene <code>#53 SURGE v2</code></strong> + <strong>LiteRT Hexagon NPU</strong> + <strong>Plugdata/Faust <code>.wasm</code></strong>, <code>VIVID</code> LCD default, and <code>HIDE KB</code> rails.
+              <strong>FrankenLucca Studio 3.2.0</strong> (Android) embeds the <code>float32</code> <code>NATIVE MC</code> ARM64 core + <strong>Full Plugdata (<code>hvcc</code>) &amp; Faust <code>.wasm</code> MIDI/MPE/Clock Host</strong> (<code>UDSP1..8</code> Learn, <code>1V/2V/4V</code>) + <strong>System-Native USB Audio Routing</strong> + <strong>Universal MIDI Learn</strong> + <strong>3-Tier 32v Stress Benchmark</strong> + <strong>Preset Browser</strong> (<code>2,055</code> factory + <code>3,563</code> Surge + <code>.f12</code>).
             </p>
             <ul class="mini-list">
               <li>Verified Tablet Spec: Minimum <code>4 GB</code> RAM / Android 10+; Recommended <code>8 GB+</code> RAM / octa-core <code>2.4 GHz+</code> / Android 13+ ADPF</li>
@@ -192,7 +196,11 @@
         <div class="gallery-grid" id="gallery-grid">
           <figure class="shot" data-cat="studio">
             <img src="assets/img/tablet_preset_browser.png" alt="Universal 4-column Surge-style Preset Browser on Android tablet" loading="lazy" />
-            <figcaption><strong>Universal Preset Browser</strong><span>55 Flagship Engines + 1,971 Factory + 3,563 Surge .fxp</span></figcaption>
+            <figcaption><strong>Universal Preset Browser</strong><span>58 Flagship Engines + 2,055 Factory + 3,563 Surge + .F12</span></figcaption>
+          </figure>
+          <figure class="shot" data-cat="studio">
+            <img src="assets/img/tablet_xyz_3d.png" alt="Capacitive XYZ 3D Surface and 8-track UI on Android tablet" loading="lazy" />
+            <figcaption><strong>Capacitive XYZ 3D Surface</strong><span>VECTOR/GRIDS/WAYPNTS/MOSAIC &amp; Track 1-8 Bank</span></figcaption>
           </figure>
           <figure class="shot" data-cat="studio">
             <img src="assets/img/tablet_surge_tab.png" alt="SURGE XT v2 Dual-Scene panel in Sound Lab" loading="lazy" />
@@ -340,17 +348,17 @@
               <tr>
                 <td><strong>Synthesis Engines</strong></td>
                 <td>15–22 fixed oscillator modes</td>
-                <td><strong>55 Flagship-First engines</strong> across 7 families (<code>SURGE v2</code>, <code>VITALIS</code>, <code>MOSAIC</code>, <code>ATTRACTOR</code>, <code>SPECTRA</code>, <code>PULSAR</code>, <code>SCANNED</code>, <code>NEURAL</code>, <code>VA PRO</code>, <code>FAUNA+MYTHOS</code>, <code>SAMPLE PRO</code>, <code>USER DSP</code>)</td>
+                <td><strong>58 Flagship-First engines</strong> across 7 families (Wave 5 <code>TZFM-LPG</code>, <code>WIND-BOW</code>, <code>TEXTURA</code> + <code>SURGE v2</code>, <code>VITALIS</code>, <code>MOSAIC</code>, <code>ATTRACTOR</code>, <code>SPECTRA</code>, <code>VA PRO</code>, <code>FAUNA+MYTHOS</code>, <code>USER DSP</code>)</td>
               </tr>
               <tr>
                 <td><strong>Factory &amp; Expansion</strong></td>
                 <td>256–512 closed presets</td>
-                <td><strong>1,971 catalog / 2,019 audited presets</strong> + <strong>3,563 Surge XT</strong> patches + <strong>World Traditions</strong> + <strong>19 <code>.sf2</code></strong> + <strong>73 scales / 9 <code>.scl</code></strong></td>
+                <td><strong>2,055 catalog / 2,104 audited presets</strong> + <strong>3,563 Surge XT</strong> patches + <strong>.f12 / ULP3</strong> meta-presets + <strong>World Traditions</strong> + <strong>19 <code>.sf2</code></strong> + <strong>73 scales / 9 <code>.scl</code></strong></td>
               </tr>
               <tr>
                 <td><strong>Modulation &amp; Seq</strong></td>
                 <td>64-step seq, 7–40 mod slots</td>
-                <td><strong>512-step <code>Skiff</code></strong> + <strong>13 <code>Tessera</code></strong> + <strong>16-Ch GM Backing Bus (<code>4 Synth + 12 GM Bus</code>) &amp; Bidirectional <code>.mid</code></strong> + <strong><code>SMAT 40</code></strong> + <code>SCENE MATRIX</code></td>
+                <td><strong>8 disableable tracks (<code>NTRK=8</code>)</strong> + <strong>3-Group <code>SEQ</code> (<code>STEP | TESSERA PRO | GEN LAB</code>)</strong> + <strong><code>NOTE LOCK v2</code> (16/trk)</strong> + <strong><code>Basic Pitch</code> + <code>pYIN</code></strong> + <code>SMAT 40</code> + <code>SCENE MATRIX 4&times;8</code></td>
               </tr>
               <tr>
                 <td><strong>Platform &amp; License</strong></td>
@@ -425,43 +433,43 @@
             <span class="doc-link-hint">FrankenLucca-Studio/README.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/RELEASE-NOTES-v3.00.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/RELEASE-NOTES-v3.20.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Release Notes</span>
-              <span class="doc-meta">v3.00</span>
+              <span class="doc-meta">v3.20</span>
             </div>
-            <h3>Core Bundle Release Notes (v3.00)</h3>
-            <p>70&rarr;55 Flagship-First Consolidation, Tier-1 Cleanups, 7 Core DSP Rescues, <code>FAUNA+MYTHOS</code>, World Instruments Pack, <code>OCT STACK</code>, <code>ul_stress_bench</code>, and 880+ Exhaustive DSP/MOD/SEQ Audits.</p>
-            <span class="doc-link-hint">docs/RELEASE-NOTES-v3.00.md &nearr;</span>
+            <h3>Core Bundle Release Notes (v3.20)</h3>
+            <p>End-to-end <code>float32</code> bus, 8 disableable tracks (<code>NTRK=8</code>), Wave 5 DSP (<code>TZFM-LPG</code>/<code>WIND-BOW</code>/<code>TEXTURA</code>), 3-Group <code>SEQ</code>, <code>.f12</code>/<code>ULP3</code>, <code>NOTE LOCK v2</code>, and <code>P5</code>/<code>PRST+</code>/<code>MW</code> hotfixes.</p>
+            <span class="doc-link-hint">docs/RELEASE-NOTES-v3.20.md &nearr;</span>
           </a>
 
-          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v3.0.0.md" target="_blank" rel="noopener">
+          <a class="doc-card" data-docs-cat="manuals android-daw" href="https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v3.2.0.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--android">Release Notes</span>
-              <span class="doc-meta">3.0.0</span>
+              <span class="doc-meta">3.2.0</span>
             </div>
-            <h3>Android Host Release Notes (3.0.0)</h3>
-            <p>FrankenLucca Studio 3.0.0: embeds <code>v3.00</code>, System-Native USB Audio Routing, Conservative MIDI + Universal MIDI Learn, 3-Tier 32-Voice Stress Benchmark, <code>VIVID</code> LCD default, and Studio ergonomics.</p>
-            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v3.0.0.md &nearr;</span>
+            <h3>Android Host Release Notes (3.2.0)</h3>
+            <p>FrankenLucca Studio 3.2.0: embeds <code>v3.20</code>, 8-track <code>4+4</code> UI, <code>XYZ 3D</code> surface, <code>.f12</code> browser, embedded Spotify <code>Basic Pitch</code> + <code>pYIN</code> Audio-to-MIDI, and complete <code>.wasm</code> MIDI/MPE/Clock host.</p>
+            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v3.2.0.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/ENGINE-SPEC-GUIDE.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Specification</span>
-              <span class="doc-meta">55 Engines</span>
+              <span class="doc-meta">58 Engines</span>
             </div>
             <h3>Engine Spec &amp; Instrument Guide</h3>
-            <p>Detailed synthesis topology, polyphony, strengths, and recommended acoustic/electronic instrument roles for all 55 consolidated engines.</p>
+            <p>Detailed synthesis topology, polyphony, strengths, and recommended acoustic/electronic instrument roles for all 58 consolidated engines.</p>
             <span class="doc-link-hint">docs/ENGINE-SPEC-GUIDE.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--manual">Roadmap</span>
-              <span class="doc-meta">v3.1 / v3.2</span>
+              <span class="doc-meta">2027+ SBC</span>
             </div>
             <h3>Strategic Architecture Roadmap</h3>
-            <p>Core-First portability plan covering v3.1 (<code>float32</code> bus, <code>XYZ 3D</code>, 3-group <code>SEQ</code>, <code>.f12</code> meta-presets, <code>Basic Pitch</code>+<code>pYIN</code>) and v3.2 (Wave 5 DSP &amp; track scaling).</p>
+            <p>Core-First portability ledger covering shipped <code>v3.20 / 3.2.0</code> milestones and upcoming 2027+ Raspberry Pi 5 / DIY Hardware Synthesizer targets.</p>
             <span class="doc-link-hint">docs/ROADMAP.md &nearr;</span>
           </a>
 
@@ -761,7 +769,7 @@
         <div class="wasm-banner card">
           <div class="wasm-banner-copy">
             <span class="card-tag">Instant WebAudio + WebAssembly</span>
-            <h3>Audition the Android-Parity 55-Engine Workstation in Your Browser</h3>
+            <h3>Audition the Android-Parity 58-Engine Workstation in Your Browser</h3>
             <p>No install required: launch the interactive 480&times;360 Workstation WS emulator (<code>KEYS | 2ROW | PADS | SKIFF</code>, <code>KN1..K8</code>, themes, <code>.mid</code> &amp; <code>WAV/MP3/FLAC/OGG</code> Vocoder loader) powered by the exact C/C++ firmware + MI + RTNeural DSP engine.</p>
           </div>
           <a class="btn btn-primary" href="demo/">
@@ -772,7 +780,7 @@
         <div class="deploy-grid">
           <div class="card deploy-card">
             <h3>1. Android Tablet Workstation</h3>
-            <p>Install <strong>FrankenLucca Studio 3.0.0</strong> (which embeds the <code>v3.00</code> native ARM64 core, System-Native USB Audio Routing, Universal MIDI Learn, 3-Tier Stress Benchmark, Universal Preset Browser across 55 engines, <code>#53 SURGE v2</code>, and Surge Base Pack directly — zero <code>.rfm1</code> needed), then optionally grab the <code>29 MiB</code> Full Expansion (3,563 patches + 1,097 <code>.wt</code>) or add the SoundFont CC0 Pack (<a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a>).</p>
+            <p>Install <strong>FrankenLucca Studio 3.2.0</strong> (which embeds the <code>v3.20</code> float32 native ARM64 core, 8 disableable tracks, Wave 5 DSP across 58 engines, <code>XYZ 3D</code> surface, <code>.f12</code> browser, <code>Basic Pitch</code>+<code>pYIN</code> Audio-to-MIDI, full <code>.wasm</code> MIDI/MPE/Clock host, and Surge Base Pack directly), then optionally grab the <code>29 MiB</code> Full Expansion (3,563 patches + 1,097 <code>.wt</code>) or SoundFont CC0 Pack (<a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a>).</p>
             <div class="link-stack">
               <a class="btn btn-primary" href="https://github.com/cibernakaq/FrankenLucca-Studio/releases" target="_blank" rel="noopener">
                 FrankenLucca Studio APK Releases

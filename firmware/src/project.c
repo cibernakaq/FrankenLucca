@@ -137,6 +137,7 @@ typedef struct {
     ul_proj_ext_t ext;
     sk_step_ext_t sk_step[NTRK][NSTEP];
     sk_song_snd_t sk_song_snd[CHAIN_ROWS][NTRK];
+    uint8_t parts_off, parts_lyr, parts_slo, parts_shi, parts_ext_valid;
 #endif
     uint32_t sum;
 } project_t;
@@ -181,11 +182,11 @@ typedef struct {                               /* format 5, before the song chai
     uint32_t magic, size;
     int16_t g[G_COUNT];
     uint8_t sel, parts, phys, rsv;
-    proj_trk_v5_t t[NTRK];
+    proj_trk_v5_t t[4];
     uint32_t sum;
 } project_v5_t;
 typedef struct { uint32_t magic, size; int16_t g[G_COUNT]; uint8_t sel, parts, phys, rsv;
-    proj_trk_v5_t t[NTRK]; chain_v9_t chain; uint32_t sum; } project_v6_t;
+    proj_trk_v5_t t[4]; chain_v9_t chain; uint32_t sum; } project_v6_t;
 _Static_assert(sizeof(project_v5_t) == 3352u && sizeof(project_v6_t) == 3388u, "frozen formats 5 / 6 sizes");
 #define PROJ_STORE_SIZE 3840u                  /* FUN10: legacy single-sector project object */
 #define PROJ_STORE_V9 3648u                    /* FUN9 */
@@ -193,7 +194,7 @@ _Static_assert(sizeof(project_v5_t) == 3352u && sizeof(project_v6_t) == 3388u, "
 #define PROJ_STORE_V8 3584u                    /* FUN8 */
 #define PROJ_STORE_V7 3388u                    /* FUN7 */
 #define PROJ_NAME_OFF (PROJ_STORE_SIZE - 4u - PROJ_NAME_LEN)
-#define PROJ_FM6_OFF (PROJ_NAME_OFF - NTRK * FM6_PACKED)
+#define PROJ_FM6_OFF (PROJ_NAME_OFF - 4u * FM6_PACKED)
 #define PROJ_MIDI_OFF (PROJ_FM6_OFF - 3u)
 typedef union { uint32_t align; uint8_t raw[ST_PAYLOAD_MAX]; } project_store_t;
 _Static_assert(G_COUNT == 27u, "FUN7 globals retain original IDs");
@@ -206,7 +207,7 @@ typedef struct {                               /* format 4 (1.0 development buil
     uint32_t magic, size;
     int16_t g[G_COUNT];
     uint8_t sel, parts, phys, rsv;
-    proj_trk_v4_t t[NTRK];
+    proj_trk_v4_t t[4];
     uint32_t sum;
 } project_v4_t;
 typedef struct {                               /* a track of format 3, read only */
@@ -218,7 +219,7 @@ typedef struct {                               /* format 3 (0.9 .. 1.0), read on
     uint32_t magic, size;
     int16_t g[G_COUNT];
     uint8_t sel, parts, rsv[2];
-    proj_trk_v3_t t[NTRK];
+    proj_trk_v3_t t[4];
     uint32_t sum;
 } project_v3_t;
 #define PROJ_DEF_SOUND 0xFFu                   /* preset byte: the track's power-on sound, no steps (format 1) */
@@ -232,7 +233,7 @@ typedef struct {                               /* format 2 (until 0.9), read onl
     uint32_t magic, size;
     int16_t g[PROJ_NG_V2];
     uint8_t sel, rsv[3];
-    proj_trk_v2_t t[NTRK];
+    proj_trk_v2_t t[4];
     uint32_t sum;
 } project_v2_t;
 typedef struct {                               /* format 1 (until 0.5 beta), read only */
@@ -316,8 +317,8 @@ static void proj_trk_from_v2(proj_trk_t *d, const proj_trk_v2_t *s)
  * project_load gives it DRUM's kit (PROJ_DEF_KEEP; the SAMPLE PERC sound until 1.0.2). Idempotent */
 static void proj_drums_to_part(project_t *q)
 {
-    proj_trk_t *d = &q->t[NTRK - 1u];
-    if (q->parts == NPART)
+    proj_trk_t *d = &q->t[3];
+    if (q->parts != 0u)
         return;
     d->engine = ENGI_DRUM;                      /* DRUM's first kit: independent of today's power-on drum sound */
     d->preset = PROJ_DEF_KEEP;
@@ -433,8 +434,17 @@ static int proj_from_v4(project_t *q, const project_v4_t *v4, int n)
     q->sel = v4->sel;
     q->parts = v4->parts;
     q->phys = v4->phys;
-    for (i = 0; i < NTRK; i++)
+    for (i = 0; i < 4u && i < NTRK; i++)
         proj_trk_from(&q->t[i], v4->t[i].p, PROJ_NP_V4, v4->t[i].engine, v4->t[i].preset, v4->t[i].step);
+    for (; i < NTRK; i++) {
+        uint32_t dk;
+        q->t[i].engine = (uint8_t)trk_def_engine(i);
+        q->t[i].preset = PROJ_DEF_SOUND;
+        for (dk = 0; dk < P_COUNT; dk++)
+            q->t[i].p[dk] = param_desc_of(q->t[i].engine, dk)->def;
+        for (dk = 0; dk < NSTEP; dk++)
+            q->t[i].step[dk].time = ST_REST;
+    }
     q->sum = proj_sum(q);
     proj_drums_to_part(q);
     return 1;
@@ -454,8 +464,17 @@ static int proj_from_v3(project_t *q, const project_v3_t *v3, int n)
     proj_rtype_room(q->g);
     q->sel = v3->sel;
     q->parts = v3->parts;
-    for (i = 0; i < NTRK; i++)
+    for (i = 0; i < 4u && i < NTRK; i++)
         proj_trk_from(&q->t[i], v3->t[i].p, PROJ_NP_V3, v3->t[i].engine, v3->t[i].preset, v3->t[i].step);
+    for (; i < NTRK; i++) {
+        uint32_t dk;
+        q->t[i].engine = (uint8_t)trk_def_engine(i);
+        q->t[i].preset = PROJ_DEF_SOUND;
+        for (dk = 0; dk < P_COUNT; dk++)
+            q->t[i].p[dk] = param_desc_of(q->t[i].engine, dk)->def;
+        for (dk = 0; dk < NSTEP; dk++)
+            q->t[i].step[dk].time = ST_REST;
+    }
     q->sum = proj_sum(q);
     proj_drums_to_part(q);                     /* (a format 3 of firmware before 1.0: parts 0) */
     return 1;
@@ -473,8 +492,17 @@ static int proj_from_v2(project_t *q, const project_v2_t *v2, int n)
     q->size = sizeof *q;
     proj_g_from_v2(q->g, v2->g);
     q->sel = v2->sel;
-    for (i = 0; i < NTRK; i++)
+    for (i = 0; i < 4u && i < NTRK; i++)
         proj_trk_from_v2(&q->t[i], &v2->t[i]);
+    for (; i < NTRK; i++) {
+        uint32_t dk;
+        q->t[i].engine = (uint8_t)trk_def_engine(i);
+        q->t[i].preset = PROJ_DEF_SOUND;
+        for (dk = 0; dk < P_COUNT; dk++)
+            q->t[i].p[dk] = param_desc_of(q->t[i].engine, dk)->def;
+        for (dk = 0; dk < NSTEP; dk++)
+            q->t[i].step[dk].time = ST_REST;
+    }
     proj_drums_to_part(q);                     /* (format 2 had the drum track: parts 0) */
     return 1;
 }
@@ -595,7 +623,7 @@ static int proj_import_old(project_t *q, const void *b, int n)
             memcpy(q->g, v->g, sizeof q->g);
             proj_rtype_room(q->g);
             q->sel = v->sel; q->parts = v->parts; q->phys = v->phys;
-            for (i = 0; i < NTRK; i++) {
+            for (i = 0; i < 4u && i < NTRK; i++) {
                 int16_t def[P_COUNT];
                 if (v->t[i].engine >= NENGINES) return 0;
                 q->t[i].engine = ul_engine_resolve_alias(v->t[i].engine); q->t[i].preset = v->t[i].preset;
@@ -606,6 +634,16 @@ static int proj_import_old(project_t *q, const void *b, int n)
                     q->t[i].step[k].flags &= 3u;       /* (x1: no RATCH then) */
                 }
                 for (; k < NSTEP; k++) {
+                    memset(&q->t[i].step[k], 0, sizeof q->t[i].step[k]);
+                    q->t[i].step[k].time = ST_REST;
+                }
+            }
+            for (; i < NTRK; i++) {
+                q->t[i].engine = (uint8_t)trk_def_engine(i);
+                q->t[i].preset = PROJ_DEF_SOUND;
+                for (k = 0; k < P_COUNT; k++)
+                    q->t[i].p[k] = param_desc_of(q->t[i].engine, k)->def;
+                for (k = 0; k < NSTEP; k++) {
                     memset(&q->t[i].step[k], 0, sizeof q->t[i].step[k]);
                     q->t[i].step[k].time = ST_REST;
                 }
@@ -642,7 +680,7 @@ static uint32_t proj_name_get(char *d, const uint8_t *s)   /* its length */
 static uint32_t proj_route_fallback(const uint8_t *mch)
 {
     uint32_t k;
-    for (k = 1; k < NTRK; k++)
+    for (k = 1; k < 4u && k < NTRK; k++)
         if (mch[k] != mch[0])
             return 0;
     return mch[0] % 4u || mch[0] >= 16u ? 0u : mch[0] ? mch[0] / 4u + 1u : 0u;
@@ -650,7 +688,7 @@ static uint32_t proj_route_fallback(const uint8_t *mch)
 static void proj_midi_pack(uint8_t *b, const project_t *q)
 {
     uint32_t k, v = 0;
-    for (k = 0; k < NTRK; k++)
+    for (k = 0; k < 4u && k < NTRK; k++)
         v |= (uint32_t)(q->mch[k] < MCH_N ? q->mch[k] : 0u) << (5u * k);
     if (q->g[G_ROUTE] == ROUTE_TRACK) {
         int16_t r = (int16_t)proj_route_fallback(q->mch);
@@ -662,7 +700,7 @@ static void proj_midi_pack(uint8_t *b, const project_t *q)
 static void proj_midi_unpack(project_t *q, const uint8_t *b)
 {
     uint32_t k, v = b[PROJ_MIDI_OFF] | (uint32_t)b[PROJ_MIDI_OFF + 1u] << 8 | (uint32_t)b[PROJ_MIDI_OFF + 2u] << 16, f;
-    for (k = 0; k < NTRK; k++) {
+    for (k = 0; k < 4u && k < NTRK; k++) {
         f = (v >> (5u * k)) & 31u;
         q->mch[k] = (uint8_t)(f < MCH_N ? f : 0u);
     }
@@ -732,6 +770,8 @@ static int proj_pack(project_store_t *out, const project_t *q)
         uint16_t ns = (uint16_t)NSTEP, cr = (uint16_t)CHAIN_ROWS;
         memcpy(b + 66, &ns, 2);
         memcpy(b + 68, &cr, 2);
+        b[70] = q->parts_off;
+        b[71] = q->parts_ext_valid ? 1u : 0u;
     }
     for (t = 0; t < NTRK; t++) {
         uint16_t used_n = 0;
@@ -748,7 +788,7 @@ static int proj_pack(project_store_t *out, const project_t *q)
             pos += proj_step_pack(b + pos, s);
         }
     }
-    if (pos + 4u + (uint32_t)q->chain.count * 5u + 4u + (uint32_t)q->motion.count * 8u +
+    if (pos + 4u + (uint32_t)q->chain.count * (uint32_t)sizeof(chain_row_t) + 4u + (uint32_t)q->motion.count * 8u +
         NTRK * FM6_PACKED + NTRK + PROJ_NAME_LEN + sizeof(ul_proj_ext_t) + 4u > cap)
         return 0;
     b[pos++] = q->chain.count;
@@ -791,8 +831,10 @@ static int proj_pack(project_store_t *out, const project_t *q)
         if (sk_cnt || ss_cnt) {
             uint32_t ss_bytes = ss_cnt ? (2u + ss_cnt * 4u) : 0u;
             uint32_t sparse_bytes = sk_cnt ? (2u + sk_cnt * 4u) : 0u;
-            uint32_t total_u = max_u[0] + max_u[1] + max_u[2] + max_u[3];
-            uint32_t dense_bytes = sk_cnt ? (8u + ((total_u + 1u) / 2u) * 3u) : 0u;
+            uint32_t total_u = 0u;
+            uint32_t dense_bytes;
+            for (t = 0; t < NTRK; t++) total_u += max_u[t];
+            dense_bytes = sk_cnt ? ((uint32_t)sizeof max_u + ((total_u + 1u) / 2u) * 3u) : 0u;
             uint32_t rem_cap = (pos + 10u < cap) ? (cap - 8u - pos) : 0u;
             uint16_t sk_flags = 0u;
             uint32_t step_bytes = 0u;
@@ -1117,6 +1159,14 @@ static int proj_pack(project_store_t *out, const project_t *q)
         }
     }
 #endif
+    if (q->parts_ext_valid && pos + 8u + 4u <= cap) {
+        static const uint8_t PT8_MAG[4] = {'P', 'T', '8', 'M'};
+        memcpy(b + pos, PT8_MAG, 4u); pos += 4u;
+        b[pos++] = q->parts_off;
+        b[pos++] = q->parts_lyr;
+        b[pos++] = q->parts_slo;
+        b[pos++] = q->parts_shi;
+    }
 #endif
     pos = (pos + 3u) & ~3u;
     {
@@ -1128,9 +1178,30 @@ static int proj_pack(project_store_t *out, const project_t *q)
     return 1;
 }
 
+#if FELUCCA_UNLEASHED
+typedef struct {
+    ul_ins2_cfg_t ins2[4];
+    uint8_t cmem[4][3];
+    ul_p6_cfg_t p6[4];
+    uint8_t fx_off, g3d, mknobs_off, rsv[7];
+    ul_duell_trk_t duell[4];
+    uint8_t bbd_on, bbd_hiss, rev_locut, warm_amt;
+    uint8_t bass_mono, duck_src, duck_ch, duck_note;
+    uint8_t dly_ev, lyr_xfade, parts_duel, mph_wild;
+    uint8_t mph_smart_flags, duell_rsv[3];
+    ul_fumi_trk_t fumi[4];
+    uint8_t fumi_temper, fumi_depth_raw;
+    int8_t  fumi_a4_off;
+    uint8_t fumi_rsv;
+    int8_t  fumi_user_cents[12];
+    ul_skiff_trk_t sk[4];
+    uint8_t sk_rec_feel, sk_usr_kit[8], sk_song_snd_on, sk_g_rsv[5];
+} ul_proj_ext4_t;
+#endif
+
 static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
 {
-    uint32_t pos = 72u, t, i, magic, size, sum, np;
+    uint32_t pos = 72u, t, i, magic, size, sum, np, f_ntrk, cmin, row_bytes;
     if (len < 76u || len > (uint32_t)sizeof(project_store_t)) return 0;
     memcpy(&magic, b, 4); memcpy(&size, b + 4, 4);
     if (magic != PROJ_MAGIC_V11 || size != len) return 0;
@@ -1142,32 +1213,62 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
     q->magic = PROJ_MAGIC; q->size = sizeof *q;
     memcpy(q->g, b + 8, sizeof q->g);
     q->sel = b[62]; q->parts = b[63]; q->phys = b[64];
-    for (t = 0; t < NTRK; t++) {
+    f_ntrk = (q->parts == 4u || q->parts == 8u) ? (uint32_t)q->parts : 4u;
+    cmin = (f_ntrk < NTRK) ? f_ntrk : NTRK;
+    if (q->sel >= NTRK) q->sel = 0u;
+    for (t = 0; t < f_ntrk; t++) {
         uint16_t used_n = 0;
         int16_t values[P_COUNT], def[P_COUNT];
+        uint8_t eng, pre;
         if (pos + 4u + np * 2u > len - 4u) return 0;
-        q->t[t].engine = b[pos++]; q->t[t].preset = b[pos++];
-        if (q->t[t].engine >= NENGINES) return 0;
-        q->t[t].engine = ul_engine_resolve_alias(q->t[t].engine);
+        eng = b[pos++]; pre = b[pos++];
+        if (eng >= NENGINES) return 0;
+        eng = ul_engine_resolve_alias(eng);
         memcpy(&used_n, b + pos, 2); pos += 2u;
         if (used_n > NSTEP || pos + np * 2u + (uint32_t)used_n * 9u > len - 4u) return 0;
         memcpy(values, b + pos, np * 2u); pos += np * 2u;
-        for (i = 0; i < P_COUNT; i++) def[i] = param_desc_of(q->t[t].engine, i)->def;
-        params_by_count(q->t[t].p, values, np, def);
-        for (i = 0; i < used_n; i++) {
-            if (!proj_step_unpack(&q->t[t].step[i], b + pos)) return 0;
-            pos += 9u;
+        if (t < NTRK) {
+            q->t[t].engine = eng;
+            q->t[t].preset = pre;
+            for (i = 0; i < P_COUNT; i++) def[i] = param_desc_of(eng, i)->def;
+            params_by_count(q->t[t].p, values, np, def);
+            for (i = 0; i < used_n; i++) {
+                if (!proj_step_unpack(&q->t[t].step[i], b + pos)) return 0;
+                pos += 9u;
+            }
+            for (; i < NSTEP; i++)
+                q->t[t].step[i].time = ST_REST;
+        } else {
+            step_t dummy;
+            for (i = 0; i < used_n; i++) {
+                if (!proj_step_unpack(&dummy, b + pos)) return 0;
+                pos += 9u;
+            }
         }
-        for (; i < NSTEP; i++)
+    }
+    for (t = f_ntrk; t < NTRK; t++) {
+        q->t[t].engine = (uint8_t)trk_def_engine(t);
+        q->t[t].preset = PROJ_DEF_SOUND;
+        for (i = 0; i < P_COUNT; i++)
+            q->t[t].p[i] = param_desc_of(q->t[t].engine, i)->def;
+        for (i = 0; i < NSTEP; i++)
             q->t[t].step[i].time = ST_REST;
+        memcpy(q->fm6[t], FM6_INIT, FM6_PACKED);
+        q->mch[t] = 0u;
     }
     chain_defaults(&q->chain);
     if (pos + 1u > len - 4u) return 0;
     q->chain.count = b[pos++];
-    if (q->chain.count > CHAIN_ROWS || pos + (uint32_t)q->chain.count * (uint32_t)sizeof(chain_row_t) > len - 4u) return 0;
-    if (q->chain.count) {
-        memcpy(q->chain.row, b + pos, q->chain.count * sizeof(chain_row_t));
-        pos += q->chain.count * (uint32_t)sizeof(chain_row_t);
+    row_bytes = f_ntrk + 1u;
+    if (q->chain.count > CHAIN_ROWS || pos + (uint32_t)q->chain.count * row_bytes > len - 4u) return 0;
+    for (i = 0; i < q->chain.count; i++) {
+        uint32_t s;
+        for (s = 0; s < cmin; s++)
+            q->chain.row[i].slot[s] = b[pos + s];
+        for (; s < NTRK; s++)
+            q->chain.row[i].slot[s] = CHAIN_SILENT;
+        q->chain.row[i].repeat = b[pos + f_ntrk];
+        pos += row_bytes;
     }
     if (pos + 4u > len - 4u) return 0;
     memcpy(&q->motion.count, b + pos, 2); pos += 2u;
@@ -1179,9 +1280,9 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         pos += q->motion.count * (uint32_t)sizeof(motion_event_t);
     }
     if (!chain_valid(&q->chain) || !motion_valid(&q->motion)) return 0;
-    if (pos + sizeof q->fm6 + sizeof q->mch + PROJ_NAME_LEN > len - 4u) return 0;
-    memcpy(q->fm6, b + pos, sizeof q->fm6); pos += sizeof q->fm6;
-    memcpy(q->mch, b + pos, sizeof q->mch); pos += sizeof q->mch;
+    if (pos + f_ntrk * FM6_PACKED + f_ntrk + PROJ_NAME_LEN > len - 4u) return 0;
+    memcpy(q->fm6, b + pos, cmin * FM6_PACKED); pos += f_ntrk * FM6_PACKED;
+    memcpy(q->mch, b + pos, cmin); pos += f_ntrk;
     {
         char n[PROJ_NAME_LEN + 1u];
         memcpy(q->name, n, proj_name_get(n, b + pos));
@@ -1224,11 +1325,48 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         memset(proj_l45_lv, 0, sizeof proj_l45_lv);
 #endif
         if (rem) {
-            uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
-            memcpy(&q->ext, b + pos, cp);
+            uint32_t ext_sz = (f_ntrk == NTRK) ? (uint32_t)sizeof q->ext
+                                               : ((f_ntrk == 4u) ? (uint32_t)sizeof(ul_proj_ext4_t) : rem);
+            if (f_ntrk == NTRK) {
+                uint32_t cp = rem < (uint32_t)sizeof q->ext ? rem : (uint32_t)sizeof q->ext;
+                memcpy(&q->ext, b + pos, cp);
+            }
 #if FELUCCA_UNLEASHED
-            if (rem >= (uint32_t)sizeof q->ext + 6u) {
-                uint32_t sp = pos + (uint32_t)sizeof q->ext;
+            else if (f_ntrk == 4u && rem >= sizeof(ul_proj_ext4_t)) {
+                ul_proj_ext4_t e4;
+                memcpy(&e4, b + pos, sizeof e4);
+                memcpy(q->ext.ins2, e4.ins2, sizeof e4.ins2);
+                memcpy(q->ext.cmem, e4.cmem, sizeof e4.cmem);
+                memcpy(q->ext.p6, e4.p6, sizeof e4.p6);
+                q->ext.fx_off = e4.fx_off;
+                q->ext.g3d = e4.g3d;
+                q->ext.mknobs_off = e4.mknobs_off;
+                memcpy(q->ext.rsv, e4.rsv, sizeof e4.rsv);
+                memcpy(q->ext.duell, e4.duell, sizeof e4.duell);
+                q->ext.bbd_on = e4.bbd_on; q->ext.bbd_hiss = e4.bbd_hiss;
+                q->ext.rev_locut = e4.rev_locut; q->ext.warm_amt = e4.warm_amt;
+                q->ext.bass_mono = e4.bass_mono; q->ext.duck_src = e4.duck_src;
+                q->ext.duck_ch = e4.duck_ch; q->ext.duck_note = e4.duck_note;
+                q->ext.dly_ev = e4.dly_ev; q->ext.lyr_xfade = e4.lyr_xfade;
+                q->ext.parts_duel = e4.parts_duel; q->ext.mph_wild = e4.mph_wild;
+                q->ext.mph_smart_flags = e4.mph_smart_flags;
+                memcpy(q->ext.duell_rsv, e4.duell_rsv, sizeof e4.duell_rsv);
+                memcpy(q->ext.fumi, e4.fumi, sizeof e4.fumi);
+                q->ext.fumi_temper = e4.fumi_temper;
+                q->ext.fumi_depth_raw = e4.fumi_depth_raw;
+                q->ext.fumi_a4_off = e4.fumi_a4_off;
+                q->ext.fumi_rsv = e4.fumi_rsv;
+                memcpy(q->ext.fumi_user_cents, e4.fumi_user_cents, sizeof e4.fumi_user_cents);
+                memcpy(q->ext.sk, e4.sk, sizeof e4.sk);
+                q->ext.sk_rec_feel = e4.sk_rec_feel;
+                memcpy(q->ext.sk_usr_kit, e4.sk_usr_kit, sizeof e4.sk_usr_kit);
+                q->ext.sk_song_snd_on = e4.sk_song_snd_on;
+                memcpy(q->ext.sk_g_rsv, e4.sk_g_rsv, sizeof e4.sk_g_rsv);
+            }
+#endif
+#if FELUCCA_UNLEASHED
+            if (rem >= ext_sz + 6u) {
+                uint32_t sp = pos + ext_sz;
                 uint32_t end = len - 4u;
                 if (sp + 6u <= end && b[sp] == 'S' && b[sp + 1] == 'K' && b[sp + 2] == 'I' && b[sp + 3] == 'F') {
                     uint16_t sk_flags = 0u;
@@ -1244,10 +1382,10 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                             uint32_t ti = idx >> 10, si = idx & 1023u;
                             if (ti < NTRK && si < NSTEP) q->sk_step[ti][si] = val;
                         }
-                    } else if ((sk_flags & 2u) && sp + 8u <= end) {
+                    } else if ((sk_flags & 2u) && sp + (uint32_t)sizeof(uint16_t) * NTRK <= end) {
                         uint16_t max_u[NTRK];
                         uint32_t have = 0u, buf24 = 0u;
-                        memcpy(max_u, b + sp, 8u); sp += 8u;
+                        memcpy(max_u, b + sp, sizeof max_u); sp += (uint32_t)sizeof max_u;
                         for (t = 0; t < NTRK; t++) {
                             uint16_t u = max_u[t] <= NSTEP ? max_u[t] : (uint16_t)NSTEP;
                             for (i = 0; i < u; i++) {
@@ -1358,7 +1496,7 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                             int8_t mv;
                             memcpy(&k16, b + sp, 2u); sp += 2u;
                             mv = (int8_t)b[sp++];
-                            uint32_t tt = (k16 >> 11) & 3u, ll = (k16 >> 9) & 3u, ss = k16 & 511u;
+                            uint32_t tt = (k16 >> 11) & 7u, ll = (k16 >> 9) & 3u, ss = k16 & 511u;
                             if (tt < NTRK && ll < UL_MLANES && ss < NSTEP) proj_l3_mlval[tt][ll][ss] = mv;
                         }
                     }
@@ -1469,8 +1607,24 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                     (void)n45;
                 }
 #endif
+                if (sp + 8u <= end && b[sp] == 'P' && b[sp + 1] == 'T' && b[sp + 2] == '8' && b[sp + 3] == 'M') {
+                    q->parts_off = b[sp + 4u];
+                    q->parts_lyr = b[sp + 5u];
+                    q->parts_slo = b[sp + 6u];
+                    q->parts_shi = b[sp + 7u];
+                    q->parts_ext_valid = 1u;
+                    sp += 8u;
+                }
             }
 #endif
+        }
+        if (!q->parts_ext_valid && (b[71] & 1u) && f_ntrk >= 8u) {
+            uint16_t raw = (uint16_t)q->g[G_ENGGO];
+            q->parts_off = b[70];
+            q->parts_lyr = (uint8_t)(raw ? ((raw >> 4) & 0x0Fu) : 0x03u);
+            q->parts_slo = (uint8_t)(raw ? ((raw >> 8) & 0x0Fu) : 0x01u);
+            q->parts_shi = (uint8_t)(raw ? ((raw >> 12) & 0x0Fu) : 0x02u);
+            q->parts_ext_valid = 1u;
         }
     }
     q->sum = proj_sum(q);
@@ -1579,18 +1733,19 @@ static int proj_motion_v10(motion_store_t *m, const uint8_t *b)
 static int proj_unpack(project_t *q, const uint8_t *b, uint32_t st)
 {
     uint32_t pos = 68u, t, i, magic, size, sum, np = b[66], v7 = st == PROJ_STORE_V7, v10 = st == PROJ_STORE_SIZE;
-    uint32_t name_off = st - 4u - PROJ_NAME_LEN, end = v7 ? name_off : name_off - NTRK * FM6_PACKED;
+    uint32_t name_off = st - 4u - PROJ_NAME_LEN, end = v7 ? name_off : name_off - 4u * FM6_PACKED;
     uint32_t mot = v10 ? PROJ_MOTION_V10 : PROJ_MOTION_V9, chn = v10 ? PROJ_CHAIN_V10 : sizeof(chain_v9_t);
     memcpy(&magic, b, 4); memcpy(&size, b + 4, 4); memcpy(&sum, b + st - 4u, 4);
     if (magic != (v7 ? PROJ_MAGIC_V7 : st == PROJ_STORE_V8 ? PROJ_MAGIC_V8 : st == PROJ_STORE_V9 ? PROJ_MAGIC_V9 : PROJ_MAGIC) ||
         size != st || sum != proj_hash(b, st - 4u) ||
-        np < 8u || np > P_COUNT || 68u + NTRK * (np + 2u + PROJ_NSTEP_V10 * 9u) + chn + mot > end)
+        np < 8u || np > P_COUNT || 68u + 4u * (np + 2u + PROJ_NSTEP_V10 * 9u) + chn + mot > end)
         return 0;
     memset(q, 0, sizeof *q); q->magic = PROJ_MAGIC; q->size = sizeof *q;
     memcpy(q->g, b + 8, sizeof q->g); q->sel = b[62]; q->parts = b[63]; q->phys = b[64];
+    if (q->sel >= NTRK) q->sel = 0u;
     if (v7 && (q->g[G_RTYPE] < 0 || q->g[G_RTYPE] > 1))
         proj_rtype_room(q->g);
-    for (t = 0; t < NTRK; t++) {
+    for (t = 0; t < 4u; t++) {
         int16_t values[P_COUNT], def[P_COUNT];
         for (i = 0; i < np; i++) { if (b[pos] > 191u) return 0; values[i] = (int16_t)b[pos++] - 64; }
         q->t[t].engine = b[pos++]; q->t[t].preset = b[pos++];
@@ -1618,11 +1773,27 @@ static int proj_unpack(project_t *q, const uint8_t *b, uint32_t st)
         for (; i < NSTEP; i++)
             q->t[t].step[i].time = ST_REST;
     }
+    for (; t < NTRK; t++) {
+        q->t[t].engine = (uint8_t)trk_def_engine(t);
+        q->t[t].preset = PROJ_DEF_SOUND;
+        for (i = 0; i < P_COUNT; i++)
+            q->t[t].p[i] = param_desc_of(q->t[t].engine, i)->def;
+        for (i = 0; i < NSTEP; i++)
+            q->t[t].step[i].time = ST_REST;
+    }
     chain_defaults(&q->chain);
     if (v10) {
         q->chain.count = b[pos];
         if (q->chain.count > 16u) return 0;
-        memcpy(q->chain.row, b + pos + 4u, 16u * sizeof(chain_row_t));
+        for (i = 0; i < 16u; i++) {
+            uint32_t s;
+            const uint8_t *rp = b + pos + 4u + i * 5u;
+            for (s = 0; s < 4u && s < NTRK; s++)
+                q->chain.row[i].slot[s] = rp[s];
+            for (; s < NTRK; s++)
+                q->chain.row[i].slot[s] = CHAIN_SILENT;
+            q->chain.row[i].repeat = rp[4];
+        }
     } else {
         chain_v9_t c9;
         memcpy(&c9, b + pos, sizeof c9);
@@ -1638,7 +1809,7 @@ static int proj_unpack(project_t *q, const uint8_t *b, uint32_t st)
     if (v10)
         proj_midi_unpack(q, b);
     for (t = 0; t < NTRK; t++) {
-        if (v7)
+        if (v7 || t >= 4u)
             memcpy(q->fm6[t], FM6_INIT, FM6_PACKED);
         else
             for (i = 0; i < FM6_PACKED; i++)
@@ -1779,6 +1950,11 @@ static void project_capture(project_t *p)
     memcpy(p->mch, song.mch, sizeof p->mch);
 #if FELUCCA_UNLEASHED
     p->ext = ul_ext;
+    p->parts_off = (uint8_t)parts_off_mask();
+    p->parts_lyr = (uint8_t)parts_lyr_mask();
+    p->parts_slo = (uint8_t)parts_spl_lo();
+    p->parts_shi = (uint8_t)parts_spl_hi();
+    p->parts_ext_valid = 1u;
     memcpy(p->sk_step, sk_step, sizeof p->sk_step);
     memcpy(p->sk_song_snd, sk_song_snd, sizeof p->sk_song_snd);
 #endif
@@ -1981,8 +2157,11 @@ static int project_restore_runtime(const project_t *input)
         if (i != G_SLOT && i != G_LOAD && i != G_SAVE)
             song.g[i] = (int16_t)clamp(p->g[i], GP[i].min, GP[i].max);
 #if FELUCCA_UNLEASHED
+    parts_reset_defaults();
     song.g[G_SYNC] = p->g[G_SYNC];
     song.g[G_ENGGO] = p->g[G_ENGGO];
+    if (p->parts_ext_valid)
+        parts_write(p->parts_off, p->parts_lyr, p->parts_slo, p->parts_shi);
     parts_normalize();
 #endif
     for (k = 0; k < NTRK; k++)                          /* MIDI IN TRACK's channels (1.5.5; 0, channels 1..4, before) */
@@ -2555,4 +2734,937 @@ static int autosave_boot(int allowed)
 _Static_assert(sizeof(project_store_t) <= ST_PAYLOAD_MAX, "project does not fit one flash sector");
 _Static_assert(sizeof(persist_t) <= ST_PAYLOAD_MAX, "settings do not fit one flash sector");
 #endif
+
+#if FELUCCA_UNLEASHED
+#include "unleashed/ul_f12_ulp3.h"
+
+/* Helper: reset unloaded/missing optional .f12 extension blocks to clean defaults */
+static void proj_f12_reset_ext_defaults(void)
+{
+    uint32_t k;
+    parts_reset_defaults();
+    memset(&ul_ext, 0, sizeof ul_ext);
+    ul_ext_ins2_normalize();
+    memset(sk_step, 0, sizeof sk_step);
+    memset(sk_song_snd, 0, sizeof sk_song_snd);
+    for (k = 0u; k < NTRK; k++) {
+        sk_nd_fired[k] = 0xFFFFu;
+        sk_seq_k[k] = sk_seq_tm[k] = 0u;
+        sk_seq_h2[k] = 0u;
+        sk_seq_rev[k] = 0u;
+        sk_thr_rel[k] = 0u;
+        for (uint32_t i = 0u; i < 4u; i++) sk_thr_off[k][i] = sk_thr_cur[k][i] = 0;
+    }
+    sk_thr_held = 0u;
+    for (k = 0u; k < SK_STRUM_Q; k++) sk_strum_q[k].active = 0u;
+
+    memset(&ts_cfg, 0, sizeof ts_cfg);
+    memset(ts_step_acc, 0, sizeof ts_step_acc);
+    memset(ts_acc_cur, 0, sizeof ts_acc_cur);
+    ts_rt.inited = 0u;
+    ts_ensure_defaults();
+    for (k = 0u; k < NTRK; k++) ts_dx7_sel[k] = 0u;
+
+    memset(&sgen, 0, sizeof sgen);
+    sgen_ensure_defaults();
+
+    memset(ul_smat, 0, sizeof ul_smat);
+    memset(ul_opq, 0, sizeof ul_opq);
+    memset(&ul_mpe_cfg, 0, sizeof ul_mpe_cfg);
+    ul_mpe_inited = 0u;
+    ul_mpe_ensure_defaults();
+    for (k = 0u; k < NTRK; k++) ul_smat_refresh_flags(k);
+
+    memset(ul_kmpx_cfg, 0, sizeof ul_kmpx_cfg);
+    memset(ul_flav_cfg, 0, sizeof ul_flav_cfg);
+    memset(ul_nlock, 0, sizeof ul_nlock);
+    memset(ul_nlock_ui_note, 0, sizeof ul_nlock_ui_note);
+    memset(ul_nlock_ui_oct, 0, sizeof ul_nlock_ui_oct);
+    memset(ul_nlock_ui_page, 0, sizeof ul_nlock_ui_page);
+    memset(ul_nlock_ui_var, 0, sizeof ul_nlock_ui_var);
+    memset(ul_kmpx_ui_sel, 0, sizeof ul_kmpx_ui_sel);
+    memset(ul_kmpx_ui_mode, 0, sizeof ul_kmpx_ui_mode);
+    memset(ul_smat_ui_slot, 0, sizeof ul_smat_ui_slot);
+    ul_modpro_inited = 0u;
+    ul_modpro_ensure_defaults();
+#ifdef UL_NLOCK_V2_DEFINED
+    memset(ul_nlock_vars, 0, sizeof ul_nlock_vars);
+    ul_nlock_v2_inited = 0u;
+    ul_nlock_v2_ensure_defaults();
+#endif
+
+    memset(ul_ar_cfg, 0, sizeof ul_ar_cfg);
+    memset(ul_zdf_v, 0, sizeof ul_zdf_v);
+    memset(ul_t2_blk, 0, sizeof ul_t2_blk);
+
+    memset(ul_lfo_shp, 0, sizeof ul_lfo_shp);
+    memset(ul_mseg_cfg, 0, sizeof ul_mseg_cfg);
+    memset(ul_mseg_rt, 0, sizeof ul_mseg_rt);
+    memset(ul_mlane_cfg, 0, sizeof ul_mlane_cfg);
+    memset(ul_mlane_val, 0, sizeof ul_mlane_val);
+    memset(ul_mlane_rt, 0, sizeof ul_mlane_rt);
+    memset(ul_spice_cfg, 0, sizeof ul_spice_cfg);
+    memset(ul_spice_mod_off, 0, sizeof ul_spice_mod_off);
+
+    memset(ul_dual_cfg, 0, sizeof ul_dual_cfg);
+    memset(ul_dual_v, 0, sizeof ul_dual_v);
+    memset(ul_dual_telem, 0, sizeof ul_dual_telem);
+
+    memset(ul_xyz_cfg, 0, sizeof ul_xyz_cfg);
+    memset(ul_xyz_cur, 0, sizeof ul_xyz_cur);
+    memset(ul_voc_cfg, 0, sizeof ul_voc_cfg);
+    memset(ul_voc_trk_buf, 0, sizeof ul_voc_trk_buf);
+    memset(ul_voc_telem, 0, sizeof ul_voc_telem);
+    memset(ul_voc_bypassed, 0, sizeof ul_voc_bypassed);
+    ul_ain_w = ul_ain_r = 0u;
+    ul_voc_ext_active_frames = 0u;
+
+    memset(ul_ins3, 0, sizeof ul_ins3);
+    memset(ul_usr_pend, 0, sizeof ul_usr_pend);
+    memset(ul_arp_cfg, 0, sizeof ul_arp_cfg);
+    memset(ul_arp_rt, 0, sizeof ul_arp_rt);
+
+    memset(ul_sing_cfg, 0, sizeof ul_sing_cfg);
+    memset(ul_sing_rt, 0, sizeof ul_sing_rt);
+    memset(ul_h8_cfg, 0, sizeof ul_h8_cfg);
+    memset(ul_lv_cfg, 0, sizeof ul_lv_cfg);
+    memset(ul_lv_rt, 0, sizeof ul_lv_rt);
+
+    memset(ul_sx2_cfg, 0, sizeof ul_sx2_cfg);
+    memset(ul_sx2_active, 0, sizeof ul_sx2_active);
+    memset(ul_sx2_wt_bind, 0, sizeof ul_sx2_wt_bind);
+
+    memset(ul_wpt_cfg, 0, sizeof ul_wpt_cfg);
+    memset(ul_h8_tmpl_cfg, 0, sizeof ul_h8_tmpl_cfg);
+    memset(ul_fav_slots, 0, sizeof ul_fav_slots);
+    memset(ul_tape_cfg, 0, sizeof ul_tape_cfg);
+
+    memset(lfo2_cfg, 0, sizeof lfo2_cfg);
+    lfo2_ensure_defaults();
+    memset(cext_cfg, 0, sizeof cext_cfg);
+    memset(crv_filt, 0, sizeof crv_filt);
+    for (k = 0u; k < NTRK; k++) ul_slc_user_pat[k] = 0x5555u;
+
+    memset(&mifx, 0, sizeof mifx);
+    mifx_ensure_defaults();
+
+    memset(ul_vitalis_dual, 0, sizeof ul_vitalis_dual);
+    memset(ul_lfo_v100, 0, sizeof ul_lfo_v100);
+    memset(ul_draw_flt, 0, sizeof ul_draw_flt);
+    memset(ul_ins_v100, 0, sizeof ul_ins_v100);
+    memset(&ul_scene_mat, 0, sizeof ul_scene_mat);
+    memset(ul_user_dsp_cfg, 0, sizeof ul_user_dsp_cfg);
+    memset(ul_osc_view_mode, 0, sizeof ul_osc_view_mode);
+    ul_v100_ensure_defaults();
+}
+
+static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
+{
+    ul_tlv_wr_t w;
+    uint32_t h_top, h_sub, f, i, t, k;
+    step_t empty_step;
+
+    if (!buf || cap < F12_HDR_SZ)
+        return 0u;
+
+    memset(&empty_step, 0, sizeof empty_step);
+    empty_step.time = ST_REST;
+
+    ul_tlv_wr_init(&w, buf, cap, F12_HDR_SZ);
+
+    f = motion_guard();
+
+    /* 1. CORE: globals, sel, parts masks, mch, name, macros */
+    h_top = ul_tlv_begin(&w, "CORE");
+    {
+        char nm[PROJ_NAME_LEN];
+        uint32_t nlen = (uint32_t)str_len(proj_name);
+        if (nlen > PROJ_NAME_LEN) nlen = PROJ_NAME_LEN;
+        memset(nm, 0, sizeof nm);
+        if (nlen) memcpy(nm, proj_name, nlen);
+
+        ul_tlv_put_u16(&w, (uint16_t)G_COUNT);
+        ul_tlv_put_u16(&w, (uint16_t)song.sel);
+        ul_tlv_put_u8(&w, (uint8_t)parts_off_mask());
+        ul_tlv_put_u8(&w, (uint8_t)parts_lyr_mask());
+        ul_tlv_put_u8(&w, (uint8_t)parts_spl_lo());
+        ul_tlv_put_u8(&w, (uint8_t)parts_spl_hi());
+        ul_tlv_put_u8(&w, (uint8_t)P_COUNT);
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_u16(&w, 0u);
+        for (i = 0u; i < G_COUNT; i++)
+            ul_tlv_put_u16(&w, (uint16_t)song.g[i]);
+        for (i = 0u; i < NTRK; i++)
+            ul_tlv_put_u8(&w, song.mch[i]);
+        ul_tlv_put_bytes(&w, nm, PROJ_NAME_LEN);
+        for (i = 0u; i < NTRK; i++)
+            for (k = 0u; k < 8u; k++)
+                ul_tlv_put_u8(&w, (uint8_t)ul_mac_v[i][k]);
+    }
+    ul_tlv_end(&w, h_top);
+
+    /* 2. TRKS: per-track sound, sparse step_t, sparse sk_step, fm6 */
+    h_top = ul_tlv_begin(&w, "TRKS");
+    for (t = 0u; t < NTRK; t++) {
+        uint8_t fm6[FM6_PACKED];
+        uint16_t st_cnt = 0u, sk_cnt = 0u;
+        h_sub = ul_tlv_begin(&w, "TRK0");
+        ul_tlv_put_u8(&w, (uint8_t)t);
+        ul_tlv_put_u8(&w, trk[t].eng_req);
+        ul_tlv_put_u8(&w, trk[t].preset);
+        ul_tlv_put_u8(&w, trk[t].user);
+        ul_tlv_put_u8(&w, trk_init_flag[t]);
+        ul_tlv_put_u8(&w, 0u);
+        ul_tlv_put_u16(&w, trk_ext_lib[t]);
+        ul_tlv_put_u16(&w, (uint16_t)P_COUNT);
+        for (k = 0u; k < P_COUNT; k++)
+            ul_tlv_put_u16(&w, (uint16_t)motion_base_value(&trk[t], k));
+        fm6_pack(fm6_patch[t], fm6);
+        ul_tlv_put_bytes(&w, fm6, FM6_PACKED);
+
+        for (i = 0u; i < NSTEP; i++)
+            if (memcmp(&trk[t].step[i], &empty_step, sizeof(step_t)) != 0)
+                st_cnt++;
+        ul_tlv_put_u16(&w, (uint16_t)NSTEP);
+        ul_tlv_put_u16(&w, st_cnt);
+        for (i = 0u; i < NSTEP; i++) {
+            if (memcmp(&trk[t].step[i], &empty_step, sizeof(step_t)) != 0) {
+                ul_tlv_put_u16(&w, (uint16_t)i);
+                ul_tlv_put_bytes(&w, &trk[t].step[i], sizeof(step_t));
+            }
+        }
+
+        for (i = 0u; i < NSTEP; i++)
+            if (sk_step[t][i] != 0u)
+                sk_cnt++;
+        ul_tlv_put_u16(&w, sk_cnt);
+        for (i = 0u; i < NSTEP; i++) {
+            if (sk_step[t][i] != 0u) {
+                ul_tlv_put_u16(&w, (uint16_t)i);
+                ul_tlv_put_u16(&w, sk_step[t][i]);
+            }
+        }
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_end(&w, h_top);
+
+    /* 3. SEQX: chain, motion, sgen (GEN LAB), ts_cfg/ts_step_acc, ul_arp_cfg, ul_mlane, ul_spice, sk_song_snd */
+    h_top = ul_tlv_begin(&w, "SEQX");
+    ul_tlv_write_chunk(&w, "CHIN", &chain_config, sizeof chain_config);
+    ul_tlv_write_chunk(&w, "MOTN", &motion, sizeof motion);
+    ul_tlv_write_chunk(&w, "SGEN", &sgen, sizeof sgen);
+    {
+        uint16_t n_acc = 0u;
+        h_sub = ul_tlv_begin(&w, "TESS");
+        ul_tlv_put_bytes(&w, &ts_cfg, sizeof ts_cfg);
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        for (t = 0u; t < NTRK; t++)
+            for (i = 0u; i < NSTEP; i++)
+                if (ts_step_acc[t][i] != 0) n_acc++;
+        ul_tlv_put_u16(&w, n_acc);
+        for (t = 0u; t < NTRK; t++)
+            for (i = 0u; i < NSTEP; i++)
+                if (ts_step_acc[t][i] != 0) {
+                    ul_tlv_put_u8(&w, (uint8_t)t);
+                    ul_tlv_put_u16(&w, (uint16_t)i);
+                    ul_tlv_put_u8(&w, (uint8_t)ts_step_acc[t][i]);
+                }
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_write_chunk(&w, "ARPC", ul_arp_cfg, sizeof ul_arp_cfg);
+    {
+        uint16_t n_ml = 0u;
+        uint32_t l;
+        h_sub = ul_tlv_begin(&w, "MLAN");
+        ul_tlv_put_bytes(&w, ul_mlane_cfg, sizeof ul_mlane_cfg);
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_u8(&w, (uint8_t)UL_MLANES);
+        for (t = 0u; t < NTRK; t++)
+            for (l = 0u; l < UL_MLANES; l++)
+                for (i = 0u; i < NSTEP; i++)
+                    if (ul_mlane_val[t][l][i] != 0) n_ml++;
+        ul_tlv_put_u16(&w, n_ml);
+        for (t = 0u; t < NTRK; t++)
+            for (l = 0u; l < UL_MLANES; l++)
+                for (i = 0u; i < NSTEP; i++)
+                    if (ul_mlane_val[t][l][i] != 0) {
+                        ul_tlv_put_u8(&w, (uint8_t)t);
+                        ul_tlv_put_u8(&w, (uint8_t)l);
+                        ul_tlv_put_u16(&w, (uint16_t)i);
+                        ul_tlv_put_u8(&w, (uint8_t)ul_mlane_val[t][l][i]);
+                    }
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_write_chunk(&w, "SPIC", ul_spice_cfg, sizeof ul_spice_cfg);
+    {
+        uint16_t n_ss = 0u;
+        uint32_t r;
+        h_sub = ul_tlv_begin(&w, "SKSS");
+        for (r = 0u; r < CHAIN_ROWS; r++)
+            for (t = 0u; t < NTRK; t++)
+                if (sk_song_snd[r][t].on) n_ss++;
+        ul_tlv_put_u16(&w, n_ss);
+        for (r = 0u; r < CHAIN_ROWS; r++)
+            for (t = 0u; t < NTRK; t++)
+                if (sk_song_snd[r][t].on) {
+                    ul_tlv_put_u16(&w, (uint16_t)r);
+                    ul_tlv_put_u8(&w, (uint8_t)t);
+                    ul_tlv_put_bytes(&w, &sk_song_snd[r][t], sizeof(sk_song_snd_t));
+                }
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_end(&w, h_top);
+
+    /* 4. MODX: 40-slot SMAT, ModPro (Komplex/Flavour/NLock+vars), LFO_SHP, MSEG, AR, Waypoints, Tape, OPQ, MPE, LFO2/CEXT */
+    h_top = ul_tlv_begin(&w, "MODX");
+    {
+        h_sub = ul_tlv_begin(&w, "SMAT");
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_u8(&w, (uint8_t)UL_SMAT_SLOTS);
+        ul_tlv_put_bytes(&w, ul_smat, sizeof ul_smat);
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_write_chunk(&w, "KMPX", ul_kmpx_cfg, sizeof ul_kmpx_cfg);
+    ul_tlv_write_chunk(&w, "FLAV", ul_flav_cfg, sizeof ul_flav_cfg);
+    {
+        h_sub = ul_tlv_begin(&w, "NLOK");
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_u8(&w, (uint8_t)UL_NLOCK_MAX);
+#ifdef UL_NLOCK_V2_DEFINED
+        ul_tlv_put_u8(&w, (uint8_t)UL_NLOCK_VAR_MAX);
+#else
+        ul_tlv_put_u8(&w, 0u);
+#endif
+        ul_tlv_put_u8(&w, 0u);
+        ul_tlv_put_bytes(&w, ul_nlock, sizeof ul_nlock);
+#ifdef UL_NLOCK_V2_DEFINED
+        ul_tlv_put_bytes(&w, ul_nlock_vars, sizeof ul_nlock_vars);
+#endif
+        ul_tlv_put_bytes(&w, ul_nlock_ui_note, NTRK);
+        ul_tlv_put_bytes(&w, ul_nlock_ui_oct, NTRK);
+        ul_tlv_put_bytes(&w, ul_nlock_ui_page, NTRK);
+        ul_tlv_put_bytes(&w, ul_nlock_ui_var, NTRK);
+        ul_tlv_put_bytes(&w, ul_kmpx_ui_sel, NTRK);
+        ul_tlv_put_bytes(&w, ul_kmpx_ui_mode, NTRK);
+        ul_tlv_put_bytes(&w, ul_smat_ui_slot, NTRK);
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_write_chunk(&w, "LSHP", ul_lfo_shp, sizeof ul_lfo_shp);
+    ul_tlv_write_chunk(&w, "MSEG", ul_mseg_cfg, sizeof ul_mseg_cfg);
+    ul_tlv_write_chunk(&w, "ARCF", ul_ar_cfg, sizeof ul_ar_cfg);
+    {
+        h_sub = ul_tlv_begin(&w, "WPTS");
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_u8(&w, (uint8_t)UL_FAV_N);
+        ul_tlv_put_bytes(&w, ul_wpt_cfg, sizeof ul_wpt_cfg);
+        ul_tlv_put_bytes(&w, ul_h8_tmpl_cfg, sizeof ul_h8_tmpl_cfg);
+        ul_tlv_put_bytes(&w, ul_fav_slots, sizeof ul_fav_slots);
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_write_chunk(&w, "TAPE", ul_tape_cfg, sizeof ul_tape_cfg);
+    {
+        h_sub = ul_tlv_begin(&w, "OPQM");
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_bytes(&w, ul_opq, sizeof ul_opq);
+        ul_tlv_put_bytes(&w, &ul_mpe_cfg, sizeof ul_mpe_cfg);
+        ul_tlv_end(&w, h_sub);
+    }
+    {
+        h_sub = ul_tlv_begin(&w, "LFO2");
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_bytes(&w, lfo2_cfg, sizeof lfo2_cfg);
+        ul_tlv_put_bytes(&w, cext_cfg, sizeof cext_cfg);
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_end(&w, h_top);
+
+    /* 5. ENGX: ul_ext, ul_ins3, ul_dual_cfg, ul_sx2_cfg+WTBL, h8, sing, lv, draw_flt, xyz, voc, usr_proj, mifx, v100, userdsp */
+    h_top = ul_tlv_begin(&w, "ENGX");
+    ul_tlv_write_chunk(&w, "ULEX", &ul_ext, sizeof ul_ext);
+    ul_tlv_write_chunk(&w, "INS3", ul_ins3, sizeof ul_ins3);
+    ul_tlv_write_chunk(&w, "DUAL", ul_dual_cfg, sizeof ul_dual_cfg);
+    {
+        h_sub = ul_tlv_begin(&w, "SX2C");
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_bytes(&w, ul_sx2_cfg, sizeof ul_sx2_cfg);
+        ul_tlv_put_bytes(&w, ul_sx2_active, sizeof ul_sx2_active);
+        ul_tlv_end(&w, h_sub);
+    }
+    {
+        uint16_t nw = 0u;
+        uint32_t s, o;
+        h_sub = ul_tlv_begin(&w, "WTBL");
+        for (t = 0u; t < NTRK; t++)
+            for (s = 0u; s < 2u; s++)
+                for (o = 0u; o < 3u; o++)
+                    if (ul_sx2_wt_bind[t][s][o].wt_hash || ul_sx2_wt_bind[t][s][o].wt_name[0])
+                        nw++;
+        ul_tlv_put_u16(&w, nw);
+        for (t = 0u; t < NTRK; t++)
+            for (s = 0u; s < 2u; s++)
+                for (o = 0u; o < 3u; o++) {
+                    const ul_sx2_wt_bind_t *wb = &ul_sx2_wt_bind[t][s][o];
+                    if (wb->wt_hash || wb->wt_name[0]) {
+                        ul_tlv_put_u8(&w, (uint8_t)t);
+                        ul_tlv_put_u8(&w, (uint8_t)s);
+                        ul_tlv_put_u8(&w, (uint8_t)o);
+                        ul_tlv_put_u8(&w, 0u);
+                        ul_tlv_put_u32(&w, wb->wt_hash);
+                        ul_tlv_put_bytes(&w, wb->wt_name, 24u);
+                    }
+                }
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_write_chunk(&w, "H8CF", ul_h8_cfg, sizeof ul_h8_cfg);
+    ul_tlv_write_chunk(&w, "SING", ul_sing_cfg, sizeof ul_sing_cfg);
+    ul_tlv_write_chunk(&w, "LVCF", ul_lv_cfg, sizeof ul_lv_cfg);
+    ul_tlv_write_chunk(&w, "DFLT", ul_draw_flt, sizeof ul_draw_flt);
+    ul_tlv_write_chunk(&w, "XYZC", ul_xyz_cfg, sizeof ul_xyz_cfg);
+    ul_tlv_write_chunk(&w, "VOCC", ul_voc_cfg, sizeof ul_voc_cfg);
+    {
+        ul_usr_proj_t us[UL_USR_SMP_SLOTS];
+        uint32_t s;
+        memset(us, 0, sizeof us);
+        for (s = 0u; s < UL_USR_SMP_SLOTS; s++) {
+            if (ul_usr_meta[s].loaded) {
+                us[s].active = 1u;
+                memcpy(us[s].name, ul_usr_meta[s].name, UL_USR_NAME_LEN);
+                us[s].root16 = ul_usr_meta[s].root16;
+                us[s].loop_on = ul_usr_meta[s].loop_on;
+                us[s].loop_s = ul_usr_meta[s].loop_s;
+                us[s].loop_e = ul_usr_meta[s].loop_e;
+            } else {
+                us[s] = ul_usr_pend[s];
+            }
+        }
+        ul_tlv_write_chunk(&w, "USRP", us, sizeof us);
+    }
+    ul_tlv_write_chunk(&w, "MIFX", &mifx, sizeof mifx);
+    {
+        h_sub = ul_tlv_begin(&w, "V100");
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_bytes(&w, ul_vitalis_dual, sizeof ul_vitalis_dual);
+        ul_tlv_put_bytes(&w, ul_lfo_v100, sizeof ul_lfo_v100);
+        ul_tlv_put_bytes(&w, ul_ins_v100, sizeof ul_ins_v100);
+        ul_tlv_put_bytes(&w, &ul_scene_mat, sizeof ul_scene_mat);
+        ul_tlv_put_bytes(&w, ul_osc_view_mode, sizeof ul_osc_view_mode);
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_write_chunk(&w, "UDSP", ul_user_dsp_cfg, sizeof ul_user_dsp_cfg);
+    {
+        h_sub = ul_tlv_begin(&w, "CRVF");
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_bytes(&w, crv_filt, sizeof crv_filt);
+        ul_tlv_put_bytes(&w, ul_slc_user_pat, sizeof ul_slc_user_pat);
+        ul_tlv_end(&w, h_sub);
+    }
+    ul_tlv_end(&w, h_top);
+
+    motion_unguard(f);
+
+    if (w.overflow)
+        return 0u;
+
+    memcpy(buf, F12_MAGIC_STR, 4u);
+    ul_f12_wr16(buf + 4u, (uint16_t)F12_VERSION);
+    ul_f12_wr16(buf + 6u, (uint16_t)NTRK);
+    ul_f12_wr32(buf + 8u, w.pos);
+    ul_f12_wr32(buf + 12u, 0u);
+    ul_f12_wr32(buf + 12u, ul_f12_hdr_crc32(buf, w.pos, 12u));
+    return w.pos;
+}
+
+static int proj_load_f12(const uint8_t *buf, uint32_t len)
+{
+    uint16_t ver, hdr_ntrk;
+    uint32_t total_len, crc_got, crc_exp, pos;
+    char tag[4];
+    const uint8_t *cd;
+    uint32_t clen;
+    int has_core = 0, has_trks = 0;
+    uint32_t k, i;
+
+    if (!buf || len < F12_HDR_SZ)
+        return 0;
+    if (memcmp(buf, F12_MAGIC_STR, 4u) != 0)
+        return 0;
+    ver = ul_f12_rd16(buf + 4u);
+    hdr_ntrk = ul_f12_rd16(buf + 6u);
+    total_len = ul_f12_rd32(buf + 8u);
+    crc_got = ul_f12_rd32(buf + 12u);
+
+    if (ver != F12_VERSION || hdr_ntrk == 0u || hdr_ntrk > 8u)
+        return 0;
+    if (total_len < F12_HDR_SZ || total_len > len)
+        return 0;
+    crc_exp = ul_f12_hdr_crc32(buf, total_len, 12u);
+    if (crc_got != crc_exp)
+        return 0;
+
+    /* Pre-scan TLV framing and critical track engine validity before mutating runtime state */
+    pos = F12_HDR_SZ;
+    while (1) {
+        int r = ul_tlv_next(buf, total_len, &pos, tag, &cd, &clen);
+        if (r < 0) return 0;
+        if (r == 0) break;
+        if (memcmp(tag, "CORE", 4u) == 0) {
+            if (clen < 12u) return 0;
+            has_core = 1;
+        } else if (memcmp(tag, "TRKS", 4u) == 0) {
+            uint32_t sp = 0u;
+            char stag[4];
+            const uint8_t *sd;
+            uint32_t slen;
+            has_trks = 1;
+            while (1) {
+                int sr = ul_tlv_next(cd, clen, &sp, stag, &sd, &slen);
+                if (sr < 0) return 0;
+                if (sr == 0) break;
+                if (memcmp(stag, "TRK0", 4u) == 0) {
+                    if (slen < 10u) return 0;
+                    if (sd[1] >= NENGINES) return 0;
+                }
+            }
+        }
+    }
+    if (!has_core || !has_trks)
+        return 0;
+
+    /* Safe to swap live workstation state */
+    mom_back(0);
+    memset(drum_mute, 0, sizeof drum_mute);
+    transport_req = 2;
+    panic_req = (1u << NTRK) - 1u;
+    fm1_irq_off();
+    seq_stop();
+    transport_req = 0;
+
+    memset(motion_active, 0, sizeof motion_active);
+    motion_base_valid = 0;
+    chain_defaults(&chain_config);
+    memset(&motion, 0, sizeof motion);
+    ui.song_row = 0;
+
+    for (k = 0u; k < NTRK; k++) {
+        uint8_t de = (uint8_t)trk_def_engine(k);
+        trk[k].eng_req = de;
+        trk[k].preset = 0u;
+        trk[k].user = 0u;
+        trk_init_flag[k] = 0u;
+        trk_ext_lib[k] = 0u;
+        for (i = 0u; i < P_COUNT; i++)
+            trk[k].p[i] = param_desc_of(de, i)->def;
+        for (i = 0u; i < NSTEP; i++) {
+            memset(&trk[k].step[i], 0, sizeof trk[k].step[i]);
+            trk[k].step[i].time = ST_REST;
+        }
+        {
+            uint8_t fv[FP_SIZE + 1u];
+            fm6_unpack(FM6_INIT, fv);
+            fm6_set_patch(k, fv);
+            fm6_adopt(k);
+        }
+        ul_mac_v[k][0] = ul_mac_v[k][1] = ul_mac_v[k][2] = ul_mac_v[k][3] = 0;
+        ul_mac_v[k][4] = ul_mac_v[k][5] = ul_mac_v[k][6] = ul_mac_v[k][7] = 0;
+    }
+    proj_f12_reset_ext_defaults();
+
+    pos = F12_HDR_SZ;
+    while (1) {
+        int r = ul_tlv_next(buf, total_len, &pos, tag, &cd, &clen);
+        if (r <= 0) break;
+
+        if (memcmp(tag, "CORE", 4u) == 0) {
+            uint16_t gc = ul_f12_rd16(cd);
+            uint16_t sel = ul_f12_rd16(cd + 2u);
+            uint8_t p_off = cd[4], p_lyr = cd[5], p_slo = cd[6], p_shi = cd[7];
+            uint8_t c_ntrk = cd[9];
+            uint32_t off = 12u;
+            uint32_t g_lim = (gc < G_COUNT) ? gc : G_COUNT;
+            if (off + (uint32_t)gc * 2u <= clen) {
+                for (i = 0u; i < g_lim; i++) {
+                    if (i != G_SLOT && i != G_LOAD && i != G_SAVE)
+                        song.g[i] = (int16_t)clamp((int16_t)ul_f12_rd16(cd + off + i * 2u), GP[i].min, GP[i].max);
+                }
+                off += (uint32_t)gc * 2u;
+            }
+            if (off + c_ntrk <= clen) {
+                for (i = 0u; i < c_ntrk && i < NTRK; i++)
+                    song.mch[i] = (cd[off + i] < MCH_N) ? cd[off + i] : 0u;
+                off += c_ntrk;
+            }
+            if (off + PROJ_NAME_LEN <= clen) {
+                proj_name_get(proj_name, cd + off);
+                off += PROJ_NAME_LEN;
+            }
+            if (off + (uint32_t)c_ntrk * 8u <= clen) {
+                for (i = 0u; i < c_ntrk && i < NTRK; i++)
+                    for (k = 0u; k < 8u; k++)
+                        ul_mac_v[i][k] = (int8_t)cd[off + i * 8u + k];
+            }
+            song.sel = (uint8_t)(sel < NTRK ? sel : 0u);
+            if (c_ntrk <= 4u && NTRK > 4u)
+                p_off |= (uint8_t)PARTS_DEFAULT_OFF_MASK;
+            parts_write(p_off, p_lyr, p_slo, p_shi);
+            parts_normalize();
+        } else if (memcmp(tag, "TRKS", 4u) == 0) {
+            uint32_t sp = 0u;
+            char stag[4];
+            const uint8_t *sd;
+            uint32_t slen;
+            while (ul_tlv_next(cd, clen, &sp, stag, &sd, &slen) > 0) {
+                if (memcmp(stag, "TRK0", 4u) == 0 && slen >= 10u) {
+                    uint32_t ti = sd[0];
+                    uint32_t e = ul_engine_resolve_alias(sd[1]);
+                    uint8_t preset = sd[2], user = sd[3], init_f = sd[4];
+                    uint16_t ext_l = ul_f12_rd16(sd + 6u);
+                    uint16_t np = ul_f12_rd16(sd + 8u);
+                    uint32_t off = 10u;
+                    if (ti >= NTRK) continue;
+                    trk[ti].eng_req = (uint8_t)e;
+                    trk[ti].preset = (uint8_t)(ENGINES[e]->npresets ? (preset % ENGINES[e]->npresets) : 0u);
+                    trk[ti].user = user;
+                    trk_init_flag[ti] = init_f;
+                    trk_ext_lib[ti] = ext_l;
+                    if (off + (uint32_t)np * 2u <= slen) {
+                        uint32_t plim = (np < P_COUNT) ? np : P_COUNT;
+                        for (i = 0u; i < plim; i++) {
+                            const param_desc_t *d = param_desc_of(e, i);
+                            trk[ti].p[i] = (int16_t)param_fit(d, (int16_t)ul_f12_rd16(sd + off + i * 2u));
+                        }
+                        off += (uint32_t)np * 2u;
+                    }
+                    if (off + FM6_PACKED <= slen) {
+                        uint8_t fv[FP_SIZE + 1u];
+                        fm6_unpack(sd + off, fv);
+                        fm6_set_patch(ti, fv);
+                        fm6_adopt(ti);
+                        off += FM6_PACKED;
+                    }
+                    if (off + 4u <= slen) {
+                        uint16_t st_cnt = ul_f12_rd16(sd + off + 2u);
+                        off += 4u;
+                        for (i = 0u; i < st_cnt && off + 2u + sizeof(step_t) <= slen; i++) {
+                            uint16_t si = ul_f12_rd16(sd + off);
+                            off += 2u;
+                            if (si < NSTEP)
+                                memcpy(&trk[ti].step[si], sd + off, sizeof(step_t));
+                            off += (uint32_t)sizeof(step_t);
+                        }
+                        proj_steps(trk[ti].step);
+                    }
+                    if (off + 2u <= slen) {
+                        uint16_t sk_cnt = ul_f12_rd16(sd + off);
+                        off += 2u;
+                        for (i = 0u; i < sk_cnt && off + 4u <= slen; i++) {
+                            uint16_t si = ul_f12_rd16(sd + off);
+                            uint16_t val = ul_f12_rd16(sd + off + 2u);
+                            off += 4u;
+                            if (si < NSTEP)
+                                sk_step[ti][si] = val;
+                        }
+                    }
+                }
+            }
+        } else if (memcmp(tag, "SEQX", 4u) == 0) {
+            uint32_t sp = 0u;
+            char stag[4];
+            const uint8_t *sd;
+            uint32_t slen;
+            while (ul_tlv_next(cd, clen, &sp, stag, &sd, &slen) > 0) {
+                if (memcmp(stag, "CHIN", 4u) == 0 && slen == sizeof chain_config) {
+                    memcpy(&chain_config, sd, sizeof chain_config);
+                    chain_valid(&chain_config);
+                } else if (memcmp(stag, "MOTN", 4u) == 0 && slen == sizeof motion) {
+                    memcpy(&motion, sd, sizeof motion);
+                    motion_valid(&motion);
+                } else if (memcmp(stag, "SGEN", 4u) == 0 && slen > 0u && slen <= sizeof sgen) {
+                    memset(&sgen, 0, sizeof sgen);
+                    memcpy(&sgen, sd, slen);
+                    sgen_ensure_defaults();
+                } else if (memcmp(stag, "TESS", 4u) == 0 && slen >= sizeof ts_cfg + 3u) {
+                    uint32_t off = (uint32_t)sizeof ts_cfg;
+                    uint16_t n_acc;
+                    memcpy(&ts_cfg, sd, sizeof ts_cfg);
+                    off += 1u; /* ntrk */
+                    n_acc = ul_f12_rd16(sd + off);
+                    off += 2u;
+                    for (i = 0u; i < n_acc && off + 4u <= slen; i++) {
+                        uint8_t ti = sd[off];
+                        uint16_t si = ul_f12_rd16(sd + off + 1u);
+                        int8_t av = (int8_t)sd[off + 3u];
+                        off += 4u;
+                        if (ti < NTRK && si < NSTEP)
+                            ts_step_acc[ti][si] = av;
+                    }
+                    ts_ensure_defaults();
+                } else if (memcmp(stag, "ARPC", 4u) == 0 && slen <= sizeof ul_arp_cfg) {
+                    memcpy(ul_arp_cfg, sd, slen);
+                } else if (memcmp(stag, "MLAN", 4u) == 0 && slen >= sizeof ul_mlane_cfg + 4u) {
+                    uint32_t off = (uint32_t)sizeof ul_mlane_cfg;
+                    uint16_t n_ml;
+                    memcpy(ul_mlane_cfg, sd, sizeof ul_mlane_cfg);
+                    off += 2u; /* ntrk, lanes */
+                    n_ml = ul_f12_rd16(sd + off);
+                    off += 2u;
+                    for (i = 0u; i < n_ml && off + 5u <= slen; i++) {
+                        uint8_t ti = sd[off], li = sd[off + 1u];
+                        uint16_t si = ul_f12_rd16(sd + off + 2u);
+                        int8_t mv = (int8_t)sd[off + 4u];
+                        off += 5u;
+                        if (ti < NTRK && li < UL_MLANES && si < NSTEP)
+                            ul_mlane_val[ti][li][si] = mv;
+                    }
+                } else if (memcmp(stag, "SPIC", 4u) == 0 && slen <= sizeof ul_spice_cfg) {
+                    memcpy(ul_spice_cfg, sd, slen);
+                } else if (memcmp(stag, "SKSS", 4u) == 0 && slen >= 2u) {
+                    uint16_t n_ss = ul_f12_rd16(sd);
+                    uint32_t off = 2u;
+                    for (i = 0u; i < n_ss && off + 3u + sizeof(sk_song_snd_t) <= slen; i++) {
+                        uint16_t r = ul_f12_rd16(sd + off);
+                        uint8_t ti = sd[off + 2u];
+                        off += 3u;
+                        if (r < CHAIN_ROWS && ti < NTRK)
+                            memcpy(&sk_song_snd[r][ti], sd + off, sizeof(sk_song_snd_t));
+                        off += (uint32_t)sizeof(sk_song_snd_t);
+                    }
+                }
+            }
+        } else if (memcmp(tag, "MODX", 4u) == 0) {
+            uint32_t sp = 0u;
+            char stag[4];
+            const uint8_t *sd;
+            uint32_t slen;
+            while (ul_tlv_next(cd, clen, &sp, stag, &sd, &slen) > 0) {
+                if (memcmp(stag, "SMAT", 4u) == 0 && slen >= 2u) {
+                    uint8_t s_ntrk = sd[0], s_slots = sd[1];
+                    uint32_t off = 2u, t, sl;
+                    for (t = 0u; t < s_ntrk; t++) {
+                        for (sl = 0u; sl < s_slots; sl++) {
+                            if (off + sizeof(ul_smod_slot_t) > slen) break;
+                            if (t < NTRK && sl < UL_SMAT_SLOTS)
+                                memcpy(&ul_smat[t][sl], sd + off, sizeof(ul_smod_slot_t));
+                            off += (uint32_t)sizeof(ul_smod_slot_t);
+                        }
+                    }
+                    for (t = 0u; t < NTRK; t++) ul_smat_refresh_flags(t);
+                } else if (memcmp(stag, "KMPX", 4u) == 0 && slen <= sizeof ul_kmpx_cfg) {
+                    memcpy(ul_kmpx_cfg, sd, slen);
+                } else if (memcmp(stag, "FLAV", 4u) == 0 && slen <= sizeof ul_flav_cfg) {
+                    memcpy(ul_flav_cfg, sd, slen);
+                } else if (memcmp(stag, "NLOK", 4u) == 0 && slen >= 4u) {
+                    uint8_t n_ntrk = sd[0], n_max = sd[1], n_vmax = sd[2];
+                    uint32_t off = 4u, t;
+                    uint32_t r_bytes = (uint32_t)n_ntrk * (uint32_t)n_max * (uint32_t)sizeof(ul_nlock_rule_t);
+                    if (off + r_bytes <= slen) {
+                        for (t = 0u; t < n_ntrk && t < NTRK; t++) {
+                            uint32_t cp = (n_max < UL_NLOCK_MAX) ? n_max : UL_NLOCK_MAX;
+                            memcpy(ul_nlock[t], sd + off + t * n_max * sizeof(ul_nlock_rule_t), cp * sizeof(ul_nlock_rule_t));
+                        }
+                        off += r_bytes;
+                    }
+#ifdef UL_NLOCK_V2_DEFINED
+                    if (n_vmax > 0u) {
+                        uint32_t v_bytes = (uint32_t)n_ntrk * (uint32_t)n_vmax * (uint32_t)sizeof(ul_nlock_var_t);
+                        if (off + v_bytes <= slen) {
+                            for (t = 0u; t < n_ntrk && t < NTRK; t++) {
+                                uint32_t cp = (n_vmax < UL_NLOCK_VAR_MAX) ? n_vmax : UL_NLOCK_VAR_MAX;
+                                memcpy(ul_nlock_vars[t], sd + off + t * n_vmax * sizeof(ul_nlock_var_t), cp * sizeof(ul_nlock_var_t));
+                            }
+                            off += v_bytes;
+                        }
+                    }
+                    ul_nlock_v2_inited = 1u;
+#endif
+                    if (off + n_ntrk * 7u <= slen) {
+                        uint32_t cp = (n_ntrk < NTRK) ? n_ntrk : NTRK;
+                        memcpy(ul_nlock_ui_note, sd + off, cp); off += n_ntrk;
+                        memcpy(ul_nlock_ui_oct,  sd + off, cp); off += n_ntrk;
+                        memcpy(ul_nlock_ui_page, sd + off, cp); off += n_ntrk;
+                        memcpy(ul_nlock_ui_var,  sd + off, cp); off += n_ntrk;
+                        memcpy(ul_kmpx_ui_sel,   sd + off, cp); off += n_ntrk;
+                        memcpy(ul_kmpx_ui_mode,  sd + off, cp); off += n_ntrk;
+                        memcpy(ul_smat_ui_slot,  sd + off, cp); off += n_ntrk;
+                    }
+                    ul_modpro_inited = 1u;
+                    for (t = 0u; t < NTRK; t++) {
+                        ul_nlock_rebuild_lut(t);
+#ifdef UL_NLOCK_V2_DEFINED
+                        ul_nlock_v2_refresh_flags(t);
+#endif
+                    }
+                } else if (memcmp(stag, "LSHP", 4u) == 0 && slen <= sizeof ul_lfo_shp) {
+                    memcpy(ul_lfo_shp, sd, slen);
+                } else if (memcmp(stag, "MSEG", 4u) == 0 && slen <= sizeof ul_mseg_cfg) {
+                    memcpy(ul_mseg_cfg, sd, slen);
+                } else if (memcmp(stag, "ARCF", 4u) == 0 && slen <= sizeof ul_ar_cfg) {
+                    memcpy(ul_ar_cfg, sd, slen);
+                } else if (memcmp(stag, "WPTS", 4u) == 0 && slen >= 2u) {
+                    uint8_t wn = sd[0], fn = sd[1];
+                    uint32_t off = 2u;
+                    uint32_t wb = (uint32_t)wn * (uint32_t)sizeof(ul_wp_trk_t);
+                    uint32_t hb = (uint32_t)wn * (uint32_t)sizeof(ul_h8_tmpl_trk_t);
+                    uint32_t fb = (uint32_t)fn * (uint32_t)sizeof(ul_fav_slot_t);
+                    if (off + wb <= slen) {
+                        memcpy(ul_wpt_cfg, sd + off, wb <= sizeof ul_wpt_cfg ? wb : sizeof ul_wpt_cfg);
+                        off += wb;
+                    }
+                    if (off + hb <= slen) {
+                        memcpy(ul_h8_tmpl_cfg, sd + off, hb <= sizeof ul_h8_tmpl_cfg ? hb : sizeof ul_h8_tmpl_cfg);
+                        off += hb;
+                    }
+                    if (off + fb <= slen)
+                        memcpy(ul_fav_slots, sd + off, fb <= sizeof ul_fav_slots ? fb : sizeof ul_fav_slots);
+                } else if (memcmp(stag, "TAPE", 4u) == 0 && slen <= sizeof ul_tape_cfg) {
+                    memcpy(ul_tape_cfg, sd, slen);
+                } else if (memcmp(stag, "OPQM", 4u) == 0 && slen >= 1u) {
+                    uint8_t on = sd[0];
+                    uint32_t off = 1u;
+                    uint32_t ob = (uint32_t)on * (uint32_t)sizeof ul_opq[0];
+                    if (off + ob <= slen) {
+                        memcpy(ul_opq, sd + off, ob <= sizeof ul_opq ? ob : sizeof ul_opq);
+                        off += ob;
+                    }
+                    if (off + sizeof ul_mpe_cfg <= slen)
+                        memcpy(&ul_mpe_cfg, sd + off, sizeof ul_mpe_cfg);
+                    ul_mpe_inited = 0u;
+                    ul_mpe_ensure_defaults();
+                } else if (memcmp(stag, "LFO2", 4u) == 0 && slen >= 1u) {
+                    uint8_t ln = sd[0];
+                    uint32_t off = 1u;
+                    uint32_t lb = (uint32_t)ln * (uint32_t)sizeof(lfo2_cfg_t);
+                    uint32_t cb = (uint32_t)ln * (uint32_t)sizeof(cext_cfg_t);
+                    if (off + lb <= slen) {
+                        memcpy(lfo2_cfg, sd + off, lb <= sizeof lfo2_cfg ? lb : sizeof lfo2_cfg);
+                        off += lb;
+                    }
+                    if (off + cb <= slen)
+                        memcpy(cext_cfg, sd + off, cb <= sizeof cext_cfg ? cb : sizeof cext_cfg);
+                }
+            }
+        } else if (memcmp(tag, "ENGX", 4u) == 0) {
+            uint32_t sp = 0u;
+            char stag[4];
+            const uint8_t *sd;
+            uint32_t slen;
+            while (ul_tlv_next(cd, clen, &sp, stag, &sd, &slen) > 0) {
+                if (memcmp(stag, "ULEX", 4u) == 0 && slen == sizeof ul_ext) {
+                    memcpy(&ul_ext, sd, sizeof ul_ext);
+                    ul_ext_ins2_normalize();
+                } else if (memcmp(stag, "INS3", 4u) == 0 && slen <= sizeof ul_ins3) {
+                    memcpy(ul_ins3, sd, slen);
+                } else if (memcmp(stag, "DUAL", 4u) == 0 && slen <= sizeof ul_dual_cfg) {
+                    memcpy(ul_dual_cfg, sd, slen);
+                } else if (memcmp(stag, "SX2C", 4u) == 0 && slen >= 1u) {
+                    uint8_t sn = sd[0];
+                    uint32_t off = 1u;
+                    uint32_t sb = (uint32_t)sn * (uint32_t)sizeof(ul_sx2_cfg_t);
+                    if (off + sb <= slen) {
+                        memcpy(ul_sx2_cfg, sd + off, sb <= sizeof ul_sx2_cfg ? sb : sizeof ul_sx2_cfg);
+                        off += sb;
+                    }
+                    if (off + sn <= slen)
+                        memcpy(ul_sx2_active, sd + off, sn <= NTRK ? sn : NTRK);
+                } else if (memcmp(stag, "WTBL", 4u) == 0 && slen >= 2u) {
+                    uint16_t nw = ul_f12_rd16(sd);
+                    uint32_t off = 2u;
+                    for (i = 0u; i < nw && off + 32u <= slen; i++) {
+                        uint8_t ti = sd[off], s = sd[off + 1u], o = sd[off + 2u];
+                        uint32_t wh = ul_f12_rd32(sd + off + 4u);
+                        if (ti < NTRK && s < 2u && o < 3u) {
+                            ul_sx2_wt_bind[ti][s][o].wt_hash = wh;
+                            memcpy(ul_sx2_wt_bind[ti][s][o].wt_name, sd + off + 8u, 24u);
+                            ul_sx2_wt_bind[ti][s][o].wt_name[23] = 0;
+                        }
+                        off += 32u;
+                    }
+                    for (k = 0u; k < NTRK; k++) sg2_resolve_wt_bindings(k);
+                } else if (memcmp(stag, "H8CF", 4u) == 0 && slen <= sizeof ul_h8_cfg) {
+                    memcpy(ul_h8_cfg, sd, slen);
+                } else if (memcmp(stag, "SING", 4u) == 0 && slen <= sizeof ul_sing_cfg) {
+                    memcpy(ul_sing_cfg, sd, slen);
+                    for (k = 0u; k < NTRK; k++)
+                        ul_sing_cfg[k].text[UL_SING_TXT_MAX - 1u] = 0;
+                } else if (memcmp(stag, "LVCF", 4u) == 0 && slen <= sizeof ul_lv_cfg) {
+                    memcpy(ul_lv_cfg, sd, slen);
+                } else if (memcmp(stag, "DFLT", 4u) == 0 && slen <= sizeof ul_draw_flt) {
+                    memcpy(ul_draw_flt, sd, slen);
+                    for (k = 0u; k < NTRK; k++) {
+                        uint8_t on_sv = ul_draw_flt[k].on;
+                        uint16_t am_sv = ul_draw_flt[k].active_mask;
+                        uint32_t b;
+                        ul_draw_flt[k].inited = 1u;
+                        for (b = 0u; b < UL_DRAW_FLT_BANDS; b++)
+                            ul_draw_flt_set_band(k, b, ul_draw_flt[k].gain_p50[b], ul_draw_flt[k].q[b]);
+                        ul_draw_flt[k].on = on_sv;
+                        ul_draw_flt[k].active_mask = am_sv;
+                        memset(ul_draw_flt[k].z1, 0, sizeof ul_draw_flt[k].z1);
+                        memset(ul_draw_flt[k].z2, 0, sizeof ul_draw_flt[k].z2);
+                        memset(ul_draw_flt[k].z1_sd, 0, sizeof ul_draw_flt[k].z1_sd);
+                        memset(ul_draw_flt[k].z2_sd, 0, sizeof ul_draw_flt[k].z2_sd);
+                    }
+                } else if (memcmp(stag, "XYZC", 4u) == 0 && slen <= sizeof ul_xyz_cfg) {
+                    memcpy(ul_xyz_cfg, sd, slen);
+                } else if (memcmp(stag, "VOCC", 4u) == 0 && slen <= sizeof ul_voc_cfg) {
+                    memcpy(ul_voc_cfg, sd, slen);
+                    for (k = 0u; k < NTRK; k++) {
+                        if (ul_voc_cfg[k].src == VOC_EXT || (ul_voc_cfg[k].src == VOC_FILE && !ul_voc_file.loaded))
+                            ul_voc_cfg[k].src = VOC_OFF;
+                    }
+                } else if (memcmp(stag, "USRP", 4u) == 0 && slen <= sizeof ul_usr_pend) {
+                    memcpy(ul_usr_pend, sd, slen);
+                } else if (memcmp(stag, "MIFX", 4u) == 0 && slen == sizeof mifx) {
+                    memcpy(&mifx, sd, sizeof mifx);
+                    mifx_ensure_defaults();
+                } else if (memcmp(stag, "V100", 4u) == 0 && slen >= 1u) {
+                    uint8_t vn = sd[0];
+                    uint32_t off = 1u;
+                    uint32_t b0 = (uint32_t)vn * (uint32_t)sizeof(ul_vitalis_dual_t);
+                    uint32_t b1 = (uint32_t)vn * 2u * (uint32_t)sizeof(ul_lfo_v100_t);
+                    uint32_t b2 = (uint32_t)vn * (uint32_t)sizeof(ul_ins_v100_t);
+                    uint32_t b3 = (uint32_t)sizeof(ul_scene_mat_t);
+                    uint32_t b4 = (uint32_t)vn;
+                    if (off + b0 <= slen) { memcpy(ul_vitalis_dual, sd + off, b0 <= sizeof ul_vitalis_dual ? b0 : sizeof ul_vitalis_dual); off += b0; }
+                    if (off + b1 <= slen) { memcpy(ul_lfo_v100, sd + off, b1 <= sizeof ul_lfo_v100 ? b1 : sizeof ul_lfo_v100); off += b1; }
+                    if (off + b2 <= slen) { memcpy(ul_ins_v100, sd + off, b2 <= sizeof ul_ins_v100 ? b2 : sizeof ul_ins_v100); off += b2; }
+                    if (off + b3 <= slen) { memcpy(&ul_scene_mat, sd + off, b3); off += b3; }
+                    if (off + b4 <= slen) { memcpy(ul_osc_view_mode, sd + off, b4 <= NTRK ? b4 : NTRK); }
+                    ul_v100_ensure_defaults();
+                } else if (memcmp(stag, "UDSP", 4u) == 0 && slen <= sizeof ul_user_dsp_cfg) {
+                    memcpy(ul_user_dsp_cfg, sd, slen);
+                    for (k = 0u; k < NTRK; k++) ul_user_dsp_ensure(k);
+                } else if (memcmp(stag, "CRVF", 4u) == 0 && slen >= 1u) {
+                    uint8_t cn = sd[0];
+                    uint32_t off = 1u;
+                    if (off + cn <= slen) { memcpy(crv_filt, sd + off, cn <= NTRK ? cn : NTRK); off += cn; }
+                    if (off + (uint32_t)cn * 2u <= slen) {
+                        uint32_t cp = (cn < NTRK) ? cn : NTRK;
+                        memcpy(ul_slc_user_pat, sd + off, cp * 2u);
+                    }
+                }
+            }
+        }
+        /* Unknown top-level TLV chunks are skipped cleanly via ul_tlv_next */
+    }
+
+    midi_route = MIDI_ROUTE_AGAIN;
+    duell_mph_trk = 0;
+    duell_mph_pos = 0;
+    fm1_irq_on();
+
+    proj_cur = PROJ_NO_SLOT;
+    pat_from_set(0);
+    undo.trk = 0;
+    for (k = 0u; k < NTRK; k++) {
+        pat_sig[k] = ~steps_sig(&trk[k]);
+        ul_preset_base_capture(&trk[k]);
+    }
+    sync_reload = 1;
+    ui.force = 1;
+    proj_kept_now();
+    ui_message("LOADED");
+    memset(snd_said, 0, sizeof snd_said);
+    return 1;
+}
+#endif /* FELUCCA_UNLEASHED */
 #endif /* PROJ_HOST */

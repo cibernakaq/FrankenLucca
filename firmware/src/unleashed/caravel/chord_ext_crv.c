@@ -12,7 +12,7 @@
 #ifndef UNLEASHED_CARAVEL_CHORD_EXT_H
 #define UNLEASHED_CARAVEL_CHORD_EXT_H
 
-static const char *const N_CSRC[] = {"OFF", "T1", "T2", "T3", "T4"};
+static const char *const N_CSRC[] = {"OFF", "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"};
 static const char *const N_CEXT[] = {"7", "7+9", "7+9+13"};
 static const char *const N_CMODE[] = {"AUTO", "KEY"};
 

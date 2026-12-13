@@ -60,6 +60,11 @@ OPTIONAL_MIDI_EXPORT: Tuple[str, Tuple[Tuple[int, ...], Tuple[int, ...]]] = (
     ((VAL_I32, VAL_I32, VAL_I32), ()),
 )
 
+OPTIONAL_TRANSPORT_EXPORT: Tuple[str, Tuple[Tuple[int, ...], Tuple[int, ...]]] = (
+    "fl_dsp_transport",
+    ((VAL_F32, VAL_I32, VAL_F32), ()),
+)
+
 
 def _u32_leb(n: int) -> bytes:
     if n < 0:
@@ -235,6 +240,7 @@ class WasmInspectReport:
     sha256: str
     abi: str = "UNKNOWN"
     has_midi: bool = False
+    has_transport: bool = False
     meta: Optional[Dict[str, Any]] = None
     memory_pages_min: int = 0
     memory_pages_max: Optional[int] = None
@@ -248,6 +254,7 @@ class WasmInspectReport:
             "ok": self.ok,
             "abi": self.abi,
             "has_midi": self.has_midi,
+            "has_transport": self.has_transport,
             "meta": self.meta,
             "size_bytes": self.size_bytes,
             "sha256": self.sha256,
@@ -441,6 +448,22 @@ def inspect_wasm(data: bytes) -> WasmInspectReport:
                     )
                 else:
                     rep.has_midi = True
+
+        tr_name, tr_sig = OPTIONAL_TRANSPORT_EXPORT
+        if tr_name in export_map:
+            kind, idx = export_map[tr_name]
+            if kind != 0:
+                rep.errors.append(f"Export '{tr_name}' is not a function")
+            elif idx >= len(all_func_types) or all_func_types[idx] >= len(types):
+                rep.errors.append(f"Export '{tr_name}' has out-of-range type index")
+            else:
+                actual_sig = types[all_func_types[idx]]
+                if actual_sig != tr_sig:
+                    rep.errors.append(
+                        f"Export '{tr_name}' signature {fmt_sig(actual_sig)} != expected {fmt_sig(tr_sig)}"
+                    )
+                else:
+                    rep.has_transport = True
 
         if rep.imports:
             rep.errors.append(
@@ -643,6 +666,9 @@ C_SCAFFOLD_TEMPLATE = """\
 static float s_sr = 48000.0f;
 static float s_params[8] = {0.5f, 0.5f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
 static float s_mod = 0.0f;
+static float s_bpm = 120.0f;
+static int s_playing = 0;
+static float s_beat_pos = 0.0f;
 
 __attribute__((visibility("default")))
 void fl_dsp_init(int sr) {
@@ -664,6 +690,13 @@ void fl_dsp_midi(int status, int d1, int d2) {
     if (msg == 0xB0 && (d1 & 0x7F) == 1) {
         s_mod = (float)(d2 & 0x7F) * (1.0f / 127.0f);
     }
+}
+
+__attribute__((visibility("default")))
+void fl_dsp_transport(float bpm, int playing, float beat_pos) {
+    s_bpm = (bpm >= 20.0f && bpm <= 300.0f) ? bpm : 120.0f;
+    s_playing = playing ? 1 : 0;
+    s_beat_pos = (beat_pos >= 0.0f) ? beat_pos : 0.0f;
 }
 
 __attribute__((visibility("default")))
@@ -773,6 +806,7 @@ def _compile_c_to_wasm(
         "-Wl,--export=fl_dsp_set_param",
         "-Wl,--export=fl_dsp_process",
         "-Wl,--export-if-defined=fl_dsp_midi",
+        "-Wl,--export-if-defined=fl_dsp_transport",
         "-Wl,--export-if-defined=fl_dsp_alloc",
         "-Wl,--export-memory",
         "-Wl,--allow-undefined",
@@ -852,8 +886,15 @@ def _parse_faust_c_ui(c_text: str, module_name: str = "FaustDSP") -> Dict[str, A
     events.sort(key=lambda x: x[0])
     widgets = [ev[1] for ev in events]
 
-    midi_special = {"freq", "gain", "gate", "bend"}
-    has_midi_bindings = bool(cc_by_field) or any(w["name"].lower() in midi_special for w in widgets)
+    midi_special = {"freq", "gain", "gate", "bend", "clock", "transport", "transport_play", "playing", "chanpress", "aftertouch"}
+    has_other_midi_decl = bool(
+        re.search(
+            r'ui_interface->declare\s*\([^,]+,\s*&dsp->[A-Za-z0-9_]+\s*,\s*"midi"\s*,\s*"(?:clock|start|stop|transport|chanpress|keypress|polypress)[^"]*"\s*\)',
+            c_text,
+            flags=re.IGNORECASE,
+        )
+    )
+    has_midi_bindings = bool(cc_by_field) or has_other_midi_decl or any(w["name"].lower() in midi_special for w in widgets)
 
     params: List[Dict[str, Any]] = []
     for w in widgets:
@@ -986,8 +1027,22 @@ static int g_num_params = 0;
 static float *g_freq_zone = 0;
 static float *g_gain_zone = 0;
 static float *g_gate_zone = 0;
+static float *g_bpm_zone = 0;
+static float g_bpm_min = 20.0f;
+static float g_bpm_max = 300.0f;
+static float *g_transport_zone = 0;
+static float g_transport_min = 0.0f;
+static float g_transport_max = 1.0f;
+static float *g_clock_zone = 0;
+static float g_clock_min = 0.0f;
+static float g_clock_max = 1.0f;
+static int g_clock_pulsed = 0;
+static float *g_chanpress_zone = 0;
+static float g_chanpress_min = 0.0f;
+static float g_chanpress_max = 1.0f;
 static float *g_pending_decl_zone = 0;
 static int g_pending_decl_cc = -1;
+static int g_pending_decl_kind = 0; /* 1=clock, 2=transport, 3=chanpress */
 
 typedef struct {
     float *zone;
@@ -1027,21 +1082,41 @@ static void _fl_register_widget(const char *label, FAUSTFLOAT *zone, float lo, f
     if (_fl_streq_ci(label, "freq")) { g_freq_zone = zone; }
     else if (_fl_streq_ci(label, "gain")) { g_gain_zone = zone; }
     else if (_fl_streq_ci(label, "gate")) { g_gate_zone = zone; }
-    else if (g_num_params < 8) {
-        g_params[g_num_params].zone = zone;
-        g_params[g_num_params].min_v = lo;
-        g_params[g_num_params].max_v = hi;
-        g_num_params++;
+    else {
+        if (_fl_streq_ci(label, "bpm") || _fl_streq_ci(label, "tempo") || _fl_streq_ci(label, "clock_bpm")) {
+            g_bpm_zone = zone; g_bpm_min = lo; g_bpm_max = (hi > lo) ? hi : 300.0f;
+        }
+        if (_fl_streq_ci(label, "transport") || _fl_streq_ci(label, "transport_play") || _fl_streq_ci(label, "playing")) {
+            g_transport_zone = zone; g_transport_min = lo; g_transport_max = (hi > lo) ? hi : 1.0f;
+        }
+        if (_fl_streq_ci(label, "clock")) {
+            g_clock_zone = zone; g_clock_min = lo; g_clock_max = (hi > lo) ? hi : 1.0f;
+        }
+        if (_fl_streq_ci(label, "chanpress") || _fl_streq_ci(label, "aftertouch") || _fl_streq_ci(label, "pressure")) {
+            g_chanpress_zone = zone; g_chanpress_min = lo; g_chanpress_max = (hi > lo) ? hi : 1.0f;
+        }
+        if (g_num_params < 8) {
+            g_params[g_num_params].zone = zone;
+            g_params[g_num_params].min_v = lo;
+            g_params[g_num_params].max_v = hi;
+            g_num_params++;
+        }
     }
-    if (g_pending_decl_zone == zone && g_pending_decl_cc >= 0 && g_num_cc_binds < 32) {
-        g_cc_binds[g_num_cc_binds].zone = zone;
-        g_cc_binds[g_num_cc_binds].min_v = lo;
-        g_cc_binds[g_num_cc_binds].max_v = hi;
-        g_cc_binds[g_num_cc_binds].cc = g_pending_decl_cc;
-        g_num_cc_binds++;
+    if (g_pending_decl_zone == zone) {
+        if (g_pending_decl_cc >= 0 && g_num_cc_binds < 32) {
+            g_cc_binds[g_num_cc_binds].zone = zone;
+            g_cc_binds[g_num_cc_binds].min_v = lo;
+            g_cc_binds[g_num_cc_binds].max_v = hi;
+            g_cc_binds[g_num_cc_binds].cc = g_pending_decl_cc;
+            g_num_cc_binds++;
+        }
+        if (g_pending_decl_kind == 1) { g_clock_zone = zone; g_clock_min = lo; g_clock_max = (hi > lo) ? hi : 1.0f; }
+        if (g_pending_decl_kind == 2) { g_transport_zone = zone; g_transport_min = lo; g_transport_max = (hi > lo) ? hi : 1.0f; }
+        if (g_pending_decl_kind == 3) { g_chanpress_zone = zone; g_chanpress_min = lo; g_chanpress_max = (hi > lo) ? hi : 1.0f; }
     }
     g_pending_decl_zone = 0;
     g_pending_decl_cc = -1;
+    g_pending_decl_kind = 0;
 }
 
 static void _ui_open_box(void *ui, const char *l) { (void)ui; (void)l; }
@@ -1054,11 +1129,21 @@ static void _ui_add_slider(void *ui, const char *l, FAUSTFLOAT *z, FAUSTFLOAT in
 static void _ui_add_bargraph(void *ui, const char *l, FAUSTFLOAT *z, FAUSTFLOAT lo, FAUSTFLOAT hi) { (void)ui; (void)l; (void)z; (void)lo; (void)hi; }
 static void _ui_declare(void *ui, FAUSTFLOAT *z, const char *key, const char *val) {
     (void)ui;
-    if (_fl_streq_ci(key, "midi")) {
+    if (_fl_streq_ci(key, "midi") && val) {
         int cc = _fl_parse_ctrl_cc(val);
         if (cc >= 0) {
             g_pending_decl_zone = z;
             g_pending_decl_cc = cc;
+        }
+        if (_fl_streq_ci(val, "clock")) {
+            g_pending_decl_zone = z;
+            g_pending_decl_kind = 1;
+        } else if (_fl_streq_ci(val, "start") || _fl_streq_ci(val, "stop") || _fl_streq_ci(val, "transport")) {
+            g_pending_decl_zone = z;
+            g_pending_decl_kind = 2;
+        } else if (_fl_streq_ci(val, "chanpress") || _fl_streq_ci(val, "keypress")) {
+            g_pending_decl_zone = z;
+            g_pending_decl_kind = 3;
         }
     }
 }
@@ -1076,8 +1161,14 @@ void fl_dsp_init(int sr) {
     g_freq_zone = 0;
     g_gain_zone = 0;
     g_gate_zone = 0;
+    g_bpm_zone = 0;
+    g_transport_zone = 0;
+    g_clock_zone = 0;
+    g_clock_pulsed = 0;
+    g_chanpress_zone = 0;
     g_pending_decl_zone = 0;
     g_pending_decl_cc = -1;
+    g_pending_decl_kind = 0;
     initmydsp(&g_dsp, sr > 0 ? sr : 48000);
     UIGlue ui = {0};
     ui.openTabBox = _ui_open_box;
@@ -1105,6 +1196,20 @@ void fl_dsp_set_param(int idx, float v01) {
 
 __attribute__((visibility("default")))
 void fl_dsp_midi(int status, int d1, int d2) {
+    status &= 0xFF;
+    if (status == 0xF8) {
+        if (g_clock_zone) {
+            *g_clock_zone = g_clock_max;
+            g_clock_pulsed = 1;
+        }
+        return;
+    }
+    if (status == 0xFA || status == 0xFB || status == 0xFC) {
+        if (g_transport_zone) {
+            *g_transport_zone = (status == 0xFC) ? g_transport_min : g_transport_max;
+        }
+        return;
+    }
     int msg = status & 0xF0;
     d1 &= 0x7F;
     d2 &= 0x7F;
@@ -1119,6 +1224,10 @@ void fl_dsp_midi(int status, int d1, int d2) {
         int raw = (d2 << 7) | d1;
         g_bend_semi = ((float)(raw - 8192) / 8192.0f) * 2.0f;
         _fl_update_freq();
+    } else if (msg == 0xD0) {
+        if (g_chanpress_zone) {
+            *g_chanpress_zone = g_chanpress_min + ((float)d1 * (1.0f / 127.0f)) * (g_chanpress_max - g_chanpress_min);
+        }
     } else if (msg == 0xB0) {
         if (d1 == 120 || d1 == 123) {
             if (g_gate_zone) *g_gate_zone = 0.0f;
@@ -1133,12 +1242,28 @@ void fl_dsp_midi(int status, int d1, int d2) {
 }
 
 __attribute__((visibility("default")))
+void fl_dsp_transport(float bpm, int playing, float beat_pos) {
+    (void)beat_pos;
+    if (g_bpm_zone) {
+        float clamped = (bpm < g_bpm_min) ? g_bpm_min : ((bpm > g_bpm_max) ? g_bpm_max : bpm);
+        *g_bpm_zone = clamped;
+    }
+    if (g_transport_zone) {
+        *g_transport_zone = playing ? g_transport_max : g_transport_min;
+    }
+}
+
+__attribute__((visibility("default")))
 void fl_dsp_process(float *inL, float *inR, float *outL, float *outR, int nframes) {
     g_in_ptrs[0] = inL;
     g_in_ptrs[1] = inR;
     g_out_ptrs[0] = outL;
     g_out_ptrs[1] = outR;
     computemydsp(&g_dsp, nframes, g_in_ptrs, g_out_ptrs);
+    if (g_clock_pulsed && g_clock_zone) {
+        *g_clock_zone = g_clock_min;
+        g_clock_pulsed = 0;
+    }
 }
 """
 
@@ -1260,6 +1385,13 @@ static hv_uint32_t g_h_bendin = 0;
 static hv_uint32_t g_h_touchin = 0;
 static hv_uint32_t g_h_polytouchin = 0;
 static hv_uint32_t g_h_pgmin = 0;
+static hv_uint32_t g_h_midiin = 0;
+static hv_uint32_t g_h_clock = 0;
+static hv_uint32_t g_h_start = 0;
+static hv_uint32_t g_h_stop = 0;
+static hv_uint32_t g_h_continue = 0;
+static hv_uint32_t g_h_clock_bpm = 0;
+static hv_uint32_t g_h_transport_play = 0;
 
 static const int g_num_params = {count};
 static const hv_uint32_t g_param_hashes[] = {{ {hashes_init} }};
@@ -1275,6 +1407,13 @@ void fl_dsp_init(int sr) {{
     g_h_touchin = hv_stringToHash("__hv_touchin");
     g_h_polytouchin = hv_stringToHash("__hv_polytouchin");
     g_h_pgmin = hv_stringToHash("__hv_pgmin");
+    g_h_midiin = hv_stringToHash("__hv_midiin");
+    g_h_clock = hv_stringToHash("__hv_clock");
+    g_h_start = hv_stringToHash("__hv_start");
+    g_h_stop = hv_stringToHash("__hv_stop");
+    g_h_continue = hv_stringToHash("__hv_continue");
+    g_h_clock_bpm = hv_stringToHash("clock_bpm");
+    g_h_transport_play = hv_stringToHash("transport_play");
 }}
 
 __attribute__((visibility("default")))
@@ -1289,10 +1428,34 @@ void fl_dsp_set_param(int idx, float v01) {{
 __attribute__((visibility("default")))
 void fl_dsp_midi(int status, int d1, int d2) {{
     if (!g_ctx) return;
+    status &= 0xFF;
     int msg = status & 0xF0;
     int ch = (status & 0x0F) + 1;
     d1 &= 0x7F;
     d2 &= 0x7F;
+    if (status == 0xF8) {{
+        hv_sendBangToReceiver(g_ctx, g_h_clock);
+        hv_sendMessageToReceiverV(g_ctx, g_h_midiin, 0.0, "ff", (double)status, 1.0);
+        return;
+    }}
+    if (status == 0xFA) {{
+        hv_sendBangToReceiver(g_ctx, g_h_start);
+        hv_sendFloatToReceiver(g_ctx, g_h_transport_play, 1.0f);
+        hv_sendMessageToReceiverV(g_ctx, g_h_midiin, 0.0, "ff", (double)status, 1.0);
+        return;
+    }}
+    if (status == 0xFB) {{
+        hv_sendBangToReceiver(g_ctx, g_h_continue);
+        hv_sendFloatToReceiver(g_ctx, g_h_transport_play, 1.0f);
+        hv_sendMessageToReceiverV(g_ctx, g_h_midiin, 0.0, "ff", (double)status, 1.0);
+        return;
+    }}
+    if (status == 0xFC) {{
+        hv_sendBangToReceiver(g_ctx, g_h_stop);
+        hv_sendFloatToReceiver(g_ctx, g_h_transport_play, 0.0f);
+        hv_sendMessageToReceiverV(g_ctx, g_h_midiin, 0.0, "ff", (double)status, 1.0);
+        return;
+    }}
     if (msg == 0x90) {{
         hv_sendMessageToReceiverV(g_ctx, g_h_notein, 0.0, "fff", (double)d1, (double)d2, (double)ch);
     }} else if (msg == 0x80) {{
@@ -1309,6 +1472,14 @@ void fl_dsp_midi(int status, int d1, int d2) {{
     }} else if (msg == 0xC0) {{
         hv_sendMessageToReceiverV(g_ctx, g_h_pgmin, 0.0, "ff", (double)(d1 + 1), (double)ch);
     }}
+}}
+
+__attribute__((visibility("default")))
+void fl_dsp_transport(float bpm, int playing, float beat_pos) {{
+    (void)beat_pos;
+    if (!g_ctx) return;
+    hv_sendFloatToReceiver(g_ctx, g_h_clock_bpm, bpm);
+    hv_sendFloatToReceiver(g_ctx, g_h_transport_play, playing ? 1.0f : 0.0f);
 }}
 
 __attribute__((visibility("default")))

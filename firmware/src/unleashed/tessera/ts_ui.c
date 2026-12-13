@@ -236,28 +236,34 @@ static uint32_t ts_ui_sig(uint32_t g)
     switch (g) {
     case GR_TS_GEN:
         h ^= ((uint32_t)c->mode << 24) ^ ((uint32_t)c->seed * 31u) ^ ((uint32_t)r->step_cnt * 131u) ^
-             ((uint32_t)r->step_idx << 8) ^ ((uint32_t)r->last_note * 17u) ^ r->gate_on;
+             ((uint32_t)r->step_idx << 8) ^ ((uint32_t)r->last_note * 17u) ^ r->gate_on ^
+             ((uint32_t)c->base_oct << 4) ^ ((uint32_t)c->oct_span << 19);
         if (c->mode == TS_ENG_ATLAS)
             h ^= ((uint32_t)c->grd_x << 8) ^ c->grd_y ^ ((uint32_t)c->grd_dens << 16) ^ c->grd_toms;
         else if (c->mode == TS_ENG_BOUNCE)
-            h ^= ((uint32_t)r->bx[0] << 8) ^ r->by[0] ^ ((uint32_t)r->lx[0] << 16) ^ r->bnc_hit;
+            h ^= ((uint32_t)r->bx[0] << 8) ^ r->by[0] ^ ((uint32_t)r->lx[0] << 16) ^ r->bnc_hit ^
+                 (song.playing ? (ui.frame / 2u) : 0u);
         else if (c->mode == TS_ENG_CONSTEL)
-            h ^= ((uint32_t)r->cs_auto_y << 8) ^ r->cs_pos ^ ((uint32_t)c->cs_size << 16);
+            h ^= ((uint32_t)r->cs_auto_y << 8) ^ r->cs_pos ^ ((uint32_t)c->cs_size << 16) ^
+                 (song.playing ? (ui.frame / 2u) : 0u);
         else if (c->mode == TS_ENG_CHORD)
             h ^= ((uint32_t)r->ch_idx << 8) ^ ((uint32_t)r->ch_cur_notes[0] << 12) ^ c->ch_prog;
         else if (c->mode == TS_ENG_QUAD)
-            h ^= ((uint32_t)ts_quad.pos[ti] << 8) ^ ts_quad.pos[0] ^ ((uint32_t)ts_cfg.qcol[ti] << 14);
+            h ^= ((uint32_t)ts_quad.pos[ti] << 8) ^ ts_quad.pos[0] ^ ((uint32_t)ts_cfg.qcol[ti] << 14) ^
+                 (song.playing ? (ui.frame / 2u) : 0u);
         else if (c->mode == TS_ENG_ANSWER)
             h ^= ((uint32_t)r->an_status << 8) ^ r->an_step ^ r->an_n;
         return h;
     case GR_TS_GEN2:
         return h ^ ((uint32_t)c->lyr_mode << 8) ^ c->seq_dir ^ c->grd_y ^ r->step_cnt ^
+               ((uint32_t)c->base_oct << 4) ^ ((uint32_t)c->oct_span << 12) ^
                ((uint32_t)ts_ui_print_bars << 16) ^ ((uint32_t)r->last_commit << 21) ^
                ((uint32_t)r->undo_valid << 29);
     case GR_TS_SEVO: {
         uint32_t si;
         h ^= ((uint32_t)r->step_idx << 8) ^ ts_acc_cur[ti][r->step_idx % NSTEP] ^
-             c->se_amount ^ c->ev_amount ^ ((uint32_t)c->se_how << 16) ^ ((uint32_t)c->acc_lim << 20);
+             c->se_amount ^ c->ev_amount ^ ((uint32_t)c->se_how << 16) ^ ((uint32_t)c->acc_lim << 20) ^
+             ((uint32_t)c->acc_mode << 24) ^ ((uint32_t)c->ev_every << 27);
         for (si = 0u; si < 16u; si++) {
             const step_t *st = &trk[ti].step[si];
             h = (h ^ ((uint32_t)st->time << 8) ^ st->note[0] ^ ((uint32_t)st->flags << 16) ^ st->vel) * 16777619u;
@@ -265,7 +271,8 @@ static uint32_t ts_ui_sig(uint32_t g)
         return h;
     }
     case GR_TS_FORM:
-        return h ^ ((uint32_t)c->form << 8) ^ ((uint32_t)r->fm_sec << 12) ^ c->contrast ^ c->develop ^ ts_cfg.fm_follow[ti];
+        return h ^ ((uint32_t)c->form << 8) ^ ((uint32_t)r->fm_sec << 12) ^ c->contrast ^ c->develop ^
+               ts_cfg.fm_follow[ti] ^ ((uint32_t)(uint8_t)c->flourish << 24) ^ ((uint32_t)c->ev_skip << 16);
     case GR_TS_TWK1:
         return h ^ ((uint32_t)c->tw_fol << 8) ^ (uint32_t)(uint8_t)c->tw_shift ^
                ((uint32_t)c->tw_drop << 12) ^ ((uint32_t)c->tw_human << 16) ^
@@ -282,7 +289,8 @@ static uint32_t ts_ui_sig(uint32_t g)
         return h ^ (uint32_t)ts_rt.energy_q15 ^ ((uint32_t)ts_rt.lf_blk << 8) ^ ts_cfg.lf.en_arc ^ (uint32_t)(uint8_t)ts_cfg.lf.en_level ^ ts_cfg.lf.en_depth[ti];
     case GR_TS_CORDS:
         return h ^ ((uint32_t)ts_ui_cord_sel << 8) ^ ((uint32_t)ts_ui_cord_scope << 24) ^
-               ts_rt.sc_w ^ (uint32_t)ts_rt.cord_out[ts_ui_cord_sel % TS_CORD_LIVE];
+               ts_rt.sc_w ^ (uint32_t)ts_rt.cord_out[ts_ui_cord_sel % TS_CORD_LIVE] ^
+               (song.playing ? (ui.frame / 2u) : 0u);
     case GR_TS_MATRIX: {
         uint32_t i, lv = 0u;
         for (i = 0u; i < NTRK; i++) lv = lv * 17u + ts_mx_level(i, ts_ui_mx_to);
@@ -323,6 +331,56 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
 
     switch (g) {
     case GR_TS_GEN:
+        if (ts_ui_sublayer) {
+            if (c == 0u) {
+                uint8_t bo = tc->base_oct ? (uint8_t)clamp((int32_t)tc->base_oct, 1, 6) : 4u;
+                *lb = "OCT";
+                fmt_int(val, bo);
+                *ratio = (int32_t)(bo - 1) * 1000 / 5;
+                return bo != 4u;
+            }
+            if (c == 1u) {
+                uint8_t sp = tc->oct_span ? (uint8_t)clamp((int32_t)tc->oct_span, 1, 4) : 2u;
+                *lb = "SPAN";
+                fmt_int(val, sp);
+                *ratio = (int32_t)(sp - 1) * 1000 / 3;
+                return sp != 2u;
+            }
+            if (c == 2u) {
+                switch (tc->mode) {
+                case TS_ENG_TURING:  *lb = "TSPAN"; fmt_int(val, clamp(tc->tur_span, 1, 4)); *ratio = (clamp(tc->tur_span, 1, 4) - 1) * 333; return 1;
+                case TS_ENG_EUCLID:  *lb = "ROT";   fmt_int(val, tc->euc_rot); *ratio = (int32_t)tc->euc_rot * 1000 / 31; return tc->euc_rot > 0;
+                case TS_ENG_MARKOV:  *lb = "MSPAN"; fmt_int(val, clamp(tc->mkv_span, 1, 4)); *ratio = (clamp(tc->mkv_span, 1, 4) - 1) * 333; return 1;
+                case TS_ENG_MORPH:   *lb = "PAT A"; fmt_int(val, tc->mrp_a & 7u); *ratio = (int32_t)(tc->mrp_a & 7u) * 1000 / 7; return 1;
+                case TS_ENG_ATLAS:   *lb = "MAP Y"; fmt_int(val, tc->grd_y); *ratio = (int32_t)tc->grd_y * 1000 / 255; return 1;
+                case TS_ENG_BOUNCE:  *lb = "ANGLE"; fmt_int(val, tc->bnc_angle); *ratio = (int32_t)tc->bnc_angle * 1000 / 85; return 1;
+                case TS_ENG_AWAKE:   *lb = "LEN B"; fmt_int(val, tc->awk_lenb); *ratio = (int32_t)tc->awk_lenb * 1000 / 16; return 1;
+                case TS_ENG_POLY:    *lb = "DIV 2"; fmt_int(val, tc->poly_div[1]); *ratio = (int32_t)tc->poly_div[1] * 1000 / 16; return 1;
+                case TS_ENG_QUAD:    *lb = "QCOL";  fmt_int(val, ts_cfg.qcol[ti] & 3u); *ratio = (int32_t)(ts_cfg.qcol[ti] & 3u) * 333; return ts_cfg.qcol[ti] != 0u;
+                case TS_ENG_CONSTEL: *lb = "AUTO";  str_cpy(val, tc->cs_auto ? "ON" : "OFF", 7); *ratio = tc->cs_auto ? 1000 : 0; return tc->cs_auto != 0u;
+                case TS_ENG_SERIES:  *lb = "LOOP";  if (!tc->sr_loop) str_cpy(val, "FREE", 7); else fmt_int(val, tc->sr_loop); *ratio = (int32_t)tc->sr_loop * 1000 / 16; return tc->sr_loop > 0u;
+                case TS_ENG_CHORD:   *lb = "CHOCT"; fmt_int(val, tc->ch_oct); *ratio = (tc->ch_oct + 2) * 250; return tc->ch_oct != 0;
+                case TS_ENG_ANSWER: { static const char *const AO[3] = {"FWD", "REV", "ROT"}; *lb = "ORDER"; str_cpy(val, AO[tc->an_order % 3u], 7); *ratio = (int32_t)(tc->an_order % 3u) * 500; return tc->an_order > 0u; }
+                default: { static const char *const PRT[TS_PRT_N] = {"OVR", "ADD", "APPND"}; *lb = "CMTMD"; str_cpy(val, PRT[tc->prt_mode % TS_PRT_N], 7); *ratio = (int32_t)tc->prt_mode * 500; return tc->prt_mode != 0u; }
+                }
+            }
+            switch (tc->mode) {
+            case TS_ENG_TURING:  *lb = "LEN";   fmt_int(val, tc->tur_len); *ratio = (int32_t)tc->tur_len * 1000 / 16; return 1;
+            case TS_ENG_EUCLID:  *lb = "PULSE"; fmt_int(val, tc->euc_pulses); *ratio = (int32_t)tc->euc_pulses * 1000 / 32; return 1;
+            case TS_ENG_MARKOV:  *lb = "LEAP";  fmt_int(val, tc->mkv_leap); *ratio = (int32_t)tc->mkv_leap * 1000 / 7; return 1;
+            case TS_ENG_MORPH:   *lb = "PAT B"; fmt_int(val, tc->mrp_b & 7u); *ratio = (int32_t)(tc->mrp_b & 7u) * 1000 / 7; return 1;
+            case TS_ENG_ATLAS:   *lb = "CHAOS"; fmt_int(val, tc->grd_chaos); *unit = "%"; *ratio = (int32_t)tc->grd_chaos * 10; return tc->grd_chaos > 0u;
+            case TS_ENG_BOUNCE:  *lb = tc->bnc_balls == 5u ? "FALL" : "BALLS"; fmt_int(val, tc->bnc_balls); *ratio = (int32_t)tc->bnc_balls * 200; return 1;
+            case TS_ENG_AWAKE:   *lb = "LEN A"; fmt_int(val, tc->awk_lena); *ratio = (int32_t)tc->awk_lena * 1000 / 16; return 1;
+            case TS_ENG_POLY:    *lb = "DIV 3"; fmt_int(val, tc->poly_div[2]); *ratio = (int32_t)tc->poly_div[2] * 1000 / 16; return 1;
+            case TS_ENG_QUAD:    { static const char *const QR[3] = {"WIDE", "1OCT", "LOW"}; *lb = "RANGE"; str_cpy(val, QR[tc->qd_range % 3u], 7); *ratio = (int32_t)(tc->qd_range % 3u) * 500; return tc->qd_range > 0u; }
+            case TS_ENG_CONSTEL: *lb = "LOCK";  str_cpy(val, tc->cs_lock ? "ON" : "OFF", 7); *ratio = tc->cs_lock ? 1000 : 0; return tc->cs_lock != 0u;
+            case TS_ENG_SERIES:  *lb = "INTV";  fmt_int(val, tc->sr_intv); *ratio = (int32_t)tc->sr_intv * 1000 / 7; return 1;
+            case TS_ENG_CHORD:   { static const char *const SD[3] = {"DOWN", "UP", "ALT"}; *lb = "S DIR"; str_cpy(val, SD[tc->ch_sdir % 3u], 7); *ratio = (int32_t)(tc->ch_sdir % 3u) * 500; return tc->ch_sdir > 0u; }
+            case TS_ENG_ANSWER:  *lb = "SHIFT"; fmt_int(val, tc->an_shift); *unit = "st"; *ratio = (int32_t)tc->an_shift * 1000 / 24; return tc->an_shift > 0u;
+            default:             *lb = "GUIDE"; if (!tc->live_src) str_cpy(val, "OWN", 7); else if (tc->live_src <= NTRK) { val[0] = 'T'; fmt_int(val + 1, tc->live_src); } else str_cpy(val, "ANY", 7); *ratio = (int32_t)tc->live_src * 200; return tc->live_src > 0u;
+            }
+        }
         if (c == 0u) {
             *lb = "MODE";
             str_cpy(val, TS_ENG_NAMES[tc->mode % TS_ENG_COUNT], 7);
@@ -330,12 +388,6 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
             return tc->mode != 0u;
         }
         if (c == 1u) {
-            if (tc->mode == TS_ENG_ATLAS && ts_ui_sublayer) {
-                *lb = "MAP Y";
-                fmt_int(val, tc->grd_y);
-                *ratio = (int32_t)tc->grd_y * 1000 / 255;
-                return 1;
-            }
             *lb = "SEED";
             fmt_int(val, tc->seed);
             *ratio = (int32_t)(tc->seed % 1000u);
@@ -351,7 +403,7 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
             case TS_ENG_ATLAS:   *lb = "MAP X"; v = tc->grd_x; mx = 255; break;
             case TS_ENG_BOUNCE:  *lb = "SPEED"; v = tc->bnc_speed; mx = 32; break;
             case TS_ENG_AWAKE:   *lb = "LEN A"; v = tc->awk_lena; mx = 16; break;
-            case TS_ENG_POLY:    *lb = "SPAN";  v = tc->poly_span; mx = 4; break;
+            case TS_ENG_POLY:    *lb = "SPAN";  v = clamp(tc->poly_span, 1, 4); mx = 4; break;
             case TS_ENG_QUAD:    *lb = "DIR";   v = tc->qd_dir; mx = 4; break;
             case TS_ENG_CONSTEL: *lb = "SIZE";  v = tc->cs_size; mx = 7; break;
             case TS_ENG_SERIES:  *lb = "START"; v = tc->sr_start; mx = 64; break;
@@ -373,9 +425,8 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
             case TS_ENG_TURING:  *lb = "PROB";  v = tc->tur_prob; mx = 100; *unit = "%"; break;
             case TS_ENG_EUCLID:  *lb = "PULSE"; v = tc->euc_pulses; mx = 32; break;
             case TS_ENG_MARKOV:  *lb = "DENS";  v = tc->mkv_dens; mx = 100; *unit = "%"; break;
-            case TS_ENG_MORPH:   *lb = "SPAN";  v = tc->mrp_span; mx = 4; break;
-            case TS_ENG_ATLAS:   *lb = ts_ui_sublayer ? "TOMS" : "DENS";
-                                 v = ts_ui_sublayer ? tc->grd_toms : tc->grd_dens; mx = 100; *unit = "%"; break;
+            case TS_ENG_MORPH:   *lb = "SPAN";  v = clamp(tc->mrp_span, 1, 4); mx = 4; break;
+            case TS_ENG_ATLAS:   *lb = "DENS";  v = tc->grd_dens; mx = 100; *unit = "%"; break;
             case TS_ENG_BOUNCE:  *lb = tc->bnc_balls == 5u ? "FALL" : "BALLS"; v = tc->bnc_balls; mx = 5; break;
             case TS_ENG_AWAKE:   *lb = "PROB";  v = tc->awk_prob; mx = 100; *unit = "%"; break;
             case TS_ENG_POLY:    *lb = "DIV 1"; v = tc->poly_div[0]; mx = 16; break;
@@ -392,11 +443,49 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
         }
 
     case GR_TS_GEN2:
+        if (ts_ui_sublayer) {
+            if (c == 0u) {
+                uint8_t bo = tc->base_oct ? (uint8_t)clamp((int32_t)tc->base_oct, 1, 6) : 4u;
+                *lb = "OCT"; fmt_int(val, bo); *ratio = (int32_t)(bo - 1) * 200; return bo != 4u;
+            }
+            if (c == 1u) {
+                uint8_t sp = tc->oct_span ? (uint8_t)clamp((int32_t)tc->oct_span, 1, 4) : 2u;
+                *lb = "SPAN"; fmt_int(val, sp); *ratio = (int32_t)(sp - 1) * 333; return sp != 2u;
+            }
+            if (c == 2u) {
+                if (tc->mode == TS_ENG_MORPH) { *lb = "PAT B"; fmt_int(val, tc->mrp_b & 7u); *ratio = (int32_t)(tc->mrp_b & 7u) * 1000 / 7; return 1; }
+                if (tc->mode == TS_ENG_ATLAS) { *lb = "CHAOS"; fmt_int(val, tc->grd_chaos); *unit = "%"; *ratio = (int32_t)tc->grd_chaos * 10; return tc->grd_chaos > 0u; }
+                if (tc->mode == TS_ENG_CHORD) { *lb = "CHOCT"; fmt_int(val, tc->ch_oct); *ratio = (tc->ch_oct + 2) * 250; return tc->ch_oct != 0; }
+                if (tc->mode == TS_ENG_ANSWER) { static const char *const AO[3] = {"FWD", "REV", "ROT"}; *lb = "ORDER"; str_cpy(val, AO[tc->an_order % 3u], 7); *ratio = (int32_t)(tc->an_order % 3u) * 500; return tc->an_order > 0u; }
+                *lb = "SD SRC";
+                if (!tc->sd_src) str_cpy(val, "OFF", 7); else if (tc->sd_src <= NTRK) { val[0] = 'T'; fmt_int(val + 1, tc->sd_src); } else str_cpy(val, "KEYS", 7);
+                *ratio = (int32_t)tc->sd_src * 200; return tc->sd_src > 0u;
+            }
+            if (tc->mode == TS_ENG_CHORD) { static const char *const SD[3] = {"DOWN", "UP", "ALT"}; *lb = "S DIR"; str_cpy(val, SD[tc->ch_sdir % 3u], 7); *ratio = (int32_t)(tc->ch_sdir % 3u) * 500; return tc->ch_sdir > 0u; }
+            if (tc->mode == TS_ENG_ANSWER) { *lb = "SHIFT"; fmt_int(val, tc->an_shift); *unit = "st"; *ratio = (int32_t)tc->an_shift * 1000 / 24; return tc->an_shift > 0u; }
+            if (tc->mode == TS_ENG_ATLAS) { *lb = "TOMS"; fmt_int(val, tc->grd_toms); *unit = "%"; *ratio = (int32_t)tc->grd_toms * 10; return tc->grd_toms > 0u; }
+            { static const char *const PRT[TS_PRT_N] = {"OVR", "ADD", "APPND"}; *lb = "CMTMD"; str_cpy(val, PRT[tc->prt_mode % TS_PRT_N], 7); *ratio = (int32_t)tc->prt_mode * 500; return tc->prt_mode != 0u; }
+        }
         if (c == 0u) {
-            if (tc->mode == TS_ENG_ATLAS) { *lb = "MAP Y"; fmt_int(val, tc->grd_y); *ratio = (int32_t)tc->grd_y * 1000 / 255; return 1; }
-            if (tc->mode == TS_ENG_ANSWER) { *lb = "ECHO"; fmt_int(val, tc->an_echo); *unit = "%"; *ratio = (int32_t)tc->an_echo * 10; return tc->an_echo > 0; }
-            if (tc->mode == TS_ENG_CHORD) { *lb = "STRUM"; fmt_int(val, tc->ch_strum); *unit = "ms"; *ratio = (int32_t)tc->ch_strum * 10; return tc->ch_strum > 0; }
-            *lb = "ROT/Y"; fmt_int(val, tc->euc_rot); *ratio = (int32_t)tc->euc_rot * 1000 / 32; return tc->euc_rot > 0;
+            switch (tc->mode) {
+            case TS_ENG_TURING:  *lb = "TSPAN"; fmt_int(val, clamp(tc->tur_span, 1, 4)); *ratio = (clamp(tc->tur_span, 1, 4) - 1) * 333; return 1;
+            case TS_ENG_EUCLID:  *lb = "ROT";   fmt_int(val, tc->euc_rot); *ratio = (int32_t)tc->euc_rot * 1000 / 31; return tc->euc_rot > 0;
+            case TS_ENG_MARKOV:  *lb = "MSPAN"; fmt_int(val, clamp(tc->mkv_span, 1, 4)); *ratio = (clamp(tc->mkv_span, 1, 4) - 1) * 333; return 1;
+            case TS_ENG_MORPH:   *lb = "PAT A"; fmt_int(val, tc->mrp_a & 7u); *ratio = (int32_t)(tc->mrp_a & 7u) * 1000 / 7; return 1;
+            case TS_ENG_ATLAS:   *lb = "MAP Y"; fmt_int(val, tc->grd_y); *ratio = (int32_t)tc->grd_y * 1000 / 255; return 1;
+            case TS_ENG_BOUNCE:  *lb = "ANGLE"; fmt_int(val, tc->bnc_angle); *ratio = (int32_t)tc->bnc_angle * 1000 / 85; return 1;
+            case TS_ENG_AWAKE:   *lb = "LEN B"; fmt_int(val, tc->awk_lenb); *ratio = (int32_t)tc->awk_lenb * 1000 / 16; return 1;
+            case TS_ENG_POLY:    *lb = "DIV 2"; fmt_int(val, tc->poly_div[1]); *ratio = (int32_t)tc->poly_div[1] * 1000 / 16; return 1;
+            case TS_ENG_QUAD:    { static const char *const QR[3] = {"WIDE", "1OCT", "LOW"}; *lb = "RANGE"; str_cpy(val, QR[tc->qd_range % 3u], 7); *ratio = (int32_t)(tc->qd_range % 3u) * 500; return tc->qd_range > 0u; }
+            case TS_ENG_CONSTEL: *lb = "ROW Y"; fmt_int(val, tc->cs_y); *ratio = (int32_t)tc->cs_y * 1000 / 14; return 1;
+            case TS_ENG_SERIES:  *lb = "LOOP";  if (!tc->sr_loop) str_cpy(val, "FREE", 7); else fmt_int(val, tc->sr_loop); *ratio = (int32_t)tc->sr_loop * 1000 / 16; return tc->sr_loop > 0u;
+            case TS_ENG_CHORD:   *lb = "STRUM"; fmt_int(val, tc->ch_strum); *unit = "ms"; *ratio = (int32_t)tc->ch_strum * 10; return tc->ch_strum > 0;
+            case TS_ENG_ANSWER:  *lb = "ECHO";  fmt_int(val, tc->an_echo); *unit = "%"; *ratio = (int32_t)tc->an_echo * 10; return tc->an_echo > 0;
+            default: {
+                uint8_t bo = tc->base_oct ? (uint8_t)clamp((int32_t)tc->base_oct, 1, 6) : 4u;
+                *lb = "OCT"; fmt_int(val, bo); *ratio = (int32_t)(bo - 1) * 200; return bo != 4u;
+            }
+            }
         }
         if (c == 1u) {
             *lb = "DIR";
@@ -418,6 +507,33 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
         return tc->mode != 0u;
 
     case GR_TS_SEVO:
+        if (ts_ui_sublayer) {
+            if (c == 0u) {
+                uint8_t ev = tc->mode ? tc->ev_every : tc->se_every;
+                *lb = "EVERY";
+                if (ev <= 1u) str_cpy(val, "ALL", 7); else fmt_int(val, ev);
+                *ratio = (int32_t)ev * 1000 / 16;
+                return ev > 1u;
+            }
+            if (c == 1u) {
+                static const char *const AM[TS_ACC_N] = {"WRAP", "PING", "CLAMP"};
+                *lb = "ACC MD";
+                str_cpy(val, AM[tc->acc_mode % TS_ACC_N], 7);
+                *ratio = (int32_t)(tc->acc_mode % TS_ACC_N) * 500;
+                return tc->acc_mode > 0u;
+            }
+            if (c == 2u) {
+                static const char *const HOW[TS_SEVO_N] = {"DRIFT", "ORNMT", "RETRO", "INVRT", "ROTAT", "AUGMT"};
+                *lb = "EV HOW";
+                str_cpy(val, HOW[tc->ev_how % TS_SEVO_N], 7);
+                *ratio = (int32_t)tc->ev_how * 1000 / (TS_SEVO_N - 1u);
+                return tc->ev_how > 0u;
+            }
+            *lb = "ACCLIM";
+            fmt_int(val, tc->acc_lim);
+            *ratio = (int32_t)tc->acc_lim * 1000 / 14;
+            return tc->acc_lim != 7u;
+        }
         if (c == 0u) {
             uint8_t amt = tc->mode ? tc->ev_amount : tc->se_amount;
             *lb = tc->mode ? "EV AMT" : "SE AMT";
@@ -443,6 +559,12 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
         return tc->acc_lim != 7u;
 
     case GR_TS_FORM:
+        if (ts_ui_sublayer) {
+            if (c == 0u) { *lb = "FORM"; str_cpy(val, TS_FORM_NAMES[tc->form % TS_FORM_N], 7); *ratio = (int32_t)tc->form * 1000 / (TS_FORM_N - 1u); return tc->form > 0u; }
+            if (c == 1u) { *lb = "FLRSH"; fmt_int(val, tc->flourish); *unit = "st"; *ratio = (tc->flourish + 12) * 1000 / 24; return tc->flourish != 0; }
+            if (c == 2u) { *lb = "EV SKP"; fmt_int(val, tc->ev_skip); *unit = "%"; *ratio = (int32_t)tc->ev_skip * 10; return tc->ev_skip > 0u; }
+            { static const char *const FLW[4] = {"OWN", "CHAIN", "SKIP", "ROLE"}; uint8_t fm = ts_cfg.fm_follow[ti] & 3u; *lb = "FOLLOW"; str_cpy(val, FLW[fm], 7); *ratio = (int32_t)fm * 333; return fm > 0u; }
+        }
         if (c == 0u) {
             *lb = "FORM";
             str_cpy(val, TS_FORM_NAMES[tc->form % TS_FORM_N], 7);
@@ -853,26 +975,67 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
 
     switch (g) {
     case GR_TS_GEN:
+        if (ts_ui_sublayer) {
+            if (c == 0u) {
+                uint8_t bo = tc->base_oct ? (uint8_t)clamp((int32_t)tc->base_oct, 1, 6) : 4u;
+                tc->base_oct = (uint8_t)clamp((int32_t)bo + step, 1, 6);
+            } else if (c == 1u) {
+                uint8_t sp = tc->oct_span ? (uint8_t)clamp((int32_t)tc->oct_span, 1, 4) : 2u;
+                sp = (uint8_t)clamp((int32_t)sp + step, 1, 4);
+                tc->oct_span = tc->tur_span = tc->mkv_span = tc->mrp_span = tc->poly_span = sp;
+            } else if (c == 2u) {
+                switch (tc->mode) {
+                case TS_ENG_TURING:  tc->tur_span = tc->oct_span = (uint8_t)clamp((int32_t)tc->tur_span + step, 1, 4); break;
+                case TS_ENG_EUCLID:  tc->euc_rot  = (uint8_t)clamp((int32_t)tc->euc_rot + step, 0, 31); break;
+                case TS_ENG_MARKOV:  tc->mkv_span = tc->oct_span = (uint8_t)clamp((int32_t)tc->mkv_span + step, 1, 4); break;
+                case TS_ENG_MORPH:   tc->mrp_a    = (uint8_t)((tc->mrp_a + 8u + step) & 7u); break;
+                case TS_ENG_ATLAS:   tc->grd_y    = (uint8_t)clamp((int32_t)tc->grd_y + s * 4, 0, 255); break;
+                case TS_ENG_BOUNCE:  tc->bnc_angle= (uint8_t)clamp((int32_t)tc->bnc_angle + s * 2, 5, 85); break;
+                case TS_ENG_AWAKE:   tc->awk_lenb = (uint8_t)clamp((int32_t)tc->awk_lenb + step, 1, 16); break;
+                case TS_ENG_POLY:    tc->poly_div[1] = (uint8_t)clamp((int32_t)tc->poly_div[1] + step, 1, 16); break;
+                case TS_ENG_QUAD:    ts_cfg.qcol[ti] = (uint8_t)((ts_cfg.qcol[ti] + 4u + step) & 3u); break;
+                case TS_ENG_CONSTEL: tc->cs_auto  = (uint8_t)(tc->cs_auto ? 0u : 1u); break;
+                case TS_ENG_SERIES:  tc->sr_loop  = (uint8_t)clamp((int32_t)tc->sr_loop + step, 0, 16); break;
+                case TS_ENG_CHORD:   tc->ch_oct   = (int8_t)clamp((int32_t)tc->ch_oct + step, -2, 2); break;
+                case TS_ENG_ANSWER:  tc->an_order = (uint8_t)((tc->an_order + 3u + step) % 3u); break;
+                default:             tc->prt_mode = (uint8_t)((tc->prt_mode + TS_PRT_N + step) % TS_PRT_N); break;
+                }
+            } else {
+                switch (tc->mode) {
+                case TS_ENG_TURING:  tc->tur_len   = (uint8_t)clamp((int32_t)tc->tur_len + step, 2, 16); break;
+                case TS_ENG_EUCLID:  tc->euc_pulses= (uint8_t)clamp((int32_t)tc->euc_pulses + step, 0, tc->euc_steps ? tc->euc_steps : 16); break;
+                case TS_ENG_MARKOV:  tc->mkv_leap  = (uint8_t)clamp((int32_t)tc->mkv_leap + step, 1, 7); break;
+                case TS_ENG_MORPH:   tc->mrp_b     = (uint8_t)((tc->mrp_b + 8u + step) & 7u); break;
+                case TS_ENG_ATLAS:   tc->grd_chaos = (uint8_t)clamp((int32_t)tc->grd_chaos + s * 2, 0, 100); break;
+                case TS_ENG_BOUNCE:  tc->bnc_balls = (uint8_t)clamp((int32_t)tc->bnc_balls + step, 1, 5); break;
+                case TS_ENG_AWAKE:   tc->awk_lena  = (uint8_t)clamp((int32_t)tc->awk_lena + step, 1, 16); break;
+                case TS_ENG_POLY:    tc->poly_div[2] = (uint8_t)clamp((int32_t)tc->poly_div[2] + step, 1, 16); break;
+                case TS_ENG_QUAD:    tc->qd_range  = (uint8_t)((tc->qd_range + 3u + step) % 3u); break;
+                case TS_ENG_CONSTEL: tc->cs_lock   = (uint8_t)(tc->cs_lock ? 0u : 1u); break;
+                case TS_ENG_SERIES:  tc->sr_intv   = (uint8_t)clamp((int32_t)tc->sr_intv + step, 1, 7); break;
+                case TS_ENG_CHORD:   tc->ch_sdir   = (uint8_t)((tc->ch_sdir + 3u + step) % 3u); break;
+                case TS_ENG_ANSWER:  tc->an_shift  = (uint8_t)clamp((int32_t)tc->an_shift + step, 0, 24); break;
+                default:             tc->live_src  = (uint8_t)((tc->live_src + 6u + step) % 6u); break;
+                }
+            }
+            break;
+        }
         if (c == 0u) {
             tc->mode = (uint8_t)((tc->mode + TS_ENG_COUNT + step) % TS_ENG_COUNT);
             ts_reset_track_seed(ti);
         } else if (c == 1u) {
-            if (tc->mode == TS_ENG_ATLAS && ts_ui_sublayer) {
-                tc->grd_y = (uint8_t)clamp((int32_t)tc->grd_y + s * 4, 0, 255);
-            } else {
-                tc->seed = (uint16_t)clamp((int32_t)tc->seed + s, 1, 9999);
-                ts_reset_track_seed(ti);
-            }
+            tc->seed = (uint16_t)clamp((int32_t)tc->seed + s, 1, 9999);
+            ts_reset_track_seed(ti);
         } else if (c == 2u) {
             switch (tc->mode) {
-            case TS_ENG_TURING:  tc->tur_len   = (uint8_t)clamp((int32_t)tc->tur_len + step, 1, 16); break;
+            case TS_ENG_TURING:  tc->tur_len   = (uint8_t)clamp((int32_t)tc->tur_len + step, 2, 16); break;
             case TS_ENG_EUCLID:  tc->euc_steps = (uint8_t)clamp((int32_t)tc->euc_steps + step, 1, 32); break;
             case TS_ENG_MARKOV:  tc->mkv_leap  = (uint8_t)clamp((int32_t)tc->mkv_leap + step, 1, 7); break;
             case TS_ENG_MORPH:   tc->mrp_pos   = (uint8_t)clamp((int32_t)tc->mrp_pos + s * 2, 0, 100); break;
             case TS_ENG_ATLAS:   tc->grd_x     = (uint8_t)clamp((int32_t)tc->grd_x + s * 4, 0, 255); break;
             case TS_ENG_BOUNCE:  tc->bnc_speed = (uint8_t)clamp((int32_t)tc->bnc_speed + step, 1, 32); break;
             case TS_ENG_AWAKE:   tc->awk_lena  = (uint8_t)clamp((int32_t)tc->awk_lena + step, 1, 16); break;
-            case TS_ENG_POLY:    tc->poly_span = (uint8_t)clamp((int32_t)tc->poly_span + step, 1, 4); break;
+            case TS_ENG_POLY:    tc->poly_span = tc->oct_span = (uint8_t)clamp((int32_t)tc->poly_span + step, 1, 4); break;
             case TS_ENG_QUAD:    tc->qd_dir    = (uint8_t)((tc->qd_dir + 5u + step) % 5u); break;
             case TS_ENG_CONSTEL: tc->cs_size   = (uint8_t)clamp((int32_t)tc->cs_size + step, 0, 7); break;
             case TS_ENG_SERIES:  tc->sr_start  = (uint8_t)clamp((int32_t)tc->sr_start + step, 0, 64); break;
@@ -885,9 +1048,8 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
             case TS_ENG_TURING:  tc->tur_prob   = (uint8_t)clamp((int32_t)tc->tur_prob + s * 2, 0, 100); break;
             case TS_ENG_EUCLID:  tc->euc_pulses = (uint8_t)clamp((int32_t)tc->euc_pulses + step, 0, tc->euc_steps ? tc->euc_steps : 16); break;
             case TS_ENG_MARKOV:  tc->mkv_dens   = (uint8_t)clamp((int32_t)tc->mkv_dens + s * 2, 0, 100); break;
-            case TS_ENG_MORPH:   tc->mrp_span   = (uint8_t)clamp((int32_t)tc->mrp_span + step, 1, 4); break;
-            case TS_ENG_ATLAS:   if (ts_ui_sublayer) tc->grd_toms = (uint8_t)clamp((int32_t)tc->grd_toms + s * 2, 0, 100);
-                                 else tc->grd_dens = (uint8_t)clamp((int32_t)tc->grd_dens + s * 2, 0, 100); break;
+            case TS_ENG_MORPH:   tc->mrp_span   = tc->oct_span = (uint8_t)clamp((int32_t)tc->mrp_span + step, 1, 4); break;
+            case TS_ENG_ATLAS:   tc->grd_dens   = (uint8_t)clamp((int32_t)tc->grd_dens + s * 2, 0, 100); break;
             case TS_ENG_BOUNCE:  tc->bnc_balls  = (uint8_t)clamp((int32_t)tc->bnc_balls + step, 1, 5); break;
             case TS_ENG_AWAKE:   tc->awk_prob   = (uint8_t)clamp((int32_t)tc->awk_prob + s * 2, 0, 100); break;
             case TS_ENG_POLY:    tc->poly_div[0]= (uint8_t)clamp((int32_t)tc->poly_div[0] + step, 1, 16); break;
@@ -902,11 +1064,49 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
         break;
 
     case GR_TS_GEN2:
+        if (ts_ui_sublayer) {
+            if (c == 0u) {
+                uint8_t bo = tc->base_oct ? (uint8_t)clamp((int32_t)tc->base_oct, 1, 6) : 4u;
+                tc->base_oct = (uint8_t)clamp((int32_t)bo + step, 1, 6);
+            } else if (c == 1u) {
+                uint8_t sp = tc->oct_span ? (uint8_t)clamp((int32_t)tc->oct_span, 1, 4) : 2u;
+                sp = (uint8_t)clamp((int32_t)sp + step, 1, 4);
+                tc->oct_span = tc->tur_span = tc->mkv_span = tc->mrp_span = tc->poly_span = sp;
+            } else if (c == 2u) {
+                if (tc->mode == TS_ENG_MORPH) tc->mrp_b = (uint8_t)((tc->mrp_b + 8u + step) & 7u);
+                else if (tc->mode == TS_ENG_ATLAS) tc->grd_chaos = (uint8_t)clamp((int32_t)tc->grd_chaos + s * 2, 0, 100);
+                else if (tc->mode == TS_ENG_CHORD) tc->ch_oct = (int8_t)clamp((int32_t)tc->ch_oct + step, -2, 2);
+                else if (tc->mode == TS_ENG_ANSWER) tc->an_order = (uint8_t)((tc->an_order + 3u + step) % 3u);
+                else { tc->sd_src = (uint8_t)((tc->sd_src + 6u + step) % 6u); ts_learn_source(ti); }
+            } else {
+                if (tc->mode == TS_ENG_CHORD) tc->ch_sdir = (uint8_t)((tc->ch_sdir + 3u + step) % 3u);
+                else if (tc->mode == TS_ENG_ANSWER) tc->an_shift = (uint8_t)clamp((int32_t)tc->an_shift + step, 0, 24);
+                else if (tc->mode == TS_ENG_ATLAS) tc->grd_toms = (uint8_t)clamp((int32_t)tc->grd_toms + s * 2, 0, 100);
+                else tc->prt_mode = (uint8_t)((tc->prt_mode + TS_PRT_N + step) % TS_PRT_N);
+            }
+            break;
+        }
         if (c == 0u) {
-            if (tc->mode == TS_ENG_ATLAS) tc->grd_y = (uint8_t)clamp((int32_t)tc->grd_y + s * 4, 0, 255);
-            else if (tc->mode == TS_ENG_ANSWER) tc->an_echo = (uint8_t)clamp((int32_t)tc->an_echo + s * 2, 0, 100);
-            else if (tc->mode == TS_ENG_CHORD) tc->ch_strum = (uint8_t)clamp((int32_t)tc->ch_strum + s * 2, 0, 100);
-            else tc->euc_rot = (uint8_t)clamp((int32_t)tc->euc_rot + step, 0, 31);
+            switch (tc->mode) {
+            case TS_ENG_TURING:  tc->tur_span   = tc->oct_span = (uint8_t)clamp((int32_t)tc->tur_span + step, 1, 4); break;
+            case TS_ENG_EUCLID:  tc->euc_rot    = (uint8_t)clamp((int32_t)tc->euc_rot + step, 0, 31); break;
+            case TS_ENG_MARKOV:  tc->mkv_span   = tc->oct_span = (uint8_t)clamp((int32_t)tc->mkv_span + step, 1, 4); break;
+            case TS_ENG_MORPH:   tc->mrp_a      = (uint8_t)((tc->mrp_a + 8u + step) & 7u); break;
+            case TS_ENG_ATLAS:   tc->grd_y      = (uint8_t)clamp((int32_t)tc->grd_y + s * 4, 0, 255); break;
+            case TS_ENG_BOUNCE:  tc->bnc_angle  = (uint8_t)clamp((int32_t)tc->bnc_angle + s * 2, 5, 85); break;
+            case TS_ENG_AWAKE:   tc->awk_lenb   = (uint8_t)clamp((int32_t)tc->awk_lenb + step, 1, 16); break;
+            case TS_ENG_POLY:    tc->poly_div[1]= (uint8_t)clamp((int32_t)tc->poly_div[1] + step, 1, 16); break;
+            case TS_ENG_QUAD:    tc->qd_range   = (uint8_t)((tc->qd_range + 3u + step) % 3u); break;
+            case TS_ENG_CONSTEL: tc->cs_y       = (uint8_t)clamp((int32_t)tc->cs_y + step, 0, 14); break;
+            case TS_ENG_SERIES:  tc->sr_loop    = (uint8_t)clamp((int32_t)tc->sr_loop + step, 0, 16); break;
+            case TS_ENG_CHORD:   tc->ch_strum   = (uint8_t)clamp((int32_t)tc->ch_strum + s * 2, 0, 100); break;
+            case TS_ENG_ANSWER:  tc->an_echo    = (uint8_t)clamp((int32_t)tc->an_echo + s * 2, 0, 100); break;
+            default: {
+                uint8_t bo = tc->base_oct ? (uint8_t)clamp((int32_t)tc->base_oct, 1, 6) : 4u;
+                tc->base_oct = (uint8_t)clamp((int32_t)bo + step, 1, 6);
+                break;
+            }
+            }
         } else if (c == 1u) {
             tc->seq_dir = (uint8_t)((tc->seq_dir + TS_DIR_N + step) % TS_DIR_N);
         } else if (c == 2u) {
@@ -917,6 +1117,19 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
         break;
 
     case GR_TS_SEVO:
+        if (ts_ui_sublayer) {
+            if (c == 0u) {
+                if (tc->mode) tc->ev_every = (uint8_t)clamp((int32_t)tc->ev_every + step, 0, 16);
+                else          tc->se_every = (uint8_t)clamp((int32_t)tc->se_every + step, 0, 16);
+            } else if (c == 1u) {
+                tc->acc_mode = (uint8_t)((tc->acc_mode + TS_ACC_N + step) % TS_ACC_N);
+            } else if (c == 2u) {
+                tc->ev_how = (uint8_t)((tc->ev_how + TS_SEVO_N + step) % TS_SEVO_N);
+            } else {
+                tc->acc_lim = (uint8_t)clamp((int32_t)tc->acc_lim + step, 1, 14);
+            }
+            break;
+        }
         if (c == 0u) {
             if (tc->mode) tc->ev_amount = (uint8_t)clamp((int32_t)tc->ev_amount + s * 2, 0, 100);
             else          tc->se_amount = (uint8_t)clamp((int32_t)tc->se_amount + s * 2, 0, 100);
@@ -931,6 +1144,20 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
         break;
 
     case GR_TS_FORM:
+        if (ts_ui_sublayer) {
+            if (c == 0u) {
+                tc->form = (uint8_t)((tc->form + TS_FORM_N + step) % TS_FORM_N);
+                ts_run[ti].fm_sec = 0u;
+                ts_run[ti].fm_rep = 0u;
+            } else if (c == 1u) {
+                tc->flourish = (int8_t)clamp((int32_t)tc->flourish + step, -12, 12);
+            } else if (c == 2u) {
+                tc->ev_skip = (uint8_t)clamp((int32_t)tc->ev_skip + s * 2, 0, 100);
+            } else {
+                ts_cfg.fm_follow[ti] = (uint8_t)((ts_cfg.fm_follow[ti] + 4u + step) % 4u);
+            }
+            break;
+        }
         if (c == 0u) {
             tc->form = (uint8_t)((tc->form + TS_FORM_N + step) % TS_FORM_N);
             ts_run[ti].fm_sec = 0u;
@@ -1329,9 +1556,14 @@ static void ts_draw_gen(int32_t gw, int32_t gh, uint32_t ti, uint16_t tc)
             }
         } else {
             uint32_t nb = (uint32_t)clamp((int32_t)cfg->bnc_balls, 1, 4);
+            uint32_t ph = song.playing ? (ui.frame / 2u) : 0u;
             for (i = 0u; i < nb; i++) {
                 int32_t bx = ax + 6 + ((int32_t)run->bx[i] * (aw - 12)) / 255;
                 int32_t by = ay + 6 + ((int32_t)run->by[i] * (ah - 12)) / 255;
+                if (song.playing) {
+                    int32_t pr = 6 + (int32_t)((ph + i * 3u) & 3u);
+                    ts_cv_ring(bx, by, pr, ux_mix(T_SURF, i == 0u ? tc : T_ACCENT, 45));
+                }
                 ts_cv_disc(bx, by, i == 0u ? 5 : 4, i == 0u ? tc : T_ACCENT, T_SURF);
             }
         }
@@ -1387,6 +1619,8 @@ static void ts_draw_gen(int32_t gw, int32_t gh, uint32_t ti, uint16_t tc)
                 uint16_t bg = cur ? T_TRK(r) : T_SURF;
                 char nb[4]; fmt_int(nb, ts_quad.grid[r][pos]);
                 cv_rrect(x + 2, y + 2, cw - 4, ch - 4, 3, bg, T_BG);
+                if (cur && song.playing && ((ui.frame / 2u) & 1u))
+                    cv_frame(x + 1, y + 1, cw - 2, ch - 2, T_TEXT);
                 cv_text_in(x + 2, y + ch / 2 - 4, cw - 4, &AF_S, nb, cur ? T_INK : T_MID, bg);
             }
         }
@@ -1404,14 +1638,17 @@ static void ts_draw_gen(int32_t gw, int32_t gh, uint32_t ti, uint16_t tc)
         int32_t beam_y1 = clamp(ship_y + beam, sy + 4, sy + bh_c - 5);
         cv_rrect(sx, sy, bw_c, bh_c, 4, T_SURF, T_BG);
         /* 2-layer parallax background starfield */
-        for (i = 0u; i < 18u; i++) {
-            uint32_t h_s = ts_hash(cfg->seed + 313u, i);
-            int32_t p_far = (int32_t)((h_s + (uint32_t)(run->step_cnt / 2u) * 5u) % (uint32_t)(bw_c - 10));
-            int32_t p_mid = (int32_t)((h_s * 3u + (uint32_t)run->step_cnt * 9u) % (uint32_t)(bw_c - 10));
-            int32_t fy = sy + 4 + (int32_t)((h_s >> 8) % (uint32_t)(bh_c - 8));
-            int32_t my_s = sy + 4 + (int32_t)((h_s >> 14) % (uint32_t)(bh_c - 8));
-            cv_pset(sx + 5 + (bw_c - 11 - p_far), fy, T_DIM);
-            cv_pset(sx + 5 + (bw_c - 11 - p_mid), my_s, ux_mix(T_SURF, T_MID, 65));
+        {
+            uint32_t fanim = song.playing ? (ui.frame / 2u) : 0u;
+            for (i = 0u; i < 18u; i++) {
+                uint32_t h_s = ts_hash(cfg->seed + 313u, i);
+                int32_t p_far = (int32_t)((h_s + (uint32_t)(run->step_cnt / 2u) * 5u + fanim) % (uint32_t)(bw_c - 10));
+                int32_t p_mid = (int32_t)((h_s * 3u + (uint32_t)run->step_cnt * 9u + fanim * 2u) % (uint32_t)(bw_c - 10));
+                int32_t fy = sy + 4 + (int32_t)((h_s >> 8) % (uint32_t)(bh_c - 8));
+                int32_t my_s = sy + 4 + (int32_t)((h_s >> 14) % (uint32_t)(bh_c - 8));
+                cv_pset(sx + 5 + (bw_c - 11 - p_far), fy, T_DIM);
+                cv_pset(sx + 5 + (bw_c - 11 - p_mid), my_s, ux_mix(T_SURF, T_MID, 65));
+            }
         }
         /* Vertical firing beam onto quantized stars */
         cv_rect(ship_x - 2, beam_y0, 5, beam_y1 - beam_y0 + 1, ux_mix(T_SURF, tc, 35));
@@ -1956,8 +2193,10 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
         static const char *const LN[4] = {"OVR", "FILL", "HARM", "ACCMP"};
         char b[28];
         cv_rrect(8, top + 2, gw - 16, 26, 3, T_SURF, T_BG);
-        cv_text_on(14, top + 9, &AF_S, "HYBRID LAYER:", T_MID, T_SURF);
-        cv_text_r(gw - 16, top + 9, &AF_S, LN[cfg->lyr_mode % 4u], tc, T_SURF);
+        cv_text_on(14, top + 9, &AF_S, ts_ui_sublayer ? "OCTAVE / SUBLAYER" : "HYBRID LAYER:", T_MID, T_SURF);
+        cv_rrect(gw - 66, top + 6, 52, 18, 3, ts_ui_sublayer ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(gw - 66, top + 9, 52, &AF_S, ts_ui_sublayer ? "OCT/SP" : LN[cfg->lyr_mode % 4u],
+                   ts_ui_sublayer ? T_INK : tc, ts_ui_sublayer ? T_ACCENT : T_RAISE);
         int32_t cw = (gw - 24) / 16, yM = top + 34, bt_y = bot - 22;
         cv_text_on(10, yM, &AF_S, "STEP PRESERVE / COMMIT", T_MID, T_BG);
         if (gh >= 190) {
@@ -2563,7 +2802,7 @@ static int ts_ui_key_any(uint32_t g, uint32_t btn)
     uint32_t ti = song.sel % NTRK;
     if (!ts_ui_page(g)) return 0;
 
-    if (g == GR_TS_TIMING || (g == GR_TS_GEN && ts_cfg.trk[ti].mode == TS_ENG_ATLAS)) {
+    if (g == GR_TS_TIMING || g == GR_TS_GEN || g == GR_TS_SEVO) {
         if (btn == B_OCTUP || btn == B_OCTDN) {
             ts_ui_sublayer ^= 1u;
             ui.force = 1;
@@ -2571,6 +2810,11 @@ static int ts_ui_key_any(uint32_t g, uint32_t btn)
         }
     }
     if (g == GR_TS_FORM) {
+        if (btn == B_OCTUP) {
+            ts_ui_sublayer ^= 1u;
+            ui.force = 1;
+            return 1;
+        }
         if (btn == B_OCTDN) {
             ts_form_clear(ti);
             ui_message("FORM CLEARED");
@@ -2896,6 +3140,11 @@ static int ts_ui_touch(uint32_t g, uint32_t kind, int32_t x, int32_t y)
 
     if (g == GR_TS_GEN2 && kind == TS_TOUCH_DOWN) {
         int32_t bt_y = bot - 22, bw = (gw - 28) / 2;
+        if (ry >= top && ry <= top + 28 && rx >= gw - 70) {
+            ts_ui_sublayer ^= 1u;
+            ui.force = 1;
+            return 1;
+        }
         if (ry >= bt_y - 2 && ry <= bot) {
             if (rx >= 10 && rx < 10 + bw) {
                 uint32_t w = ts_print_to_steps(ti, ts_ui_print_bars);

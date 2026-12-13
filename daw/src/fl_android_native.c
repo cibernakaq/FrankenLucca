@@ -225,7 +225,21 @@ FM1CORE_EXPORT int32_t fm1core_touch(int32_t kind, int32_t x, int32_t y, int32_t
 
 FM1CORE_EXPORT void fm1core_audio_in(const int16_t *stereo, uint32_t frames)
 {
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+    ul_ain_push_stereo_s16_f32sync(stereo, frames);
+#else
     ul_ain_push_stereo(stereo, frames);
+#endif
+}
+
+FM1CORE_EXPORT void fm1core_audio_in_f32(const float *stereo, uint32_t frames)
+{
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+    ul_ain_push_stereo_f32(stereo, frames);
+#else
+    (void)stereo;
+    (void)frames;
+#endif
 }
 
 FM1CORE_EXPORT void fm1core_set_fs_host(void *ctx, fm1_fs_req_fn req, fm1_fs_poll_fn poll,

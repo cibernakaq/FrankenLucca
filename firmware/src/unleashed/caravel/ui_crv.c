@@ -191,8 +191,8 @@ static int cextu_card(uint32_t c, const char **lb, char *val, const char **unit,
     *unit = "";
     switch (c & 3u) {
     case 0u:
-        str_cpy(val, N_CSRC[cfg->src % 5u], 7);
-        *ratio = ((int32_t)cfg->src * 1000) / 4;
+        str_cpy(val, N_CSRC[cfg->src % (NTRK + 1u)], 7);
+        *ratio = ((int32_t)cfg->src * 1000) / (int32_t)NTRK;
         return 1;
     case 1u:
         str_cpy(val, N_CEXT[cfg->ext % 3u], 7);

@@ -613,6 +613,9 @@ static inline float daw_ain_mono(const float *in_l, const float *in_r, uint32_t 
 
 static inline void daw_ain_push_f32_sample(float fv)
 {
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+    ul_ain_push_f32_sample(fv);
+#else
     int32_t s;
     if (!(fv >= -1.0f && fv <= 1.0f))
         fv = fv > 1.0f ? 1.0f : (fv < -1.0f ? -1.0f : 0.0f);
@@ -620,6 +623,7 @@ static inline void daw_ain_push_f32_sample(float fv)
     if (s > 32767) s = 32767;
     if (s < -32767) s = -32767;
     ul_ain_ring[(ul_ain_w++) & (UL_AIN_LEN - 1u)] = (int16_t)s;
+#endif
 }
 
 void fl_daw_push_audio_in_f32(fl_daw_t *ctx, const float *in_l, const float *in_r, uint32_t frames)

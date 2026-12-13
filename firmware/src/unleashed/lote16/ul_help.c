@@ -55,7 +55,7 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
     /* 29 WAVE    */ {"SURGE / PROCEDURAL WAVETABLE", "64-slot wavetable sweep + WAVE+ morph & phase warp.", "EDIT 1..2, WAVE+, SUB, TWIN FLT, VOICE"},
     /* 30 STRETCH */ {"PAULSTRETCH SPECTRAL FREEZE", "Ultra-long lush spectral pad resynthesis.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 31 TONE    */ {"UPD933 CZ-STYLE PHASE/RING", "Crispy digital phase/ring modulation synthesis.", "EDIT 1..2, TWIN FLT, VOICE"},
-    /* 32 REV-5   */ {"5-VOICE REV POLY ANALOG (SAADET)", "Authentic SSM/CEM VCOs, Poly-Mod & 4-pole LP VCF.", "EDIT 1..2, P5 OSC, P5 FLT, P5 ENV, P5 MOD"},
+    /* 32 P5      */ {"5-VOICE REV POLY ANALOG (SAADET)", "Authentic SSM/CEM VCOs, Poly-Mod & 4-pole LP VCF.", "EDIT 1..2, P5 OSC, P5 FLT, P5 ENV, P5 MOD"},
     /* 33 ADDTV   */ {"16-PARTIAL ADDITIVE SYNTH", "Spectral partial tilt, odd/even & harmonic warp.", "EDIT 1..2, TWIN FLT, VOICE"},
     /* 34 DRUM-X  */ {"EXTENDED 8-LANE DRUM SYNTH", "Synthesized analog/FM drums with per-lane tune/decay.", "EDIT 1..2, LANES 1..2, LANE MIX"},
     /* 35 PLAITS  */ {"MI PLAITS 24-MODEL DSP (MIT)", "Official 24 Plaits engines incl. DX7, speech & chords.", "EDIT 1..2, PLAITS+, TWIN FLT, VOICE"},
@@ -124,8 +124,17 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_SPECTRA
     /* 70 SPECTRA */ {"SINUSOIDAL + NOISE + TRANSIENT SMS", "32-partial harmonic stretch + formant tilt + bark residual + punch.", "EDIT 1..2, TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_TZFM_LPG
+    /* 71 TZFM-LPG */ {"WEST COAST TZFM + BUCHLA WAVEFOLDER", "2x HIIR through-zero linear/exp FM, ADAA2 folder & Vactrol LPG.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_WIND_BOW
+    /* 72 WIND-BOW */ {"WAVEGUIDE WINDS & HELMHOLTZ BOW", "Air-jet, Reed, Lip Brass & Helmholtz Bow + 3-mode acoustic body.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_TEXTURA
+    /* 73 TEXTURA  */ {"PROCEDURAL BIOME & FOLEY ENGINE", "8 biomes (Rain/Storm/Wind/Fire/Stream/Ocean/Forest/Urban) + 6-mode SVF.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
 };
-#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && FELUCCA_SLICE && FELUCCA_ADPCM
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
 #endif
 
@@ -228,7 +237,8 @@ static const char *ul_help_page_desc(uint32_t g, uint32_t fam, const char *title
     case GR_TS_TWK1:
     case GR_TS_TWK2:  return "Tessera Tweak & Logic: transpose, drop, humanize, follow & boolean gates.";
     case GR_GEN:
-    case GR_GEN2:     return "Pattern generators: Grids drum map, Marbles, TB-3PO acid & Harmony.";
+    case GR_GEN2:
+    case GR_GEN3:     return "Pattern generators: Grids, Marbles, TB-3PO, Harmony, CA 1D, Euclid-Markov & Counterpoint.";
     case GR_CAP:      return "Retrospective MIDI/Key looper: captures recent playing without arming REC.";
     case GR_OPQ:      return "Chance + TX: step probability gates & MIDI output channel transposition.";
     case GR_MORPH:    return "Preset Morph A<->B + Section-Wise Mutator (OSC/FLT/ENV/MOD/FX/ALL) + 1-Step Undo.";
@@ -401,9 +411,7 @@ static void ul_help_draw_content(uint32_t sw, uint32_t sh)
     } else {
         const page_t *pg = cur_page();
         const char *sec = (!ui.home && pg->fam == FAM_SEQ)
-                          ? ((pg->graph >= GR_TS_GEN && pg->graph <= GR_TS_SCL) || pg->graph == GR_TS_MIX ||
-                             pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_CAP || pg->graph == GR_OPQ
-                             ? "TESSERA GENERATIVE" : "STEP SEQUENCER")
+                          ? ul_seq_group_tag(pg->graph)
                           : "PAGE GUIDE";
         cv_rrect(8, 34, w - 16, 76, 5, T_SURF, T_BG);
         str_cpy(buf, ui.home ? "HOME" : pg->title, sizeof buf);
