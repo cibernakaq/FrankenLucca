@@ -1,6 +1,6 @@
 # Sound Design Cookbook — Volume 6: Drums & Percussion (`3` Engines)
 
-Prev: [Vol 5B — Vocal, Drone, Grimm & Noise](05b_vocal_drone_grimm_noise_cookbook.md) | [Cookbook Hub](00_sound_design_cookbook_hub.md) | Next: [Manual Hub](../../MANUAL.md)
+Prev: [Vol 5B — Vocal, Drone, Grimm & Noise](05b_vocal_drone_grimm_noise_cookbook.md) | [Cookbook Hub](00_sound_design_cookbook_hub.md) | Next: [Vol 7 — West Coast, Physical & Biomes](07_modern_physical_westcoast_biomes_cookbook.md)
 
 Craft punchy analog/digital kits, A↔B morphing percussion, LXR-inspired metallic hits, sidechain pumping (`SCMP`), `SLICER` fills, and live `HOLD = FX` drops across Family 6 (`#10`, `#34`, `#40`).
 
@@ -82,4 +82,4 @@ T3: #59 BS-MONO / #28 ACID ─▶ INS1: SCMP (SRC = TRK 1, DUCK = 85) ─▶ BMO
 
 ---
 
-Prev: [Vol 5B — Vocal, Drone, Grimm & Noise](05b_vocal_drone_grimm_noise_cookbook.md) | [Cookbook Hub](00_sound_design_cookbook_hub.md) | Next: [Manual Hub](../../MANUAL.md)
+Prev: [Vol 5B — Vocal, Drone, Grimm & Noise](05b_vocal_drone_grimm_noise_cookbook.md) | [Cookbook Hub](00_sound_design_cookbook_hub.md) | Next: [Vol 7 — West Coast, Physical & Biomes](07_modern_physical_westcoast_biomes_cookbook.md)

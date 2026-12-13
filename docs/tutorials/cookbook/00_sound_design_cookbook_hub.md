@@ -2,27 +2,29 @@
 
 [Manual Hub](../../MANUAL.md) | **Cookbook Hub** | Next: [Vol 1A — VA Polysynths](01a_va_polysynths_cookbook.md)
 
-Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—201 progressive recipes across **all `67` selectable engines (`68` total incl. `#1 DIGITAL`)** and **2,005 built-in browsable presets**, including **`#56 VA PRO` Tri-VCO (`36` presets)**, **`#63 USER DSP`**, **`#64 NOISE PRO`**, **`#65 PULSAR`**, **`#66 SCANNED`**, and **`#67 NEURAL`**. Every engine section builds from a 10-second musical patch to studio-polished modulation and flagship multi-engine architectures.
+Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—`252` progressive recipes across **all `69` consolidated Flagship-First engines (`8` families, `NENGINES = 85` compatibility)** and **`2,341` factory catalog presets (`2,401` globally LUFS/RMS-calibrated slots) + up to `3,563` Surge XT `.fxp` patches (`5,904` total)**. Every engine section builds from a 10-second musical patch to studio-polished modulation and multi-track architectures.
 
-> **Try this right now:** Pick any track (`T1..T4`), load a starting preset in `SAVE > PRESETS` (or `< ENG | ENGINE | ENG >`), and toggle **`Compare A/B`** (`op 114`) anytime while sculpting—press **`[ENV] + [HOME]`** (`RST`) to reset the active page cleanly.
+> **Try this right now:** Pick any track (`T1..T8`, long-press `T5..T8` to toggle ON), load a starting preset in `PRST` / `SAVE > PRESETS` (or `< ENG | ENGINE | ENG >`), and toggle **`Compare A/B`** (`op 114`) anytime while sculpting—press **`[ENV] + [HOME]`** (`RST`) to reset the active page cleanly.
 
 ---
 
-## 1. All 9 Cookbook Volumes (`67` Engines × `3` Levels = `201` Recipes)
+## 1. All 11 Cookbook Volumes (`69` Flagship Engines + Legacy Aliases × `3` Levels)
 
 | Volume | Sonic Family & Focus | Engines Covered |
 | --- | --- | --- |
-| **[Vol 1A — VA Polysynths](01a_va_polysynths_cookbook.md)** | `VA/PLY` Classic & WDF Polysynths (**8**) | `ANALOG`, `VA PRO` (Tri-VCO · `36` presets), `P5 REV4`, `P600`, `PROPHET`, `RODEO`, `MARE`, `JUNO` |
-| **[Vol 1B — VA Bass & Acid](01b_va_bass_acid_cookbook.md)** | `VA/PLY` Mono/Poly Bass, Acid & Supers (**7**) | `SEM`, `HADES`, `CS80`, `ACID`, `BS-MONO`, `SUPER`, `TRIO` |
-| **[Vol 2 — FM, PD & Organ](02_fm_pd_organ_cookbook.md)** | `FM/ORG` FM, Phase Distortion & B3 (**7**) | `FM6`, `FMX`, `HYPER8`, `TONE`, `CZ`, `PHASE`, `WHEEL` |
-| **[Vol 3A — Wavetable, Vitalis & Surge](03a_wavetable_vitalis_surge_cookbook.md)** | `WT/VEC` Spectral & Hybrid Wavetables (**8**) | `WAVE`, `DWAVE`, `SURGE`, `VITALIS`, `HYBRID`, `WSEQ`, `VECTOR`, `SEEDS` |
-| **[Vol 3B — Vector, Strings & Chip](03b_vector_strings_chip_cookbook.md)** | `WT/VEC` Terrain, Strings, Additive & Chip (**7**) | `VPS`, `TERRAIN`, `STRINGS`, `ENSEMB`, `ADDTV`, `SID`, `LOFI` |
-| **[Vol 4 — MI & Physical Modeling](04_mutable_physical_fauna_cookbook.md)** | `MI/PHY` Macro, Resonators, Keys & Bio (**11**) | `PRISM`, `MACRO`, `ELEM`, `RINGS`, `BEADS`, `PLAITS`, `PHYS`, `PHYS 2`, `FRODHES`, `FAUNA`, **`SCANNED` (`#66`)** |
-| **[Vol 5A — Samples, Granular & Slicer](05a_samples_granular_slicer_cookbook.md)** | `SMP/VX` Multi-Sample, Slice & Clouds (**6**) | `SAMPLE`, `ADPCM`, `SLICE`, `GRAIN`, `STRETCH`, `GRNSM` |
-| **[Vol 5B — Vocal, Drone, Noise Pro, Pulsar, Neural & User DSP](05b_vocal_drone_grimm_noise_cookbook.md)** | `SMP/VX` Formants, Singing, Dark Ambient, `#63 USER DSP`, `#64 NOISE PRO`, `#65 PULSAR` & `#67 NEURAL` (**10**) | `VOICE`, `VOX PRO`, `VOX SING`, `DRONE`, `GRIMM`, `NOISE`, **`#63 USER DSP`**, **`#64 NOISE PRO`**, **`#65 PULSAR`**, **`#67 NEURAL`** |
-| **[Vol 6 — Drums & Percussion](06_drums_percussion_cookbook.md)** | `DRUMS` 8-Lane Kits & Morph Percussion (**3**) | `DRUM`, `DRUM-X`, `HEX` |
+| **[Vol 1A — VA Polysynths](01a_va_polysynths_cookbook.md)** | `Virtual Analog` Classic & WDF Polysynths | `SVF-ANALOG`, `VA PRO` (Tri-VCO · `36` presets), `P5` (`#32`), `POLY-600` (`16v`), `RODEO`, `MARE`, `J-106` (`#26`) |
+| **[Vol 1B — VA Bass & Acid](01b_va_bass_acid_cookbook.md)** | `Virtual Analog` Mono/Poly Bass, Acid & Supers | `SEM`, `HADES`, `CS-POLY` (`#18`), `BASS-DRIVE` (`#28`), `BS-MONO` (`K-WASUB` + poly presets), `HYPER-SAW`, `TRIO` |
+| **[Vol 2 — FM, PD & Organ](02_fm_pd_organ_cookbook.md)** | `FM, Phase & Chaos` FM, Phase Distortion & B3 | `FM6`, `FMX`, `HYPER8` (`48` presets), `TONE`, `CZ`, `TONEWHEEL` (`#7` B3 Organ) |
+| **[Vol 3A — Wavetable, Vitalis & Surge](03a_wavetable_vitalis_surge_cookbook.md)** | `Flagship Hybrid & WT` Spectral & Hybrid Wavetables | `WAVE` (unified w/ `.wt`), `SURGE` (`v2` Dual-Scene), `VITALIS` (`256`-pt IFFT + Dual-Warp), `HYBRID`, `WSEQ`, `VECTOR`, `SEEDS` |
+| **[Vol 3B — Vector, Strings & Chip](03b_vector_strings_chip_cookbook.md)** | `WT / Classics / Chip` Terrain, Strings & Retro Chip | `VPS`, `TERRAIN`, `STRINGS`, `ENSEMB`, `ADDTV`, `SID`, `LOFI` |
+| **[Vol 4 — MI & Physical Modeling](04_mutable_physical_fauna_cookbook.md)** | `Physical & Bio-Acoustic` Macro, Resonators, Keys & Bio | `PRISM` (`PLAITS`), `MACRO` (`BRAIDS`), `ELEM`, `RINGS`, `BEADS`, `PHYS 2` (`OCARNA`), `FRODHES`, `FAUNA` (`+ MYTHOS`), `SCANNED` |
+| **[Vol 5A — Samples, Granular & Slicer](05a_samples_granular_slicer_cookbook.md)** | `Granular & Sampler` Multi-Sample, `.sf2`/`.sfz` & Clouds | `SAMPLE PRO` (`19` `.sf2` + `.sfz`), `SLICE`, `GRAIN`, `GRNSM` (`SFZ1` + `LIVEIN`) |
+| **[Vol 5B — Vocal, Drone, Grimm & Noise](05b_vocal_drone_grimm_noise_cookbook.md)** | `Vocal, AI & Noise` Formants, Singing, FDN & `.wasm` | `VOX PRO`, `VOX SING`, `DRONE` (`CELL`), `GRIMM`, `USER DSP` (`.wasm` MIDI/MPE), `NOISE PRO`, `PULSAR`, `NEURAL` |
+| **[Vol 6 — Drums & Percussion](06_drums_percussion_cookbook.md)** | `Percussion` 8-Lane Kits & Morph Percussion | `DRUM`, `DRUM-X`, `HEX` |
+| **[Vol 7 — West Coast, Physical & Biomes](07_modern_physical_westcoast_biomes_cookbook.md)** | `Modern Physical, West Coast & Biomes` | **`TZFM-LPG` (`#71`)**, **`WIND-BOW` (`#72`)**, **`TEXTURA` (`#73`)**, **`BRASS-LIP` (`#74`)**, **`CHEBYSHEV` (`#77`)**, **`PLATE-2D` (`#82`)** |
+| **[Vol 8 — Spectral, Experimental & Neural AI](08_spectral_experimental_ai_cookbook.md)** | `Spectral, Corpus, Chaos & LiteRT AI` | **`MOSAIC` (`#68`)**, **`ATTRACTOR` (`#69`)**, **`SPECTRA` (`#70`)**, **`SUBHARM` (`#75`)**, **`GENDYN` (`#76`)**, **`GLISSON` (`#78`)**, **`LPC-BEND` (`#79`)**, **`BYTEBEAT` (`#80`)**, **`PHASE-VOC` (`#81`)**, **`WAVELET` (`#83`)**, **`RAVE-AI` (`#84`)** |
 
-> **Companion Reference Guides:** [Complete User Manual](../../MANUAL.md) | [Engines Part 1](../02_synthesis_engines_guide.md) | [Sound Sculpting](../03_sound_sculpting_filters_mod.md) | [Effects Signal Chain](../04_effects_audio_chain.md)
+> **Companion Reference Guides:** [Complete User Manual](../../MANUAL.md) | [Engine Spec Guide](../../ENGINE-SPEC-GUIDE.md) | [Tutorials 16–18 (New Engines, GEN LAB & AI SEQ)](../18_genlab_18_modes_and_ai_seq_guide.md) | [Sound Sculpting](../03_sound_sculpting_filters_mod.md) | [Effects Signal Chain](../04_effects_audio_chain.md)
 
 ---
 
@@ -51,12 +53,12 @@ Recall any of these chains in **`FX > INSERT 1 → 2 → 3`** (`50` algorithms i
 
 ---
 
-## 4. Multi-Timbral 4-Track Starters (`PARTS > LAYER / SPLIT`)
+## 4. Multi-Timbral `4+4` Track Starters (`PARTS > LAYER / SPLIT` · `NTRK = 8`)
 
-- **Synthwave Anthem Rig:** `T1: #26 JUNO` (`JUNO BRASS`) + `T2: #59 BS-MONO` (`REESE 98`) + `T3: #16 STRINGS` (`SOLINA`) + `T4: #10 DRUM`.
-- **Neo-Soul & Jazz Keys:** `T1: #58 FRODHES` (`MK1 TINE`) layered with `T2: #7 WHEEL` (`JAZZ 888`) + `T3: #42 HADES` (`DEEP SUB`).
-- **Cyberpunk Spectral Score:** `T1: #61 VITALIS` (`NEURO GRWL`) + `T2: #60 GRIMM` (`ABYSS`) + `T3: #28 ACID` (`TB3PO`) + `T4: #40 HEX`.
-- **Ambient Generative Drift:** `T1: #57 SEEDS` (`MORP PAD`) + `T2: #43 ENSEMB` (`ABYSS PAD`) + `T3: #37 RINGS` (`SYMPQ`) on `Tessera > LIVE GEN`.
+- **Synthwave Anthem Rig:** `T1: #26 J-106` (`JUNO BRASS`) + `T2: #59 BS-MONO` (`REESE 98`) + `T3: #16 STRINGS` (`SOLINA`) + `T4: #10 DRUM`.
+- **Neo-Soul & Jazz Keys (`AI SEQ: NEO-SOUL`):** `T1: #58 FRODHES` (`MK1 TINE`) layered with `T2: #7 TONEWHEEL` (`JAZZ 888`) + `T3: #42 HADES` (`DEEP SUB`).
+- **Cyberpunk Spectral & Neural (`+ T5` Active):** `T1: #61 VITALIS` (`NEURO GRWL`) + `T2: #60 GRIMM` (`ABYSS`) + `T3: #75 SUBHARM` (`UNDERTONE BS`) + `T4: #40 HEX` + `T5: #81 PHASE-VOC` (`GHOST CHOIR`).
+- **Organic Acoustic & Generative Drift (`GEN LAB: TONNETZ / BOIDS`):** `T1: #72 WIND-BOW` (`ANDEAN QUENA`) + `T2: #82 PLATE-2D` (`HANG HANDPN`) + `T3: #84 RAVE-AI` (`NEURAL VLN`) + `T4: #73 TEXTURA` (`HARMONIC RAIN`).
 
 ---
 

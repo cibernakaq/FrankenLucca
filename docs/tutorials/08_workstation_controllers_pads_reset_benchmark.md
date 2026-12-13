@@ -2,7 +2,7 @@
 
 Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engines.md) | [Manual Hub](../MANUAL.md) | Next: [09 — Sound Lab, Vitalis & Fauna Live Workflow](09_sound_lab_vitalis_fauna_live_workflow.md)
 
-**FrankenLucca Studio** turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a clean, sticker-free hardware/software workstation — running **64 selectable engines** across **32 shared voices** with **`NATIVE MC`** adaptive multi-core processing.
+**FrankenLucca Studio** (`4.0.0`) turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a clean, sticker-free hardware/software workstation — running **69 consolidated engines across 8 families** (`NENGINES = 85`) over **32 shared `float32` voices** and **8 disableable tracks (`T1..T4` ON / `T5..T8` OFF = `0%` idle CPU)** with **`NATIVE MC`** adaptive multi-core processing.
 
 ![FrankenLucca Studio Workstation Home](../images/tablet_ws_home.png)
 
@@ -28,7 +28,7 @@ Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engine
 - **`PARAM 8` Live Modulation Rings & `JOIN` Arrows (`op 118`):**
   - Switch under the LCD between **`PARAM 8`** (`KN1..K8` via `op 113`) and **`MACROS 1–8` (`CC 56..63`)**.
   - Live outer **modulation rings** display real-time LFO/Envelope/Matrix deltas, and with **`TAKEOVER = JOIN`** active, directional **catch arrows** guide physical or touch knobs smoothly to the stored value without abrupt jumps.
-- **4 Playing Surfaces (`KEYS | 2ROW | PADS | SKIFF`):** Switch anytime between single-row **`KEYS`** + `RibbonStrip`, dual-row 8-octave **`2ROW`**, **`PADS`** (`4×4 RGB Pads`), and **`SKIFF`** 27-key faceplate.
+- **5 Playing Surfaces (`KEYS | 2ROW | PADS | SKIFF | XYZ`) + `HIDE KB`:** Switch anytime between single-row **`KEYS`** + `RibbonStrip`, dual-row 8-octave **`2ROW`**, **`PADS`** (`4×4 RGB Pads`), **`SKIFF`** (`16-Step Skiff` w/ `StepPLockOverlay` + `GEN LAB` pill), and capacitive **`XYZ 3D`** (`VECTOR`, `GRIDS`, `WAYPNTS`, `MOSAIC`, `CC 85-88`, `MPE/AT`, `TONNETZ`, `BOIDS`, `PLATE-2D`). Use **`HIDE KB`** alongside external MIDI controllers while keeping left/right OLED utility rails visible.
 
 ---
 
@@ -57,20 +57,9 @@ Switch pad modes directly above the **16 velocity-sensitive RGB pads**:
 | **7. Novation Launchpad X** | Launchpad X / Mini MK3 | `8×8` / `4×4` RGB scale & Punch-In FX grid, `T1..T4` mute/solo |
 | **8. Generic MIDI** | Any class-compliant keyboard | `ROUTE_FOLW` Ch 1, `CC 56..63` Macros, `CC 71/74` Filter, `CC 64/66` Pedals |
 
-### Novation Launchkey 49 MK4 Bidirectional Hardware Cockpit (`LaunchkeyPadBanks` + `LaunchkeyEncoderBridge`)
+### Conservative Class-Compliant Controller Mapping & Universal MIDI Learn
 
-When a **Novation Launchkey MK4** (`25/37/49/61` or `Mini MK4`) is connected over USB, **FrankenLucca Studio** automatically activates its dedicated **DAW Port** (`9F 0C 7F` + Feature Controls `0xB6 0x73 / 0x47 / 0x45`) while leaving your keyboard, wheels, and sustain untouched:
-
-| Control Bank | Hardware Controls | Live Workstation Action & Feedback |
-| :--- | :--- | :--- |
-| **Faders & Buttons** | **Slider 1 (`CC 5`)**, **Sliders 2–5 (`CC 6..9`)**, **Sliders 6–9 (`CC 10..13`)** | **Master Volume**, **`T1..T4` Levels**, **Reverb / Delay / Scene Mix / Tempo (`40..240 BPM`)** |
-| **Fader Buttons (`CC 37..45`)** | Buttons `1..4`, `5..8`, `9` | **Select `T1..T4`**, **Mute `PARTS 2` (`T1..T4`)**, **Compare `A/B`** (with bidirectional Canal 16 `0xBF` button LEDs) |
-| **64 Virtual RGB Pads** | **16 FSR Pads + `Pad ˄ / ˅`** | **Bank 1 (`FX +AT`):** Hold Punch-In FX w/ live Poly-AT depth (`op 117 act 4`) · **Bank 2 (`DRUMS`):** Ch 10 Finger Drumming + Poly-AT · **Bank 3 (`SKIFF / SCENES`):** 16-Step Skiff (moving playhead LED) ↔ `4×4 Scene Matrix` via `Function` · **Bank 4 (`VAULT`):** `Q1..Q4`, `M1..M4` Latch, Scale Vault + Poly-AT |
-| **3 Encoder Banks & Nav** | **8 Relative Encoders (`REL2C`)**, **`Page ˄ / ˅`**, **`< Track >`**, **`Shift`** | Cycles **`PARAM 8` ↔ `MACROS 1–8` ↔ `BROWSE`** (`Shift + Page ˄/˅`). Use **`Shift + Enc 5..8`** (or `BROWSE` bank) for `Track`, `Category`, `70 Engines`, and `Preset` stepping (overlay open or closed) |
-| **Touch-to-Peek & OLED** | **Capacitive Touch (`Ch 15 0xBE`) + 16×2 OLED (`0x20` / `0x21`)** | Touch any fader or encoder to peek its real `op 113` DSP label/value without changing audio; stationary OLED shows `T1 #53 SURGE v2` + preset/bank |
-| **Workflow & Diagnostics** | **`Play/Stop/Rec/Loop/Metro/Capture/Quantise/Undo`** | Core sequencer capture/click/loop control + **Diagnostics › Launchkey Live Trace & Calibrator** (`32`-event trace + `Re-Send DAW Init`) |
-
-- **Toggle Anytime:** Enable or disable hardware LED & OLED feedback with **`Launchkey MK4 LEDs & OLED`** inside **MIDI & audio**.
+Connect any USB-C or Bluetooth MIDI controller and enable **Settings › MIDI & audio › Universal MIDI Learn** (`Knobs from MIDI › Learn`) to assign **every standard UI control** (`KN1..K8`, Macros, Pitch/Mod wheels, Transport, Track levels, and `#63 USER DSP` `UDSP1..UDSP8`) cleanly without unstable vendor-exclusive handshakes. Pitch Bend, Modulation Wheel (`CC 1` — defaulting to expressive Vibrato/Rotary/Tremolo), and external octave shifts synchronize visually with the Studio UI.
 
 ---
 

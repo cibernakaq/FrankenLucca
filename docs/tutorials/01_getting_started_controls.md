@@ -2,7 +2,7 @@
 
 Prev: — | [Manual Hub](../MANUAL.md) | Next: [02 — Synthesis Engines (Part 1)](02_synthesis_engines_guide.md)
 
-Welcome to **FrankenLucca Unleashed**, a **32-voice**, **4-part multitimbral**, **67-engine (`68` total incl. `#1 DIGITAL`)** open-source workstation synthesizer running natively inside **FrankenLucca Studio** (`org.frankenlucca.studio`, via the **`NATIVE MC`** ARM64 Multi-Core `float32` engine `libfm1core_frankenlucca.so`), inside modern browsers at **[`/demo/`](https://cibernakaq.github.io/FrankenLucca/demo/)**, and natively as **`VST3` / `CLAP` / `LV2` DAW plugins**.
+Welcome to **FrankenLucca Unleashed**, a **32-voice**, **8 disableable multitimbral track (`T1..T4` ON / `T5..T8` OFF = `0%` idle DSP)**, **69-engine (`8` families, `NENGINES = 85`)** open-source workstation synthesizer running natively inside **FrankenLucca Studio** (`org.frankenlucca.studio`, via the **`NATIVE MC`** ARM64 Multi-Core `float32` engine `libfm1core_frankenlucca.so`), inside modern browsers at **[`/demo/`](https://cibernakaq.github.io/FrankenLucca/demo/)**, and natively as **`VST3` / `CLAP` / `LV2` DAW plugins**.
 
 ![Home Overview](../images/fw_home.png)
 
@@ -22,10 +22,10 @@ Every button group follows the left-to-right audio signal chain (`Osc / Source �
    - Lists (`PRESETS`, `USER`, `PHRASES`, `AUTOMATION`) display **13 visible rows** across the full canvas.
    - **`KN1..K4`** control Row 1 (`K1..K4`), while **`KN5..K8`** control companion Row 2 (`K5..K8`, hardware `[ARP] + K1..K4`), or switch seamlessly to **`MACROS 1–8` (`CC 56..63`)**.
 3. **Workstation Strip & `Sound Lab` (`ED_CRV ops 112–118`):**
-   - Switch engines with **`< ENG | ENGINE | ENG >`** or the **67-engine picker**, and switch active parts with **`T1..T4`**.
+   - Switch engines with **`< ENG | ENGINE | ENG >`** or the **69-engine / 8-family picker**, and switch or long-press **`T1..T8`** (`4+4` banked track strip) to enable or bypass tracks live.
    - Use **`SEL - / +`** and **`VAL - / +`** for tactile 1-step precision, toggle **`STEP-1`** (locking `SELECT`/`PRESETS` knobs into exact `1-by-1` detents), or tap the left/right **OLED side rails** (**`PAGE -/+`**, **`PRST -/+`**, **`VOC MIC`**, **`AUD FILE`**, **`FINE`**, **`HOLD`**, **`SNAP`**).
    - Use **`LATCH`**, **`TAP`**, **`MUTATE`**, **`UNDO`**, **`Compare A/B`**, or **`RST`** (`[ENV] + [HOME]`) to reset the active page, family, or track back to its captured preset baseline (`op 116`).
-   - Open **`Sound Lab` (`LAB`)** (`op 118`) for **`MANUAL`** (snap live physical panel knobs onto the active track), **`Quick Recall 1–4` (`Q1–Q4`)**, **`TAKEOVER` (`JUMP` / `JOIN`)**, **`VOICE ALLOC`**, and **`JN-80` / `VITALIS WT`** studio panels.
+   - Open **`Sound Lab` (`LAB`)** (`op 118`) for **`MANUAL`** (snap live physical panel knobs onto the active track), **`Quick Recall 1–4` (`Q1–Q4`)**, **`TAKEOVER` (`JUMP` / `JOIN`)**, **`VOICE ALLOC`**, **`VITALIS WT`**, **`DSP/AI`** (`#84 RAVE-AI` & `.wasm`), and **`AI SEQ`** (`GROOVE2G` / `INPAINT` LiteRT).
 4. **Low-Glare Display Calibration (`MENU > DISPLAY > TONE` & `SOFT SLATE`):**
    - Switch LCD intensity between **`FULL`**, **`SOFT`**, and **`NIGHT`** alongside the built-in **`SOFT SLATE`** palette for comfortable dark-room or stage sessions.
 5. **Direct Touch (`touch1`) & Help (`GLO + EDIT`):**
@@ -45,7 +45,7 @@ Every button group follows the left-to-right audio signal chain (`Osc / Source �
 | **`FX`** | `FX` → `INSERT 1..3` (+ `M`) → `VOCODER` → `SLICER` → `CHORUS` → `MI FX` → `DLY 1..3` → `REVERB` → `AFTER` → `MASTER 1..2` → `FFT SPEC` | Hold for `480×360` **`HOLD = FX`** (`4×4` pads) |
 | **`SCL`** | `SCL` → `CHORD` → `EXT` → `TUNING` → `MICRO` → `MICRO 61` (`.scl`/`.kbm`) → `KEY` → `STRUM` → `FOLLOW` | Hold for quick root transpose |
 | **`SAVE`** | `USER` → `PRESETS` → `PRST FIND` → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` (`9` folders) → `MORPH` → `MACROS 1..3` → `XYZ PAD` → `WAYPNTS` → `TAPE MOT` | Hold to `Undo` last load/edit |
-| **`ARP` / `SEQ`** | `ARP` → `ARP 2..3` → `ARP PRO` → `ARP SEQ` → `ARP TAP` / `Skiff` (`STEP`..`SPICE`) → `SEQ MIX` → `Tessera` (`LIVE GEN`..`TIMING`) | Hold for length, swing & gate |
+| **`ARP` / `SEQ`** | `ARP` → `ARP 2..3` → `ARP PRO` → `ARP SEQ` → `ARP TAP` / `G1:STEP` (`STEP`..`SPICE`) → `G2:TESSERA` (`9` pages) → `G3:GEN LAB` (`GEN 1..4`, `18` modes) | Hold for length, swing & gate |
 
 ---
 
@@ -53,7 +53,7 @@ Every button group follows the left-to-right audio signal chain (`Osc / Source �
 
 ![SAVE PRESETS 13-Row Browser](../images/fw_save_presets.png)
 
-Explore **2,005 built-in presets** across all **67 selectable engines** plus **611 external Surge XT presets**, **177 `.wt` wavetables**, and **14 EN/ES `text/*.txt` lyric files** via `/data/frankenlucca_unleashed/`:
+Explore **2,341 built-in catalog presets** (`2,401` globally LUFS/RMS-calibrated slots) across all **69 consolidated engines** plus **up to `3,563` Surge XT presets**, **1,097 `.wt` wavetables**, **19 `.sf2` / `.sfz` banks**, and **14 EN/ES `text/*.txt` lyric files** via `/data/frankenlucca_unleashed/`:
 - **Zero Default `"INIT"` Policy:** Booting or switching engines always loads an expressive, clip-free showcase preset. Neutral init patches live cleanly under `LIST = INIT` (`CAT_INIT`) or `SAVE > TOOLS > INIT`.
 - **Browse (`SAVE > PRESETS`):** Scroll **13 visible rows** (`K1`), switch engine (`K2`), toggle `FAV` (`K3`), filter category (`K4`: `ALL`, `FAV`, `BASS`, `LEAD`, `PAD`, `PLUCK`, `KEYS`, `DRUM`, `FX`, `INIT`), and toggle **`SORT: A-Z`** (`OCT+`).
 - **Search (`SAVE > PRST FIND`):** Dial up to 4 characters (`K1..K4` — try **`U L`** or **`S X`**) and clear with `OCT-`.

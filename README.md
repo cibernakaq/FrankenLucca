@@ -30,6 +30,9 @@
 >   - [Tutorial 13 — Hexagon NPU AI, `Neural-INR` Wavetables & `NN-AMP`](docs/tutorials/13_hexagon_npu_neural_inr_ai_guide.md)
 >   - [Tutorial 14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA` & Visual Renovation](docs/tutorials/14_mosaic_attractor_spectra_engines_guide.md)
 >   - [Tutorial 15 — Pre-Compiled Plugdata (`hvcc`) & Faust (`.wasm`) MIDI Instruments](docs/tutorials/15_plugdata_hvcc_faust_wasm_guide.md)
+>   - [Tutorial 16 — West Coast, Physical Brass/Plate, Chebyshev, Biome & LPC Engines (`#71..#82`)](docs/tutorials/16_west_coast_physical_biomes_engines_guide.md)
+>   - [Tutorial 17 — Spectral, Stochastic & Neural Engines (`#75..#84`, `RAVE-AI`)](docs/tutorials/17_spectral_stochastic_neural_engines_guide.md)
+>   - [Tutorial 18 — `G3:GEN LAB` (`18` Algorithmic Modes) & `Sound Lab › AI SEQ`](docs/tutorials/18_genlab_18_modes_and_ai_seq_guide.md)
 
 ---
 

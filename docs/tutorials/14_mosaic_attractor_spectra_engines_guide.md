@@ -1,8 +1,8 @@
 # Tutorial 14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA` & Visual Renovation
 
-Prev: [13 — Hexagon NPU AI, `Neural-INR` Wavetables & `NN-AMP`](13_hexagon_npu_neural_inr_ai_guide.md) | [Manual Hub](../MANUAL.md) | Next: —
+Prev: [13 — Hexagon NPU AI, `Neural-INR` Wavetables & `NN-AMP`](13_hexagon_npu_neural_inr_ai_guide.md) | [Manual Hub](../MANUAL.md) | Next: [15 — Plugdata (`hvcc`) & Faust WASM](15_plugdata_hvcc_faust_wasm_guide.md)
 
-*Explore three cutting-edge synthesis engines (`70` selectable engines / `2,077` curated presets total) alongside the clean-room `v2.30` oscilloscope, dual-filter diagram, mod-badge, and mixer bus visual overhaul.*
+*Explore three cutting-edge synthesis engines inside the `69`-engine (`8`-family) workstation alongside the clean-room `480×360` oscilloscope, dual-filter diagram, mod-badge, and mixer bus layout.*
 
 ---
 

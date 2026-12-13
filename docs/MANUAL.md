@@ -20,6 +20,9 @@
 > 13. [Tutorial 13 — Hexagon NPU AI, `Neural-INR` Wavetables & `NN-AMP`](tutorials/13_hexagon_npu_neural_inr_ai_guide.md)
 > 14. [Tutorial 14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA` & Visual Renovation](tutorials/14_mosaic_attractor_spectra_engines_guide.md)
 > 15. [Tutorial 15 — Pre-Compiled Plugdata (`hvcc`) & Faust (`.wasm`) MIDI Instruments](tutorials/15_plugdata_hvcc_faust_wasm_guide.md)
+> 16. [Tutorial 16 — West Coast, Physical Brass/Plate, Chebyshev, Biome & LPC Engines (`#71..#82`)](tutorials/16_west_coast_physical_biomes_engines_guide.md)
+> 17. [Tutorial 17 — Spectral, Stochastic & Neural Engines (`#75..#84`, `RAVE-AI`)](tutorials/17_spectral_stochastic_neural_engines_guide.md)
+> 18. [Tutorial 18 — `G3:GEN LAB` (`18` Algorithmic Modes) & `Sound Lab › AI SEQ`](tutorials/18_genlab_18_modes_and_ai_seq_guide.md)
 
 ---
 
@@ -30,7 +33,7 @@
 3. [Android Studio Host: `WS | CTRL`, Playing Surfaces, Controllers & Tablet Benchmark](#3-android-studio-host-ws--ctrl-playing-surfaces-controllers--tablet-benchmark)
 4. [32-Voice Shared `float32` Polyphony & 8-Track Disableable `PARTS` / `PARTS 2`](#4-32-voice-shared-polyphony--4-timbral-parts--parts-2)
 5. [MIDI Routing (`ROUTE_FOLW`), Safeguards, `MW DEFAULT`, MPE & CC Reference](#5-midi-routing-route_folw-safeguards-mpe--cc-reference)
-6. [69 Consolidated Synthesis Engines (`NENGINES = 85` + Wave 6/7) Across 8 Families + Dual-Engine `ENG B`](#6-consolidated-55-flagship-first-synthesis-engines-across-7-families-nengines--71-w-alias-compatibility--dual-engine-eng-b)
+6. [69 Consolidated Synthesis Engines (`NENGINES = 85` + Frontier Families) Across 8 Families + Dual-Engine `ENG B`](#6-consolidated-69-flagship-first-synthesis-engines-across-8-families-nengines--85-w-alias-compatibility--dual-engine-eng-b)
 7. [Preset Library, Zero `"INIT"` Default Policy, Search, `Compare A/B` & 1-Tap Reset](#7-preset-library-zero-init-default-policy-search-compare-ab--1-tap-reset)
 8. [Sound Sculpting: Filters, `DRAW FLT`, Envelopes, LFOs (`LORENZ`/`ROSSLER`/`PATH 2D`), `SMAT 40` & `WAYPNTS`](#8-sound-sculpting-filters-draw-flt-envelopes-lfos-lorenzrosslerpath-2d-smat-40--waypnts)
 9. [Effects Signal Chain (`FX`), `HOLD = FX`, `RE-201` Echo & Master Bus](#9-effects-signal-chain-fx-hold--fx-re-201-echo--master-bus)
@@ -178,12 +181,12 @@ Switching `song.sel`, `PARTS MODE`, `SPLIT` point, ARP/SEQ transpose, or togglin
 
 ---
 
-## 6. Consolidated 55 Flagship-First Synthesis Engines Across 7 Families (`NENGINES = 71` w/ Alias Compatibility) + Dual-Engine `ENG B`
+## 6. Consolidated 69 Flagship-First Synthesis Engines Across 8 Families (`NENGINES = 85` w/ Alias Compatibility) + Dual-Engine `ENG B`
 
-Select any engine via `SAVE > PRESETS`, `HOLD + EDIT`, or the host `< ENG | ENGINE | ENG >` / 55-engine picker (`ENGINE_ORDER` organizes all **55 consolidated Flagship-First engines** across **7 families**: `11 + 14 + 5 + 8 + 9 + 5 + 3`, with `ul_engine_resolve_alias()` transparently migrating all 15 consolidated engines from legacy `.f11` projects). See [`ENGINE-SPEC-GUIDE.md`](ENGINE-SPEC-GUIDE.md) for per-engine synthesis topology and recommended instrument roles.
+Select any engine via `SAVE > PRESETS`, `HOLD + EDIT`, or the host `< ENG | ENGINE | ENG >` / 69-engine picker (`ENGINE_ORDER` organizes all **69 consolidated Flagship-First engines** across **8 families**, with `ul_engine_resolve_alias()` transparently migrating all 15 consolidated engines from legacy `.f11` projects). See [`ENGINE-SPEC-GUIDE.md`](ENGINE-SPEC-GUIDE.md) and Tutorials 14, 16, and 17 for full per-engine details.
 
-### 67-Engine Frontier DSP Modernization (`test_dsp_aliasing_upgrade`)
-Across all 67 selectable engines (`2,064` audited preset slots), core synthesis primitives eliminate upper-octave aliasing and phase-step artifacts:
+### 69-Engine Frontier DSP & Global Calibration (`test_dsp_aliasing_upgrade` & `preset_trim_lut.h`)
+Across all 69 selectable engines (`2,341` catalog / `2,401` globally LUFS/RMS-calibrated audit slots + 2-pole stereo DC blocker), core synthesis primitives eliminate upper-octave aliasing, phase-step artifacts, and cross-preset loudness spikes:
 - **`PolyBLAMP` (`osc_tri`) & Interpolated `sine_i`:** Sub-sample polynomial antialiasing on triangle waves and high-SFDR interpolated sine phase lookup (`>= 70 dB` SFDR at `C6`).
 - **`fm_tanh_adaa1` First-Order ADAA:** Antiderivative anti-aliased `tanh` saturation for clean nonlinear overdrive across VA, bass, and User DSP stages.
 - **`4-pt Cubic Hermite` (`hermite4_q15`):** Catmull-Rom cubic interpolation across wavetables, `#12 SAMPLE PRO`, and the `ul_gm_bus` SoundFont PCM engine.
@@ -287,8 +290,30 @@ Across all 67 selectable engines (`2,064` audited preset slots), core synthesis 
 | **34** | **`DRUM-X`** | 8 | `MRPH`, `TUNE`, `TONE`, `DECY` / `NOIS`, `FM`, `FOLD`, `DRV` | Quantum Microtonic-style 8-lane A↔B morphable drum synth + GW-1 Trap models, 12 kits. |
 | **40** | **`HEX`** | 8 | `KIT`, `TUNE`, `DECY`, `CUT` / `RES`, `DRV`, `CRSH`, `SNAP` | 8-lane digital drum synthesizer built on Erica Synths LXR-02 open-source voice DSP, 5 kits, 8 presets. |
 
+### Frontier, Bio-Biome, Physical & Spectral/Experimental Engines (`#68..#84`, incl. Family 8)
+
+| # | Engine | Family | `EDIT 1` / `EDIT 2` Highlights | Architecture & Character |
+| --- | --- | --- | --- | --- |
+| **68** | **`MOSAIC`** | `Hybrid & WT` | `CORPUS`, `CENT X`, `PITCH Y`, `ATOM LEN` / `DENSITY`, `K-NN RAD`, `P-LOCK`, `SPREAD` | `64`-atom corpus concatenative granular synth (`11` corpora incl. `LIVE AIN` & `USR1..4`), `24` presets. |
+| **69** | **`ATTRACTOR`** | `FM / Chaos` | `SYSTEM`, `CHAOS`, `COUPLE`, `BIFURC` / `DAMP`, `SYNC`, `SPREAD`, `DRIVE` | Audio-rate RK2 Lorenz/Chua/Rossler/Halvorsen ODEs + `CA-R110` & Gray-Scott, `24` presets. |
+| **70** | **`SPECTRA`** | `Hybrid & WT` | `MODEL`, `FORMANT`, `STRETCH`, `ODD/EVN` / `SMEAR`, `NOISE`, `TRANSNT`, `SPREAD` | `32`-partial sinusoidal + 4-band Bark residual noise + onset transient SMS, `30` presets. |
+| **71** | **`TZFM-LPG`** | `FM / Chaos` | `RATIO`, `DETUNE`, `FM IDX`, `MORPH` / `FOLD`, `ASYM`, `LPG MOD`, `VACTROL` | West Coast Through-Zero PM + Bessel Wavefolder + Vactrol LPG (`PING`/`LPF`/`BOTH`), `24` presets. |
+| **72** | **`WIND-BOW`** | `Phys / Keys` | `MODEL`, `PRESS`, `BORE`, `POS` / `DISP`, `TONE`, `BODY`, `TURB` | Coupled conical/cylindrical bore jet-flute, single-reed & Helmholtz bowed string, `28` presets. |
+| **73** | **`TEXTURA`** | `Bio / Perc` | `BIOME`, `DENS`, `TONETRK`, `ATMOS` / `BODY`, `RESO`, `MOTION`, `SPREAD` | Procedural multi-layer nature & environmental biome synth, `32` presets. |
+| **74** | **`BRASS-LIP`** | `Phys / Keys` | `PRESSURE`, `LIP TENS`, `BORE SHP`, `BELL FLR` / `MUTE`, `BREATH`, `OVERBLOW`, `HALL W` | Bidirectional lip-reed pressure ODE + conical brass bell flare waveguide, `26` presets. |
+| **75** | **`SUBHARM`** | `Spectral / Exp` | `SUB MIX`, `DIV SET`, `FORMNT 1`, `FORMNT 2` / `RESO`, `WAVEFORM`, `DRIVE`, `SPREAD` | Mixtur-Trautonium & Subharmonicon 4-subharmonic undertone engine, `26` presets. |
+| **76** | **`GENDYN`** | `Spectral / Exp` | `SEGMENTS`, `DIST`, `TIME STEP`, `AMP STEP` / `BARRIER`, `PITCH LK`, `CUTOFF`, `STEREO W` | Iannis Xenakis Dynamic Stochastic Synthesis w/ barrier random walks, `26` presets. |
+| **77** | **`CHEBYSHEV`** | `FM / Chaos` | `BANK`, `MORPH`, `DRIVE`, `ODD/EVEN` / `TILT`, `ENV->DRV`, `DETUNE`, `STEREO W` | Le Brun Chebyshev $T_n(x)$ bandlimited polynomial shaper up to order 12, `26` presets. |
+| **78** | **`GLISSON`** | `Spectral / Exp` | `DENSITY`, `GRAIN MS`, `GLIDEAMT`, `SPREAD` / `TIMBRE`, `DIR`, `FREEZE`, `STEREO` | Curtis Roads microsound frequency-swept glisson grain clouds, `26` presets. |
+| **79** | **`LPC-BEND`** | `Gran / Vocal` | `WORD/PHN`, `SPEED`, `BEND`, `FORMANT` / `UNVOICED`, `BUZZ SHP`, `BITGLITCH`, `SPACE W` | Linear Predictive Coding vocal formant filter bank w/ bent excitation, `26` presets. |
+| **80** | **`BYTEBEAT`** | `Spectral / Exp` | `FORMULA`, `RATE/DIV`, `BITMASK`, `PARAM A` / `PARAM B`, `FILTER`, `CRUSH/LP`, `STEREO W` | Antialiased integer bitwise algorithmic synthesis & Sierpinski harmonics, `26` presets. |
+| **81** | **`PHASE-VOC`** | `Spectral / Exp` | `SOURCE`, `FREEZE`, `BLUR`, `FORMANT` / `PITCH/BIN`, `ROBOTIZE`, `SPECTILT`, `STEREO W` | 128-pt real FFT Phase Vocoder analysis-resynthesis freeze & blur, `26` presets. |
+| **82** | **`PLATE-2D`** | `Phys / Keys` | `MATERIAL`, `STIFFNESS`, `DAMPING`, `STRIKE POS` / `MALLET HRD`, `INHARMON`, `PICKUP`, `STEREO W` | Bilinear 2D FDTD Kirchhoff plate resonator (linked w/ `XYZ 3D`), `26` presets. |
+| **83** | **`WAVELET`** | `Spectral / Exp` | `MOTHER`, `SCALE TILT`, `DETAIL`, `THRESHOLD` / `MORPH`, `TRANSIENT`, `PITCH/OCT`, `STEREO W` | 6-level Haar & Daubechies-4 discrete wavelet packet synthesis, `26` presets. |
+| **84** | **`RAVE-AI`** | `Mod / AI / WASM` | `MODEL`, `LATENT X`, `LATENT Y`, `DIFFUSION` / `HARMONIC`, `NOISE EXC`, `FORMANT`, `STEREO W` | Neural Variational Timbre Space w/ lock-free 16-D `LiteRT` latent injection, `26` presets. |
+
 ### True Dual-Engine Per-Voice (`EDIT > DUAL ENG` & `DUAL MOD`)
-Pair *any* of the 67 selectable engines (`ENG A`) with a polyphonic secondary engine (`ENG B`: `VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `SAWS`, `NOIS`) per voice across **5 sample-accurate 44.1 kHz topologies**: `LYR` (parallel layer), `FLTFM` (`ENG B ->` Twin Filter audio-rate cutoff FM), `XFM` (32-sample fractional Through-Zero PM), `WRPS` (MI Warps wavefolder/diode ring/window comparator), and `VLKY` (velocity/key pitch crossfade).
+Pair *any* of the 69 selectable engines (`ENG A`) with a polyphonic secondary engine (`ENG B`: `VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `SAWS`, `NOIS`) per voice across **5 sample-accurate 44.1 kHz topologies**: `LYR` (parallel layer), `FLTFM` (`ENG B ->` Twin Filter audio-rate cutoff FM), `XFM` (32-sample fractional Through-Zero PM), `WRPS` (MI Warps wavefolder/diode ring/window comparator), and `VLKY` (velocity/key pitch crossfade).
 
 ---
 
@@ -296,8 +321,8 @@ Pair *any* of the 67 selectable engines (`ENG A`) with a polyphonic secondary en
 
 ![SAVE PRESETS 13-Row Browser](images/fw_save_presets.png)
 
-- **2,005 Curated Presets (`2,064` Audited Slots) + 611 External Surge XT Presets + 19 CC0 `.sf2` SoundFont Banks + 177 `.wt` Wavetables:** `SAVE > PRESETS` renders **13 visible rows** on `480×360` with `K1` scroll, `K2` engine selector, `K3` Favorite (`FAV`) toggle, `K4` category filter (`ALL`, `FAV`, `BASS`, `LEAD`, `PAD`, `PLUCK`, `KEYS`, `DRUM`, `FX`, `INIT`), and `OCT+` **`SORT: A-Z`** toggle.
-- **All-67-Engine (`2,064` Audit Slots) RMS Balance (`tests/test_all64_rms_audit.c`):** All `67` selectable engines and `2,064` preset audit slots are gain-calibrated for consistent headroom (`0` silent engines, `0` NaNs, `0` clipping).
+- **2,341 Curated Catalog Presets (`2,401` Globally LUFS-Calibrated Audit Slots) + Up to 3,563 Surge XT Presets + 19 CC0 `.sf2` SoundFont Banks + 1,097 `.wt` Wavetables:** `SAVE > PRESETS` renders **13 visible rows** on `480×360` with `K1` scroll, `K2` engine selector, `K3` Favorite (`FAV`) toggle, `K4` category filter (`ALL`, `FAV`, `BASS`, `LEAD`, `PAD`, `PLUCK`, `KEYS`, `DRUM`, `FX`, `INIT`), and `OCT+` **`SORT: A-Z`** toggle.
+- **Global Master Loudness Calibration (`preset_trim_lut.h` & `test_audio_quality_master_qc`):** All `69` selectable engines (`2,401` audited slots) are individually trimmed and DC-blocked (`grand_avg_rms = 0.0996` / poly `0.1506`, `0` silent engines, `0` NaNs, `0` clipping, `0` chord saturation).
 - **Zero Default `"INIT"` Policy (`first_showcase_preset()`):** Clean boot and every engine switch (`set_engine_of`) always load a musical, clip-free showcase preset (`RMS >= 0.04`, peak `< 0.90`). Neutral `"INIT"` slots (`PRESET_INIT_SLOT`) reside strictly in `CAT_INIT` (`LIST = INIT`) or explicit `SAVE > TOOLS > INIT` / `CLEAN INIT`.
 - **`SAVE > PRST FIND`:** Dial up to 4 characters (`K1..K4`, `A-Z` / `0-9` / space — try **`U L`** for the `"UL ..."` showcases or **`S X`** for Surge XT showcases) and clear with `OCT-`.
 - **Glitch-Free `Compare A/B` (`ED_CRV op 114`), `MANUAL` & `Quick Recall 1–4` (`op 118`):** `Compare A/B` snapshots the current track into slot `A` and toggles seamlessly against `B` edits. **`MANUAL`** snaps the active patch to your live physical/UI knob deck (`param_manual_snapshot`), while **`Quick Recall 1–4`** stores and recalls instant performance snapshots from `Sound Lab` or hardware.

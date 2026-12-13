@@ -2,7 +2,7 @@
 
 Prev: [12 — 20-Band Vocoder (`MIC`, `WAV/MP3/FLAC/OGG` & Sidechain)](12_vocoder_wav_mp3_mic_sidechain_guide.md) | [Manual Hub](../MANUAL.md) | Next: [14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA` & Visual Renovation](14_mosaic_attractor_spectra_engines_guide.md)
 
-*Run hardware-accelerated `Google AI Edge LiteRT` + `Qualcomm QNN Hexagon HTP` NPU wavetable & DDSP inference right inside the standard `FrankenLucca Studio 2.3.0` APK, stream custom 32-node `Neural-INR` waves live into `#67 NEURAL`, and drive 5 zero-latency `NN-AMP` tonal stages.*
+*Run hardware-accelerated `Google AI Edge LiteRT` + `Qualcomm QNN Hexagon HTP` NPU wavetable, latent timbre, groove, and DDSP inference right inside **FrankenLucca Studio `4.0.0`**, stream custom 32-node `Neural-INR` waves live into `#67 NEURAL`, steer `#84 RAVE-AI`, and drive 5 zero-latency `NN-AMP` tonal stages.*
 
 ---
 

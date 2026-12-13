@@ -2,7 +2,7 @@
 
 Prev: [02 — Synthesis Engines (Part 1)](02_synthesis_engines_guide.md) | [Manual Hub](../MANUAL.md) | Next: [03 — Sound Sculpting](03_sound_sculpting_filters_mod.md)
 
-Part 2 completes all **67 selectable synthesis engines (`68` total incl. `#1 DIGITAL`)** with Families 4–6 (`30` engines) — physical modeling, bioacoustic synthesis, sample/granular/vocal/dark ambient, Pulsar/Scanned/Neural synthesis, procedural noise, User DSP, and drums — plus the per-voice **True Dual-Engine (`ENG B`)** architecture.
+Part 2 completes the consolidated **`69`-engine (`8` families, `NENGINES = 85`)** roster across Physical Modeling, Bio-Acoustic, Granular/Sample/Vocal, Drums, Spectral/Experimental (`#68..#84`), and per-voice **True Dual-Engine (`ENG B`)** architecture. See also [Tutorial 14 (`MOSAIC`, `ATTRACTOR`, `SPECTRA`)](14_mosaic_attractor_spectra_engines_guide.md), [Tutorial 16 (`TZFM-LPG`, `WIND-BOW`, `TEXTURA`, `BRASS-LIP`, `CHEBYSHEV`, `LPC-BEND`, `PLATE-2D`)](16_west_coast_physical_biomes_engines_guide.md), and [Tutorial 17 (`SUBHARM`, `GENDYN`, `GLISSON`, `BYTEBEAT`, `PHASE-VOC`, `WAVELET`, `RAVE-AI`)](17_spectral_stochastic_neural_engines_guide.md).
 
 ---
 
@@ -13,7 +13,8 @@ Part 2 completes all **67 selectable synthesis engines (`68` total incl. `#1 DIG
 | # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
 | --- | --- | --- | --- |
 | **66** | **`SCANNED`** | 16 | **Scanned Synthesis (`64`-Node 2D Mass-Spring Membrane):** Real-time physical mass-spring surface across 5 topologies (`RING`, `SHEET`, `PIPE`, `BAR`, `DRUM`) with direct touchscreen **touch-to-pluck** excitation & body resonance, 24 presets. |
-| **62** | **`FAUNA`** | 16 | **Bioacoustic Animal Physical Modeling:** Dynamical syrinx (`Mindlin-Laje` ODE) + tracheal waveguide + dual vocal-tract formants across **16 species** (`SONGBIRD`, `CICADA`, `CRICKET`, `TREEFROG`, `BULLFROG`, `WOLF HWL`, `GROWL`, `CETACEAN`, `AYAYMAMA`, `OWL HOOT`, `BARN OWL`, `LION ROAR`, `BELLOW`, `BOVINE MOO`, `CANID BARK`, `BEE BUZZ`) with **`TUNED`** vs **`BIO-CALL`** modes & **32 presets** (`DAWN WREN`). |
+| **72 / 74 / 82** | **`WIND-BOW` / `BRASS-LIP` / `PLATE-2D`** | 16 / 16 / 12 | Coupled conical/cylindrical bore winds & bowed strings (`#72`), lip-reed brass flare ODE (`#74`), and bilinear 2D FDTD Kirchhoff plate percussion (`#82`) — see [Tutorial 16](16_west_coast_physical_biomes_engines_guide.md). |
+| **62 / 73** | **`FAUNA` / `TEXTURA`** | 16 | Bioacoustic Animal Physical Modeling (`#62`: `67` presets incl. `FAUNA + MYTHOS`, Macaws, Sirens, Whales, Insects, Primates) and multi-layer procedural weather/environmental biomes (`#73`, `32` presets). |
 | **58** | **`FRODHES`** | 16 | **Physical Electric Piano & Mallet:** Velocity-dependent Hertzian hammer, asymmetric 4-mode complex-phasor resonator, magnetic/electrostatic pickup bark, ZDF tone filter & suitcase tremolo/autopan across **5 models** (`MK1 TINE`, `DYNO`, `WURLI`, `VIBES`, `MARIMBA`), 24 presets. |
 | **51 / 9** | **`PHYS 2` / `PHYS`** | 8 / 6 | Continuous `STRBOW`, `AIRJET`, `PLUCK+`, `BARBEL`, and Helmholtz **`OCARNA`** vessel flute (w/ edge-tone chiff & dual chamber) + acoustic `BODY` & `SYMP` (`PHYS 2`, **32 presets** incl. 6 Ocarinas); DaisySP/Rings modal & sympathetic strings (`PHYS`). |
 | **35 / 38** | **`PRISM` / `MACRO`** | 8–12 | Complete **24-model MI Plaits** (`EDIT > PLAITS+`) and **48-shape MI Braids** at 2× OS (`EDIT > BRAIDS+`). |
@@ -42,7 +43,9 @@ Part 2 completes all **67 selectable synthesis engines (`68` total incl. `#1 DIG
 | **50** | **`GRNSM`** | 32 | 8-mode Sampler/Granular/WSOLA (`SAMPLE`, `SCAN`, `CLOUD`, `HIT`, `FREEZE`, `SPLAT`, `STRTCH`, `LIVEIN` `ain1`) across 7 ROM banks, `USR1..USR4` `.wav`, and **clean-room `.sfz` (`SFZ1`) multi-sampling** up to 32 zones (`4 MiB` `.pool`). |
 | **52 / 54 / 5** | **`VOX PRO` / `VOX SING` / `VOICE`** | 12–16 | 5-formant FOF across **11 vocal tracts** (`SOPRAN..SPECTR`, `VOX PRO`), 12-voice bilingual ES/EN `<= 60`-char Text-to-Singing with `14` `data_pack/text/*.txt` presets (`VOX SING`), and 3-formant vocal synth (`VOICE`). |
 | **4 / 14 / 13** | **`SAMPLE` / `ADPCM` / `SLICE`** | 32 | **`SAMPLE PRO`** (`4`-pt Cubic Hermite, TSVF filter, 64-sample loop crossfade, stereo `WID`, native `.sf2` SoundFont 2.04 + `.sfz` parser, **64 presets** & CC0 Data Pack 2); SNES 32 kHz 4-bit BRR + 8-tap FIR echo (`ADPCM`), and transient beat slicer (`EDIT > SLICES`). |
-| **8 / 30 / 19 / 11** | **`GRAIN` / `STRETCH` / `DRONE` / `NOISE`** | 8–32 | 24-grain cloud (`GRAIN`), 4096-pt PaulStretch FFT (`STRETCH`), **`8`-voice polyphonic** Caravel `CELL` coupled drone (`DRONE`), and filtered noise (`NOISE`). |
+| **79** | **`LPC-BEND`** | 16 | Linear Predictive Coding formant bank with pitch-bent & circuit-glitched excitation (`26` presets) — see [Tutorial 16](16_west_coast_physical_biomes_engines_guide.md). |
+| **84** | **`RAVE-AI`** | 16 | Neural variational timbre latent space steered live via `LiteRT` `rave_tiny_int8.tflite` + SAF `.tflite` picker (`Sound Lab › DSP/AI`) — see [Tutorial 17](17_spectral_stochastic_neural_engines_guide.md). |
+| **75 / 76 / 78 / 80 / 81 / 83** | **Family 8 — `Spectral & Experimental`** | 12–16 | **`SUBHARM`** (Trautonium undertones), **`GENDYN`** (Xenakis stochastic), **`GLISSON`** (Roads microsound), **`BYTEBEAT`** (algorithmic bitwise), **`PHASE-VOC`** (128-pt FFT freeze), and **`WAVELET`** (Haar/D4 packets) — see [Tutorial 17](17_spectral_stochastic_neural_engines_guide.md). |
 
 ---
 

@@ -2,7 +2,7 @@
 
 Prev: [10 — Bidirectional Standard MIDI File (`.mid`) Import & Export](10_midi_file_import_export_guide.md) | [Manual Hub](../MANUAL.md) | Next: [12 — 20-Band Vocoder (`MIC`, `WAV/MP3/FLAC/OGG`, Inter-Track)](12_vocoder_wav_mp3_mic_sidechain_guide.md)
 
-*Follow these hardware guidelines and four ordered steps to install **FrankenLucca Studio `2.6.0`** and **FrankenLucca Unleashed `v2.60`** cleanly on your Android tablet with zero-config Surge Base presets, optional `3,563`-patch Full Expansion, Launchkey 49 MK4 deep hardware integration, and zero audio dropouts.*
+*Follow these hardware guidelines and four ordered steps to install **FrankenLucca Studio `4.0.0`** and **FrankenLucca Unleashed `v4.00`** cleanly on your Android tablet with zero-config Surge Base presets, optional `3,563`-patch Full Expansion, class-compliant MIDI controllers + Universal MIDI Learn, and zero audio dropouts.*
 
 ---
 
@@ -23,18 +23,18 @@ Prev: [10 — Bidirectional Standard MIDI File (`.mid`) Import & Export](10_midi
 
 ## Why the Installation Order Matters
 
-1. **Install the Signed Release APK first** (**`FrankenLuccaStudio-2.6.0.apk`**) — it already embeds the native **`v2.60` `NATIVE MC`** core (`libfm1core_frankenlucca.so`) AND the **`3.27 MiB` Surge XT Base Pack (`641` Factory presets + `221` `.wt` wavetables + `2,081`-preset catalog)**, so zero external firmware `.rfm1` download or manual extraction is needed on first launch.
+1. **Install the Signed Release APK first** (**`FrankenLuccaStudio-4.0.0.apk`**) — it already embeds the native **`v4.00` `NATIVE MC`** core (`libfm1core_frankenlucca.so`), embedded **`LiteRT` `.tflite` models** (`Neural-INR`, `RAVE-AI`, `SymbolicGroove AI SEQ`, and `Basic Pitch`), AND the **Surge XT Base Pack (`641` Factory presets + `221` `.wt` wavetables + `2,341`-preset catalog across `69` engines)**, so zero external firmware `.rfm1` download or manual extraction is needed on first launch.
 2. **Mount your Data Folder second** — lets Virtual Cart `fs1` create all `/data/` subdirectories cleanly on shared storage (`RemoteFM1/data/frankenlucca_unleashed/`) for user patches, `.mid` files, `.wav` samples, and packs.
 3. **Optional Expansion & SoundFont Packs** — inside the **Preset Browser**, tap **Download Full Pack (`29.04 MiB`)** / **Install `.zip`** to add all **`3,563` Surge XT presets + `1,097` `.wt` + `200` tunings**, or **Mount Surge Folder** on an existing desktop Surge XT `resources/data` directory. Also copy **`felucca_unleashed-soundfont_pack.zip`** if you want all `19` CC0 `.sf2` / `.sfz` instruments for `#12 SAMPLE`.
 
 ---
 
-## Step 1 — Install `FrankenLuccaStudio-2.6.0.apk`
+## Step 1 — Install `FrankenLuccaStudio-4.0.0.apk`
 
-1. Download **`FrankenLuccaStudio-2.6.0.apk`** from [FrankenLucca Studio Releases](https://github.com/cibernakaq/FrankenLucca-Studio/releases).
+1. Download **`FrankenLuccaStudio-4.0.0.apk`** from [FrankenLucca Studio Releases](https://github.com/cibernakaq/FrankenLucca-Studio/releases).
 2. Allow **Install unknown apps** for your browser/file manager if Android prompts.
 3. **Samsung tablets:** Temporarily turn off **Settings › Security and privacy › Auto Blocker**, install the APK, then turn Auto Blocker back on.
-4. Launch **FrankenLucca Studio**. **`NATIVE MC`** boots straight into a curated showcase preset across all **`70`** engines (`#53 SURGE v2`, `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA`, `#65 PULSAR`, `#66 SCANNED`, `#67 NEURAL`, `#56 VA PRO`, `#61 VITALIS`, `#62 FAUNA`, `#64 NOISE PRO`) and unpacks the `641` embedded Surge Factory presets automatically in the background.
+4. Launch **FrankenLucca Studio**. **`NATIVE MC`** boots straight into a curated, loudness-calibrated showcase preset across all **`69` consolidated engines / `8` families** (including `#53 SURGE v2`, `#68 MOSAIC`–`#70 SPECTRA`, `#71 TZFM-LPG`–`#73 TEXTURA`, `#74 BRASS-LIP`–`#80 BYTEBEAT`, and `#81 PHASE-VOC`–`#84 RAVE-AI`) and unpacks the `641` embedded Surge Factory presets automatically in the background.
 
 > **Side-by-Side Safe:** `org.frankenlucca.studio` installs independently alongside upstream `com.quixotic7.remotefm1`.
 
@@ -56,7 +56,7 @@ Prev: [10 — Bidirectional Standard MIDI File (`.mid`) Import & Export](10_midi
      ├── text/         <-- 14 EN/ES singing lyric .txt files
      └── midi/  projects/  patterns/  songs/  p600/
    ```
-3. *(DAW / Linux SBC Users)* Desktop (`VST3` / `CLAP` / `LV2`) and ARM64 SBC binaries ship inside **`FrankenLucca-Unleashed-v2.60-native-daw-bundle.zip`** on [FrankenLucca Releases](https://github.com/cibernakaq/FrankenLucca/releases).
+3. *(DAW / Linux SBC Users)* Desktop (`VST3` / `CLAP` / `LV2`) and ARM64 SBC binaries ship inside **`FrankenLucca-Unleashed-v4.00-native-daw-bundle.zip`** on [FrankenLucca Releases](https://github.com/cibernakaq/FrankenLucca/releases).
 
 ---
 
@@ -71,10 +71,10 @@ Prev: [10 — Bidirectional Standard MIDI File (`.mid`) Import & Export](10_midi
 ## Step 4 — 60-Second Verification & Spanish Summary (`Resumen Rápido ES`)
 
 1. **Audio, Mic & Concert Settings:** Open **Settings › MIDI & audio**, confirm **Audio driver (`Exclusive` default)** and test **Buffer bursts (`2` default)** or **Live Concert Mode**.
-2. **Preset Browser & Data Packs Check:** Open the **Preset Browser** (`quick-preset-browser`), verify `2,081` factory presets across all `70` engines plus the `641` Surge XT Factory patches, filter by category/author (`AUTH=Claes`), and try **`#53 SURGE v2`** inside **Sound Lab › `SURGE`**.
+2. **Preset Browser & Data Packs Check:** Open the **Preset Browser** (`PRST`), verify **`FACTORY (69)` (`2,341` catalog presets)** across all **`8` families** plus the `641` Surge XT Factory patches (`5,904` total with Expansion), filter by category/author (`AUTH=Claes`), and try **`#53 SURGE v2`** inside **Sound Lab › `SURGE`** or **`AI SEQ`** (`LiteRT`).
 3. **Vocoder Protection:** Try **`FX > VOCODER`** (`MOD = EXT`) safely even without a microphone—dry audio never mutes (`EXT(DRY)` passthrough fail-safe).
 
-> **Resumen en Español:** Instala primero `FrankenLuccaStudio-2.6.0.apk` (Android `10+` `arm64-v8a`; recomendado `Android 13+`, `8–12 GB RAM`, CPU Snapdragon serie 8): ya incluye el motor `v2.60`, el navegador estilo Surge, integración profunda para **Novation Launchkey 49 MK4** (64 pads virtuales + OLED + faders) y el **Surge Base Pack (`641` presets + `221` wavetables)** listo al primer arranque. Opcionalmente instala con 1 toque el **Full Expansion Pack (`29 MiB`, `3,563` presets + `1,097` `.wt` + `200` tunings)** y el `soundfont_pack`, activa **Exclusive** (`2` bursts) o **Live Concert Mode** en **Settings › MIDI & audio**, y verifica el rendimiento con **Tablet Stress Benchmark**.
+> **Resumen en Español:** Instala primero `FrankenLuccaStudio-4.0.0.apk` (Android `10+` `arm64-v8a`; recomendado `Android 13+`, `8–12 GB RAM`, CPU Snapdragon serie 8): ya incluye el motor `v4.00`, `69` motores en `8` familias, el navegador de `5,904` presets, los modelos `LiteRT` (`Neural-INR`, `RAVE-AI`, `AI SEQ` y `Basic Pitch`), perfiles conservadores MIDI class-compliant + **Universal MIDI Learn** y el **Surge Base Pack (`641` presets + `221` wavetables)** listo al primer arranque. Opcionalmente instala con 1 toque el **Full Expansion Pack (`29 MiB`, `3,563` presets + `1,097` `.wt` + `200` tunings)** y el `soundfont_pack`, activa **Exclusive** (`2` bursts) o **Live Concert Mode** en **Settings › MIDI & audio**, y verifica el rendimiento con **Tablet Stress Benchmark**.
 
 ---
 
