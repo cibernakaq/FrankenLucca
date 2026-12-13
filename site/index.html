@@ -351,12 +351,12 @@
               <tr>
                 <td><strong>Polyphony &amp; Parts</strong></td>
                 <td>6–16 voices, mono / bi-timbral</td>
-                <td><strong>32 shared voices</strong>, <strong>4 independent parts</strong> (Layer/Split/Xfade/Round-Robin)</td>
+                <td><strong>32 shared voices</strong>, <strong>8 disableable parts</strong> (<code>T1..T4</code> ON, <code>T5..T8</code> OFF = <code>0%</code> idle)</td>
               </tr>
               <tr>
                 <td><strong>Synthesis Engines</strong></td>
                 <td>15–22 fixed oscillator modes</td>
-                <td><strong>58 Flagship-First engines</strong> -> <strong>69 Flagship-First engines</strong> across 8 families (Wave 6 <code>#74..#80</code>, Wave 7 <code>#81..#84</code>, Wave 5, <code>SURGE v2</code>, <code>VITALIS</code>, <code>VA PRO</code>, <code>FAUNA+MYTHOS</code>, <code>USER DSP</code>)</td>
+                <td><strong>69 Flagship-First engines</strong> across 8 families (Wave 6 <code>#74..#80</code>, Wave 7 <code>#81..#84</code>, Wave 5, <code>SURGE v2</code>, <code>VITALIS</code>, <code>VA PRO</code>, <code>FAUNA+MYTHOS</code>, <code>USER DSP</code>)</td>
               </tr>
               <tr>
                 <td><strong>Factory &amp; Expansion</strong></td>
@@ -387,14 +387,14 @@
             <p class="eyebrow">Documentation &amp; Knowledge Base</p>
             <h2>Manuals, Tutorials &amp; Sound Design Cookbook</h2>
             <p class="section-sub">
-              Complete firmware &amp; Android workstation manuals, step-by-step tutorials (01–11), and 67-engine progressive sound design recipes.
+              Complete firmware &amp; Android workstation manuals, step-by-step tutorials (01&ndash;18), and 69-engine progressive sound design recipes across 11 Cookbook volumes.
             </p>
           </div>
           <div class="docs-filter-bar" role="group" aria-label="Filter documentation">
             <button type="button" class="docs-filter-btn is-active" data-docs-filter="all" aria-pressed="true">All</button>
             <button type="button" class="docs-filter-btn" data-docs-filter="manuals" aria-pressed="false">Core Manuals</button>
-            <button type="button" class="docs-filter-btn" data-docs-filter="tutorials" aria-pressed="false">Tutorials 01–11</button>
-            <button type="button" class="docs-filter-btn" data-docs-filter="cookbook" aria-pressed="false">Cookbook (67 Engines)</button>
+            <button type="button" class="docs-filter-btn" data-docs-filter="tutorials" aria-pressed="false">Tutorials 01&ndash;18</button>
+            <button type="button" class="docs-filter-btn" data-docs-filter="cookbook" aria-pressed="false">Cookbook (69 Engines)</button>
             <button type="button" class="docs-filter-btn" data-docs-filter="android-daw" aria-pressed="false">Android &amp; DAW</button>
           </div>
         </div>
@@ -407,7 +407,7 @@
               <span class="doc-meta">Firmware</span>
             </div>
             <h3>Complete Firmware User Manual</h3>
-            <p>Full reference for all 67 engines, 480&times;360 dual-pane UI, SMAT 40, Skiff + Tessera, 20-band Vocoder, FX chain, and virtual cart <code>fs1</code>.</p>
+            <p>Full reference for all 69 engines (8 families), 8 disableable tracks, 480&times;360 dual-pane UI, SMAT 40, 18-mode GEN LAB, 20-band Vocoder, FX chain, and virtual cart <code>fs1</code>.</p>
             <span class="doc-link-hint">docs/MANUAL.md &nearr;</span>
           </a>
 
@@ -417,7 +417,7 @@
               <span class="doc-meta">Android Host</span>
             </div>
             <h3>Tablet Workstation Manual</h3>
-            <p>FrankenLucca Studio guide: <code>WS</code>/<code>CTRL</code> views, OLED side rails, <code>STEP-1</code> lock, Sound Lab, 4&times;4 RGB Pads, <code>NATIVE MC</code>, and MIDI rigs.</p>
+            <p>FrankenLucca Studio guide: <code>WS</code>/<code>CTRL</code>, 8 tracks, <code>XYZ 3D</code>, Sound Lab (<code>AI SEQ</code>, <code>RAVE-AI</code>, <code>Basic Pitch</code>), 4&times;4 RGB Pads + <code>GEN LAB</code>, <code>NATIVE MC</code>, and MIDI Learn.</p>
             <span class="doc-link-hint">FrankenLucca-Studio/docs/WORKSTATION-MANUAL.md &nearr;</span>
           </a>
 
@@ -458,7 +458,7 @@
             </div>
             <h3>Android Host Release Notes (4.0.0)</h3>
             <p>FrankenLucca Studio 4.0.0: <code>69</code>-engine parity, <code>#84 RAVE-AI</code> &amp; <code>AI SEQ</code> LiteRT models, interactive <code>GEN LAB</code>, and <code>9</code>-target <code>XYZ 3D</code> surface.</p>
-            <span class="doc-link-hint">RemoteFM1Android/docs/RELEASE-NOTES-v4.0.0.md &nearr;</span>
+            <span class="doc-link-hint">FrankenLucca-Studio/docs/RELEASE-NOTES-v4.0.0.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="manuals" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/ENGINE-SPEC-GUIDE.md" target="_blank" rel="noopener">
@@ -501,14 +501,14 @@
             <span class="doc-link-hint">docs/signed-audio-arithmetic.md &nearr;</span>
           </a>
 
-          <!-- Step-by-Step Interactive Tutorials 01–09 -->
+          <!-- Step-by-Step Interactive Tutorials 01–18 -->
           <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/01_getting_started_controls.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--tutorial">Tutorial 01</span>
               <span class="doc-meta">Android &amp; DAW</span>
             </div>
             <h3>Hardware, Touch Controls &amp; DAW Plugins</h3>
-            <p>Getting started with 480&times;360 navigation, quick overlays, and building native <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins.</p>
+            <p>Getting started with 480&times;360 navigation, 8 disableable tracks, quick overlays, and building native <code>VST3</code> / <code>CLAP</code> / <code>LV2</code> plugins.</p>
             <span class="doc-link-hint">01_getting_started_controls.md &nearr;</span>
           </a>
 
@@ -518,7 +518,7 @@
               <span class="doc-meta">Part 1</span>
             </div>
             <h3>Synthesis Families Pt. 1: VA, FM &amp; WT</h3>
-            <p>Classic analog polysynths (incl. <code>#56 VA PRO</code> Tri-VCO), FM/Phase Distortion, Organs, and Wavetable synthesis.</p>
+            <p>Classic analog (<code>VA PRO</code> Tri-VCO, <code>P5</code>, <code>POLY-600</code>, <code>J-106</code>), FM/Organs (<code>TONEWHEEL</code>, <code>HYPER8</code>), and Wavetables (<code>VITALIS</code>, <code>SURGE v2</code>).</p>
             <span class="doc-link-hint">02_synthesis_engines_guide.md &nearr;</span>
           </a>
 
@@ -527,8 +527,8 @@
               <span class="doc-badge doc-badge--tutorial">Tutorial 02b</span>
               <span class="doc-meta">Part 2</span>
             </div>
-            <h3>Physical, Bioacoustic, Vocal &amp; Drums</h3>
-            <p>Mutable Instruments engines, <code>FAUNA</code>, <code>FRODHES</code>, <code>VOX PRO</code>/<code>SING</code>, granular samplers, and drum synthesis.</p>
+            <h3>Physical, Bioacoustic, Spectral &amp; Drums</h3>
+            <p>Physical waveguides (<code>WIND-BOW</code>, <code>BRASS-LIP</code>, <code>PLATE-2D</code>), <code>FAUNA + MYTHOS</code>, <code>TEXTURA</code>, <code>LPC-BEND</code>, Family 8 <code>Spectral &amp; Experimental</code>, and drums.</p>
             <span class="doc-link-hint">02b_synthesis_engines_physical_vocal_drums.md &nearr;</span>
           </a>
 
@@ -557,8 +557,8 @@
               <span class="doc-badge doc-badge--tutorial">Tutorial 05</span>
               <span class="doc-meta">Seq &amp; Live</span>
             </div>
-            <h3>512-Step Skiff, Tessera &amp; Scenes</h3>
-            <p>Step + free-take recording, 13 <code>Tessera</code> generative algorithms, 26 ARP modes, and quantized <code>SCENE MATRIX</code>.</p>
+            <h3>512-Step Skiff, Tessera, 18-Mode GEN LAB &amp; AI SEQ</h3>
+            <p>Step + free-take recording, 13 <code>Tessera</code> generators, 18-mode <code>GEN LAB</code>, <code>AI SEQ</code> LiteRT, 26 ARP modes, and <code>SCENE MATRIX 4&times;8</code>.</p>
             <span class="doc-link-hint">05_hybrid_sequencer_arp_live.md &nearr;</span>
           </a>
 
@@ -587,8 +587,8 @@
               <span class="doc-badge doc-badge--tutorial">Tutorial 08</span>
               <span class="doc-meta">Android Rig</span>
             </div>
-            <h3>8 MIDI Controllers, 4&times;4 Pads &amp; Diagnostics</h3>
-            <p>Auto-mapped Launchkey/MiniLab/MPK/Launchpad profiles, 4&times;4 RGB Pads, 1-tap reset, and tablet benchmarks.</p>
+            <h3>MIDI Learn, 5 Surfaces, 4&times;4 Pads &amp; Benchmark</h3>
+            <p>Class-compliant MIDI profiles + Universal MIDI Learn, 5 surfaces (<code>KEYS..XYZ 3D</code>), 4&times;4 RGB Pads (<code>GEN LAB</code> pill), <code>RST</code> reset &amp; 32v benchmark.</p>
             <span class="doc-link-hint">08_workstation_controllers_pads_reset_benchmark.md &nearr;</span>
           </a>
 
@@ -608,7 +608,7 @@
               <span class="doc-meta">MIDI Files</span>
             </div>
             <h3>Bidirectional <code>.mid</code> Import &amp; Export</h3>
-            <p>Map 1-, 4-, and 7+-track Standard MIDI Files onto <code>T1..T4</code> + <code>4 Synth + GM Bus</code> + <code>SONG Chain</code>, and export via Android or <code>SAVE &gt; FILES &gt; MIDI</code>.</p>
+            <p>Map 1-, 4-, and 7+-track Standard MIDI Files onto <code>T1..T8</code> + <code>4 Synth + GM Bus</code> + <code>SONG Chain</code>, and export via Android or <code>SAVE &gt; FILES &gt; MIDI</code>.</p>
             <span class="doc-link-hint">10_midi_file_import_export_guide.md &nearr;</span>
           </a>
 
@@ -637,18 +637,18 @@
               <span class="doc-badge doc-badge--tutorial">Tutorial 13</span>
               <span class="doc-meta">Hexagon NPU</span>
             </div>
-            <h3>Hexagon NPU, Neural-INR &amp; NN-AMP</h3>
-            <p>Run <code>LiteRT 2.4.1</code> Qualcomm QNN HTP inference, stream 32-node wavetables to `#67 NEURAL`, and stack 5 neural amp curves.</p>
+            <h3>Hexagon NPU, Neural-INR, <code>RAVE-AI</code> &amp; <code>AI SEQ</code></h3>
+            <p>Run <code>LiteRT</code> Qualcomm QNN HTP inference, stream 32-node wavetables to <code>#67 NEURAL</code>, inject <code>#84 RAVE-AI</code> latents &amp; stack 5 neural amp curves.</p>
             <span class="doc-link-hint">13_hexagon_npu_neural_inr_ai_guide.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/14_mosaic_attractor_spectra_engines_guide.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--tutorial">Tutorial 14</span>
-              <span class="doc-meta">v2.30 Engines</span>
+              <span class="doc-meta">Engines #68&ndash;#70</span>
             </div>
             <h3>MOSAIC, ATTRACTOR, SPECTRA &amp; UI</h3>
-            <p>Master concatenative grains, chaotic attractors, SMS partials, `[W|3D|SP|XY]` osc views, Dual-Filter diagram &amp; Mixer Bus.</p>
+            <p>Master concatenative grains, chaotic attractors, SMS partials, <code>[W|3D|SP|XY]</code> osc views, Dual-Filter diagram &amp; Mixer Bus.</p>
             <span class="doc-link-hint">14_mosaic_attractor_spectra_engines_guide.md &nearr;</span>
           </a>
 
@@ -709,7 +709,7 @@
               <span class="doc-meta">8 Engines</span>
             </div>
             <h3>VA Polysynths (incl. <code>#56 VA PRO</code>)</h3>
-            <p>24 progressive analog poly recipes covering <code>VA PRO</code> Tri-VCO, <code>P600</code>, <code>JUNO</code>, and multi-oscillator pads &amp; brass.</p>
+            <p>21+ progressive analog poly recipes covering <code>VA PRO</code> Tri-VCO, <code>P5</code>, <code>POLY-600</code>, <code>J-106</code>, and multi-oscillator pads &amp; brass.</p>
             <span class="doc-link-hint">cookbook/01a_va_polysynths_cookbook.md &nearr;</span>
           </a>
 
@@ -739,7 +739,7 @@
               <span class="doc-meta">8 Engines</span>
             </div>
             <h3>Wavetable, VITALIS &amp; Surge</h3>
-            <p>24 spectral morphing recipes for <code>VITALIS</code> Dual-Warp, 192-slot <code>DWAVE</code> wavetables, and Surge XT tables.</p>
+            <p>21+ spectral morphing recipes for <code>VITALIS</code> Dual-Warp, <code>WAVE</code> (<code>.wt</code> streaming), and <code>SURGE v2</code> Dual-Scene tables.</p>
             <span class="doc-link-hint">cookbook/03a_wavetable_vitalis_surge_cookbook.md &nearr;</span>
           </a>
 
