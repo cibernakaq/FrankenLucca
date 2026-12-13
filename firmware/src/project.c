@@ -991,7 +991,7 @@ static int proj_pack(project_store_t *out, const project_t *q)
             for (ln = 0; ln < UL_MLANES; ln++)
                 for (i = 0; i < NSTEP; i++)
                     if (l3_mlv[t][ln][i]) ml_cnt++;
-        if (ml_cnt) l3f |= 16u;
+        if (ml_cnt) l3f |= 16u | 32u; /* bit5 (32): 10-bit step index for NSTEP=1024 */
         need = 8u + ((l3f & 1u) ? (uint32_t)sizeof(ul_lfo_shp) : 0u)
                   + ((l3f & 2u) ? (uint32_t)sizeof(ul_mseg_cfg) : 0u)
                   + ((l3f & 4u) ? (uint32_t)sizeof(ul_mlane_cfg) : 0u)
@@ -1018,7 +1018,7 @@ static int proj_pack(project_store_t *out, const project_t *q)
                     for (ln = 0; ln < UL_MLANES && written < ml_cnt; ln++)
                         for (i = 0; i < NSTEP && written < ml_cnt; i++)
                             if (l3_mlv[t][ln][i]) {
-                                uint16_t k16 = (uint16_t)((t << 11) | (ln << 9) | i);
+                                uint16_t k16 = (uint16_t)((t << 12) | (ln << 10) | i);
                                 memcpy(b + pos, &k16, 2u); pos += 2u;
                                 b[pos++] = (uint8_t)l3_mlv[t][ln][i];
                                 written++;
@@ -1496,7 +1496,12 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                             int8_t mv;
                             memcpy(&k16, b + sp, 2u); sp += 2u;
                             mv = (int8_t)b[sp++];
-                            uint32_t tt = (k16 >> 11) & 7u, ll = (k16 >> 9) & 3u, ss = k16 & 511u;
+                            uint32_t tt, ll, ss;
+                            if (l3f & 32u) {
+                                tt = (k16 >> 12) & 7u; ll = (k16 >> 10) & 3u; ss = k16 & 1023u;
+                            } else {
+                                tt = (k16 >> 11) & 7u; ll = (k16 >> 9) & 3u; ss = k16 & 511u;
+                            }
                             if (tt < NTRK && ll < UL_MLANES && ss < NSTEP) proj_l3_mlval[tt][ll][ss] = mv;
                         }
                     }
@@ -2732,7 +2737,7 @@ static int autosave_boot(int allowed)
 
 #if FELUCCA_FLASH
 _Static_assert(sizeof(project_store_t) <= ST_PAYLOAD_MAX, "project does not fit one flash sector");
-_Static_assert(sizeof(persist_t) <= ST_PAYLOAD_MAX, "settings do not fit one flash sector");
+_Static_assert(sizeof(persist_t) <= ST_SINGLE_MAX, "settings do not fit one flash sector");
 #endif
 
 #if FELUCCA_UNLEASHED

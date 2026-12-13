@@ -47,6 +47,9 @@ static const uint8_t ED_MENU[][2] = {
 #if NTRK >= 8u
     {MI_TCH5, 44}, {MI_TCH6, 45}, {MI_TCH7, 46}, {MI_TCH8, 47},
 #endif
+#if FELUCCA_UNLEASHED
+    {MI_PRSTFX, 48},
+#endif
 };
 #define ED_MENU_N NELEM(ED_MENU)
 

@@ -1,14 +1,20 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
- * Engine #55 HYPER8 — 8-Operator Polyphonic Synthesizer with:
- *   - 7 Modulation Modes per Operator (PM, Linear FM, PW-Mod on any wave, HTE Sync, PD1-3)
- *   - 32 8-Op Topologies + Continuous 8-Slot Algorithm Morph (1.00..8.00) + Custom 8x8 Grid + Direct Out
- *   - Global Osc Env Level & Time Macro Bias + Detune Spread */
+ * Engine #55 HYPER8 v2 — Leviasynth-Class 8-Operator Polyphonic Synthesizer:
+ *   - 96 Band-Limited Waveforms (0..95) + Per-Op Key-Scaling, Stereo Pan & ADAA2 Self-Feedback
+ *   - 7 Modulation Modes per Operator (PM, Linear FM, PW-Mod, HTE Sync, PD1-3)
+ *   - 32 8-Op Topologies + Continuous 8-Slot Algorithm Morph (1.00..8.00) + Custom 8x8 Grid
+ *   - 13 Per-Voice DAHDSR Envelopes (8 Operator + 5 Assignable Group DAHDSRs)
+ *   - Dual Voice Filter: FLT1 (12 Digital Modes) + FLT2 (ZDF 24 dB Ladder w/ ADAA2 Drive)
+ *   - 3 Polyphonic Per-Voice LFOs (incl. 8-Step Programmable Step-LFO)
+ *   - Native Float32 Stereo Renderer (hyper8_render_f32) + Int32 Fallback + ED_CRV Op 90 Bridge */
 #ifndef UNLEASHED_ENG_HYPER8_C
 #define UNLEASHED_ENG_HYPER8_C
 
 #include "../dsp_float.h"
 #include "../stallion/fmx_mipmap.h"
+
+#define H8_COMB_LEN 128u
 
 /* 32 clean 8-Op topologies: [dst 0..7] bitmask of sources (bit s = op s; self-bit = feedback), [8] carrier bitmask */
 static const uint16_t H8_ALGS[H8_NALG][9] = {
@@ -78,10 +84,19 @@ typedef struct {
     uint8_t direct_out[H8_NOP];
     uint8_t morph_def, mod_def, fb_def, pw_def, mono;
     uint8_t dec_shape;  /* 0=classic, 1=punch exp, 2=snappy pluck, 3=warm log */
-    uint8_t flt_mode;   /* H8F_* voice filter */
+    uint8_t flt_mode;   /* H8F_* voice filter 1 */
     uint8_t flt_cut;    /* 0..127 */
     uint8_t flt_res;    /* 0..127 */
     uint8_t flt_env;    /* 0..127 */
+    /* v2 preset extensions (zero-initialized on legacy presets 0..31) */
+    uint8_t      has_v2;
+    uint8_t      flt2_mode, flt2_cut, flt2_res, flt2_drive, flt2_env, flt_route, flt_mix;
+    uint8_t      op_pan[H8_NOP];
+    int8_t       op_kbd[H8_NOP];
+    uint8_t      op_fb[H8_NOP];
+    h8_grp_env_t grp_env[2]; /* up to 2 curated group DAHDSRs per preset */
+    h8_lfo_t     lfo[H8_LFO_N];
+    int8_t       lfo3_step[H8_LFO_STEPS];
 } h8_preset_def_t;
 
 static const h8_preset_def_t H8_PRESETS[] = {
@@ -281,13 +296,13 @@ static const h8_preset_def_t H8_PRESETS[] = {
       {120,112,108,84,78,72,68,50}, {16,20,22,24,26,28,22,16}, {94,92,90,86,84,80,78,70},
       {116,112,108,96,92,86,80,64}, {68,66,64,58,54,50,48,40}, {104,94,84,0,0,0,0,0},
       16, 66, 6, 80, 0, 3, H8F_LP12, 94, 18, 28 },
-    /* 28: METL IND 8 — Industrial metallic FM clang & gong partials */
+    /* 28: METL IND 8 — Metallic FM clang & gong partials */
     { "METL IND 8", {15,13,5,28,8,1,0,4},
       {H8W_METCL,H8W_SAW,H8W_GONG,H8W_SINE,H8W_PLS12,H8W_SINE,H8W_CHEB5,H8W_NOISE},
       {H8M_FM,H8M_PD3,H8M_SYNC,0,H8M_PD2,0,0,0}, {1,2,3,5,7,11,13,17}, {0,29,47,61,73,83,91,17},
       {120,94,108,86,96,78,74,64}, {0,0,0,2,0,4,0,0}, {78,66,70,58,62,50,46,38},
       {68,44,50,28,36,20,16,10}, {52,44,48,36,40,30,26,22}, {112,82,0,0,64,0,0,0},
-      24, 90, 24, 84, 0, 1, H8F_LP12, 104, 34, 36 },
+      24, 82, 20, 84, 0, 1, H8F_LP12, 104, 30, 36 },
     /* 29: WARM KEYS8 — Rich vintage 8-op hybrid electric keyboard */
     { "WARM KEYS8", {2,19,14,0,3,7,1,5},
       {H8W_SINE,H8W_TRI,H8W_PARAB,H8W_SINE,H8W_HALF,H8W_SINE,H8W_FLUTE,H8W_SINE},
@@ -309,6 +324,218 @@ static const h8_preset_def_t H8_PRESETS[] = {
       {122,94,88,112,78,68,84,60}, {0,0,0,0,0,0,0,0}, {82,66,58,76,48,38,60,44},
       {44,18,12,32,12,8,18,12}, {46,36,30,42,26,20,34,22}, {112,0,0,88,0,0,42,0},
       10, 74, 8, 68, 0, 2, H8F_HP12, 14, 24, 0 },
+
+    /* =====================================================================
+     * HYPER8 v2 +16 Curated Musical Presets (32..47)
+     * Showcasing Dual Filter, 13 DAHDSR, 3 LFOs/Step-LFO, Waves 64..95
+     * ===================================================================== */
+    /* 32: LUSH GLASS — Glassy FM bell pad with stereo spread & ZDF LP24 */
+    { "LUSH GLASS", {0,2,14,15,8,5,1,3},
+      {H8W_GLASS_PURE,H8W_BELL_TINE,H8W_TYNE_CORE,H8W_SINE,H8W_VOX_ALTO,H8W_SINE,H8W_CHEB_EVEN,H8W_NOISE_AIR},
+      {H8M_PM,0,H8M_PW,0,H8M_PD1,0,0,0}, {1,2,1,3,2,4,1,1}, {0,7,14,3,9,18,5,0},
+      {118,86,112,78,104,72,96,52}, {16,12,20,16,24,18,14,6}, {94,86,92,80,88,76,82,64},
+      {114,88,108,76,102,68,94,32}, {74,66,70,58,66,54,62,48}, {104,0,94,0,84,0,70,0},
+      18, 66, 6, 74, 0, 3, H8F_LP12, 102, 18, 28,
+      1, H8_FLT2_LP24, 96, 22, 14, 30, H8_FLT_SERIES, 127,
+      {38, 64, 90, 64, 46, 64, 82, 64}, {-12,-18,-8,-16,-10,-14,-6,-20}, {0,16,0,8,0,0,0,0},
+      { {8, 28, 12, 72, 64, 54, 28, H8G_DST_FLT1_CUT, 24}, {0, 42, 0, 68, 84, 58, 18, H8G_DST_PAN_WIDTH, 0} },
+      { {H8L_SIN, 36, 18, H8L_DST_MORPH, 0, 48}, {H8L_TRI, 24, 14, H8L_DST_FLT2_CUT, 0, 40}, {H8L_SIN, 42, 6, H8L_DST_PITCH, 1, 52} },
+      {0} },
+
+    /* 33: JADE PLUCK — Clean acoustic/koto hybrid with Comb+ & ZDF LP24 */
+    { "JADE PLUCK", {11,7,2,3,8,1,0,5},
+      {H8W_HARP_PLK,H8W_ASYM_SIN1,H8W_MARIMBA_W,H8W_SINE,H8W_TRI,H8W_SINE,H8W_NOISE_BP,H8W_SINE},
+      {H8M_PD3,0,0,0,H8M_PD1,0,0,0}, {1,2,1,4,3,1,2,6}, {0,3,7,11,0,4,0,0},
+      {120,86,112,74,88,96,62,52}, {0,0,0,0,0,0,0,0}, {88,54,78,42,58,72,32,26},
+      {42,14,28,0,14,24,0,0}, {50,36,44,28,34,42,20,16}, {112,0,76,0,0,70,0,0},
+      8, 72, 8, 70, 0, 2, H8F_COMB_POS, 92, 24, 34,
+      1, H8_FLT2_LP24, 98, 18, 12, 36, H8_FLT_SERIES, 127,
+      {48, 64, 80, 64, 56, 72, 64, 64}, {-10,-22,-12,-24,-14,-10,-16,-20}, {0,12,0,0,0,0,0,0},
+      { {0, 0, 6, 46, 20, 38, 34, H8G_DST_FLT2_CUT, 32}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_SIN, 48, 5, H8L_DST_PITCH, 1, 32}, {0}, {0} },
+      {0} },
+
+    /* 34: OBX HYBRID — Warm ZDF 24dB Ladder polyphonic brass */
+    { "OBX HYBRID", {14,2,3,17,11,1,0,5},
+      {H8W_STR_ENSEM,H8W_SINE,H8W_SAWWRM,H8W_SINE,H8W_HORN_FR,H8W_SINE,H8W_SAWFAT,H8W_SINE},
+      {H8M_PD2,0,H8M_PW,0,0,0,H8M_PD2,0}, {1,1,1,2,1,2,1,3}, {0,5,11,3,16,7,22,9},
+      {120,84,116,78,108,74,98,66}, {10,18,12,20,14,22,10,16}, {84,78,82,72,78,68,74,64},
+      {116,90,112,84,106,78,98,68}, {38,34,36,30,34,28,30,24}, {104,0,98,0,84,0,72,0},
+      16, 68, 8, 72, 0, 0, H8F_LP12, 86, 20, 32,
+      1, H8_FLT2_LP24, 80, 30, 20, 46, H8_FLT_SERIES, 127,
+      {42, 64, 86, 64, 52, 64, 76, 64}, {-8,-16,-8,-16,-10,-16,-8,-16}, {12,0,12,0,8,0,8,0},
+      { {0, 18, 8, 74, 72, 38, 42, H8G_DST_FLT2_CUT, 28}, {0, 12, 0, 56, 40, 32, 20, H8G_DST_FM_DEPTH, 20} },
+      { {H8L_SIN, 52, 7, H8L_DST_PITCH, 1, 44}, {H8L_TRI, 28, 12, H8L_DST_PW_SYNC, 0, 24}, {0} },
+      {0} },
+
+    /* 35: FORMNT VOC — Dual vowel formant sweep choir/synth */
+    { "FORMNT VOC", {12,1,0,14,19,20,5,2},
+      {H8W_VOX_SOP,H8W_VOX_TENOR,H8W_VOX_ALTO,H8W_SINE,H8W_FORM_C,H8W_SINE,H8W_NOISE_AIR,H8W_SINE},
+      {H8M_PW,H8M_PD3,H8M_PW,0,0,0,0,0}, {1,1,2,1,1,3,1,2}, {0,6,13,3,9,16,4,0},
+      {118,110,108,76,88,68,54,58}, {18,22,20,24,22,26,14,20}, {94,90,92,84,86,80,72,74},
+      {116,112,110,94,98,84,48,70}, {68,66,64,58,60,54,44,48}, {102,94,88,0,0,0,28,0},
+      14, 60, 4, 76, 0, 3, H8F_FORMANT_VOW, 62, 46, 36,
+      1, H8_FLT2_LP24, 90, 20, 14, 24, H8_FLT_SERIES, 127,
+      {38, 64, 90, 64, 54, 64, 74, 64}, {-6,-10,-8,-16,-10,-16,-14,-16}, {0,0,0,0,0,0,0,0},
+      { {6, 32, 10, 78, 64, 62, 34, H8G_DST_FLT1_CUT, 16}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_SIN, 32, 26, H8L_DST_FLT1_CUT, 0, 32}, {H8L_TRI, 46, 5, H8L_DST_PITCH, 1, 48}, {0} },
+      {0} },
+
+    /* 36: STEP PULSE — 8-Step LFO rhythmic gated arp synth */
+    { "STEP PULSE", {2,10,3,17,14,1,0,5},
+      {H8W_ASYM_SIN1,H8W_SINE,H8W_PLS25,H8W_SINE,H8W_CHEB_ODD,H8W_SINE,H8W_SUBOCT,H8W_SINE},
+      {H8M_PW,0,H8M_PD1,0,0,0,0,0}, {1,2,1,3,2,4,0,1}, {0,3,6,0,9,4,0,0},
+      {120,86,110,74,94,68,98,60}, {0,0,0,0,0,0,0,0}, {76,58,72,48,64,42,74,40},
+      {106,68,98,54,82,42,96,38}, {30,26,28,22,26,20,28,18}, {104,0,92,0,66,0,74,0},
+      12, 74, 10, 68, 0, 1, H8F_LP12, 68, 36, 30,
+      1, H8_FLT2_LP24, 74, 32, 18, 28, H8_FLT_SERIES, 127,
+      {44, 64, 84, 64, 54, 64, 64, 64}, {-8,-18,-10,-20,-12,-20,-6,-18}, {8,0,10,0,0,0,0,0},
+      { {0, 2, 0, 52, 48, 28, 24, H8G_DST_FM_DEPTH, 24}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_TRI, 28, 12, H8L_DST_PW_SYNC, 0, 0}, {0}, {H8L_STEP8, 72, 42, H8L_DST_FLT1_CUT, 1, 0} },
+      {48, -24, 32, -16, 56, 12, -32, 24} },
+
+    /* 37: TINE GRAND — Velocity-layered warm tine electric grand */
+    { "TINE GRAND", {2,19,0,7,14,3,1,5},
+      {H8W_TYNE_CORE,H8W_SINE,H8W_PARAB,H8W_SINE,H8W_BELL_TINE,H8W_SINE,H8W_HARP_PLK,H8W_SINE},
+      {0,0,H8M_PD1,0,0,0,0,0}, {1,1,1,14,2,4,1,7}, {0,2,4,0,6,2,8,0},
+      {122,82,116,72,90,62,84,54}, {0,0,0,0,0,0,0,0}, {86,62,82,30,74,36,64,28},
+      {44,12,38,0,22,0,20,0}, {50,40,46,24,40,26,38,22}, {108,0,98,0,58,0,46,0},
+      6, 64, 4, 62, 0, 1, H8F_LP12, 104, 14, 24,
+      1, H8_FLT2_LP24, 108, 12, 10, 22, H8_FLT_SERIES, 127,
+      {52, 64, 76, 64, 46, 64, 82, 64}, {-10,-22,-10,-28,-14,-24,-12,-24}, {0,0,0,0,0,0,0,0},
+      { {0, 0, 0, 44, 18, 36, 22, H8G_DST_FM_DEPTH, 40}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_SIN, 42, 4, H8L_DST_PITCH, 1, 24}, {H8L_SIN, 30, 10, H8L_DST_AMP, 0, 20}, {0} },
+      {0} },
+
+    /* 38: BOWED CELL — Coupled bowed string / FM cello */
+    { "BOWED CELL", {3,4,14,2,11,5,1,0},
+      {H8W_STR_CELLO,H8W_ASYM_SIN2,H8W_SAWWRM,H8W_SINE,H8W_BASSOON,H8W_SINE,H8W_NOISE_BP,H8W_SINE},
+      {H8M_PD2,H8M_FM,0,0,0,0,0,0}, {1,1,1,2,1,3,1,2}, {0,4,7,2,11,5,0,0},
+      {120,88,112,78,96,70,48,60}, {24,28,22,26,26,30,8,20}, {88,84,86,78,82,74,38,70},
+      {118,104,114,94,106,86,20,76}, {54,50,52,44,48,40,26,38}, {108,0,90,0,64,0,22,0},
+      12, 66, 8, 70, 0, 3, H8F_PEAK, 64, 30, 20,
+      1, H8_FLT2_LP24, 78, 24, 18, 36, H8_FLT_SERIES, 127,
+      {54, 64, 74, 64, 58, 64, 64, 64}, {-8,-16,-10,-18,-10,-16,-18,-18}, {10,14,0,0,0,0,0,0},
+      { {4, 34, 8, 82, 88, 48, 26, H8G_DST_FM_DEPTH, 28}, {0, 24, 0, 74, 78, 46, 28, H8G_DST_FLT2_CUT, 24} },
+      { {H8L_SIN, 56, 8, H8L_DST_PITCH, 1, 48}, {0}, {0} },
+      {0} },
+
+    /* 39: SUB CATHED — Deep warm cathedral sub organ/bass */
+    { "SUB CATHED", {0,4,3,1,19,2,5,7},
+      {H8W_ORG_CHURCH,H8W_SUBOCT,H8W_SINE,H8W_HORN_FR,H8W_ORG_B3,H8W_SINE,H8W_TRI,H8W_SINE},
+      {0,0,H8M_PD1,0,0,0,0,0}, {0,1,1,2,1,3,2,4}, {0,2,0,4,3,0,5,0},
+      {122,94,104,76,92,66,78,58}, {4,2,6,4,6,4,4,2}, {74,66,70,56,66,50,58,46},
+      {118,96,110,72,102,60,84,48}, {36,30,34,26,32,24,28,22}, {114,88,68,0,56,0,0,0},
+      4, 58, 6, 66, 1, 3, H8F_LP12, 64, 18, 28,
+      1, H8_FLT2_LP24, 54, 28, 16, 40, H8_FLT_SERIES, 127,
+      {64, 64, 64, 64, 64, 64, 64, 64}, {-12,-14,-10,-18,-12,-18,-14,-18}, {0,8,0,0,0,0,0,0},
+      { {0, 4, 8, 68, 72, 34, 30, H8G_DST_FLT2_CUT, 22}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_TRI, 24, 10, H8L_DST_FLT1_CUT, 0, 24}, {0}, {0} },
+      {0} },
+
+    /* 40: MARIMB STR — Split-filter woody marimba (Ops 0..3->FLT1) + string pad (Ops 4..7->FLT2) */
+    { "MARIMB STR", {19,2,7,3,0,1,5,14},
+      {H8W_MARIMBA_W,H8W_SINE,H8W_PARAB,H8W_SINE,H8W_STR_ENSEM,H8W_SINE,H8W_VOX_ALTO,H8W_SINE},
+      {0,0,0,0,H8M_PW,0,H8M_PD1,0}, {1,4,1,9,1,2,2,3}, {0,0,3,12,6,11,15,4},
+      {122,82,110,70,112,74,102,66}, {0,0,0,0,16,18,14,16}, {78,38,66,26,94,88,92,84},
+      {34,12,24,0,114,96,108,88}, {48,26,42,18,72,66,68,60}, {114,0,88,0,104,0,92,0},
+      0, 66, 4, 72, 0, 1, H8F_LP12, 96, 16, 36,
+      1, H8_FLT2_LP24, 86, 20, 10, 30, H8_FLT_SPLIT_OP_03_47, 64,
+      {50, 64, 78, 64, 36, 64, 92, 64}, {-10,-20,-12,-24,-8,-14,-10,-16}, {0,0,0,0,0,0,0,0},
+      { {0, 28, 8, 86, 84, 62, 32, H8G_DST_FLT2_CUT, 16}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_SIN, 32, 14, H8L_DST_FLT2_CUT, 0, 48}, {0}, {0} },
+      {0} },
+
+    /* 41: CRYSTL ARP — Shimmer step-LFO vibraphone/bell arpeggio */
+    { "CRYSTL ARP", {7,15,8,23,5,2,1,0},
+      {H8W_VIBES,H8W_SINE,H8W_GLASS_PURE,H8W_SINE,H8W_CHEB_EVEN,H8W_SINE,H8W_BELL_TINE,H8W_SINE},
+      {0,0,H8M_PD1,0,0,0,0,0}, {1,4,2,7,3,1,5,2}, {0,6,12,3,18,5,24,8},
+      {120,86,108,76,92,68,84,58}, {0,0,0,0,0,0,0,0}, {94,74,86,62,76,54,72,50},
+      {72,38,56,22,42,16,34,14}, {68,54,60,44,52,38,48,34}, {112,0,90,0,64,0,50,0},
+      10, 72, 6, 70, 0, 2, H8F_LP12, 108, 14, 22,
+      1, H8_FLT2_LP24, 94, 26, 12, 24, H8_FLT_SERIES, 127,
+      {34, 64, 94, 64, 48, 64, 80, 64}, {-12,-18,-10,-22,-14,-20,-12,-20}, {0,0,0,0,0,0,0,0},
+      { {0, 0, 4, 64, 32, 48, 20, H8G_DST_PAN_WIDTH, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_SIN, 38, 6, H8L_DST_PITCH, 0, 24}, {0}, {H8L_STEP8, 68, 40, H8L_DST_FLT2_CUT, 1, 0} },
+      {36, -18, 52, 10, -28, 44, -8, 60} },
+
+    /* 42: WARM ANLG8 — Zero-aliasing dual-ladder warm analog pad */
+    { "WARM ANLG8", {14,2,0,1,15,3,5,7},
+      {H8W_SAWWRM,H8W_SINE,H8W_STR_ENSEM,H8W_SINE,H8W_CHEB2,H8W_SINE,H8W_SUBOCT,H8W_SINE},
+      {H8M_PW,0,H8M_PD2,0,0,0,0,0}, {1,1,1,2,1,2,0,1}, {0,7,14,4,21,8,3,11},
+      {118,80,114,76,106,72,96,64}, {14,16,18,18,16,20,12,16}, {94,90,92,86,88,82,86,78},
+      {116,102,112,96,108,90,104,82}, {68,64,66,60,62,56,60,52}, {104,0,98,0,86,0,74,0},
+      20, 58, 6, 74, 0, 3, H8F_LP24, 86, 20, 26,
+      1, H8_FLT2_LP24, 82, 24, 16, 32, H8_FLT_SERIES, 127,
+      {36, 64, 92, 64, 48, 64, 80, 64}, {-8,-14,-8,-16,-10,-16,-8,-16}, {8,0,8,0,0,0,0,0},
+      { {0, 28, 12, 84, 78, 58, 30, H8G_DST_FLT1_CUT, 20}, {8, 36, 0, 88, 72, 62, 26, H8G_DST_FLT2_CUT, 16} },
+      { {H8L_TRI, 22, 18, H8L_DST_FLT2_CUT, 0, 40}, {H8L_SIN, 34, 14, H8L_DST_PW_SYNC, 0, 32}, {H8L_SIN, 44, 5, H8L_DST_PITCH, 1, 56} },
+      {0} },
+
+    /* 43: HARP WIND — Comb+ + ZDF Ladder organic plucked harp */
+    { "HARP WIND",  {19,2,7,3,11,1,0,5},
+      {H8W_HARP_PLK,H8W_SINE,H8W_FLUTE,H8W_SINE,H8W_STR_CELLO,H8W_SINE,H8W_NOISE_AIR,H8W_SINE},
+      {0,0,H8M_PW,0,0,0,0,0}, {1,2,1,3,1,4,1,2}, {0,3,6,2,9,4,0,0},
+      {122,84,108,72,96,68,54,52}, {0,0,6,0,10,4,0,0}, {90,58,82,46,84,52,32,28},
+      {48,18,62,12,52,16,0,0}, {58,40,52,30,50,34,20,18}, {114,0,86,0,72,0,28,0},
+      6, 64, 4, 68, 0, 2, H8F_COMB_POS, 84, 24, 30,
+      1, H8_FLT2_LP24, 96, 16, 10, 34, H8_FLT_SERIES, 127,
+      {42, 64, 86, 64, 52, 64, 76, 64}, {-10,-20,-10,-22,-12,-20,-14,-20}, {0,0,0,0,0,0,0,0},
+      { {0, 0, 4, 60, 24, 48, 32, H8G_DST_FLT1_CUT, 28}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_SIN, 36, 12, H8L_DST_FLT1_CUT, 0, 36}, {0}, {0} },
+      {0} },
+
+    /* 44: VOX MORPH8 — Group-Env morphing vocal choir pad */
+    { "VOX MORPH8", {12,20,1,0,14,19,5,2},
+      {H8W_VOX_ALTO,H8W_VOX_BASS,H8W_VOX_SOP,H8W_SINE,H8W_VOX_TENOR,H8W_SINE,H8W_NOISE_LP,H8W_SINE},
+      {H8M_PW,0,H8M_PD3,0,H8M_PW,0,0,0}, {1,0,1,2,1,3,1,2}, {0,7,14,4,9,17,3,0},
+      {120,110,114,76,104,70,48,56}, {20,24,22,26,24,28,16,22}, {96,94,94,86,90,82,76,74},
+      {118,114,112,96,106,86,44,72}, {74,72,70,62,66,56,48,50}, {104,92,96,0,80,0,22,0},
+      24, 62, 6, 76, 0, 3, H8F_FORMANT_VOW, 58, 42, 44,
+      1, H8_FLT2_LP24, 84, 22, 12, 28, H8_FLT_SERIES, 127,
+      {34, 64, 94, 64, 52, 64, 76, 64}, {-6,-10,-8,-14,-8,-14,-12,-14}, {0,0,0,0,0,0,0,0},
+      { {10, 38, 12, 76, 68, 56, 38, H8G_DST_FOLD_MORPH, 16}, {0, 26, 8, 70, 58, 52, 34, H8G_DST_FLT1_CUT, 20} },
+      { {H8L_SIN, 28, 22, H8L_DST_FLT1_CUT, 0, 44}, {H8L_TRI, 46, 5, H8L_DST_PITCH, 1, 48}, {0} },
+      {0} },
+
+    /* 45: CLARINET 8 — Odd-harmonic reed + HP12/LP24 dual woodwind */
+    { "CLARINET 8", {4,3,10,18,2,11,5,0},
+      {H8W_CLARINET,H8W_SINE,H8W_OBOE,H8W_SINE,H8W_REED,H8W_SINE,H8W_NOISE_BP,H8W_SINE},
+      {0,0,H8M_PW,0,0,0,0,0}, {1,2,1,3,2,1,1,2}, {0,2,4,0,3,0,6,0},
+      {122,82,98,70,84,64,52,48}, {10,14,12,18,14,20,4,12}, {82,76,78,66,72,62,24,54},
+      {114,96,104,74,90,66,10,42}, {34,28,30,24,26,22,16,18}, {114,0,66,0,34,0,20,0},
+      8, 60, 4, 66, 1, 3, H8F_HP12, 16, 18, 0,
+      1, H8_FLT2_LP24, 82, 22, 14, 34, H8_FLT_SERIES, 127,
+      {60, 64, 68, 64, 62, 64, 64, 64}, {-12,-18,-14,-20,-14,-20,-18,-20}, {0,10,0,0,0,0,0,0},
+      { {0, 6, 4, 38, 28, 24, 24, H8G_DST_FM_DEPTH, 30}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_SIN, 54, 6, H8L_DST_PITCH, 1, 36}, {0}, {0} },
+      {0} },
+
+    /* 46: SYNC LEVA — Clean expressive mono sync + wavefold lead */
+    { "SYNC LEVA",  {9,10,4,18,15,2,5,0},
+      {H8W_FOLD_SIN2,H8W_SINE,H8W_CHEB_ODD,H8W_SINE,H8W_ASYM_SIN1,H8W_SINE,H8W_TRI,H8W_SINE},
+      {H8M_SYNC,0,H8M_SYNC,0,H8M_PD2,0,0,0}, {1,1,2,1,1,3,2,4}, {0,0,4,11,0,6,15,0},
+      {120,94,110,84,96,72,74,60}, {0,0,0,0,2,4,0,2}, {72,62,68,54,62,48,46,42},
+      {112,88,106,78,92,66,58,48}, {30,24,28,22,26,20,18,16}, {110,0,82,0,54,0,0,0},
+      16, 78, 14, 72, 1, 1, H8F_LP12, 96, 26, 36,
+      1, H8_FLT2_LP24, 88, 30, 18, 38, H8_FLT_SERIES, 127,
+      {64, 64, 64, 64, 64, 64, 64, 64}, {-10,-16,-10,-18,-10,-18,-12,-18}, {12,18,10,0,8,0,0,0},
+      { {0, 10, 0, 48, 36, 28, 22, H8G_DST_FOLD_MORPH, 24}, {0, 0, 0, 0, 0, 0, 0, 0, 0} },
+      { {H8L_SIN, 58, 8, H8L_DST_PITCH, 1, 40}, {H8L_TRI, 34, 16, H8L_DST_PW_SYNC, 0, 28}, {0} },
+      {0} },
+
+    /* 47: AMBI DRIFT — 3-LFO evolving stereo crystalline ambient bed */
+    { "AMBI DRIFT", {0,1,12,20,25,31,14,5},
+      {H8W_GAMELAN,H8W_SINE,H8W_GLASS_PURE,H8W_SINE,H8W_FOLD_SIN3,H8W_SINE,H8W_VOX_ALTO,H8W_NOISE_VELV},
+      {H8M_PW,0,H8M_PD1,0,H8M_PD3,0,H8M_PW,0}, {1,2,1,3,2,4,1,1}, {0,8,15,4,21,9,27,5},
+      {118,84,112,78,104,72,100,48}, {16,20,14,18,18,20,14,12}, {98,94,96,90,92,86,90,74},
+      {118,106,114,98,110,92,108,36}, {82,78,80,72,76,68,74,58}, {102,0,96,0,88,0,82,0},
+      36, 62, 6, 80, 0, 3, H8F_MORPH_LP_HP, 44, 18, 30,
+      1, H8_FLT2_LP24, 92, 22, 12, 26, H8_FLT_PARALLEL, 64,
+      {28, 64, 100, 64, 42, 64, 86, 64}, {-10,-16,-10,-18,-12,-18,-10,-20}, {0,10,0,0,0,0,0,0},
+      { {12, 42, 16, 88, 76, 70, 26, H8G_DST_PAN_WIDTH, 16}, {0, 36, 0, 84, 68, 64, 28, H8G_DST_FLT2_CUT, 20} },
+      { {H8L_RND_SMOOTH, 24, 24, H8L_DST_FLT1_CUT, 0, 56}, {H8L_SIN, 18, 28, H8L_DST_MORPH, 0, 48}, {H8L_STEP8, 44, 26, H8L_DST_FLT2_CUT, 0, 40} },
+      {24, -12, 40, 8, -24, 32, -16, 48} },
 };
 #define H8_NPRESET (sizeof(H8_PRESETS) / sizeof(H8_PRESETS[0]))
 
@@ -324,6 +551,32 @@ typedef struct {
     adaa1_q15_t kfb_adaa[H8_NOP];
 #if !defined(__PI32V2__)
     dsp_hiir_2x_t hiir;
+    dsp_hiir_2x_t hiir_r;
+    dsp_hiir_2x_t hiir_hi_l;
+    dsp_hiir_2x_t hiir_hi_r;
+    fm_adaa2_t    fb_adaa[H8_NOP];
+    fm_adaa2_t    flt2_adaa_l, flt2_adaa_r;
+    fm_adaa2_t    out_adaa_l, out_adaa_r;
+    float         y1_f[H8_NOP], y2_f[H8_NOP];
+    float         g_f[H8_NOP];
+    float         sync_prev[H8_NOP];
+    float         n_lp[H8_NOP];
+    int32_t       grp_env[H8_GRP_ENV_N];
+    uint16_t      grp_tmr[H8_GRP_ENV_N];
+    uint8_t       grp_st[H8_GRP_ENV_N];
+    float         grp_g[H8_GRP_ENV_N];
+    float         lfo_ph[H8_LFO_N];
+    float         lfo_fade[H8_LFO_N];
+    float         lfo_sh[H8_LFO_N];
+    float         lfo_prev[H8_LFO_N];
+    float         lfo_val[H8_LFO_N];
+    uint32_t      lfo_rnd[H8_LFO_N];
+    float         svf1_ic1_l, svf1_ic2_l, svf1_ic1_r, svf1_ic2_r;
+    float         svf2_ic1_l, svf2_ic2_l, svf2_ic1_r, svf2_ic2_r;
+    float         flt2_s_l[4], flt2_s_r[4];
+    float         dc_x_l, dc_y_l, dc_x_r, dc_y_r;
+    float         comb_l[H8_COMB_LEN], comb_r[H8_COMB_LEN];
+    uint8_t       comb_w;
 #endif
     float    svf_ic1, svf_ic2;
     uint8_t  note_key;
@@ -349,10 +602,12 @@ typedef struct {
     int32_t  elvl_bias;
     int32_t  pw_bias;
     uint16_t gain_q8;
+    float    gain_f;
     uint8_t  carriers;
     uint8_t  flt_mode, flt_cut, flt_res, flt_env;
     uint8_t  ok;
     int16_t  e_cache[8];
+    uint32_t v2_sig;
 #if H8_KERNEL_EXT
     uint8_t  kernel_fb;
     uint8_t  kernel_fb_cache;
@@ -374,6 +629,20 @@ static uint32_t h8_isqrt(uint32_t v)
 static h8_eff_t h8_eff[NPART];
 static int16_t  h8_preset_seen[NPART];
 
+static uint32_t h8_cfg_v2_sig(const ul_h8_trk_t *c)
+{
+    uint32_t h = ((uint32_t)c->flt_mode << 0) ^ ((uint32_t)c->flt_cut << 5) ^
+                 ((uint32_t)c->flt_res << 12) ^ ((uint32_t)c->flt_env << 19) ^
+                 ((uint32_t)c->flt2_mode << 24) ^ ((uint32_t)c->flt_route << 28) ^
+                 ((uint32_t)c->v2_flags << 30) ^ ((uint32_t)c->active_custom << 31);
+    uint32_t k;
+    for (k = 0u; k < H8_NOP; k++) {
+        h = h * 16777619u ^ ((uint32_t)c->op[k].wave | ((uint32_t)c->op[k].level << 8) |
+                             ((uint32_t)c->op[k].fb_amt << 16) ^ ((uint32_t)(uint8_t)c->op[k].kbd_scale << 24));
+    }
+    return h;
+}
+
 static void h8_load_preset(uint32_t tr, uint32_t pi)
 {
     const h8_preset_def_t *hp = &H8_PRESETS[pi % H8_NPRESET];
@@ -388,24 +657,43 @@ static void h8_load_preset(uint32_t tr, uint32_t pi)
 #endif
     for (i = 0; i < H8_MORPH_SLOTS; i++) c->morph_algs[i] = hp->morph_algs[i] % H8_NALG;
     for (i = 0; i < H8_NOP; i++) {
-        c->op[i].wave     = hp->op_wave[i];
-        c->op[i].mode     = hp->op_mode[i];
-        c->op[i].coarse   = hp->op_coarse[i];
-        c->op[i].fine     = hp->op_fine[i];
-        c->op[i].level    = hp->op_lvl[i];
-        c->op[i].env_lvl  = hp->op_lvl[i];
-        c->op[i].adsr[0]  = hp->op_atk[i];
-        c->op[i].adsr[1]  = hp->op_dec[i];
-        c->op[i].adsr[2]  = hp->op_sus[i];
-        c->op[i].adsr[3]  = hp->op_rel[i];
-        c->op[i].vel_sens = 24u;
+        c->op[i].wave      = hp->op_wave[i];
+        c->op[i].mode      = hp->op_mode[i];
+        c->op[i].coarse    = hp->op_coarse[i];
+        c->op[i].fine      = hp->op_fine[i];
+        c->op[i].level     = hp->op_lvl[i];
+        c->op[i].env_lvl   = hp->op_lvl[i];
+        c->op[i].adsr[0]   = hp->op_atk[i];
+        c->op[i].adsr[1]   = hp->op_dec[i];
+        c->op[i].adsr[2]   = hp->op_sus[i];
+        c->op[i].adsr[3]   = hp->op_rel[i];
+        c->op[i].vel_sens  = 24u;
         c->op[i].dec_shape = hp->dec_shape;
-        c->direct_out[i]  = hp->direct_out[i];
+        c->op[i].kbd_scale = hp->has_v2 ? hp->op_kbd[i] : 0;
+        c->op[i].fb_amt    = hp->has_v2 ? hp->op_fb[i] : 0u;
+        c->op[i].pan       = hp->has_v2 ? hp->op_pan[i] : 64u;
+        c->direct_out[i]   = hp->direct_out[i];
     }
     c->flt_mode = hp->flt_mode;
     c->flt_cut  = hp->flt_cut;
     c->flt_res  = hp->flt_res;
     c->flt_env  = hp->flt_env;
+    if (hp->has_v2) {
+        c->v2_flags   = 1u;
+        c->flt2_mode  = hp->flt2_mode;
+        c->flt2_cut   = hp->flt2_cut;
+        c->flt2_res   = hp->flt2_res;
+        c->flt2_drive = hp->flt2_drive;
+        c->flt2_env   = hp->flt2_env;
+        c->flt_route  = hp->flt_route;
+        c->flt_mix    = hp->flt_mix;
+        c->grp_env[0] = hp->grp_env[0];
+        c->grp_env[1] = hp->grp_env[1];
+        for (i = 0u; i < H8_LFO_N; i++)
+            c->lfo[i] = hp->lfo[i];
+        for (i = 0u; i < H8_LFO_STEPS; i++)
+            c->lfo3_step[i] = hp->lfo3_step[i];
+    }
 }
 
 static void h8_compile(uint32_t tr, const int16_t *e)
@@ -504,8 +792,14 @@ static void h8_compile(uint32_t tr, const int16_t *e)
         /* Calibrate carrier sum for 0.14..0.22 RMS pocket with peak headroom < 0.85 */
         uint32_t tgt_q8 = (ncar <= 1u) ? 330u : (ncar == 2u ? 300u : (ncar <= 4u ? 275u : 290u));
         f->gain_q8 = (uint16_t)clamp((int32_t)((tgt_q8 * 256u) / rms_q8), 220, 620);
+        {
+            float rms_f = (float)rms_q8 * (1.0f / 256.0f);
+            float tgt_f = (ncar <= 1u) ? 0.64f : (ncar == 2u ? 0.58f : 0.55f);
+            f->gain_f = fm_clampf(tgt_f / rms_f, 0.30f, 1.85f);
+        }
     }
     for (k = 0; k < 8u; k++) f->e_cache[k] = e[k];
+    f->v2_sig = h8_cfg_v2_sig(c);
 #if H8_KERNEL_EXT
     f->kernel_fb = (uint8_t)clamp((int32_t)c->kernel_fb, 0, 127);
     f->kernel_fb_cache = c->kernel_fb;
@@ -547,6 +841,8 @@ static void h8_block(track_t *t)
     int dirty = !h8_eff[tr].ok;
     for (k = 0; k < 8u; k++)
         if (h8_eff[tr].e_cache[k] != t->p[P_E0 + k]) { dirty = 1; break; }
+    if (!dirty && h8_eff[tr].v2_sig != h8_cfg_v2_sig(&ul_h8_cfg[tr]))
+        dirty = 1;
 #if H8_KERNEL_EXT
     if (!dirty && h8_eff[tr].kernel_fb_cache != ul_h8_cfg[tr].kernel_fb)
         dirty = 1;
@@ -570,15 +866,11 @@ static inline uint16_t h8_dahdsr_blocks(uint8_t val)
     return (uint16_t)(blk ? blk : 1u);
 }
 
-static inline int32_t h8_env_tick(int32_t *e, uint8_t *st, uint16_t *tmr,
-                                    const uint8_t *adsr, const h8_op_t *op, int gate)
+/* Shared DAHDSR state machine for all 13 per-voice envelopes (8 Operators + 5 Group Envs) */
+static inline int32_t h8_dahdsr_step(int32_t *e, uint8_t *st, uint16_t *tmr,
+                                     const uint8_t *adsr, uint8_t dly, uint8_t hld,
+                                     uint8_t lp, uint8_t qnt, uint8_t dsh, int gate)
 {
-    uint8_t dly = op->delay;
-    uint8_t hld = op->hold;
-    uint8_t lp  = op->env_loop;
-    uint8_t qnt = op->env_quant;
-    uint8_t dsh = op->dec_shape;
-
     if (!dly && !hld && !lp && !qnt && !dsh && *st <= 3u)
         return st_hy_env(e, st, adsr, gate);
 
@@ -675,33 +967,86 @@ static inline int32_t h8_env_tick(int32_t *e, uint8_t *st, uint16_t *tmr,
     return q;
 }
 
+static inline int32_t h8_env_tick(int32_t *e, uint8_t *st, uint16_t *tmr,
+                                    const uint8_t *adsr, const h8_op_t *op, int gate)
+{
+    return h8_dahdsr_step(e, st, tmr, adsr, op->delay, op->hold,
+                          op->env_loop, op->env_quant, op->dec_shape, gate);
+}
+
 static void h8_note_on(track_t *t, voice_t *v)
 {
     h8_voice_t *x = h8_voice(t, v);
     uint32_t tr = (uint32_t)(t - trk), k;
     if (!x) return;
     if (tr < NPART) h8_block(t);
-    if (!x->live || (!v->env && !v->env_out)) {
+    int was_live = (x->live && (v->env || v->env_out));
+    if (!was_live) {
         memset(x, 0, sizeof *x);
-        x->rnd = 0x5F3759DFu * ((uint32_t)v->note + 1u);
+        x->rnd = 0x5F3759DFu * ((uint32_t)v->note + 1u + (v->age & 255u));
 #if !defined(__PI32V2__)
         dsp_hiir_2x_init(&x->hiir);
+        dsp_hiir_2x_init(&x->hiir_r);
+        dsp_hiir_2x_init(&x->hiir_hi_l);
+        dsp_hiir_2x_init(&x->hiir_hi_r);
+        for (k = 0u; k < H8_NOP; k++)
+            fm_adaa2_init(&x->fb_adaa[k]);
+        fm_adaa2_init(&x->flt2_adaa_l);
+        fm_adaa2_init(&x->flt2_adaa_r);
+        fm_adaa2_init(&x->out_adaa_l);
+        fm_adaa2_init(&x->out_adaa_r);
+        for (k = 0u; k < H8_LFO_N; k++) {
+            x->lfo_rnd[k] = 0x9E3779B9u ^ ((uint32_t)v->note * 1664525u + (v->age + k + 1u) * 2246822519u);
+            x->lfo_prev[k] = ((float)(int32_t)(x->lfo_rnd[k] >> 16) - 32768.0f) * (1.0f / 32768.0f);
+            x->lfo_rnd[k] = x->lfo_rnd[k] * 1664525u + 1013904223u;
+            x->lfo_sh[k] = ((float)(int32_t)(x->lfo_rnd[k] >> 16) - 32768.0f) * (1.0f / 32768.0f);
+        }
 #endif
     }
     x->live = 1u;
     x->note_key = v->note;
     x->svf_ic1 = 0.0f;
     x->svf_ic2 = 0.0f;
-    for (k = 0; k < H8_NOP; k++) {
-        uint8_t dly = (tr < NPART) ? ul_h8_cfg[tr].op[k].delay : 0u;
-        x->env_tmr[k] = 0u;
-        if (dly > 0u) {
-            x->env[k] = 0;
-            x->st[k] = 4u;
-        } else {
-            x->st[k] = 1u;
+    {
+        uint32_t vi = (uint32_t)(v - t->v) % H8_POLY;
+        for (k = 0u; k < H8_NOP; k++) {
+            uint8_t dly = (tr < NPART) ? ul_h8_cfg[tr].op[k].delay : 0u;
+            x->env_tmr[k] = 0u;
+            if (!was_live && vi > 0u)
+                x->ph[k] = (vi * 0x24924925u) + (k * 0x1B873593u) + (v->age * 0x9E3779B9u);
+            if (dly > 0u) {
+                x->env[k] = 0;
+                x->st[k] = 4u;
+            } else {
+                x->st[k] = 1u;
+            }
         }
     }
+#if !defined(__PI32V2__)
+    if (tr < NTRK) {
+        const ul_h8_trk_t *cfg = &ul_h8_cfg[tr];
+        for (k = 0u; k < H8_GRP_ENV_N; k++) {
+            x->grp_tmr[k] = 0u;
+            if (cfg->grp_env[k].delay > 0u) {
+                x->grp_env[k] = 0;
+                x->grp_st[k] = 4u;
+            } else {
+                x->grp_st[k] = 1u;
+            }
+        }
+        for (k = 0u; k < H8_LFO_N; k++) {
+            if (cfg->lfo[k].phase_mode == 1u || !was_live) {
+                if (cfg->lfo[k].phase_mode == 1u) {
+                    x->lfo_ph[k] = 0.0f;
+                } else {
+                    float seed = (float)((v->age * 37u + k * 71u + v->note * 13u) & 255u) * (1.0f / 256.0f);
+                    x->lfo_ph[k] = seed;
+                }
+            }
+            x->lfo_fade[k] = (cfg->lfo[k].fade_in == 0u) ? 1.0f : 0.0f;
+        }
+    }
+#endif
 }
 
 static int h8_done(track_t *t, voice_t *v)
@@ -716,13 +1061,23 @@ static int h8_done(track_t *t, voice_t *v)
     return 1;
 }
 
-static int16_t h8_ext_wt[50][256] __attribute__((section(".pool")));
+#define H8_EXT_WT_N (H8W_N - 14u)
+static int16_t h8_ext_wt[H8_EXT_WT_N][256] __attribute__((section(".pool")));
 static uint8_t h8_ext_wt_ready = 0u;
+
+static float h8_sum_harmonics(float rad, const float *amp, const float *ratio, int cnt)
+{
+    float acc = 0.0f;
+    int i;
+    for (i = 0; i < cnt; i++)
+        acc += amp[i] * fm_sinf(ratio[i] * rad);
+    return acc;
+}
 
 static void h8_build_ext_tables(void)
 {
     uint32_t wi, n;
-    for (wi = 0u; wi < 50u; wi++) {
+    for (wi = 0u; wi < H8_EXT_WT_N; wi++) {
         uint32_t w = 14u + wi;
         int32_t pk = 1;
         int32_t tmp[256];
@@ -781,8 +1136,182 @@ static void h8_build_ext_tables(void)
             case H8W_WARPS:  v = fm_sinf(rad + 0.65f * fm_sinf(rad)); break;
             case H8W_OCTSAW: { float a = 0.0f; for (int h = 1; h <= 8; h++) a += (fm_sinf((float)h * rad) + 0.6f * fm_sinf((float)(h * 2) * rad)) / (float)h; v = a * 0.42f; break; }
             case H8W_GLASSH: v = 0.50f * s1 + 0.28f * fm_sinf(4.0f * rad) + 0.26f * fm_sinf(8.0f * rad) + 0.22f * fm_sinf(12.0f * rad); break;
-            case H8W_HYPR:
-            default:         v = 0.42f * s1 + 0.30f * fm_sinf(2.0f * rad) + 0.26f * fm_sinf(3.0f * rad) + 0.22f * fm_sinf(5.0f * rad) + 0.16f * fm_sinf(8.0f * rad); break;
+            case H8W_HYPR:   v = 0.42f * s1 + 0.30f * fm_sinf(2.0f * rad) + 0.26f * fm_sinf(3.0f * rad) + 0.22f * fm_sinf(5.0f * rad) + 0.16f * fm_sinf(8.0f * rad); break;
+            /* HYPER8 v2 Clean-Room Band-Limited Waveforms (64..95) */
+            case H8W_ORG_B3: {
+                static const float a[6] = {0.50f, 0.45f, 0.40f, 0.12f, 0.08f, 0.26f};
+                static const float r[6] = {1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
+                v = h8_sum_harmonics(rad, a, r, 6);
+                break;
+            }
+            case H8W_ORG_CHURCH: {
+                static const float a[6] = {0.55f, 0.40f, 0.28f, 0.24f, 0.16f, 0.12f};
+                static const float r[6] = {1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
+                v = h8_sum_harmonics(rad, a, r, 6);
+                break;
+            }
+            case H8W_STR_ENSEM: {
+                float a = 0.0f;
+                for (int h = 1; h <= 12; h++) {
+                    float roll = 1.0f / (float)h;
+                    a += roll * fm_sinf((float)h * rad + 0.15f * (float)(h & 3));
+                }
+                v = a * 0.55f;
+                break;
+            }
+            case H8W_STR_CELLO: {
+                float a = 0.0f;
+                for (int h = 1; h <= 10; h++) {
+                    float w_c = (h == 1 ? 0.65f : (h == 2 ? 0.52f : (h == 3 ? 0.38f : 0.70f / (float)(h * h))));
+                    a += w_c * fm_sinf((float)h * rad);
+                }
+                v = a * 0.60f;
+                break;
+            }
+            case H8W_HARP_PLK: {
+                float a = 0.0f;
+                for (int h = 1; h <= 10; h++)
+                    a += fm_sinf((float)h * rad) / ((float)h * fm_sqrtf((float)h));
+                v = a * 0.72f;
+                break;
+            }
+            case H8W_CLAV_RICH: {
+                float a = 0.0f;
+                for (int h = 1; h <= 12; h++) {
+                    float w_k = (h % 3 == 0) ? 0.25f : 1.0f;
+                    a += w_k * fm_sinf((float)h * rad) / (0.6f + 0.4f * (float)h);
+                }
+                v = a * 0.42f;
+                break;
+            }
+            case H8W_CLARINET: {
+                static const float a[6] = {0.65f, 0.42f, 0.28f, 0.18f, 0.11f, 0.06f};
+                static const float r[6] = {1.0f, 3.0f, 5.0f, 7.0f, 9.0f, 11.0f};
+                v = h8_sum_harmonics(rad, a, r, 6);
+                break;
+            }
+            case H8W_OBOE: {
+                static const float a[6] = {0.36f, 0.52f, 0.48f, 0.34f, 0.22f, 0.12f};
+                static const float r[6] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+                v = h8_sum_harmonics(rad, a, r, 6);
+                break;
+            }
+            case H8W_BASSOON: {
+                static const float a[6] = {0.58f, 0.46f, 0.36f, 0.20f, 0.10f, 0.05f};
+                static const float r[6] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+                v = h8_sum_harmonics(rad, a, r, 6);
+                break;
+            }
+            case H8W_SAX_WARM: {
+                static const float a[6] = {0.55f, 0.44f, 0.30f, 0.24f, 0.14f, 0.09f};
+                static const float r[6] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 7.0f};
+                v = h8_sum_harmonics(rad, a, r, 6);
+                break;
+            }
+            case H8W_HORN_FR: {
+                static const float a[5] = {0.68f, 0.38f, 0.22f, 0.12f, 0.06f};
+                static const float r[5] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+                v = h8_sum_harmonics(rad, a, r, 5);
+                break;
+            }
+            case H8W_BELL_TINE: {
+                static const float a[4] = {0.60f, 0.34f, 0.20f, 0.12f};
+                static const float r[4] = {1.0f, 2.756f, 5.404f, 8.933f};
+                v = h8_sum_harmonics(rad, a, r, 4);
+                break;
+            }
+            case H8W_MARIMBA_W: {
+                static const float a[4] = {0.72f, 0.32f, 0.14f, 0.06f};
+                static const float r[4] = {1.0f, 4.0f, 9.2f, 2.0f};
+                v = h8_sum_harmonics(rad, a, r, 4);
+                break;
+            }
+            case H8W_VIBES: {
+                static const float a[4] = {0.66f, 0.28f, 0.18f, 0.10f};
+                static const float r[4] = {1.0f, 4.0f, 10.0f, 2.0f};
+                v = h8_sum_harmonics(rad, a, r, 4);
+                break;
+            }
+            case H8W_GONG_DEEP: {
+                static const float a[5] = {0.48f, 0.34f, 0.26f, 0.20f, 0.14f};
+                static const float r[5] = {1.0f, 1.414f, 2.236f, 3.162f, 4.472f};
+                v = h8_sum_harmonics(rad, a, r, 5);
+                break;
+            }
+            case H8W_GAMELAN: {
+                static const float a[5] = {0.50f, 0.34f, 0.24f, 0.20f, 0.14f};
+                static const float r[5] = {1.0f, 2.015f, 3.04f, 4.52f, 6.08f};
+                v = h8_sum_harmonics(rad, a, r, 5);
+                break;
+            }
+            case H8W_VOX_SOP: {
+                static const float a[5] = {0.48f, 0.34f, 0.32f, 0.24f, 0.16f};
+                static const float r[5] = {1.0f, 2.0f, 4.0f, 7.0f, 9.0f};
+                v = h8_sum_harmonics(rad, a, r, 5);
+                break;
+            }
+            case H8W_VOX_ALTO: {
+                static const float a[5] = {0.54f, 0.40f, 0.28f, 0.18f, 0.10f};
+                static const float r[5] = {1.0f, 2.0f, 3.0f, 5.0f, 7.0f};
+                v = h8_sum_harmonics(rad, a, r, 5);
+                break;
+            }
+            case H8W_VOX_TENOR: {
+                static const float a[5] = {0.50f, 0.42f, 0.34f, 0.22f, 0.14f};
+                static const float r[5] = {1.0f, 2.0f, 3.0f, 6.0f, 8.0f};
+                v = h8_sum_harmonics(rad, a, r, 5);
+                break;
+            }
+            case H8W_VOX_BASS: {
+                static const float a[5] = {0.62f, 0.44f, 0.28f, 0.16f, 0.08f};
+                static const float r[5] = {1.0f, 2.0f, 4.0f, 5.0f, 6.0f};
+                v = h8_sum_harmonics(rad, a, r, 5);
+                break;
+            }
+            case H8W_FOLD_SIN2:
+                v = 0.72f * fm_sinf(2.2f * s1) + 0.28f * s1;
+                break;
+            case H8W_FOLD_SIN3:
+                v = 0.65f * fm_sinf(3.6f * s1) + 0.35f * fm_sinf(1.5f * s1);
+                break;
+            case H8W_CHEB_ODD: {
+                float s3 = 4.0f * s1 * s1 * s1 - 3.0f * s1;
+                float s5 = fm_sinf(5.0f * rad);
+                v = 0.56f * s1 + 0.32f * s3 + 0.18f * s5;
+                break;
+            }
+            case H8W_CHEB_EVEN: {
+                float t2 = fm_sinf(2.0f * rad);
+                float t4 = fm_sinf(4.0f * rad);
+                float t6 = fm_sinf(6.0f * rad);
+                v = 0.45f * s1 + 0.38f * t2 + 0.24f * t4 + 0.14f * t6;
+                break;
+            }
+            case H8W_NOISE_LP:
+                v = 0.62f * s1 + 0.26f * fm_sinf(2.3f * rad + 0.5f) + 0.18f * fm_sinf(3.7f * rad + 1.4f);
+                break;
+            case H8W_NOISE_BP:
+                v = 0.42f * fm_sinf(3.0f * rad + 0.3f) + 0.36f * fm_sinf(5.1f * rad + 1.2f) + 0.28f * fm_sinf(7.3f * rad + 2.1f);
+                break;
+            case H8W_NOISE_AIR:
+                v = 0.32f * s1 + 0.30f * fm_sinf(7.0f * rad + 0.9f) + 0.28f * fm_sinf(11.0f * rad + 1.8f) + 0.24f * fm_sinf(15.0f * rad);
+                break;
+            case H8W_NOISE_VELV:
+                v = 0.38f * s1 + 0.32f * fm_sinf(4.0f * rad + 0.6f) + 0.26f * fm_sinf(9.0f * rad + 2.0f) + 0.20f * fm_sinf(13.0f * rad);
+                break;
+            case H8W_ASYM_SIN1:
+                v = 0.70f * s1 + 0.32f * fm_sinf(2.0f * rad) + 0.14f * fm_cosf(3.0f * rad);
+                break;
+            case H8W_ASYM_SIN2:
+                v = 0.66f * s1 + 0.36f * fm_cosf(2.0f * rad) + 0.16f * fm_sinf(3.0f * rad);
+                break;
+            case H8W_TYNE_CORE:
+                v = 0.78f * s1 + 0.24f * fm_sinf(2.0f * rad) + 0.10f * fm_sinf(7.0f * rad);
+                break;
+            case H8W_GLASS_PURE:
+            default:
+                v = 0.58f * s1 + 0.28f * fm_sinf(4.0f * rad) + 0.18f * fm_sinf(8.0f * rad) + 0.10f * fm_sinf(12.0f * rad);
+                break;
             }
             int32_t q = (int32_t)(v * 32000.0f);
             tmp[n] = q;
@@ -907,6 +1436,7 @@ static inline uint32_t h8_warp_phase(uint32_t mode, uint32_t ph, int32_t mod_acc
     return ph;
 }
 
+/* Int32 fallback renderer (for PI32V2 or when ENG_RENDER_F32 is bypassed) */
 static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     uint32_t tr = (uint32_t)(t - trk), i, k;
@@ -972,7 +1502,6 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         band_s[k] = (os_n == 2u) ? fmx_mip_band(inc_s[k]) : band[k];
     }
 
-    /* Per-voice ZDF multimode SVF coefficients (computed once per 32-sample block) */
     uint8_t flt_m = f->flt_mode;
     float svf_g = 0.0f, svf_k = 1.8f, svf_a1 = 0.0f, svf_a2 = 0.0f, svf_a3 = 0.0f;
     if (flt_m != H8F_BYPASS) {
@@ -1022,7 +1551,6 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                     x->ph[k] = ph + inc_s[k] + (uint32_t)(int32_t)(((int64_t)(int32_t)(inc_s[k] >> 1) * acc) >> 22);
                     w = h8_wave_eval(f->wave[k], ph, band_s[k], &x->rnd);
                 } else if (md == H8M_SYNC) {
-                    /* HTE Edge Sync driven by dominant modulator zero-crossing with sub-sample PolyBLEP */
                     uint32_t m_q = f->n[k] ? f->src[k][0] : k;
                     int32_t m_sig = (m_q > k ? y[m_q] : x->y1[m_q]);
                     uint8_t cur_msb = m_sig >= 0 ? 1u : 0u;
@@ -1045,7 +1573,7 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                     uint32_t wph = h8_warp_phase(md, ph, acc, f->pw_bias, inc_s[k]);
                     w = h8_wave_eval(f->wave[k], wph, band_s[k], &x->rnd);
                     x->ph[k] = ph + inc_s[k];
-                } else { /* H8M_PM */
+                } else {
                     w = h8_wave_eval(f->wave[k], ph + ((uint32_t)acc << 8), band_s[k], &x->rnd);
                     x->ph[k] = ph + inc_s[k];
                 }
@@ -1079,10 +1607,10 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             float v2 = x->svf_ic2 + svf_a2 * x->svf_ic1 + svf_a3 * v3;
             x->svf_ic1 = fm_clampf(2.0f * v1 - x->svf_ic1, -2.5f, 2.5f);
             x->svf_ic2 = fm_clampf(2.0f * v2 - x->svf_ic2, -2.5f, 2.5f);
-            float yo = (flt_m == H8F_LP12) ? v2
-                     : (flt_m == H8F_BP12) ? (v1 * (1.35f + 0.35f * (2.0f - svf_k)))
-                     : (flt_m == H8F_HP12) ? (v0 - svf_k * v1 - v2)
-                     : /* H8F_NOTCH */       (v0 - svf_k * v1);
+            float yo = (flt_m == H8F_BP12) ? (v1 * (1.35f + 0.35f * (2.0f - svf_k)))
+                     : (flt_m == H8F_HP12 || flt_m == H8F_HP24) ? (v0 - svf_k * v1 - v2)
+                     : (flt_m == H8F_NOTCH) ? (v0 - svf_k * v1)
+                     : v2;
             s = (int32_t)(fm_tanhf(yo * 1.25f) * 27500.0f);
         } else {
             float sf = (float)s * (1.0f / 20500.0f);
@@ -1092,31 +1620,1107 @@ static void h8_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     }
 }
 
+/* ============================================================================
+ * HYPER8 v2 Native Float32 Stereo Renderer (hyper8_render_f32)
+ * ============================================================================ */
+#if !defined(__PI32V2__)
+
+static inline float h8_wrap01_f32(float p)
+{
+    return p - fm_floorf(p);
+}
+
+static inline float h8_polyblep_f32(float t, float dt)
+{
+    if (dt <= 0.0f || dt >= 0.5f) return 0.0f;
+    if (t < dt) {
+        float x = t / dt;
+        return x + x - x * x - 1.0f;
+    }
+    if (t > 1.0f - dt) {
+        float x = (t - 1.0f) / dt;
+        return x * x + x + x + 1.0f;
+    }
+    return 0.0f;
+}
+
+static inline float h8_blamp_f32(float p, float corner, float dt, float inv_dt, float slope_jump)
+{
+    if (dt <= 1e-6f || dt >= 0.45f) return 0.0f;
+    float d = p - corner;
+    d -= fm_floorf(d + 0.5f);
+    float ad = fm_fabsf(d);
+    if (ad < dt) {
+        float c = 1.0f - ad * inv_dt;
+        return (1.0f / 6.0f) * slope_jump * dt * (c * c * c);
+    }
+    return 0.0f;
+}
+
+static inline float h8_soft_knee_f32(float y, float k)
+{
+    float a = fm_fabsf(y);
+    if (a <= k) return y;
+    float x = (a - k) * 2.0f;
+    float t = (x >= 3.0f) ? 1.0f : (x * (27.0f + x * x) / (27.0f + 9.0f * x * x));
+    float s = k + 0.25f * t;
+    return y < 0.0f ? -s : s;
+}
+
+static inline float h8_warp_phase_f32(uint32_t mode, float ph01, float mod_acc, float pw_bias, float dt, float inv_dt)
+{
+    uint32_t m = mode & 7u;
+    float amt = fm_clampf((pw_bias - 64.0f) * (0.45f / 64.0f) + mod_acc * 0.38f, -0.44f, 0.44f);
+    if (m == H8M_PW) {
+        float duty = 0.5f + amt;
+        float m1 = 0.5f / duty;
+        float m2 = 0.5f / (1.0f - duty);
+        float wph = (ph01 < duty) ? (ph01 * m1) : (0.5f + (ph01 - duty) * m2);
+        wph += h8_blamp_f32(ph01, duty, dt, inv_dt, m2 - m1) + h8_blamp_f32(ph01, 0.0f, dt, inv_dt, m1 - m2);
+        return h8_wrap01_f32(wph);
+    }
+    if (m == H8M_PD1) {
+        float knee = fm_clampf(0.25f - amt * 0.45f, 0.03f, 0.46f);
+        float s1 = 0.25f / knee, s2 = 0.5f / knee;
+        float wph;
+        if (ph01 < knee) wph = ph01 * s1;
+        else if (ph01 < 0.5f) wph = 0.25f;
+        else if (ph01 < 0.5f + knee) wph = 0.25f + (ph01 - 0.5f) * s2;
+        else wph = 0.75f;
+        wph += h8_blamp_f32(ph01, knee, dt, inv_dt, -s1) + h8_blamp_f32(ph01, 0.5f, dt, inv_dt, s2)
+             + h8_blamp_f32(ph01, 0.5f + knee, dt, inv_dt, -s2) + h8_blamp_f32(ph01, 0.0f, dt, inv_dt, s1);
+        return h8_wrap01_f32(wph);
+    }
+    if (m == H8M_PD2) {
+        float knee = fm_clampf(0.5f + amt, 0.06f, 0.94f);
+        float m1 = 0.5f / knee;
+        float m2 = 0.5f / (1.0f - knee);
+        float wph = (ph01 < knee) ? (ph01 * m1) : (0.5f + (ph01 - knee) * m2);
+        wph += h8_blamp_f32(ph01, knee, dt, inv_dt, m2 - m1) + h8_blamp_f32(ph01, 0.0f, dt, inv_dt, m1 - m2);
+        return h8_wrap01_f32(wph);
+    }
+    if (m == H8M_PD3) {
+        float mul = 1.0f + fm_fabsf(amt) * 2.8f;
+        return h8_wrap01_f32(ph01 * mul);
+    }
+    return ph01;
+}
+
+static float h8_wave_slow_f32(uint32_t w, uint32_t ph_u, float dt, uint8_t band, uint32_t *rnd, float *n_lp)
+{
+    switch (w) {
+    case H8W_TRI:
+        return fm_tri_blamp((float)ph_u * (1.0f / 4294967296.0f), dt);
+    case H8W_SAW: {
+        float ph01 = (float)ph_u * (1.0f / 4294967296.0f);
+        return (2.0f * ph01 - 1.0f) - h8_polyblep_f32(ph01, dt);
+    }
+    case H8W_SQR: {
+        float ph01 = (float)ph_u * (1.0f / 4294967296.0f);
+        float ph02 = (float)(ph_u + 0x80000000u) * (1.0f / 4294967296.0f);
+        float y = (ph01 < 0.5f) ? 1.0f : -1.0f;
+        y += h8_polyblep_f32(ph01, dt);
+        y -= h8_polyblep_f32(ph02, dt);
+        return y;
+    }
+    case H8W_PULSE: {
+        float ph01 = (float)ph_u * (1.0f / 4294967296.0f);
+        float ph02 = (float)(ph_u + 0xC0000000u) * (1.0f / 4294967296.0f);
+        float y = (ph01 < 0.25f) ? 0.75f : -0.25f;
+        y += 0.5f * h8_polyblep_f32(ph01, dt);
+        y -= 0.5f * h8_polyblep_f32(ph02, dt);
+        return y * 1.25f;
+    }
+    case H8W_NOISE: {
+        *rnd = *rnd * 1664525u + 1013904223u;
+        return ((float)(int32_t)(*rnd >> 16) - 32768.0f) * (1.0f / 32768.0f);
+    }
+    case H8W_NOISE_LP: {
+        *rnd = *rnd * 1664525u + 1013904223u;
+        float wn = ((float)(int32_t)(*rnd >> 16) - 32768.0f) * (1.0f / 32768.0f);
+        *n_lp += 0.14f * (wn - *n_lp);
+        return fm_clampf(*n_lp * 1.85f, -1.0f, 1.0f);
+    }
+    case H8W_NOISE_BP: {
+        *rnd = *rnd * 1664525u + 1013904223u;
+        float wn = ((float)(int32_t)(*rnd >> 16) - 32768.0f) * (1.0f / 32768.0f);
+        float prev = *n_lp;
+        *n_lp += 0.35f * (wn - *n_lp);
+        return fm_clampf((wn - prev) * 0.9f + 0.35f * fm_sin_pi((float)(int32_t)ph_u * (FM_TWO_PI * (1.0f / 4294967296.0f))), -1.0f, 1.0f);
+    }
+    case H8W_NOISE_AIR: {
+        *rnd = *rnd * 1664525u + 1013904223u;
+        float wn = ((float)(int32_t)(*rnd >> 16) - 32768.0f) * (1.0f / 32768.0f);
+        *n_lp += 0.42f * (wn - *n_lp);
+        return fm_clampf((wn - *n_lp) * 1.15f + 0.25f * fm_sin_pi((float)(int32_t)ph_u * (FM_TWO_PI * (1.0f / 4294967296.0f))), -1.0f, 1.0f);
+    }
+    case H8W_NOISE_VELV: {
+        *rnd = *rnd * 1664525u + 1013904223u;
+        uint32_t r = *rnd;
+        float imp = ((r & 7u) == 0u) ? (((r & 8u) ? 0.95f : -0.95f)) : 0.0f;
+        *n_lp += 0.22f * (imp - *n_lp);
+        return fm_clampf(*n_lp * 1.4f + 0.20f * fm_sin_pi((float)(int32_t)ph_u * (FM_TWO_PI * (1.0f / 4294967296.0f))), -1.0f, 1.0f);
+    }
+    case H8W_BENT:
+    case H8W_HOLLOW:
+    case H8W_SUPERSW:
+    case H8W_HALF:
+    case H8W_ABS:
+    case H8W_QUART:
+#if H8_WAVE_WT
+    case H8W_KFOLD:
+    case H8W_KHYPR:
+#endif
+        return (float)h8_wave_eval(w, ph_u, band, rnd) * (1.0f / 32768.0f);
+    default:
+        return fm_sin_pi((float)(int32_t)ph_u * (FM_TWO_PI * (1.0f / 4294967296.0f)));
+    }
+}
+
+static inline float h8_wave_eval_f32(uint32_t w, uint32_t ph_u, float dt, uint8_t band, uint32_t *rnd, float *n_lp)
+{
+    if (w == H8W_SINE)
+        return fm_sin_pi((float)(int32_t)ph_u * (FM_TWO_PI * (1.0f / 4294967296.0f)));
+    if (w >= 14u && w < H8W_N && (w < H8W_NOISE_LP || w > H8W_NOISE_VELV)) {
+        const int16_t *T = h8_ext_wt[w - 14u];
+        uint32_t i0 = ph_u >> 24;
+        uint32_t i1 = (i0 + 1u) & 255u;
+        float mu = (float)((ph_u >> 9) & 0x7FFFu) * (1.0f / 32768.0f);
+        float a = (float)T[i0];
+        float b = (float)T[i1];
+        float v = (a + (b - a) * mu) * (1.0f / 32768.0f);
+        if (dt > 0.05f) {
+            float nyq_bl = fm_clampf((dt - 0.05f) * 3.8f, 0.0f, 0.88f);
+            float s = fm_sin_pi((float)(int32_t)ph_u * (FM_TWO_PI * (1.0f / 4294967296.0f)));
+            v += nyq_bl * (s - v);
+        }
+        return v;
+    }
+    return h8_wave_slow_f32(w, ph_u, dt, band, rnd, n_lp);
+}
+
+static inline float h8_lfo_eval_shape(const h8_lfo_t *lf, const int8_t *step8, float ph01, float sh, float prev_sh)
+{
+    switch (lf->shape % H8L_SHAPE_N) {
+    case H8L_SIN:        return fm_sin_turns(ph01);
+    case H8L_TRI:        return (ph01 < 0.25f) ? (4.0f * ph01) : (ph01 < 0.75f ? (2.0f - 4.0f * ph01) : (4.0f * ph01 - 4.0f));
+    case H8L_SAW:        return 2.0f * ph01 - 1.0f;
+    case H8L_SQR:        return (ph01 < 0.5f) ? 1.0f : -1.0f;
+    case H8L_SH:         return sh;
+    case H8L_RND_SMOOTH: return prev_sh + (sh - prev_sh) * (ph01 * ph01 * (3.0f - 2.0f * ph01));
+    case H8L_EXP_DEC:    return 2.0f * fm_expf(-4.5f * ph01) - 1.0f;
+    case H8L_STEP8: {
+        uint32_t si = (uint32_t)(ph01 * (float)H8_LFO_STEPS) & (H8_LFO_STEPS - 1u);
+        return (float)step8[si] * (1.0f / 64.0f);
+    }
+    default: return 0.0f;
+    }
+}
+
+static inline void h8_svf_step_f32(float v0, float g, float k, float a1, float a2, float a3,
+                                   float *ic1, float *ic2, float *lp, float *bp, float *hp)
+{
+    (void)g;
+    float v3 = v0 - *ic2;
+    float v1 = a1 * (*ic1) + a2 * v3;
+    float v2 = *ic2 + a2 * (*ic1) + a3 * v3;
+    *ic1 = fm_flush(fm_clampf(2.0f * v1 - *ic1, -3.0f, 3.0f));
+    *ic2 = fm_flush(fm_clampf(2.0f * v2 - *ic2, -3.0f, 3.0f));
+    *lp = v2;
+    *bp = v1;
+    *hp = v0 - k * v1 - v2;
+}
+
+typedef struct {
+    uint8_t mode;
+    float g1, k1, a1_1, a2_1, a3_1;
+    float g2, k2, a1_2, a2_2, a3_2;
+    float morph_m;
+    float comb_dly, comb_fb;
+} h8_flt1_coeff_t;
+
+static void h8_flt1_calc(uint8_t mode, float cut_norm, float res01, float env_oct, float mod_oct,
+                         float fs, h8_flt1_coeff_t *c)
+{
+    c->mode = mode % H8F_N;
+    if (c->mode == H8F_BYPASS) return;
+    float inv_fs = 1.0f / fs;
+    float key_hz = 100.0f * fm_exp2f(fm_clampf(cut_norm * 7.2f + env_oct + mod_oct, 0.0f, 8.2f));
+    float fc = fm_clampf(key_hz, 55.0f, fs * 0.42f);
+
+    if (c->mode == H8F_FORMANT_VOW) {
+        static const float F1[5] = { 730.0f, 530.0f, 270.0f, 570.0f, 300.0f };
+        static const float F2[5] = { 1090.0f, 1840.0f, 2290.0f, 840.0f, 870.0f };
+        float u = fm_clampf(cut_norm + env_oct * 0.16f + mod_oct * 0.16f, 0.0f, 1.0f) * 4.0f;
+        uint32_t i0 = (uint32_t)u;
+        if (i0 >= 4u) i0 = 3u;
+        float fr = u - (float)i0;
+        float fc1 = fm_clampf(F1[i0] + (F1[i0 + 1u] - F1[i0]) * fr, 120.0f, fs * 0.40f);
+        float fc2 = fm_clampf(F2[i0] + (F2[i0 + 1u] - F2[i0]) * fr, 200.0f, fs * 0.40f);
+        float k_f = 0.55f - 0.35f * res01;
+        c->g1 = fm_tanf(FM_PI * fc1 * inv_fs);
+        c->k1 = k_f;
+        c->a1_1 = 1.0f / (1.0f + c->g1 * (c->g1 + k_f));
+        c->a2_1 = c->g1 * c->a1_1;
+        c->a3_1 = c->g1 * c->a2_1;
+        c->g2 = fm_tanf(FM_PI * fc2 * inv_fs);
+        c->k2 = k_f * 1.15f;
+        c->a1_2 = 1.0f / (1.0f + c->g2 * (c->g2 + c->k2));
+        c->a2_2 = c->g2 * c->a1_2;
+        c->a3_2 = c->g2 * c->a2_2;
+        return;
+    }
+
+    if (c->mode == H8F_COMB_POS || c->mode == H8F_COMB_NEG) {
+        float fc_comb = fm_clampf(360.0f * fm_exp2f(fm_clampf(cut_norm * 4.2f + env_oct * 0.5f + mod_oct * 0.5f, 0.0f, 4.8f)),
+                                  360.0f, fs * 0.25f);
+        c->comb_dly = fm_clampf(fs / fc_comb, 4.0f, (float)(H8_COMB_LEN - 3u));
+        c->comb_fb  = 0.25f + 0.65f * res01;
+        return;
+    }
+
+    float g = fm_tanf(FM_PI * fc * inv_fs);
+    float k = 2.0f * (1.0f - res01 * 0.88f);
+    if (c->mode == H8F_LP24 || c->mode == H8F_HP24)
+        k = 2.0f * (1.0f - res01 * 0.72f);
+    c->g1 = g; c->k1 = k;
+    c->a1_1 = 1.0f / (1.0f + g * (g + k));
+    c->a2_1 = g * c->a1_1;
+    c->a3_1 = g * c->a2_1;
+    c->g2 = g; c->k2 = (c->mode == H8F_LP24 || c->mode == H8F_HP24) ? 1.65f : k;
+    c->a1_2 = 1.0f / (1.0f + g * (g + c->k2));
+    c->a2_2 = g * c->a1_2;
+    c->a3_2 = g * c->a2_2;
+    c->morph_m = fm_clampf((cut_norm + env_oct * 0.14f + mod_oct * 0.14f - 0.12f) * 1.32f, 0.0f, 1.0f);
+}
+
+static inline float h8_flt1_run_ch(const h8_flt1_coeff_t *c, float v0,
+                                   float *ic1_a, float *ic2_a, float *ic1_b, float *ic2_b,
+                                   float *comb_buf, uint8_t comb_w)
+{
+    if (c->mode == H8F_BYPASS) return v0;
+
+    if (c->mode == H8F_COMB_POS || c->mode == H8F_COMB_NEG) {
+        float rpos = (float)comb_w - c->comb_dly;
+        while (rpos < 0.0f) rpos += (float)H8_COMB_LEN;
+        uint32_t i0 = (uint32_t)rpos & (H8_COMB_LEN - 1u);
+        uint32_t i1 = (i0 + 1u) & (H8_COMB_LEN - 1u);
+        float fr = rpos - (float)(uint32_t)rpos;
+        float dly = comb_buf[i0] + (comb_buf[i1] - comb_buf[i0]) * fr;
+        float sgn = (c->mode == H8F_COMB_NEG) ? -1.0f : 1.0f;
+        float w = fm_clampf(v0 + sgn * c->comb_fb * dly, -2.5f, 2.5f);
+        comb_buf[comb_w] = fm_flush(w * 0.92f);
+        return 0.72f * w;
+    }
+
+    if (c->mode == H8F_FORMANT_VOW) {
+        float lp1, bp1, hp1, lp2, bp2, hp2;
+        h8_svf_step_f32(v0, c->g1, c->k1, c->a1_1, c->a2_1, c->a3_1, ic1_a, ic2_a, &lp1, &bp1, &hp1);
+        h8_svf_step_f32(v0, c->g2, c->k2, c->a1_2, c->a2_2, c->a3_2, ic1_b, ic2_b, &lp2, &bp2, &hp2);
+        return 0.88f * bp1 + 0.72f * bp2;
+    }
+
+    float lp, bp, hp;
+    h8_svf_step_f32(v0, c->g1, c->k1, c->a1_1, c->a2_1, c->a3_1, ic1_a, ic2_a, &lp, &bp, &hp);
+    switch (c->mode) {
+    case H8F_LP12:  return lp;
+    case H8F_BP12:  return bp * (1.85f + 0.25f * (2.0f - c->k1));
+    case H8F_HP12:  return hp;
+    case H8F_NOTCH: return v0 - c->k1 * bp;
+    case H8F_PEAK:  return v0 + (1.0f - 0.35f * c->k1) * bp;
+    case H8F_LP24: {
+        float lp2, bp2, hp2;
+        h8_svf_step_f32(lp, c->g2, c->k2, c->a1_2, c->a2_2, c->a3_2, ic1_b, ic2_b, &lp2, &bp2, &hp2);
+        return lp2;
+    }
+    case H8F_HP24: {
+        float lp2, bp2, hp2;
+        h8_svf_step_f32(hp, c->g2, c->k2, c->a1_2, c->a2_2, c->a3_2, ic1_b, ic2_b, &lp2, &bp2, &hp2);
+        return hp2;
+    }
+    case H8F_MORPH_LP_HP: {
+        float m = c->morph_m;
+        float om = 1.0f - m;
+        return (om * om) * lp + (2.0f * om * m) * bp + (m * m) * hp;
+    }
+    default: return v0;
+    }
+}
+
+/* ZDF 4-Pole 24 dB Ladder Filter with ADAA2 Drive Saturation */
+static inline float h8_flt2_ladder_run_ch(uint8_t mode, float G, float G2, float G3, float inv_den,
+                                          float k_lad, float drv, float drv_comp,
+                                          float x_in, float *s, fm_adaa2_t *adaa)
+{
+    if (mode == H8_FLT2_BYPASS) return x_in;
+    float u_in = (drv > 1.01f) ? (fm_tanh_adaa2(x_in * drv, adaa) * drv_comp) : x_in;
+    u_in *= (1.0f + 0.25f * k_lad);
+    float S = (G3 * s[0] + G2 * s[1] + G * s[2] + s[3]) * (1.0f - G);
+    float u = fm_clampf((u_in - k_lad * S) * inv_den, -2.5f, 2.5f);
+    float y0, y1, y2, y3;
+    {
+        float v = G * (u - s[0]);  y0 = v + s[0]; s[0] = fm_flush(y0 + v);
+        v = G * (y0 - s[1]); y1 = v + s[1]; s[1] = fm_flush(y1 + v);
+        v = G * (y1 - s[2]); y2 = v + s[2]; s[2] = fm_flush(y2 + v);
+        v = G * (y2 - s[3]); y3 = v + s[3]; s[3] = fm_flush(y3 + v);
+    }
+    switch (mode) {
+    case H8_FLT2_LP12: return y1;
+    case H8_FLT2_HP24: return u - 4.0f * y0 + 6.0f * y1 - 4.0f * y2 + y3;
+    case H8_FLT2_BP24: return 4.0f * (y1 - 2.0f * y2 + y3);
+    case H8_FLT2_LP24:
+    default:           return y3;
+    }
+}
+
+static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)
+{
+    uint32_t tr, i, k;
+    h8_voice_t *x;
+    const h8_eff_t *f;
+    const ul_h8_trk_t *cfg;
+
+    if (!t || !v || !out_l || !out_r || n == 0u || n > CTL)
+        return;
+    tr = (uint32_t)(t - trk);
+    if (tr >= NPART)
+        return;
+    x = h8_voice(t, v);
+    if (!x)
+        return;
+    if (!x->live)
+        h8_note_on(t, v);
+    if (!h8_eff[tr].ok)
+        h8_block(t);
+    f = &h8_eff[tr];
+    cfg = &ul_h8_cfg[tr];
+    if (!f->ok)
+        return;
+    fmx_mip_ensure();
+    if (!h8_ext_wt_ready)
+        h8_build_ext_tables();
+
+    float fs = (float)FS;
+    float inv_fs = 1.0f / fs;
+    float vel01 = fm_clampf((float)v->vel * (1.0f / 127.0f), 0.0f, 1.0f);
+
+    /* 1. Step 5 Assignable Group DAHDSRs (Envelopes 8..12) */
+    float grp_flt1_oct = 0.0f, grp_flt2_oct = 0.0f;
+    float grp_pitch_st = 0.0f, grp_fm_mod = 0.0f;
+    float grp_morph_mod = 0.0f, grp_pan_mod = 0.0f;
+    for (k = 0u; k < H8_GRP_ENV_N; k++) {
+        const h8_grp_env_t *ge = &cfg->grp_env[k];
+        if (ge->dst == H8G_DST_NONE || ge->amt == 0) {
+            x->grp_g[k] = 0.0f;
+            continue;
+        }
+        uint8_t adsr_g[4] = { ge->atk, ge->dec, ge->sus, ge->rel };
+        int32_t eq15 = h8_dahdsr_step(&x->grp_env[k], &x->grp_st[k], &x->grp_tmr[k],
+                                      adsr_g, ge->delay, ge->hold, 0u, 0u, 0u, v->gate);
+        float ev = (float)eq15 * (1.0f / 32768.0f);
+        if (ge->vel_sens)
+            ev *= 1.0f - ((float)ge->vel_sens * (1.0f / 127.0f)) * (1.0f - vel01);
+        x->grp_g[k] = ev;
+        float val = ev * ((float)ge->amt * (1.0f / 63.0f));
+        switch (ge->dst) {
+        case H8G_DST_FLT1_CUT:   grp_flt1_oct  += val * 4.0f;  break;
+        case H8G_DST_FLT2_CUT:   grp_flt2_oct  += val * 4.0f;  break;
+        case H8G_DST_PITCH:      grp_pitch_st  += val * 12.0f; break;
+        case H8G_DST_FM_DEPTH:   grp_fm_mod    += val * 1.25f; break;
+        case H8G_DST_FOLD_MORPH: grp_morph_mod += val * 0.50f; break;
+        case H8G_DST_PAN_WIDTH:  grp_pan_mod   += val * 1.00f; break;
+        default: break;
+        }
+    }
+
+    /* 2. Step 3 Per-Voice Polyphonic LFOs (incl. 8-Step Step-LFO) */
+    float lfo_flt1_oct = 0.0f, lfo_flt2_oct = 0.0f;
+    float lfo_pitch_st = 0.0f, lfo_fm_mod = 0.0f;
+    float lfo_morph_mod = 0.0f, lfo_pw_mod = 0.0f, lfo_amp_mod = 0.0f;
+    float dt_blk = (float)n * inv_fs;
+    for (k = 0u; k < H8_LFO_N; k++) {
+        const h8_lfo_t *lf = &cfg->lfo[k];
+        if (lf->dst == H8L_DST_NONE || lf->depth == 0) {
+            x->lfo_val[k] = 0.0f;
+            continue;
+        }
+        float hz = 0.05f * fm_exp2f((float)lf->rate * (9.12f / 127.0f));
+        float nph = x->lfo_ph[k] + hz * dt_blk;
+        if (nph >= 1.0f) {
+            nph -= fm_floorf(nph);
+            x->lfo_prev[k] = x->lfo_sh[k];
+            x->lfo_rnd[k] = x->lfo_rnd[k] * 1664525u + 1013904223u;
+            x->lfo_sh[k] = ((float)(int32_t)(x->lfo_rnd[k] >> 16) - 32768.0f) * (1.0f / 32768.0f);
+        }
+        x->lfo_ph[k] = nph;
+        if (lf->fade_in == 0u) {
+            x->lfo_fade[k] = 1.0f;
+        } else {
+            float fade_s = 0.02f + ((float)lf->fade_in * (1.0f / 127.0f)) * 3.98f;
+            x->lfo_fade[k] = fm_minf(1.0f, x->lfo_fade[k] + dt_blk / fade_s);
+        }
+        float raw = h8_lfo_eval_shape(lf, cfg->lfo3_step, nph, x->lfo_sh[k], x->lfo_prev[k]);
+        float val = raw * ((float)lf->depth * (1.0f / 63.0f)) * x->lfo_fade[k];
+        x->lfo_val[k] = val;
+        switch (lf->dst) {
+        case H8L_DST_FLT1_CUT: lfo_flt1_oct  += val * 3.0f;  break;
+        case H8L_DST_FLT2_CUT: lfo_flt2_oct  += val * 3.0f;  break;
+        case H8L_DST_PITCH:    lfo_pitch_st  += val * 2.0f;  break;
+        case H8L_DST_FM_DEPTH: lfo_fm_mod    += val * 0.85f; break;
+        case H8L_DST_MORPH:    lfo_morph_mod += val * 0.50f; break;
+        case H8L_DST_PW_SYNC:  lfo_pw_mod    += val * 48.0f; break;
+        case H8L_DST_AMP:      lfo_amp_mod   += val * 0.45f; break;
+        default: break;
+        }
+    }
+
+    /* 3. Resolve Mod Matrix & Carrier Gains (supporting per-voice MORPH modulation) */
+    float fm_depth_mul = fm_clampf(1.0f + grp_fm_mod + lfo_fm_mod, 0.0f, 3.0f);
+    float shp_mod = m ? fm_clampf(((float)((m->shape - (64 << 8)) >> 8) + (float)(m->cutoff >> 8)) * (1.0f / 64.0f), -0.92f, 0.98f) : 0.0f;
+    float mod_scale = fm_clampf((1.0f + shp_mod) * fm_depth_mul, 0.0f, 3.5f);
+    float morph_mod_tot = grp_morph_mod + lfo_morph_mod;
+
+    float amt_f[H8_NOP][H8_NOP];
+    float outg_f[H8_NOP];
+    uint8_t n_mod[H8_NOP];
+    uint8_t src_mod[H8_NOP][H8_NOP];
+    float self_fb_pm[H8_NOP];
+
+    if (fm_fabsf(morph_mod_tot) > 1e-3f && !cfg->active_custom) {
+        float morph01 = fm_clampf((float)f->e_cache[1] * (1.0f / 127.0f) + morph_mod_tot, 0.0f, 1.0f);
+        float m_pos = morph01 * (float)(H8_MORPH_SLOTS - 1u);
+        uint32_t sl0 = (uint32_t)m_pos;
+        if (sl0 >= H8_MORPH_SLOTS - 1u) sl0 = H8_MORPH_SLOTS - 2u;
+        float frac = m_pos - (float)sl0;
+        uint32_t a0 = cfg->morph_algs[sl0] % H8_NALG;
+        uint32_t a1 = cfg->morph_algs[sl0 + 1u] % H8_NALG;
+        float modk = (float)clamp(f->e_cache[2], 0, 127) * (1.0f / 64.0f);
+        float fbk = (float)clamp(f->e_cache[3], -64, 63);
+        for (k = 0u; k < H8_NOP; k++) {
+            float c0 = ((H8_ALGS[a0][8] >> k) & 1u) ? 100.0f : (float)cfg->direct_out[k];
+            float c1 = ((H8_ALGS[a1][8] >> k) & 1u) ? 100.0f : (float)cfg->direct_out[k];
+            outg_f[k] = fm_clampf((c0 + (c1 - c0) * frac) * (1.0f / 127.0f), 0.0f, 1.0f);
+            n_mod[k] = 0u;
+            self_fb_pm[k] = 0.0f;
+            uint32_t s;
+            uint8_t alg_mask = (uint8_t)(H8_ALGS[a0][k] | H8_ALGS[a1][k]);
+            if (alg_mask || cfg->active_custom) {
+                for (s = 0u; s < H8_NOP; s++) {
+                    if (!((alg_mask >> s) & 1u) && cfg->mat[k][s] == 0)
+                        continue;
+                    float w0 = ((H8_ALGS[a0][k] >> s) & 1u) ? (s == k ? 46.0f : 96.0f) : 0.0f;
+                    float w1 = ((H8_ALGS[a1][k] >> s) & 1u) ? (s == k ? 46.0f : 96.0f) : 0.0f;
+                    float w = w0 + (w1 - w0) * frac;
+                    if (cfg->mat[k][s]) w = 0.5f * (w + (float)cfg->mat[k][s]);
+                    if (s == k) {
+                        if (w > 0.0f) self_fb_pm[k] = fm_clampf(w + fbk, 0.0f, 140.0f) * (1.0f / 256.0f);
+                    } else {
+                        w *= modk;
+                        if (w > 0.5f) {
+                            src_mod[k][n_mod[k]] = (uint8_t)s;
+                            amt_f[k][n_mod[k]++] = fm_clampf(w * 2.5f * (1.0f / 256.0f) * mod_scale, 0.0f, 3.2f);
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        for (k = 0u; k < H8_NOP; k++) {
+            outg_f[k] = (float)f->outg[k] * (1.0f / 32512.0f);
+            n_mod[k] = 0u;
+            self_fb_pm[k] = 0.0f;
+            uint32_t j;
+            for (j = 0u; j < f->n[k]; j++) {
+                uint32_t s = f->src[k][j];
+                if (s == k) {
+                    self_fb_pm[k] = (float)f->amt[k][j] * (1.0f / 256.0f);
+                } else {
+                    src_mod[k][n_mod[k]] = (uint8_t)s;
+                    amt_f[k][n_mod[k]++] = (float)f->amt[k][j] * (1.0f / 256.0f) * mod_scale;
+                }
+            }
+        }
+    }
+
+    /* 4. Step 8 Operator DAHDSRs + Per-Op Key-Scaling, Stereo Pan & Phase Increments */
+    int all_pan_zero = (cfg->v2_flags & 1u) ? 0 : 1;
+    if (all_pan_zero) {
+        for (k = 0u; k < H8_NOP; k++)
+            if (cfg->op[k].pan != 0u) { all_pan_zero = 0; break; }
+    }
+    float pan_width = fm_clampf(1.0f + grp_pan_mod, 0.0f, 2.0f);
+
+    float pitch_st_tot = grp_pitch_st + lfo_pitch_st;
+    float pitch_mul = (fm_fabsf(pitch_st_tot) > 1e-4f)
+                    ? fm_exp2f(fm_clampf(pitch_st_tot * (1.0f / 12.0f), -4.0f, 4.0f))
+                    : 1.0f;
+    uint32_t base_inc = (m && m->inc) ? m->inc : pitch_inc((uint32_t)clamp(v->pitch_cur, 0, 2047));
+    float semi_c4 = (float)v->note - 60.0f;
+
+    float g0_f[H8_NOP], dg_f[H8_NOP], dt_os[H8_NOP], pan_l[H8_NOP], pan_r[H8_NOP];
+    uint32_t inc_os_u32[H8_NOP], inc_1x_u32[H8_NOP];
+    uint8_t band_s[H8_NOP];
+    uint32_t act = 0u;
+    int has_stereo = 0;
+    float inv_n = 1.0f / (float)n;
+
+    for (k = 0u; k < H8_NOP; k++) {
+        const h8_op_t *op = &cfg->op[k];
+        int32_t e_q15 = h8_env_tick(&x->env[k], &x->st[k], &x->env_tmr[k], f->adsr[k], op, v->gate);
+
+        int32_t lv = (int32_t)op->level;
+        if (outg_f[k] <= 0.01f) lv += f->elvl_bias;
+        float g = (float)FMX_LVL[clamp(lv, 0, 127)] * (1.0f / 32768.0f);
+        g *= (float)e_q15 * (1.0f / 32768.0f);
+        if (op->vel_sens)
+            g *= 1.0f - ((float)op->vel_sens * (1.0f / 127.0f)) * (1.0f - vel01) * 0.85f;
+        if (op->kbd_scale != 0)
+            g *= fm_exp2f(fm_clampf((float)op->kbd_scale * (1.0f / 64.0f) * (semi_c4 * (1.0f / 12.0f)) * 0.5f, -3.0f, 1.5f));
+
+        g0_f[k] = x->g_f[k];
+        dg_f[k] = (g - g0_f[k]) * inv_n;
+        x->g_f[k] = g;
+        x->g[k] = (int32_t)(g * 32768.0f);
+
+        float pan_raw = all_pan_zero ? 64.0f : (float)op->pan;
+        float pan_norm = fm_clampf(0.5f + ((pan_raw - 64.0f) * (1.0f / 63.0f)) * 0.5f * pan_width, 0.0f, 1.0f);
+        float ang = pan_norm * (0.5f * FM_PI);
+        pan_l[k] = fm_cosf(ang) * 1.41421356f;
+        pan_r[k] = fm_sinf(ang) * 1.41421356f;
+        if (outg_f[k] > 0.001f && fm_fabsf(pan_l[k] - pan_r[k]) > 1e-3f)
+            has_stereo = 1;
+
+        uint32_t inc_1x;
+        if (f->mode[k] & 0x80u) {
+            float f_hz = 25.0f * fm_exp2f((float)op->coarse * 0.28f + (float)op->fine * 0.0028f);
+            f_hz = fm_clampf(f_hz * pitch_mul, 10.0f, fs * 0.42f);
+            inc_1x = (uint32_t)((f_hz * inv_fs) * 4294967296.0f);
+        } else {
+            double r_tot = ((double)base_inc * (double)f->ratio[k] / 65536.0) * (double)pitch_mul;
+            if (r_tot > (double)0x7FFFFFFFu) r_tot = (double)0x7FFFFFFFu;
+            inc_1x = (uint32_t)r_tot;
+        }
+        inc_1x_u32[k] = inc_1x;
+        inc_os_u32[k] = inc_1x >> 1;
+        dt_os[k] = fm_clampf((float)inc_os_u32[k] * (1.0f / 4294967296.0f), 1e-6f, 0.44f);
+        band_s[k] = fmx_mip_band(inc_os_u32[k]);
+
+        if (g0_f[k] > 1e-5f || g > 1e-5f) {
+            act |= (1u << k);
+        } else {
+            x->ph[k] += inc_1x * n;
+            x->y1_f[k] = 0.0f;
+            x->y2_f[k] = 0.0f;
+        }
+    }
+
+    /* Prune unreachable non-carrier operators and choose 1x vs 2x oversampling */
+    float kfb_norm =
+#if H8_KERNEL_EXT
+        (float)f->kernel_fb * (1.0f / 127.0f);
+#else
+        0.0f;
+#endif
+    {
+        uint32_t used = 0u, pass;
+        for (k = 0u; k < H8_NOP; k++)
+            if (outg_f[k] > 0.001f) used |= (1u << k);
+        for (pass = 0u; pass < 3u; pass++) {
+            for (k = 0u; k < H8_NOP; k++) {
+                if ((used >> k) & 1u) {
+                    uint32_t j;
+                    for (j = 0u; j < n_mod[k]; j++)
+                        used |= (1u << src_mod[k][j]);
+                }
+            }
+        }
+        if (kfb_norm > 0.0f) used = 0xFFu;
+        act &= used;
+    }
+
+    uint32_t os_n = 1u;
+    if (kfb_norm > 0.0f) os_n = 2u;
+    for (k = 0u; k < H8_NOP; k++) {
+        if ((act >> k) & 1u) {
+            uint32_t md = f->mode[k] & 7u;
+            if (md == H8M_FM || (md == H8M_PM && n_mod[k] > 0u) || md >= H8M_PW ||
+                self_fb_pm[k] > 0.0f || cfg->op[k].fb_amt > 0u) {
+                os_n = 2u;
+                break;
+            }
+        }
+    }
+    if (os_n == 1u) {
+        for (k = 0u; k < H8_NOP; k++) {
+            inc_os_u32[k] = inc_1x_u32[k];
+            dt_os[k] = fm_clampf((float)inc_1x_u32[k] * (1.0f / 4294967296.0f), 1e-6f, 0.44f);
+            band_s[k] = fmx_mip_band(inc_1x_u32[k]);
+        }
+    }
+
+    /* 5. Dual Filter Coefficients (FLT1 12 Modes + FLT2 ZDF 24 dB Ladder) */
+    float env01 = (float)x->env[0] * (1.0f / 16777216.0f);
+    float m_cut_oct = m ? ((float)(m->cutoff >> 8) * (1.0f / 32.0f)) : 0.0f;
+
+    h8_flt1_coeff_t flt1_c;
+    h8_flt1_calc(f->flt_mode,
+                 (float)f->flt_cut * (1.0f / 127.0f),
+                 fm_clampf((float)f->flt_res * (1.0f / 127.0f), 0.0f, 0.92f),
+                 ((float)f->flt_env * (1.0f / 127.0f)) * env01 * 4.0f,
+                 m_cut_oct + grp_flt1_oct + lfo_flt1_oct,
+                 fs, &flt1_c);
+
+    uint8_t flt2_mode = cfg->flt2_mode % H8_FLT2_N;
+    float f2_G = 0.0f, f2_G2 = 0.0f, f2_G3 = 0.0f, f2_inv_den = 1.0f, f2_k = 0.0f, f2_drv = 1.0f, f2_comp = 1.0f;
+    if (flt2_mode != H8_FLT2_BYPASS) {
+        float c2_norm = (float)cfg->flt2_cut * (1.0f / 127.0f);
+        float e2_oct  = ((float)cfg->flt2_env * (1.0f / 127.0f)) * env01 * 4.2f;
+        float fc2 = fm_clampf(110.0f * fm_exp2f(fm_clampf(c2_norm * 7.2f + e2_oct + m_cut_oct + grp_flt2_oct + lfo_flt2_oct, 0.0f, 8.2f)),
+                              45.0f, fs * 0.42f);
+        float g2 = fm_tanf(FM_PI * fc2 * inv_fs);
+        f2_G  = g2 / (1.0f + g2);
+        f2_G2 = f2_G * f2_G;
+        f2_G3 = f2_G2 * f2_G;
+        float f2_G4 = f2_G3 * f2_G;
+        f2_k  = 3.85f * fm_clampf((float)cfg->flt2_res * (1.0f / 127.0f), 0.0f, 0.96f);
+        f2_inv_den = 1.0f / (1.0f + f2_k * f2_G4);
+        f2_drv = 1.0f + 2.8f * ((float)cfg->flt2_drive * (1.0f / 127.0f));
+        f2_comp = 1.0f / (1.0f + 0.36f * (f2_drv - 1.0f));
+    }
+
+    uint8_t flt_route = cfg->flt_route % H8_FLT_ROUTE_N;
+    float flt_mix01 = (float)cfg->flt_mix * (1.0f / 127.0f);
+    if (flt_route == H8_FLT_SERIES && cfg->flt_mix == 0u)
+        flt_mix01 = 1.0f;
+
+    float pw_eff = fm_clampf((float)f->pw_bias + lfo_pw_mod, 0.0f, 127.0f);
+    float amp0 = m ? ((float)m->amp0 * (1.0f / 32768.0f)) : 1.0f;
+    float amp1 = m ? ((float)m->amp1 * (1.0f / 32768.0f)) : 1.0f;
+    float d_amp = (amp1 - amp0) * inv_n;
+    float vfs_scale = (float)VOICE_FS * (1.0f / 32768.0f);
+    float lfo_amp_mul = fm_clampf(1.0f + lfo_amp_mod, 0.05f, 1.45f);
+    float gain_f = f->gain_f;
+
+    /* Precompute block-constant per-operator feedback, wavetable pointers & modulation scaling */
+    uint8_t has_fb[H8_NOP];
+    float fb_drv_k[H8_NOP], fb_gain_k[H8_NOP], mod_taper_k[H8_NOP], inv_dt_os[H8_NOP], nyq_bl_k[H8_NOP];
+    const int16_t *wt_ptr[H8_NOP];
+    for (k = 0u; k < H8_NOP; k++) {
+        uint8_t fba = cfg->op[k].fb_amt;
+        uint32_t wv = f->wave[k];
+        has_fb[k] = (self_fb_pm[k] > 0.0f || fba > 0u || kfb_norm > 0.0f) ? 1u : 0u;
+        if (has_fb[k]) {
+            float op_fb01 = (float)fba * (1.0f / 127.0f);
+            float nyq_taper = (dt_os[k] > 0.06f) ? fm_clampf((0.40f - dt_os[k]) / 0.34f, 0.14f, 1.0f) : 1.0f;
+            fb_drv_k[k]  = 1.0f + 2.4f * op_fb01 + 1.4f * kfb_norm;
+            fb_gain_k[k] = (self_fb_pm[k] + op_fb01 * 0.88f + kfb_norm * 0.55f) * nyq_taper;
+        } else {
+            fb_drv_k[k] = 1.0f;
+            fb_gain_k[k] = 0.0f;
+        }
+        mod_taper_k[k] = (dt_os[k] > 0.08f) ? fm_clampf((0.42f - dt_os[k]) / 0.34f, 0.15f, 1.0f) : 1.0f;
+        inv_dt_os[k] = 1.0f / dt_os[k];
+        wt_ptr[k] = (wv >= 14u && wv < H8W_N && (wv < H8W_NOISE_LP || wv > H8W_NOISE_VELV))
+                  ? h8_ext_wt[wv - 14u] : NULL;
+        nyq_bl_k[k] = (dt_os[k] > 0.05f && (f->mode[k] & 7u) != H8M_FM)
+                    ? fm_clampf((dt_os[k] - 0.05f) * 3.8f, 0.0f, 0.88f) : 0.0f;
+    }
+
+    /* 6. Per-Sample 1x/2x Oversampled Synthesis + Stereo Dual Filter + Clean Headroom */
+    for (i = 0u; i < n; i++) {
+        float lo_os_l[2] = {0.0f, 0.0f}, lo_os_r[2] = {0.0f, 0.0f};
+        float hi_os_l[2] = {0.0f, 0.0f}, hi_os_r[2] = {0.0f, 0.0f};
+        uint32_t os;
+
+        for (os = 0u; os < os_n; os++) {
+            float y[H8_NOP];
+            float ll = 0.0f, lr = 0.0f, hl = 0.0f, hr = 0.0f;
+
+            for (k = H8_NOP; k-- > 0;) {
+                if (!((act >> k) & 1u)) {
+                    y[k] = 0.0f;
+                    continue;
+                }
+                uint32_t ph_u = x->ph[k];
+                uint32_t md = f->mode[k] & 7u;
+                float acc = 0.0f;
+                float sb = 0.0f;
+                float dt_eval = dt_os[k];
+                uint32_t ph_eval = ph_u;
+                uint32_t j;
+
+                for (j = 0u; j < n_mod[k]; j++) {
+                    uint32_t q = src_mod[k][j];
+                    float in_q = (q > k) ? y[q] : x->y1_f[q];
+                    acc += in_q * amt_f[k][j];
+                }
+
+                /* ADAA2 Per-Op Self-Feedback + Kernel Cross-Feedback */
+                if (has_fb[k]) {
+                    float self_s = 0.5f * (x->y1_f[k] + x->y2_f[k]);
+                    float fb_raw = self_s;
+                    if (kfb_norm > 0.0f)
+                        fb_raw = 0.75f * self_s + 0.25f * x->y1_f[k ^ 1u];
+                    acc += fm_tanh_adaa2(fb_raw * fb_drv_k[k], &x->fb_adaa[k]) * fb_gain_k[k];
+                }
+
+                if (md == H8M_FM) {
+                    float dt_inst = fm_clampf(dt_os[k] * (1.0f + acc * 1.15f * mod_taper_k[k]), -0.45f, 0.45f);
+                    dt_eval = fm_fabsf(dt_inst);
+                    x->ph[k] = ph_u + (uint32_t)(int32_t)(dt_inst * 4294967296.0f);
+                } else if (md == H8M_SYNC) {
+                    uint32_t m_q = n_mod[k] ? src_mod[k][0] : k;
+                    float m_sig = (m_q > k) ? y[m_q] : x->y1_f[m_q];
+                    if (n_mod[k] && m_sig >= 0.0f && x->sync_prev[k] < 0.0f) {
+                        float denom = m_sig - x->sync_prev[k];
+                        float frac = (denom > 1e-6f) ? fm_clampf(m_sig / denom, 0.0f, 1.0f) : 0.0f;
+                        float rem = 1.0f - frac;
+                        float ph_aft = dt_os[k] * frac;
+                        float ph01 = (float)ph_u * (1.0f / 4294967296.0f);
+                        uint32_t ph_bef_u = (uint32_t)(h8_wrap01_f32(ph01 - ph_aft) * 4294967296.0f);
+                        float step = h8_wave_eval_f32(f->wave[k], 0u, dt_os[k], band_s[k], &x->rnd, &x->n_lp[k])
+                                   - h8_wave_eval_f32(f->wave[k], ph_bef_u, dt_os[k], band_s[k], &x->rnd, &x->n_lp[k]);
+                        sb = -0.5f * step * (rem * rem);
+                        ph_u = (uint32_t)(ph_aft * 4294967296.0f);
+                        ph_eval = ph_u;
+                    }
+                    x->sync_prev[k] = m_sig;
+                    x->ph[k] = ph_u + inc_os_u32[k];
+                } else if (md >= H8M_PW && md <= H8M_PD3) {
+                    float ph01 = (float)ph_u * (1.0f / 4294967296.0f);
+                    ph_eval = (uint32_t)(h8_warp_phase_f32(md, ph01, acc, pw_eff, dt_os[k], inv_dt_os[k]) * 4294967296.0f);
+                    x->ph[k] = ph_u + inc_os_u32[k];
+                } else {
+                    ph_eval = ph_u + (uint32_t)(int32_t)(acc * (0.48f * 4294967296.0f) * mod_taper_k[k]);
+                    x->ph[k] = ph_u + inc_os_u32[k];
+                }
+
+                float w;
+                const int16_t *T = wt_ptr[k];
+                if (T && md != H8M_FM) {
+                    uint32_t i0 = ph_eval >> 24;
+                    uint32_t i1 = (i0 + 1u) & 255u;
+                    float mu = (float)((ph_eval >> 9) & 0x7FFFu) * (1.0f / 32768.0f);
+                    float a = (float)T[i0];
+                    w = (a + ((float)T[i1] - a) * mu) * (1.0f / 32768.0f);
+                    if (nyq_bl_k[k] > 0.0f) {
+                        float s = fm_sin_pi((float)(int32_t)ph_eval * (FM_TWO_PI * (1.0f / 4294967296.0f)));
+                        w += nyq_bl_k[k] * (s - w);
+                    }
+                } else if (f->wave[k] == H8W_SINE) {
+                    w = fm_sin_pi((float)(int32_t)ph_eval * (FM_TWO_PI * (1.0f / 4294967296.0f)));
+                } else {
+                    w = h8_wave_eval_f32(f->wave[k], ph_eval, dt_eval, band_s[k], &x->rnd, &x->n_lp[k]);
+                }
+                if (sb != 0.0f)
+                    w = fm_clampf(w + sb, -1.0f, 1.0f);
+
+                float g_cur = g0_f[k] + dg_f[k] * (float)i;
+                float yo = w * g_cur;
+                y[k] = yo;
+
+                if (outg_f[k] > 0.001f) {
+                    if (has_stereo) {
+                        float cl = yo * outg_f[k] * pan_l[k];
+                        float cr = yo * outg_f[k] * pan_r[k];
+                        if (k < 4u) { ll += cl; lr += cr; }
+                        else        { hl += cl; hr += cr; }
+                    } else {
+                        float cl = yo * outg_f[k];
+                        if (k < 4u) ll += cl;
+                        else        hl += cl;
+                    }
+                }
+            }
+
+            for (k = 0u; k < H8_NOP; k++) {
+                if ((act >> k) & 1u) {
+                    x->y2_f[k] = x->y1_f[k];
+                    x->y1_f[k] = fm_clampf(y[k], -1.5f, 1.5f);
+                }
+            }
+
+            if (flt_route == H8_FLT_SPLIT_OP_03_47) {
+                lo_os_l[os] = ll; lo_os_r[os] = has_stereo ? lr : ll;
+                hi_os_l[os] = hl; hi_os_r[os] = has_stereo ? hr : hl;
+            } else {
+                lo_os_l[os] = ll + hl;
+                lo_os_r[os] = has_stereo ? (lr + hr) : lo_os_l[os];
+            }
+        }
+
+        float sig_l = (os_n == 2u ? dsp_hiir_2x_down(&x->hiir, lo_os_l[0], lo_os_l[1]) : lo_os_l[0]) * gain_f;
+        float out_s_l, out_s_r;
+
+        if (!has_stereo && flt_route != H8_FLT_SPLIT_OP_03_47) {
+            float f1_l = h8_flt1_run_ch(&flt1_c, sig_l, &x->svf1_ic1_l, &x->svf1_ic2_l,
+                                        &x->svf2_ic1_l, &x->svf2_ic2_l, x->comb_l, x->comb_w);
+            if (flt_route == H8_FLT_PARALLEL && flt2_mode != H8_FLT2_BYPASS) {
+                float f2_l = h8_flt2_ladder_run_ch(flt2_mode, f2_G, f2_G2, f2_G3, f2_inv_den, f2_k,
+                                                   f2_drv, f2_comp, sig_l, x->flt2_s_l, &x->flt2_adaa_l);
+                out_s_l = (1.0f - flt_mix01) * f1_l + flt_mix01 * f2_l;
+            } else if (flt_route == H8_FLT_SERIES && flt2_mode != H8_FLT2_BYPASS) {
+                float f2_l = h8_flt2_ladder_run_ch(flt2_mode, f2_G, f2_G2, f2_G3, f2_inv_den, f2_k,
+                                                   f2_drv, f2_comp, f1_l, x->flt2_s_l, &x->flt2_adaa_l);
+                out_s_l = f1_l + (f2_l - f1_l) * flt_mix01;
+            } else {
+                out_s_l = f1_l;
+            }
+            x->comb_w = (uint8_t)((x->comb_w + 1u) & (H8_COMB_LEN - 1u));
+            float dc_l = out_s_l - x->dc_x_l + 0.997f * x->dc_y_l;
+            x->dc_x_l = out_s_l; x->dc_y_l = fm_flush(dc_l);
+            float amp_cur = (amp0 + d_amp * (float)i) * vfs_scale * lfo_amp_mul;
+            float yl = h8_soft_knee_f32(dc_l * amp_cur, 0.72f);
+            out_l[i] += yl;
+            out_r[i] += yl;
+        } else {
+            float sig_r = (os_n == 2u ? dsp_hiir_2x_down(&x->hiir_r, lo_os_r[0], lo_os_r[1]) : lo_os_r[0]) * gain_f;
+            if (flt_route == H8_FLT_SPLIT_OP_03_47) {
+                float hi_l = (os_n == 2u ? dsp_hiir_2x_down(&x->hiir_hi_l, hi_os_l[0], hi_os_l[1]) : hi_os_l[0]) * gain_f;
+                float hi_r = (os_n == 2u ? dsp_hiir_2x_down(&x->hiir_hi_r, hi_os_r[0], hi_os_r[1]) : hi_os_r[0]) * gain_f;
+                float f1_l = h8_flt1_run_ch(&flt1_c, sig_l, &x->svf1_ic1_l, &x->svf1_ic2_l,
+                                            &x->svf2_ic1_l, &x->svf2_ic2_l, x->comb_l, x->comb_w);
+                float f1_r = h8_flt1_run_ch(&flt1_c, sig_r, &x->svf1_ic1_r, &x->svf1_ic2_r,
+                                            &x->svf2_ic1_r, &x->svf2_ic2_r, x->comb_r, x->comb_w);
+                float f2_l = h8_flt2_ladder_run_ch(flt2_mode, f2_G, f2_G2, f2_G3, f2_inv_den, f2_k,
+                                                   f2_drv, f2_comp, hi_l, x->flt2_s_l, &x->flt2_adaa_l);
+                float f2_r = h8_flt2_ladder_run_ch(flt2_mode, f2_G, f2_G2, f2_G3, f2_inv_den, f2_k,
+                                                   f2_drv, f2_comp, hi_r, x->flt2_s_r, &x->flt2_adaa_r);
+                float m_sp = (cfg->flt_mix == 0u) ? 0.5f : flt_mix01;
+                out_s_l = 2.0f * ((1.0f - m_sp) * f1_l + m_sp * f2_l);
+                out_s_r = 2.0f * ((1.0f - m_sp) * f1_r + m_sp * f2_r);
+            } else if (flt_route == H8_FLT_PARALLEL && flt2_mode != H8_FLT2_BYPASS) {
+                float f1_l = h8_flt1_run_ch(&flt1_c, sig_l, &x->svf1_ic1_l, &x->svf1_ic2_l,
+                                            &x->svf2_ic1_l, &x->svf2_ic2_l, x->comb_l, x->comb_w);
+                float f1_r = h8_flt1_run_ch(&flt1_c, sig_r, &x->svf1_ic1_r, &x->svf1_ic2_r,
+                                            &x->svf2_ic1_r, &x->svf2_ic2_r, x->comb_r, x->comb_w);
+                float f2_l = h8_flt2_ladder_run_ch(flt2_mode, f2_G, f2_G2, f2_G3, f2_inv_den, f2_k,
+                                                   f2_drv, f2_comp, sig_l, x->flt2_s_l, &x->flt2_adaa_l);
+                float f2_r = h8_flt2_ladder_run_ch(flt2_mode, f2_G, f2_G2, f2_G3, f2_inv_den, f2_k,
+                                                   f2_drv, f2_comp, sig_r, x->flt2_s_r, &x->flt2_adaa_r);
+                out_s_l = (1.0f - flt_mix01) * f1_l + flt_mix01 * f2_l;
+                out_s_r = (1.0f - flt_mix01) * f1_r + flt_mix01 * f2_r;
+            } else {
+                float f1_l = h8_flt1_run_ch(&flt1_c, sig_l, &x->svf1_ic1_l, &x->svf1_ic2_l,
+                                            &x->svf2_ic1_l, &x->svf2_ic2_l, x->comb_l, x->comb_w);
+                float f1_r = h8_flt1_run_ch(&flt1_c, sig_r, &x->svf1_ic1_r, &x->svf1_ic2_r,
+                                            &x->svf2_ic1_r, &x->svf2_ic2_r, x->comb_r, x->comb_w);
+                if (flt_route == H8_FLT_SERIES && flt2_mode != H8_FLT2_BYPASS) {
+                    float f2_l = h8_flt2_ladder_run_ch(flt2_mode, f2_G, f2_G2, f2_G3, f2_inv_den, f2_k,
+                                                       f2_drv, f2_comp, f1_l, x->flt2_s_l, &x->flt2_adaa_l);
+                    float f2_r = h8_flt2_ladder_run_ch(flt2_mode, f2_G, f2_G2, f2_G3, f2_inv_den, f2_k,
+                                                       f2_drv, f2_comp, f1_r, x->flt2_s_r, &x->flt2_adaa_r);
+                    out_s_l = f1_l + (f2_l - f1_l) * flt_mix01;
+                    out_s_r = f1_r + (f2_r - f1_r) * flt_mix01;
+                } else {
+                    out_s_l = f1_l;
+                    out_s_r = f1_r;
+                }
+            }
+            x->comb_w = (uint8_t)((x->comb_w + 1u) & (H8_COMB_LEN - 1u));
+
+            /* 18 Hz Stereo DC Blocker */
+            float dc_l = out_s_l - x->dc_x_l + 0.997f * x->dc_y_l;
+            x->dc_x_l = out_s_l; x->dc_y_l = fm_flush(dc_l);
+            float dc_r = out_s_r - x->dc_x_r + 0.997f * x->dc_y_r;
+            x->dc_x_r = out_s_r; x->dc_y_r = fm_flush(dc_r);
+
+            float amp_cur = (amp0 + d_amp * (float)i) * vfs_scale * lfo_amp_mul;
+            float yl = h8_soft_knee_f32(dc_l * amp_cur, 0.72f);
+            float yr = h8_soft_knee_f32(dc_r * amp_cur, 0.72f);
+            out_l[i] += yl;
+            out_r[i] += yr;
+        }
+    }
+}
+
+#endif /* !__PI32V2__ */
+
+/* ============================================================================
+ * ED_CRV Op 90 Handler (ready for coordinator wiring in editor_crv.c)
+ *   subop 0: get_v2_summary   [90, 0, trk]
+ *   subop 1: set_dual_flt     [90, 1, trk, f1_m, f1_c, f1_r, f1_e, f2_m, f2_c, f2_r, f2_d, f2_e, rte, mix]
+ *   subop 2: set_grp_env      [90, 2, trk, idx(0..4), delay, atk, hold, dec, sus, rel, amt(+64), dst, vel_sens]
+ *   subop 3: set_lfo          [90, 3, trk, idx(0..2 or 3=step8), ...]
+ *   subop 4: set_op_ext       [90, 4, trk, op(0..7), wave(0..95), kbd_scale(+64), fb_amt, pan]
+ * ============================================================================ */
+static void h8_crv_ensure_loaded(uint32_t ti)
+{
+    if (h8_preset_seen[ti] == 0 && !ul_h8_cfg[ti].active_custom) {
+        int16_t s = (int16_t)clamp(trk[ti].p[P_E0], 0, (int32_t)H8_NPRESET - 1);
+        h8_load_preset(ti, (uint32_t)s);
+        h8_preset_seen[ti] = (int16_t)(s + 1);
+        h8_eff[ti].ok = 0u;
+    }
+}
+
+static int hyper8_crv_handle(const uint8_t *a, uint32_t n, void (*emit_b)(uint8_t))
+{
+    if (!a || n < 2u || a[0] != 90u)
+        return 0;
+    uint32_t sub = a[1];
+    uint32_t ti = (n >= 3u ? (uint32_t)a[2] : (uint32_t)song.sel) % NTRK;
+    ul_h8_trk_t *hc = &ul_h8_cfg[ti];
+    h8_crv_ensure_loaded(ti);
+
+    switch (sub) {
+    case 0u: /* get_v2_summary */
+        if (emit_b) {
+            emit_b(90u);
+            emit_b(0u);
+            emit_b((uint8_t)(ti & 127u));
+            emit_b((uint8_t)(H8W_N & 127u));
+            emit_b((uint8_t)(H8F_N & 127u));
+            emit_b((uint8_t)(H8_NPRESET & 127u));
+            emit_b((uint8_t)(hc->flt_mode % H8F_N));
+            emit_b((uint8_t)(hc->flt_cut & 127u));
+            emit_b((uint8_t)(hc->flt_res & 127u));
+            emit_b((uint8_t)(hc->flt_env & 127u));
+            emit_b((uint8_t)(hc->flt2_mode % H8_FLT2_N));
+            emit_b((uint8_t)(hc->flt2_cut & 127u));
+            emit_b((uint8_t)(hc->flt2_res & 127u));
+            emit_b((uint8_t)(hc->flt2_drive & 127u));
+            emit_b((uint8_t)(hc->flt2_env & 127u));
+            emit_b((uint8_t)(hc->flt_route % H8_FLT_ROUTE_N));
+            emit_b((uint8_t)(hc->flt_mix & 127u));
+        }
+        return 1;
+    case 1u: /* set_dual_flt */
+        if (n >= 4u)  hc->flt_mode   = (uint8_t)(a[3] % H8F_N);
+        if (n >= 5u)  hc->flt_cut    = (uint8_t)clamp(a[4], 0, 127);
+        if (n >= 6u)  hc->flt_res    = (uint8_t)clamp(a[5], 0, 127);
+        if (n >= 7u)  hc->flt_env    = (uint8_t)clamp(a[6], 0, 127);
+        if (n >= 8u)  hc->flt2_mode  = (uint8_t)(a[7] % H8_FLT2_N);
+        if (n >= 9u)  hc->flt2_cut   = (uint8_t)clamp(a[8], 0, 127);
+        if (n >= 10u) hc->flt2_res   = (uint8_t)clamp(a[9], 0, 127);
+        if (n >= 11u) hc->flt2_drive = (uint8_t)clamp(a[10], 0, 127);
+        if (n >= 12u) hc->flt2_env   = (uint8_t)clamp(a[11], 0, 127);
+        if (n >= 13u) hc->flt_route  = (uint8_t)(a[12] % H8_FLT_ROUTE_N);
+        if (n >= 14u) hc->flt_mix    = (uint8_t)clamp(a[13], 0, 127);
+        h8_eff[ti].ok = 0u;
+        if (emit_b) {
+            emit_b(90u);
+            emit_b(1u);
+            emit_b((uint8_t)(ti & 127u));
+            emit_b((uint8_t)(hc->flt_mode % H8F_N));
+            emit_b((uint8_t)(hc->flt2_mode % H8_FLT2_N));
+            emit_b((uint8_t)(hc->flt_route % H8_FLT_ROUTE_N));
+            emit_b((uint8_t)(hc->flt_mix & 127u));
+        }
+        return 1;
+    case 2u: { /* set_grp_env(idx 0..4) */
+        if (n < 4u) return 0;
+        uint32_t idx = a[3] % H8_GRP_ENV_N;
+        h8_grp_env_t *ge = &hc->grp_env[idx];
+        if (n >= 5u)  ge->delay    = (uint8_t)clamp(a[4], 0, 127);
+        if (n >= 6u)  ge->atk      = (uint8_t)clamp(a[5], 0, 127);
+        if (n >= 7u)  ge->hold     = (uint8_t)clamp(a[6], 0, 127);
+        if (n >= 8u)  ge->dec      = (uint8_t)clamp(a[7], 0, 127);
+        if (n >= 9u)  ge->sus      = (uint8_t)clamp(a[8], 0, 127);
+        if (n >= 10u) ge->rel      = (uint8_t)clamp(a[9], 0, 127);
+        if (n >= 11u) ge->amt      = (int8_t)clamp((int32_t)a[10] - 64, -64, 63);
+        if (n >= 12u) ge->dst      = (uint8_t)(a[11] % H8G_DST_N);
+        if (n >= 13u) ge->vel_sens = (uint8_t)clamp(a[12], 0, 127);
+        h8_eff[ti].ok = 0u;
+        if (emit_b) {
+            emit_b(90u);
+            emit_b(2u);
+            emit_b((uint8_t)(ti & 127u));
+            emit_b((uint8_t)idx);
+            emit_b((uint8_t)(ge->dst & 127u));
+            emit_b((uint8_t)((int32_t)ge->amt + 64));
+        }
+        return 1;
+    }
+    case 3u: { /* set_lfo(idx 0..2 / 3=step8) */
+        if (n < 4u) return 0;
+        uint32_t idx = a[3];
+        if (idx == 3u) {
+            uint32_t s;
+            if (n == 6u) {
+                hc->lfo3_step[a[4] % H8_LFO_STEPS] = (int8_t)clamp((int32_t)a[5] - 64, -64, 63);
+            } else {
+                for (s = 0u; s < H8_LFO_STEPS && (4u + s) < n; s++)
+                    hc->lfo3_step[s] = (int8_t)clamp((int32_t)a[4u + s] - 64, -64, 63);
+            }
+        } else {
+            uint32_t li = idx % H8_LFO_N;
+            h8_lfo_t *lf = &hc->lfo[li];
+            if (n >= 5u)  lf->shape      = (uint8_t)(a[4] % H8L_SHAPE_N);
+            if (n >= 6u)  lf->rate       = (uint8_t)clamp(a[5], 0, 127);
+            if (n >= 7u)  lf->depth      = (int8_t)clamp((int32_t)a[6] - 64, -64, 63);
+            if (n >= 8u)  lf->dst        = (uint8_t)(a[7] % H8L_DST_N);
+            if (n >= 9u)  lf->phase_mode = a[8] ? 1u : 0u;
+            if (n >= 10u) lf->fade_in    = (uint8_t)clamp(a[9], 0, 127);
+            if (n >= 18u) {
+                uint32_t s;
+                for (s = 0u; s < H8_LFO_STEPS; s++)
+                    hc->lfo3_step[s] = (int8_t)clamp((int32_t)a[10u + s] - 64, -64, 63);
+            }
+        }
+        h8_eff[ti].ok = 0u;
+        if (emit_b) {
+            emit_b(90u);
+            emit_b(3u);
+            emit_b((uint8_t)(ti & 127u));
+            emit_b((uint8_t)(idx & 127u));
+            emit_b(1u);
+        }
+        return 1;
+    }
+    case 4u: { /* set_op_ext(op 0..7: wave, kbd_scale, fb_amt, pan) */
+        if (n < 4u) return 0;
+        uint32_t oi = a[3] % H8_NOP;
+        h8_op_t *op = &hc->op[oi];
+        if (n >= 5u) op->wave      = (uint8_t)(a[4] % H8W_N);
+        if (n >= 6u) op->kbd_scale = (int8_t)clamp((int32_t)a[5] - 64, -64, 63);
+        if (n >= 7u) op->fb_amt    = (uint8_t)clamp(a[6], 0, 127);
+        if (n >= 8u) {
+            op->pan = (uint8_t)clamp(a[7], 0, 127);
+            hc->v2_flags |= 1u;
+        }
+        h8_eff[ti].ok = 0u;
+        if (emit_b) {
+            emit_b(90u);
+            emit_b(4u);
+            emit_b((uint8_t)(ti & 127u));
+            emit_b((uint8_t)oi);
+            emit_b((uint8_t)(op->wave % H8W_N));
+            emit_b((uint8_t)(op->fb_amt & 127u));
+            emit_b((uint8_t)(op->pan & 127u));
+        }
+        return 1;
+    }
+    default:
+        return 0;
+    }
+}
+
 #define H8P(nm, idx, mrp, mod, fb, pw, elv, etm, dtn, mono) \
     {nm, {idx, mrp, mod, fb, pw, elv, etm, dtn}, {0, 0, 127, 24}, 0, mono, FX(0, 18, 20, 42)}
 #define H8PFX(nm, idx, mrp, mod, fb, pw, elv, etm, dtn, mono, fx_, pt) \
     {nm, {idx, mrp, mod, fb, pw, elv, etm, dtn}, {0, 0, 127, 24}, 0, mono, fx_, PAT(pt)}
 
 static const preset_t HYPER8_PRESETS[] = {
-    H8P("H8 INIT",   0,   0, 64, 10, 64,   0,   0,  0, 0),
-    H8P("PW MORPH",  1,  42, 74, 14, 86,   0,   0, 14, 0),
-    H8P("HTE SYNC",  2,  18, 82, 18, 72,   6,   0,  8, 1),
-    H8P("PD BRASS",  3,  26, 70,  8, 80,   4,   4, 18, 0),
-    H8P("CRYSTAL 8", 4,   0, 74,  4, 76,   0,  10, 12, 0),
-    H8P("NEBULA PD", 5,  64, 64,  8, 92,  -4,  18, 24, 0),
-    H8P("SUB MONO",  6,   8, 68, 12, 68,  10, -10,  6, 1),
-    H8P("STAR LATT", 7,  52, 72, 12, 82,   0,   8, 16, 0),
-    H8P("GLAS EP 8", 8,   8, 60,  2, 58,   0,   0,  8, 0),
-    H8P("DRAWBARS",  9,   0, 32,  0, 64,   0,   0,  4, 0),
+    H8P("H8 INIT",    0,   0, 64, 10, 64,   0,   0,  0, 0),
+    H8P("PW MORPH",   1,  42, 74, 14, 86,   0,   0, 14, 0),
+    H8P("HTE SYNC",   2,  18, 82, 18, 72,   6,   0,  8, 1),
+    H8P("PD BRASS",   3,  26, 70,  8, 80,   4,   4, 18, 0),
+    H8P("CRYSTAL 8",  4,   0, 74,  4, 76,   0,  10, 12, 0),
+    H8P("NEBULA PD",  5,  64, 64,  8, 92,  -4,  18, 24, 0),
+    H8P("SUB MONO",   6,   8, 68, 12, 68,  10, -10,  6, 1),
+    H8P("STAR LATT",  7,  52, 72, 12, 82,   0,   8, 16, 0),
+    H8P("GLAS EP 8",  8,   8, 60,  2, 58,   0,   0,  8, 0),
+    H8P("DRAWBARS",   9,   0, 32,  0, 64,   0,   0,  4, 0),
     H8PFX("DYNO TINE", 10,  0, 66,  6, 64,   0,   4, 10, 0, FX(0, 32, 20, 38), 6),
-    H8PFX("CLAVINET8", 11, 12, 74, 14, 46,   4,  -6,  4, 0, FX(10, 0, 12, 18), 6),
-    H8PFX("SLAP FM 8", 12,  8, 78, 16, 64,   8,  -8,  6, 1, FX(8,  0,  8, 12), 2),
-    H8PFX("ACID FM 8", 13, 16, 84, 22, 88,  10, -12,  4, 1, FX(16, 0, 14, 16), 1),
-    H8PFX("REESE 8X",  14, 10, 68, 12, 74,   4,   6, 26, 0, FX(10, 24, 16, 28), 8),
+    H8PFX("CLAVINET8", 11, 12, 74, 14, 46,   4,  -6,  4, 0, FX(4,  0, 12, 18), 6),
+    H8PFX("SLAP FM 8", 12,  8, 78, 16, 64,   8,  -8,  6, 1, FX(4,  0,  8, 12), 2),
+    H8PFX("ACID FM 8", 13, 16, 84, 22, 88,  10, -12,  4, 1, FX(6,  0, 14, 16), 1),
+    H8PFX("REESE 8X",  14, 10, 68, 12, 74,   4,   6, 26, 0, FX(4, 24, 16, 28), 8),
     H8PFX("TUBULAR 8", 15,  0, 78,  6, 64,   0,  12,  8, 0, FX(0, 18, 28, 56), 7),
     H8PFX("MARIMBA 8", 16,  0, 68,  4, 64,   0,  -4,  4, 0, FX(0, 12, 22, 34), 7),
     H8PFX("DX BRASS8", 17, 14, 72, 10, 68,   2,   4, 18, 0, FX(0, 26, 18, 36), 6),
-    H8PFX("FM8 LEAD",  18, 12, 82, 18, 76,   6,   0, 12, 1, FX(8, 16, 28, 34), 4),
+    H8PFX("FM8 LEAD",  18, 12, 82, 18, 76,   6,   0, 12, 1, FX(4, 16, 28, 34), 4),
     H8PFX("KOTO PLK8", 19,  0, 76, 10, 72,   2,  -4,  6, 0, FX(0, 14, 26, 38), 3),
     H8PFX("CHOIR 8OP", 20, 10, 62,  4, 78,  -4,  16, 22, 0, FX(0, 36, 24, 62), 5),
     H8PFX("SHIMR TX8", 21, 28, 74,  8, 84,   0,  20, 24, 0, FX(0, 34, 42, 68), 5),
@@ -1126,10 +2730,27 @@ static const preset_t HYPER8_PRESETS[] = {
     H8PFX("GLASS PAD8",25, 48, 66,  8, 86,  -2,  16, 22, 0, FX(0, 36, 30, 60), 5),
     H8PFX("WOOD PERC8",26,  6, 72,  4, 64,   2,  -6,  6, 0, FX(0, 12, 22, 32), 7),
     H8PFX("AIR CHOIR8",27, 16, 66,  6, 80,  -2,  14, 20, 0, FX(0, 38, 26, 64), 5),
-    H8PFX("METL IND 8",28, 24, 90, 24, 84,   6,   0, 22, 0, FX(16, 18, 28, 44), 8),
+    H8PFX("METL IND 8",28, 24, 82, 20, 84,   6,   0, 22, 0, FX(6, 18, 28, 44), 8),
     H8PFX("WARM KEYS8",29,  8, 62,  6, 66,   0,   2, 12, 0, FX(0, 26, 20, 36), 6),
-    H8PFX("DONK SUB8", 30,  4, 76, 10, 64,   8,  -8,  4, 1, FX(8,  0,  8, 12), 2),
+    H8PFX("DONK SUB8", 30,  4, 76, 10, 64,   8,  -8,  4, 1, FX(4,  0,  8, 12), 2),
     H8PFX("STEEL DRM8",31, 10, 74,  8, 68,   0,   4, 12, 0, FX(0, 18, 24, 40), 7),
+    /* +16 HYPER8 v2 Presets (32..47) */
+    H8PFX("LUSH GLASS",32, 18, 66,  6, 74,   0,  12, 16, 0, FX(0, 32, 34, 62), 5),
+    H8PFX("JADE PLUCK",33,  8, 72,  8, 70,   0,  -4,  8, 0, FX(0, 14, 28, 44), 3),
+    H8PFX("OBX HYBRID",34, 16, 68,  8, 72,   2,   4, 18, 0, FX(0, 26, 18, 38), 6),
+    H8PFX("FORMNT VOC",35, 14, 60,  4, 76,  -2,  14, 20, 0, FX(0, 34, 28, 58), 5),
+    H8PFX("STEP PULSE",36, 12, 74, 10, 68,   4,  -4, 12, 0, FX(0, 16, 28, 32), 13),
+    H8PFX("TINE GRAND",37,  6, 64,  4, 62,   0,   2, 10, 0, FX(0, 28, 20, 36), 6),
+    H8PFX("BOWED CELL",38, 12, 66,  8, 70,   0,  10, 12, 0, FX(0, 22, 24, 48), 5),
+    H8PFX("SUB CATHED",39,  4, 58,  6, 66,   6,  -4,  6, 1, FX(0, 12, 12, 26), 8),
+    H8PFX("MARIMB STR",40,  0, 66,  4, 72,   0,   4, 12, 0, FX(0, 20, 26, 46), 7),
+    H8PFX("CRYSTL ARP",41, 10, 72,  6, 70,   0,   6, 14, 0, FX(0, 24, 34, 52), 13),
+    H8PFX("WARM ANLG8",42, 20, 58,  6, 74,  -2,  14, 20, 0, FX(0, 34, 24, 54), 5),
+    H8PFX("HARP WIND", 43,  6, 64,  4, 68,   0,   2, 10, 0, FX(0, 18, 30, 50), 3),
+    H8PFX("VOX MORPH8",44, 24, 62,  6, 76,  -2,  16, 22, 0, FX(0, 36, 28, 62), 5),
+    H8PFX("CLARINET 8",45,  8, 60,  4, 66,   0,   2,  8, 1, FX(0, 18, 22, 38), 4),
+    H8PFX("SYNC LEVA", 46, 16, 78, 14, 72,   4,   0, 10, 1, FX(2, 14, 26, 32), 4),
+    H8PFX("AMBI DRIFT",47, 36, 62,  6, 80,  -2,  18, 24, 0, FX(0, 38, 40, 70), 5),
 };
 #undef H8PFX
 #undef H8P
@@ -1139,7 +2760,9 @@ static const char *const N_H8_PRST[H8_NPRESET] = {
     "EP 8",   "DRAWBR", "DYNOTN", "CLAV 8", "SLAP 8", "ACIDF8", "REESE8", "TUBULR",
     "MARIMB", "DX BRS", "FM8 LD", "KOTO 8", "CHOIR8", "SHIMR8",
     "POLYBR", "DXBELL", "FLUTE8", "GLASPD", "WDPERC", "AIRCHR", "METLIN", "WRMKEY",
-    "DONKSB", "STELDR"
+    "DONKSB", "STELDR",
+    "LUSHGL", "JADEPL", "OBXHYB", "FRMVOC", "STPPUL", "TINEGR", "BOWCEL", "SUBCAT",
+    "MARSTR", "CRYSAR", "WRMAN8", "HRPWND", "VOXMRP", "CLARN8", "SYNC8",  "AMBDRF"
 };
 
 static const engine_t ENG_HYPER8 = {

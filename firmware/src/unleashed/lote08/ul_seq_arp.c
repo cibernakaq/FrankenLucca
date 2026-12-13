@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
  * Lote B (v0.26): Modern Arpeggiator Modes (POLY, EUCLID, MARKOV, BROKEN, HOLLOW),
- * Live Ratchet/Octave/Mutate Engine & 16-Step ARP -> SEQ Capture. */
+ * Live Ratchet/Octave/Mutate Engine & Multi-Copy 1024-Step ARP -> SEQ Capture. */
 #ifndef UNLEASHED_UL_SEQ_ARP_C
 #define UNLEASHED_UL_SEQ_ARP_C
 
@@ -407,37 +407,83 @@ static __attribute__((noinline)) void ul_arp_ratchet_tick(track_t *t, uint32_t n
     t->arp_off = (rt->rat_dur * 3u) >> 2;
 }
 
-static uint32_t ul_arp_capture_to_seq(uint32_t ti)
+/* Capture ARP history ring into sequencer steps (0..NSTEP-1).
+ *   reps: 1..8 explicit repetitions, or 0 = FILL.
+ *   append_mode == 0 (OVERWRITE): saves full NSTEP undo snapshot, writes from step 0;
+ *     - reps 1..8: writes min(cnt * reps, NSTEP) steps, sets P_SLEN = write_cnt.
+ *     - reps 0 (FILL): fills 0..target-1 modulo cnt where target = clamp(max(P_SLEN, cnt), cnt, NSTEP), sets P_SLEN = target.
+ *   append_mode == 1 (APPEND): saves full NSTEP undo snapshot, writes starting at base = clamp(P_SLEN, 0, NSTEP);
+ *     - reps 1..8: writes min(cnt * reps, NSTEP - base) steps, sets P_SLEN = base + write_cnt.
+ *     - reps 0 (FILL): fills remaining steps [base..NSTEP-1] modulo cnt, sets P_SLEN = NSTEP.
+ *     - returns 0 without modifying Undo if base >= NSTEP. */
+static uint32_t ul_arp_capture_to_seq_ex(uint32_t ti, uint32_t reps, uint32_t append_mode)
 {
     ti %= NTRK;
     track_t *t = &trk[ti];
     ul_arp_rt_t *rt = &ul_arp_rt[ti];
     uint32_t cnt = rt->hist_cnt ? (uint32_t)rt->hist_cnt : 0u;
-    uint32_t i, start;
+    uint32_t i, start, base, cur_slen, write_cnt, new_slen;
     if (!cnt) return 0u;
     if (cnt > 16u) cnt = 16u;
-    /* Save undo snapshot */
-    for (i = 0; i < 16u; i++) rt->undo_step[i] = t->step[i];
+    if (reps > 8u) reps = 8u;
+    append_mode = append_mode ? 1u : 0u;
+
+    cur_slen = (uint32_t)clamp(t->p[P_SLEN], 0, (int32_t)NSTEP);
+    if (append_mode) {
+        base = cur_slen;
+        if (base >= NSTEP) return 0u;
+        uint32_t rem = NSTEP - base;
+        if (reps == 0u) {
+            write_cnt = rem;
+        } else {
+            uint32_t want = cnt * reps;
+            write_cnt = (want < rem) ? want : rem;
+        }
+        new_slen = base + write_cnt;
+    } else {
+        base = 0u;
+        if (reps == 0u) {
+            uint32_t target = (cur_slen >= cnt) ? cur_slen : cnt;
+            if (target > NSTEP) target = NSTEP;
+            write_cnt = target;
+        } else {
+            uint32_t want = cnt * reps;
+            write_cnt = (want < NSTEP) ? want : NSTEP;
+        }
+        new_slen = write_cnt;
+    }
+
+    /* Save full NSTEP undo snapshot before mutating steps or P_SLEN */
+    for (i = 0u; i < NSTEP; i++) {
+        rt->undo_step[i] = t->step[i];
+        rt->undo_sk[i] = sk_step[ti][i];
+    }
     rt->undo_slen = (uint16_t)t->p[P_SLEN];
     rt->undo_valid = 1u;
 
     start = (rt->hist_cnt >= 16u) ? (uint32_t)rt->hist_w : 0u;
-    for (i = 0; i < cnt; i++) {
-        uint32_t idx = (start + i) & 15u;
-        step_t *s = &t->step[i];
+    for (i = 0u; i < write_cnt; i++) {
+        uint32_t dst = base + i;
+        uint32_t src_i = (start + (i % cnt)) & 15u;
+        step_t *s = &t->step[dst];
         memset(s, 0, sizeof(*s));
         s->time = ST_NOTE;
         s->n = 1u;
-        s->note[0] = rt->hist_note[idx] ? rt->hist_note[idx] : 60u;
-        step_set_vel(s, rt->hist_vel[idx] ? rt->hist_vel[idx] : 100u);
-        if (rt->hist_rat[idx] > 1u)
-            step_set_ratchet(s, clamp((int32_t)rt->hist_rat[idx], 1, 4));
-        sk_step[ti][i] = 0u;
+        s->note[0] = rt->hist_note[src_i] ? rt->hist_note[src_i] : 60u;
+        step_set_vel(s, rt->hist_vel[src_i] ? rt->hist_vel[src_i] : 100u);
+        if (rt->hist_rat[src_i] > 1u)
+            step_set_ratchet(s, clamp((int32_t)rt->hist_rat[src_i], 1, 4));
+        sk_step[ti][dst] = 0u;
     }
-    t->p[P_SLEN] = (int16_t)cnt;
+    t->p[P_SLEN] = (int16_t)new_slen;
     t->seq_active = 1u;
-    rt->last_cap = (uint16_t)cnt;
-    return cnt;
+    rt->last_cap = (uint16_t)write_cnt;
+    return write_cnt;
+}
+
+static uint32_t ul_arp_capture_to_seq(uint32_t ti)
+{
+    return ul_arp_capture_to_seq_ex(ti, 1u, 0u);
 }
 
 static int ul_arp_undo_capture(uint32_t ti)
@@ -447,7 +493,10 @@ static int ul_arp_undo_capture(uint32_t ti)
     ul_arp_rt_t *rt = &ul_arp_rt[ti];
     uint32_t i;
     if (!rt->undo_valid) return 0;
-    for (i = 0; i < 16u; i++) t->step[i] = rt->undo_step[i];
+    for (i = 0u; i < NSTEP; i++) {
+        t->step[i] = rt->undo_step[i];
+        sk_step[ti][i] = rt->undo_sk[i];
+    }
     t->p[P_SLEN] = (int16_t)rt->undo_slen;
     rt->undo_valid = 0u;
     return 1;

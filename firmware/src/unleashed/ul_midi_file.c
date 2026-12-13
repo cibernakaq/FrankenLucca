@@ -923,7 +923,7 @@ static uint32_t ul_smf_tps(uint16_t ppqn, uint8_t qdiv)
     return q / 4u ? q / 4u : 1u; /* 1/16 default */
 }
 
-/* Build NSTEP (512) steps for track ti from events falling in [step_base, step_base + NSTEP). */
+/* Build NSTEP (1024) steps for track ti from events falling in [step_base, step_base + NSTEP). */
 static uint16_t ul_smf_build_track_slice(uint32_t ti, uint32_t ev_n, const uint8_t vtrk_to_trk[UL_SMF_MAX_TRK],
                                          uint8_t is_drum, uint32_t tps, uint32_t step_base,
                                          step_t *dst_steps, uint8_t *out_has_nudge, uint16_t *out_notes)
@@ -1224,7 +1224,7 @@ static int ul_smf_import(const uint8_t *buf, uint32_t len, const ul_smf_import_o
         load_end(t);
     }
 
-    /* Long Song (> 512 steps) -> split across proj_slot[0..PROJ_SLOTS-1] & chain_config */
+    /* Long Song (> 1024 steps) -> split across proj_slot[0..PROJ_SLOTS-1] & chain_config */
     if (opts.split_long && info.total_steps > NSTEP) {
         uint32_t nslots = (info.total_steps + NSTEP - 1u) / NSTEP;
         uint32_t sl;

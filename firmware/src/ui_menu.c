@@ -581,6 +581,7 @@ static const char *menu_desc_text(uint32_t row)
     case MI_CURVE: return "PRO uses custom Unleashed response curves; STOCK keeps 1.8.";
     case MI_FXOFF: return "Global master/insert effects bypass switch.";
     case MI_TEMPER:return "Selects microtonal temperament scale for FuMi-1 tuning.";
+    case MI_PRSTFX:return "Preset FX sends: AUTHENTIC vintage, FULL preset, or DRY.";
     case MI_MKNOBS:return "Enables MIDI CC16-19 control of KNOB 1..4.";
     case MI_MWDEF: return "Default MIDI CC1 Mod Wheel target when patch has none.";
     case MI_AUTOSAVE:return "Automatically saves and restores last session state.";
@@ -910,7 +911,7 @@ static void draw_menu(void)
           (ui.menu == 2 ? ui.menu_scroll * 48611u : 0u) + (ui.menu == 3 ? info_sig() * 2654435761u : 0u) +
 #if FELUCCA_UNLEASHED
           ux.tone * 33554431u + ui_ul_prefs * 16777213u + ui_ul_g3d * 100003u + (uint32_t)ul_ext.fumi_temper * 99991u +
-          (uint32_t)(mw_default_mode & 3u) * 1000003u +
+          (uint32_t)(mw_default_mode & 3u) * 1000003u + (uint32_t)(ul_preset_fx_mode & 3u) * 2000003u +
 #endif
           sw * 65537u + sh * 257u;
     if (!ui.force && sig == ui.menu_sig) {

@@ -16,11 +16,11 @@ import math
 from pathlib import Path
 
 NENGINES = 85
-TARGET_LUFS = -16.8
-PEAK_CAP_SUSTAIN = 0.400  # sustained timbres: guarantees 0 chord saturation across 4-note dense chords
-PEAK_CAP_TRANSIENT = 0.515  # percussive/decaying plucks: passes >= 0.08 RMS safely under 0.56 cap
-Q_MIN = -96           # -24.00 dB
-Q_MAX = 88            # +22.00 dB
+TARGET_LUFS = -15.5
+PEAK_CAP_SUSTAIN = 0.560  # sustained timbres: clean polyphonic headroom under -1 dBTP safety limiter
+PEAK_CAP_TRANSIENT = 0.640  # percussive/decaying plucks (strict margin below 0.665)
+Q_MIN = -80           # -20.00 dB attenuation cap
+Q_MAX = 64            # +16.00 dB boost cap (dry gain only; FX sends capped at 1.25x in fx.c)
 
 
 def _load_existing_lut(path: Path) -> tuple[dict[tuple[int, int], int], list[int]]:
@@ -88,18 +88,25 @@ def main() -> int:
                 # Crest-factor aware target/peak (short decaying/spiky timbres or transient-heavy engines)
                 pk_db = 20.0 * math.log10(max(pre_pk, 1e-4))
                 crest_db = pk_db - lufs
-                is_spiky_eng = eng_id in (23, 37, 64, 66)
+                is_spiky_eng = eng_id in (23, 37, 66)
                 is_fm6_chord = (eng_id == 12)
+                is_fmx_chord = (eng_id == 46)
                 is_elem_chord = (eng_id == 36 and pi == 0)
-                is_perc_tr = is_spiky_eng or (not is_fm6_chord and not is_elem_chord and crest_db > 13.5)
-                target_lufs = -14.8 if (is_drum or is_spiky_eng) else (-15.4 if is_perc_tr else TARGET_LUFS)
+                is_perc_tr = is_spiky_eng or (not is_fm6_chord and not is_fmx_chord and not is_elem_chord and crest_db > 13.5)
+                target_lufs = -14.8 if (is_drum or is_spiky_eng) else (-15.1 if eng_id == 64 else (-15.4 if is_perc_tr else TARGET_LUFS))
                 g_lufs = target_lufs - lufs
                 if is_elem_chord:
                     pk_cap = 0.250
                 elif is_fm6_chord:
                     pk_cap = 0.345
+                elif is_fmx_chord:
+                    pk_cap = 0.400
+                elif eng_id == 4:
+                    pk_cap = 0.400
+                elif eng_id == 64:
+                    pk_cap = 0.550
                 elif is_drum or is_perc_tr:
-                    pk_cap = 0.480
+                    pk_cap = PEAK_CAP_TRANSIENT
                 else:
                     pk_cap = PEAK_CAP_SUSTAIN
                 if pre_pk > 1e-4:

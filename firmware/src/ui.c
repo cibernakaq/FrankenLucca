@@ -1265,6 +1265,9 @@ typedef struct {
     ul_xyz_trk_t xyz;
     uint8_t fm6[FP_SIZE];
     uint8_t fm6_slot;
+#ifdef UNLEASHED_UL_VOXPRO_STATE_H
+    ul_vxp2_cfg_t vxp2;
+#endif
 #ifdef UNLEASHED_UL_HYPER8_STATE_H
     ul_h8_trk_t h8;
 #endif
@@ -1340,6 +1343,9 @@ static void ul_preset_base_capture(const track_t *t)
     b->xyz = ul_xyz_cfg[ti];
     memcpy(b->fm6, fm6_patch[ti], FP_SIZE);
     b->fm6_slot = fm6_slot[ti];
+#ifdef UNLEASHED_UL_VOXPRO_STATE_H
+    b->vxp2 = ul_vxp2_cfg[ti];
+#endif
 #ifdef UNLEASHED_UL_HYPER8_STATE_H
     b->h8 = ul_h8_cfg[ti];
 #endif
@@ -1765,6 +1771,9 @@ static void fm4_track(track_t *t)                     /* t holds a DIGITAL sound
     memcpy(p, t->p, sizeof p);
     fm4_apply(t, p);
 }
+#if FELUCCA_UNLEASHED
+static void ul_apply_preset_fx_mode(uint32_t eng, int16_t *p);
+#endif
 /* DIGITAL preset k (a stored preset number of engine 1: the editor's PRESET, SET G_ENGSEL, an old project's
  * power-on sound): its sound as a preset load sets it, converted. The sound only (not the steps, not param_kept) */
 static void fm4_load_preset(track_t *t, uint32_t k)
@@ -1773,6 +1782,7 @@ static void fm4_load_preset(track_t *t, uint32_t k)
     uint32_t i;
     load_begin(t, UNDO_SOUND);
     panic_req |= (uint8_t)(1u << trk_index(t));
+    t->mw = 0u;
     t->user = 0;
     if (t == TSEL)
         sync_reload = 1;
@@ -1783,6 +1793,7 @@ static void fm4_load_preset(track_t *t, uint32_t k)
     fm4_preset_values(p, k);
     fm4_apply(t, p);
 #if FELUCCA_UNLEASHED
+    ul_apply_preset_fx_mode(ENGI_FM6, t->p);
     ul_preset_base_capture(t);
 #endif
     load_end(t);
@@ -1824,6 +1835,49 @@ static uint32_t first_showcase_preset(uint32_t ei)
     return 0u;
 }
 #include "unleashed/lote10/ul_showcase.c"
+
+static void ul_apply_preset_fx_mode(uint32_t eng, int16_t *p)
+{
+    uint32_t e = eng % NENGINES;
+    uint32_t mode = ul_preset_fx_mode;
+    if (mode == 1u)
+        return;
+    if (mode >= 2u) {
+        p[P_DLY] = 0;
+        p[P_REV] = 0;
+        return;
+    }
+    switch (e) {
+    case 3u:            /* LOFI */
+    case ENGI_DRUM:     /* 10 DRUM */
+    case ENGI_SID:      /* 23 SID */
+    case ENGI_DRUMX:    /* 34 DRUM-X */
+    case ENGI_HEX:      /* 40 HEX */
+    case ENGI_BSMONO:   /* 59 BS-MONO */
+        p[P_DLY] = 0;
+        if (p[P_REV] > 6) p[P_REV] = 6;
+        break;
+    case 0u:            /* ANALOG */
+    case ENGI_WHEEL:    /* 7 TONEWHEEL */
+    case ENGI_FM6:      /* 12 FM6 */
+    case ENGI_CS80:     /* 18 CS-POLY */
+    case ENGI_PROPHET:  /* 24 PROPHET */
+    case ENGI_JUNO:     /* 26 J-106 */
+    case ENGI_CZ:       /* 27 CZ */
+    case ENGI_P5:       /* 32 P5 */
+    case ENGI_RODEO:    /* 44 RODEO */
+    case ENGI_MARE:     /* 45 MARE */
+    case ENGI_P600:     /* 48 POLY-600 */
+    case ENGI_FRODHES:  /* 58 FRODHES */
+    case ENGI_TZFM_LPG: /* 71 TZFM-LPG */
+    case ENGI_BRASS_LIP:/* 74 BRASS-LIP */
+        if (p[P_DLY] > 6) p[P_DLY] = 6;
+        if (p[P_REV] > 14) p[P_REV] = 14;
+        break;
+    default:
+        break;
+    }
+}
 #endif
 static void preset_params(uint32_t eng, uint32_t pi, int16_t *p)
 {
@@ -1854,6 +1908,7 @@ static void preset_params(uint32_t eng, uint32_t pi, int16_t *p)
         p[P_M4SRC] = MS_MODW;
         p[P_M4DST] = MD_DEPTH;
     }
+    ul_apply_preset_fx_mode(eng, p);
 #endif
 }
 
@@ -1872,6 +1927,7 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     }
     load_begin(t, UNDO_SOUND);
     panic_req |= (uint8_t)(1u << trk_index(t));       /* MONO/POLY may change: release what sounds */
+    t->mw = 0u;
     t->user = 0;
 #if FELUCCA_UNLEASHED
     trk_init_flag[trk_index(t)] = 0u;
@@ -1890,11 +1946,20 @@ static void apply_preset_to(track_t *t, uint32_t pi)
 #if FELUCCA_UNLEASHED
     if (t->eng_req % NENGINES == ENGI_P5)
         p5s_load_preset(trk_index(t), pi);
+#ifdef UNLEASHED_UL_VOXPRO_STATE_H
+    if (t->eng_req % NENGINES == ENGI_VOXPRO)
+        vxp2_apply_preset(trk_index(t), pi);
+#endif
+#ifdef UNLEASHED_UL_HYPER8_STATE_H
+    if (t->eng_req % NENGINES == ENGI_HYPER8)
+        h8_load_preset(trk_index(t), pi);
+#endif
 #ifdef UNLEASHED_VAPRO_DSP_DONE
     if (t->eng_req % NENGINES == ENGI_VAPRO)
         vapro_apply_preset(trk_index(t), pi);
 #endif
     ul_showcase_apply(t, trk_index(t), t->eng_req % NENGINES, pi);
+    ul_apply_preset_fx_mode(t->eng_req, t->p);
     ul_preset_base_capture(t);
 #endif
     load_end(t);
@@ -1917,6 +1982,7 @@ static void set_engine_of(track_t *t, uint32_t ei)
     load_begin(t, UNDO_SOUND);
     fm1_irq_off();
     t->eng_req = (uint8_t)(ei % NENGINES);
+    t->mw = 0u;
     for (i = 0; i < 8u; i++)
         t->p[P_E0 + i] = e->edit[i].def;
 #if FELUCCA_UNLEASHED
@@ -2248,6 +2314,9 @@ static uint32_t ul_reset_apply(uint32_t ti, uint32_t mode)
         ins_ul_reset(0u, ti);
         ins_ul_reset(1u, ti);
         ins_ul_reset(2u, ti);
+#ifdef UNLEASHED_UL_VOXPRO_STATE_H
+        ul_vxp2_cfg[ti] = b->vxp2;
+#endif
 #ifdef UNLEASHED_UL_HYPER8_STATE_H
         ul_h8_cfg[ti] = b->h8;
         h8_eff[ti].ok = 0u;
@@ -2269,6 +2338,7 @@ static uint32_t ul_reset_apply(uint32_t ti, uint32_t mode)
     if (t->p[P_LEVEL] < 80)
         t->p[P_LEVEL] = prev_level >= 80 ? prev_level : 100;
     t->p[P_MUTE] = 0;
+    t->mw = 0u;
     if (song.master_q12 == 0) {
         if (ul_master_pot_sync <= 0) {
             song.master_q12 = master_of_pot(768u);

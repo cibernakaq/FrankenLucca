@@ -2925,6 +2925,11 @@ static void ed_crv_emit_packed7(const uint8_t *src, uint32_t actual)
  *   ns = 2: reserved 3-Group SEQ / GEN LAB v2 probe
  *   ns = 3: reserved Wave 5 probe
  *   ns = 4: track count + PART ON/OFF probe (respecting MIN 1 PART ON) */
+static void ed_b_u8(uint8_t b)
+{
+    ed_b((uint32_t)b);
+}
+
 static int ed_crv_op87(const uint8_t *a, uint32_t n)
 {
     uint32_t ns  = n >= 2u ? a[1] : 0u;
@@ -3843,11 +3848,50 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ed_crv_v260_op86(a, n);
     if (op == 87u)
         return ed_crv_op87(a, n);
-    if (op == 88u || op == 89u) {
-        /* Ops 88 and 89 reserved */
-        ed_b(op & 0x7Fu);
+    if (op == 88u) {
+        /* Preset FX mode: [88, sub(0=get, 1=set), mode(0=AUTHENTIC, 1=FULL, 2=DRY)]
+         * Empty [88] probe keeps reserved rc=1 parity for test_f12_ulp3_roundtrip. */
+        if (n < 2u) {
+            ed_b(88u);
+            ed_b(1u);
+            return 1;
+        }
+        if (a[1] == 0u) {
+            ed_b(88u);
+            ed_b(0u);
+            ed_b(0u);
+            ed_b(ul_preset_fx_mode <= 2u ? ul_preset_fx_mode : 0u);
+            return 1;
+        }
+        if (a[1] == 1u) {
+            uint32_t rc = (n < 3u || a[2] > 2u) ? 1u : 0u;
+            if (!rc) {
+                ul_preset_fx_mode = (uint8_t)a[2];
+                favorites.factory[ENGI_DIGITAL][28] =
+                    (uint8_t)((favorites.factory[ENGI_DIGITAL][28] & 0x3Fu) | ((ul_preset_fx_mode & 3u) << 6));
+                settings_later();
+                ui.force = 1;
+            }
+            ed_b(88u);
+            ed_b(1u);
+            ed_b(rc);
+            ed_b(ul_preset_fx_mode <= 2u ? ul_preset_fx_mode : 0u);
+            return 1;
+        }
+        ed_b(88u);
+        ed_b(a[1] & 0x7Fu);
         ed_b(1u);
         return 1;
+    }
+    if (op == 89u)
+        return voxpro_crv_handle(a, n, ed_b_u8);
+    if (op == 90u)
+        return hyper8_crv_handle(a, n, ed_b_u8);
+    if (op == 91u)
+        return ul_mut_crv_handle(a, n, ed_b_u8);
+    if (op == 92u) {
+        ul_lmid_host_ensure_bound();
+        return ul_lmid_crv_handle(a, n, ed_b_u8);
     }
     if (op == 127u)
         return ed_crv_v230_op127(a, n);
@@ -4444,10 +4488,10 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b((uint32_t)flick);
         return 1;
     }
-    if (op == 33u) { /* GET/SET Skiff Step Ext: [33, sub, trk, step_lo7, step_hi2, ties, flam, nudge64+32, dir, rec_feel] */
+    if (op == 33u) { /* GET/SET Skiff Step Ext: [33, sub, trk, step_lo7, step_hi3, ties, flam, nudge64+32, dir, rec_feel] */
         uint32_t sub = n >= 2u ? a[1] : 0u;
         uint32_t trk_i = (n >= 3u ? a[2] : song.sel) % NTRK;
-        uint32_t st_i = (n >= 5u ? ((uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 3u) << 7)) : ui.cursor) % NSTEP;
+        uint32_t st_i = (n >= 5u ? ((uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 7u) << 7)) : ui.cursor) % NSTEP;
         step_t *s = &trk[trk_i].step[st_i];
         if (sub == 1u && n >= 8u) {
             sk_step_set_ties(trk_i, st_i, a[5] & 15u);
@@ -4461,7 +4505,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(33u);
         ed_b(trk_i);
         ed_b(st_i & 127u);
-        ed_b((st_i >> 7) & 3u);
+        ed_b((st_i >> 7) & 7u);
         ed_b((uint32_t)sk_step[trk_i][st_i] & SK_TIE_MASK);
         ed_b(sk_step_flam(trk_i, st_i));
         ed_b((uint32_t)(n64 + 32) & 63u);
@@ -4545,7 +4589,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             if (n >= 6u) bpm = ((uint32_t)(a[4] & 127u) << 7) | (a[5] & 127u);
             uint32_t wr = sk_take_commit(ti, bpm, off, bars, keep_feel);
             ed_b(36u); ed_b(wr & 127u); ed_b(bpm & 127u); ed_b((bpm >> 7) & 3u);
-            ed_b((uint32_t)trk[ti].p[P_SLEN] & 127u); ed_b(((uint32_t)trk[ti].p[P_SLEN] >> 7) & 3u);
+            ed_b((uint32_t)trk[ti].p[P_SLEN] & 127u); ed_b(((uint32_t)trk[ti].p[P_SLEN] >> 7) & 15u);
             return 1;
         }
         ed_b(36u);
@@ -4601,7 +4645,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             ui.force = 1;
         } else if (act == 2u && n >= 8u) {
             uint32_t ti = a[2] % NTRK;
-            uint32_t st = ((uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 3u) << 7)) % NSTEP;
+            uint32_t st = ((uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 7u) << 7)) % NSTEP;
             uint32_t olen = a[5] & 127u, nlen = a[6] & 127u;
             uint8_t nt = a[7] & 127u;
             sk_notes_resize_span(ti, st, olen, nlen, nt);
@@ -4650,8 +4694,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(tc->euc_steps & 127u); ed_b(tc->euc_pulses & 127u); ed_b(tc->tur_prob & 127u); ed_b(ts_run[ti].last_note & 127u);
         return 1;
     }
-    if (op == 41u) { /* Tessera Print/Freeze to 512 Steps: [41, trk, bars] */
-        uint32_t ti = (n >= 2u ? a[1] : 0u) % NTRK, bars = n >= 3u ? clamp(a[2], 1, 32) : 4u;
+    if (op == 41u) { /* Tessera Print/Freeze to 1024 Steps: [41, trk, bars] */
+        uint32_t ti = (n >= 2u ? a[1] : 0u) % NTRK, bars = n >= 3u ? clamp(a[2], 1, NSTEP / 16u) : 4u;
         uint32_t wr = ts_print_to_steps(ti, bars);
         ui.force = 1;
         ed_b(41u); ed_b(ti); ed_b(bars & 127u); ed_b(wr & 127u); ed_b((wr >> 7) & 127u);
@@ -4662,7 +4706,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ts_trk_cfg_t *tc = &ts_cfg.trk[ti];
         if (act == 1u && n >= 6u) { tc->se_how = a[3] % TS_SEVO_N; tc->se_amount = (uint8_t)clamp(a[4], 0, 100); tc->se_lock = (uint8_t)clamp(a[5], 0, 100); }
         else if (act == 2u && n >= 7u) {
-            uint32_t st = ((uint32_t)a[3] & 127u) | (((uint32_t)a[4] & 3u) << 7);
+            uint32_t st = ((uint32_t)a[3] & 127u) | (((uint32_t)a[4] & 7u) << 7);
             if (st < NSTEP) ts_step_acc[ti][st] = (int8_t)((int32_t)clamp(a[5], 0, 24) - 12);
             tc->acc_lim = (uint8_t)clamp(a[6], 1, 14);
         } else if (act == 3u && n >= 7u) {
@@ -5266,7 +5310,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             if (n >= 6u) tc->prt_mode = a[5] % TS_PRT_N;
             ui.force = 1;
         } else if (act == 2u) {
-            uint32_t bars = (n >= 7u && a[6] >= 1u) ? clamp(a[6], 1, 32) : 1u;
+            uint32_t bars = (n >= 7u && a[6] >= 1u) ? clamp(a[6], 1, NSTEP / 16u) : 1u;
             uint32_t pm = (n >= 6u) ? (a[5] % TS_PRT_N) : tc->prt_mode;
             ts_commit_to_steps(ti, bars, pm);
             ui.force = 1;
@@ -5274,7 +5318,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             ts_undo_commit(ti);
             ui.force = 1;
         }
-        uint32_t sl = (uint32_t)clamp(trk[ti].p[P_SLEN], 0, 512);
+        uint32_t sl = (uint32_t)clamp(trk[ti].p[P_SLEN], 0, NSTEP);
         ed_b(69u);
         ed_b(ti & 127u);
         ed_b(tc->lyr_mode & 127u);
@@ -5321,13 +5365,15 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             if (n >= 7u) ac->euclid_k = (uint8_t)clamp(a[6], 0, 16);
             ui.force = 1;
         } else if (act == 2u) {
-            ul_arp_capture_to_seq(ti);
+            uint32_t reps = (n >= 4u) ? (uint32_t)a[3] : (ac->cap_reps == 8u ? 0u : (uint32_t)ac->cap_reps + 1u);
+            uint32_t app  = (n >= 5u) ? (a[4] ? 1u : 0u) : (ac->cap_mode ? 1u : 0u);
+            ul_arp_capture_to_seq_ex(ti, reps, app);
             ui.force = 1;
         } else if (act == 3u) {
             ul_arp_undo_capture(ti);
             ui.force = 1;
         }
-        uint32_t sl = (uint32_t)clamp(trk[ti].p[P_SLEN], 0, 512);
+        uint32_t sl = (uint32_t)clamp(trk[ti].p[P_SLEN], 0, NSTEP);
         ed_b(70u);
         ed_b(ti & 127u);
         ed_b(ac->ratch_prob & 127u);
@@ -5335,7 +5381,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(ac->mutate & 127u);
         ed_b(ac->euclid_k & 127u);
         ed_b(rt->hist_cnt & 127u);
-        ed_b(rt->last_cap & 127u);
+        ed_b(rt->last_cap > 127u ? 127u : (uint32_t)rt->last_cap);
         ed_b(sl & 127u); ed_b((sl >> 7) & 127u);
         ed_b(rt->undo_valid ? 1u : 0u);
         return 1;

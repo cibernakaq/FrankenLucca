@@ -4,7 +4,7 @@
  * Fantasy CFW shared folder interface (rfm1_host_1 / capability "fs1", VIRTUAL-CARTS.md).
  * Provides asynchronous, non-blocking access to unlimited user files under /data/:
  *   /data/projects/<name>.f11   - Full FUN11 multi-track projects
- *   /data/patterns/<name>.fpt   - Full per-track 512-step patterns + timing + track motion
+ *   /data/patterns/<name>.fpt   - Full per-track 1024-step patterns + timing + track motion
  *   /data/songs/<name>.fsg      - 127-section Song chains
  *   /data/p600/<name>.syx       - Prophet-600 Sequential / GliGli SysEx patches & banks
  * Never blocks the audio ISR; degrades gracefully on FS_ENOFOLDER or non-fs1 hosts. */
@@ -990,6 +990,146 @@ static int fs1_unpack_song(const uint8_t *src, uint32_t len)
 
 #include "ul_midi_file.c"
 #include "ul_gm_bus.c"
+#include "ul_midi_linear.c"
+
+static void ul_lmid_host_note_on(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8_t note, uint8_t vel)
+{
+    if (dst_mode == UL_LMID_DST_TRK) {
+        trk_note_on(&trk[dst_idx % NTRK], note, vel);
+    } else if (dst_mode == UL_LMID_DST_GM) {
+        uint8_t gch = ch & 15u;
+        ul_gm_bus_ensure_init();
+        ul_gm_bus.bus_enabled = 1u;
+        ul_gm_bus.ch_mode[gch] = UL_GM_MODE_BUS;
+        ul_gm_bus_note_on(gch, note, vel);
+    }
+}
+
+static void ul_lmid_host_note_off(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8_t note)
+{
+    if (dst_mode == UL_LMID_DST_TRK) {
+        trk_note_off(&trk[dst_idx % NTRK], note);
+    } else if (dst_mode == UL_LMID_DST_GM) {
+        ul_gm_bus_note_off(ch & 15u, note);
+    }
+}
+
+static void ul_lmid_host_cc(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8_t cc, uint8_t val)
+{
+    if (dst_mode == UL_LMID_DST_TRK) {
+        uint32_t ti = dst_idx % NTRK;
+        track_t *t = &trk[ti];
+        uint8_t v7 = val & 127u;
+        if (cc == 1u) {
+            t->mw = v7;
+            mod_midi(t, 0xB0u, 1u, v7);
+        } else if (cc == 7u) {
+            t->p[P_LEVEL] = (int16_t)v7;
+        } else if (cc == 10u) {
+            t->p[P_PAN] = (int16_t)clamp((int32_t)v7 - 64, -64, 63);
+        } else if (cc == 11u) {
+            t->ex_off = (int8_t)((int32_t)v7 - 127);
+        } else {
+            mod_midi(t, 0xB0u, cc, v7);
+        }
+    } else if (dst_mode == UL_LMID_DST_GM) {
+        uint8_t gch = ch & 15u;
+        ul_gm_bus_ensure_init();
+        if (cc == 7u)
+            ul_gm_bus.ch_vol[gch] = val & 127u;
+        else if (cc == 10u)
+            ul_gm_bus.ch_pan[gch] = (int8_t)clamp((int32_t)(val & 127u) - 64, -63, 63);
+    }
+}
+
+static void ul_lmid_host_pitch_bend(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint16_t val14)
+{
+    (void)ch;
+    if (dst_mode == UL_LMID_DST_TRK) {
+        uint32_t ti = dst_idx % NTRK;
+        if (!drum_track(&trk[ti])) {
+            int32_t s = clamp((int32_t)val14 - 8192, -8192, 8191);
+            midi_bend_target[ti] = (s * 512) / (s < 0 ? 8192 : 8191);
+        }
+    }
+}
+
+static void ul_lmid_host_aftertouch(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8_t pressure)
+{
+    (void)ch;
+    if (dst_mode == UL_LMID_DST_TRK) {
+        uint32_t ti = dst_idx % NTRK;
+        trk[ti].at = pressure & 127u;
+        mod_midi(&trk[ti], 0xD0u, pressure & 127u, 0u);
+    }
+}
+
+static void ul_lmid_host_poly_at(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8_t note, uint8_t pressure)
+{
+    (void)note;
+    ul_lmid_host_aftertouch(dst_mode, dst_idx, ch, pressure);
+}
+
+static void ul_lmid_host_program(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8_t prog)
+{
+    (void)dst_idx;
+    if (dst_mode == UL_LMID_DST_GM) {
+        uint8_t gch = ch & 15u;
+        ul_gm_bus_ensure_init();
+        ul_gm_bus.bus_enabled = 1u;
+        ul_gm_bus.ch_mode[gch] = UL_GM_MODE_BUS;
+        ul_gm_bus.ch_prog[gch] = prog & 127u;
+    }
+}
+
+static const ul_lmid_sink_t ul_lmid_host_sink = {
+    ul_lmid_host_note_on,
+    ul_lmid_host_note_off,
+    ul_lmid_host_cc,
+    ul_lmid_host_pitch_bend,
+    ul_lmid_host_aftertouch,
+    ul_lmid_host_poly_at,
+    ul_lmid_host_program
+};
+
+static void ul_lmid_host_step_apply(uint32_t dst_trk, const step_t *steps, uint16_t slen, uint16_t nnotes, uint32_t quant_div)
+{
+    uint32_t ti = dst_trk % NTRK, i, len;
+    track_t *t = &trk[ti];
+    (void)nnotes;
+    (void)quant_div;
+    if (!steps || slen == 0u)
+        return;
+    len = slen > NSTEP ? NSTEP : (uint32_t)slen;
+    load_begin(t, UNDO_PAT);
+    for (i = 0u; i < NSTEP; i++) {
+        if (i < len) {
+            t->step[i] = steps[i];
+        } else {
+            memset(&t->step[i], 0, sizeof(step_t));
+            t->step[i].time = ST_REST;
+        }
+        sk_step[ti][i] = 0u;
+    }
+    t->p[P_SLEN] = (int16_t)len;
+    t->seq_active = 1u;
+    ui.force = 1;
+    load_end(t);
+}
+
+static void ul_lmid_host_tick(uint32_t nsamp)
+{
+    if (!ul_lmid.loaded || ul_lmid.state != UL_LMID_PLAYING)
+        return;
+    ul_lmid_process_block(FS, nsamp, &ul_lmid_host_sink);
+}
+
+static void ul_lmid_host_ensure_bound(void)
+{
+    ul_lmid_set_sink(&ul_lmid_host_sink);
+    ul_lmid_set_step_apply_cb(ul_lmid_host_step_apply);
+    fx_lmid_tick_fn = ul_lmid_host_tick;
+}
 
 #ifdef UNLEASHED_UL_MULTISAMPLE_H
 static uint8_t fs1_gm_cur_ch __attribute__((section(".pool")));

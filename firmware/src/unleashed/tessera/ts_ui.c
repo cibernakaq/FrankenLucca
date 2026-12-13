@@ -503,7 +503,7 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
         *lb = "CMMT";
         fmt_int(val, ts_ui_print_bars);
         *unit = "b";
-        *ratio = (int32_t)ts_ui_print_bars * 1000 / 32;
+        *ratio = (int32_t)ts_ui_print_bars * 1000 / (int32_t)(NSTEP / 16u);
         return tc->mode != 0u;
 
     case GR_TS_SEVO:
@@ -1112,7 +1112,7 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
         } else if (c == 2u) {
             tc->lyr_mode = (uint8_t)((tc->lyr_mode + TS_LYR_N + step) % TS_LYR_N);
         } else {
-            ts_ui_print_bars = (uint8_t)clamp((int32_t)ts_ui_print_bars + step, 1, 32);
+            ts_ui_print_bars = (uint8_t)clamp((int32_t)ts_ui_print_bars + step, 1, (int32_t)(NSTEP / 16u));
         }
         break;
 

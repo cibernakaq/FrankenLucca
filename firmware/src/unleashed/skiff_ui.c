@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
- * Skiff Suite (v0.16) Interactive UI Pages, .pool 512-Step Note/Range Editor,
+ * Skiff Suite (v0.16) Interactive UI Pages, .pool 1024-Step Note/Range Editor,
  * FEEL Matrix, FREE TAKE BPM Picker, LANE MIX, ENV 2, STRUM/FOLLOW, SONG SND & ALL OPS. */
 #ifndef UNLEASHED_SKIFF_UI_C
 #define UNLEASHED_SKIFF_UI_C
@@ -17,7 +17,7 @@ static int skiff_ui_page(uint32_t g)
     return g >= GR_SK_NOTES && g <= GR_SK_OPS;
 }
 
-/* --------------------- 512-Step .pool Note / Range Span Editor (NOTES) --- */
+/* --------------------- 1024-Step .pool Note / Range Span Editor (NOTES) --- */
 /* Edits individual note[slot] inside t->step[cursor] without mutating other voices in polyphony. */
 static void sk_notes_get_span(uint32_t ti, uint32_t step_i, uint32_t nslot,
                               uint32_t *out_start, uint32_t *out_len, uint8_t *out_pitch)
@@ -576,7 +576,7 @@ static void skiff_ui_graph(uint32_t g, uint16_t c)
             }
             cv_text_r(226, iy + 3, &AF_S, b, pitch ? T_ACCENT : T_DIM, T_BG);
             cv_text_on(14, iy + 18, &AF_S, "K1:VOI K2:LEN K3:PIT K4:TIE", T_MID, T_BG);
-            cv_text_on(8, h - 17, &AF_S, "512-STEP .POOL POLY EDITOR", T_DIM, T_SURF);
+            cv_text_on(8, h - 17, &AF_S, "1024-STEP .POOL POLY EDITOR", T_DIM, T_SURF);
         }
         break;
     }

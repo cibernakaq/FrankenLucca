@@ -103,6 +103,48 @@ static struct {                          /* HALL's state (in the pool: no .bss) 
  * broken digital fuzz). State per part (track_t dist_*). */
 #if FELUCCA_UNLEASHED
 static adaa1_q15_t track_dist_adaa[NTRK];
+#if !defined(__PI32V2__)
+typedef struct {
+    float hp, lp1, lp2, x1, F1;
+} ul_dist_f32_st_t;
+static ul_dist_f32_st_t track_dist_f32_st[NTRK];
+
+static void track_dist_f32(track_t *t, float *bf, uint32_t n)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    int32_t d = t->p[P_DIST];
+    ul_dist_f32_st_t *st = &track_dist_f32_st[ti];
+    if (!d) {
+        st->x1 = 0.0f;
+        st->F1 = 0.0f;
+        return;
+    }
+    {
+        float g = (float)ul_dist_gain(d) * (1.0f / 4096.0f);
+        float k = (float)(32000 - d * 95) * (1.0f / 32768.0f);
+        float mk = (float)(30000 - d * 120) * (1.0f / 32768.0f);
+        const float bias = 2400.0f / 32768.0f;
+        uint32_t i;
+        for (i = 0u; i < n; i++) {
+            float x = bf[i];
+            float y;
+            if (!ul_bus_isfinite(x))
+                x = 0.0f;
+            st->hp += (x - st->hp) * (1.0f / 128.0f);
+            x -= st->hp;
+            if (x > 7.0f) x = 7.0f;
+            else if (x < -7.0f) x = -7.0f;
+            y = fm_asym_tanh_adaa1(x * g, bias, &st->x1, &st->F1);
+            st->lp1 += (y - st->lp1) * k;
+            st->lp2 += (st->lp1 - st->lp2) * k;
+            bf[i] = fm_flush(st->lp2 * mk);
+        }
+        st->hp = fm_flush(st->hp);
+        st->lp1 = fm_flush(st->lp1);
+        st->lp2 = fm_flush(st->lp2);
+    }
+}
+#endif
 #endif
 
 static void track_dist(track_t *t, int32_t *b, uint32_t n)
@@ -933,7 +975,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
                 int32_t f, y0, c0, c1, y3;
                 cho_buf[fx.cho_w & (CHO_LEN - 1u)] = (int16_t)clamp(soft_knee(cho_in[i] >> 1, 16384), -32767, 32767);
 #if !defined(__PI32V2__)
-                ul_cho_buf_f32[fx.cho_w & (CHO_LEN - 1u)] = ul_soft_knee_f32(cho_in_f[i] * 0.5f, 0.5f);
+                ul_cho_buf_f32[fx.cho_w & (CHO_LEN - 1u)] = ul_soft_knee_f32(cho_in_f[i] * 0.5f, 0.90f);
 #endif
                 fx.cho_ph += cinc;
                 r = (400 << 8) + ((osc_sine(fx.cho_ph) + 32768) * cdepth >> 8);
@@ -987,7 +1029,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
             {
                 float xf = ul_dly_buf_f32[(fx.dly_w - dl) & (DLY_LEN - 1u)];
                 ul_dly_lp_f32 += (xf - ul_dly_lp_f32) * col_f;
-                ul_dly_buf_f32[fx.dly_w & (DLY_LEN - 1u)] = ul_soft_knee_f32((dly_in_f[i] * 0.5f) + ul_dly_lp_f32 * fb_f, 0.5f);
+                ul_dly_buf_f32[fx.dly_w & (DLY_LEN - 1u)] = ul_soft_knee_f32((dly_in_f[i] * 0.5f) + ul_dly_lp_f32 * fb_f, 0.90f);
                 wet_f32_m[i] = ((float)wet[i] * (1.0f / 32768.0f)) + (xf * 2.0f) * dmix_f;
             }
 #endif
@@ -1037,7 +1079,7 @@ static void fx_buses(const int32_t *cho_in, const int32_t *dly_in, const int32_t
 #if FELUCCA_UNLEASHED && !defined(__PI32V2__)
         xf_d = ul_dly_buf_f32[(fx.dly_w - dl) & (DLY_LEN - 1u)];
         ul_dly_lp_f32 += (xf_d - ul_dly_lp_f32) * col_f;
-        ul_dly_buf_f32[fx.dly_w & (DLY_LEN - 1u)] = ul_soft_knee_f32((dly_in_f[i] * 0.5f) + ul_dly_lp_f32 * fb_f, 0.5f);
+        ul_dly_buf_f32[fx.dly_w & (DLY_LEN - 1u)] = ul_soft_knee_f32((dly_in_f[i] * 0.5f) + ul_dly_lp_f32 * fb_f, 0.90f);
         wet_f32_m[i] = cho_yf + (xf_d * 2.0f) * dmix_f;
 #endif
         fx.dly_w++;
@@ -1713,6 +1755,7 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
     uint32_t i;
 #if FELUCCA_UNLEASHED
     int32_t lvl = ul_level_q12(t->p[P_LEVEL]), pan = t->p[P_PAN], s = (t->p[P_SPRD] + 1) >> 1;
+    int32_t lvl_send = lvl;
     int32_t pa = clamp(pan - s, -64, 63), pb = clamp(pan + s, -64, 63);
     int32_t gla, gra, glb, grb;
     ul_pan_q12(pa, &gla, &gra);
@@ -1733,14 +1776,17 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
     xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);
 #if FELUCCA_UNLEASHED
     float ptrim = 1.0f;
+    float ptrim_send = 1.0f;
     {
         uint32_t ti = (uint32_t)(t - trk) % NTRK;
         int8_t tr = ul_ext.duell[ti].trim_off;
         if (!t->user && !trk_ext_lib[ti])
             ptrim = ul_preset_trim_f32((uint32_t)t->engine,
                                        (trk_init_flag[ti] || t->preset >= 512u) ? 0xFFFEu : (uint32_t)t->preset);
+        ptrim_send = ptrim > 1.25f ? 1.25f : ptrim;
         if (tr)
             lvl = (lvl * duell_trim_q12(tr)) >> 12;
+        lvl_send = (ptrim_send != 1.0f) ? (int32_t)((float)lvl * ptrim_send + 0.5f) : lvl;
         if (ptrim != 1.0f)
             lvl = (int32_t)((float)lvl * ptrim + 0.5f);
         if (ul_ext.parts_duel) {
@@ -1786,10 +1832,7 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
                     tf_s[i] += (float)(d[i] - d_voc_pre[i]) * (1.0f / 32768.0f);
             }
             track_dist(t, b, n);
-            if (t->p[P_DIST]) {
-                for (i = 0; i < n; i++)
-                    bf[i] = (float)b[i] * (1.0f / 32768.0f);
-            }
+            track_dist_f32(t, bf, n);
             if (t->p[P_ITYPE] | ins2_type_of(t) | ins3_type_of(t) | t->ins_run)
                 track_insert(t, b, n);
             for (i = 0; i < n; i++) {
@@ -1808,23 +1851,27 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
                     tf_s[i] += (float)(d[i] - d_pre[i]) * (1.0f / 32768.0f);
             }
             {
-                float lvl_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f) * ptrim;
+                float lvl_base_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f);
                 int8_t tr_m = ul_ext.duell[ti_v].trim_off;
                 float glm_f = (float)glm * (1.0f / 4096.0f), grm_f = (float)grm * (1.0f / 4096.0f);
                 float gld_f = (float)gld * (1.0f / 4096.0f), grd_f = (float)grd * (1.0f / 4096.0f);
                 float cf = (float)c * (1.0f / 32768.0f), df = (float)dl * (1.0f / 32768.0f), rf = (float)r * (1.0f / 32768.0f);
+                float lvl_f, lvl_send_f;
                 if (tr_m)
-                    lvl_f *= (float)duell_trim_q12(tr_m) * (1.0f / 4096.0f);
+                    lvl_base_f *= (float)duell_trim_q12(tr_m) * (1.0f / 4096.0f);
                 if (ul_voc_mod_muted(ti_v))
-                    lvl_f = 0.0f;
+                    lvl_base_f = 0.0f;
+                lvl_f = lvl_base_f * ptrim;
+                lvl_send_f = lvl_base_f * ptrim_send;
                 for (i = 0; i < n; i++) {
                     float xf = bf[i] * lvl_f;
+                    float xfs = bf[i] * lvl_send_f;
                     float yf = tf_s[i] * lvl_f;
                     float fl_s = xf * glm_f + yf * gld_f;
                     float fr_s = xf * grm_f + yf * grd_f;
-                    float fc_s = c ? (xf * cf) : 0.0f;
-                    float fd_s = dl ? (xf * df) : 0.0f;
-                    float fv_s = r ? (xf * rf) : 0.0f;
+                    float fc_s = c ? (xfs * cf) : 0.0f;
+                    float fd_s = dl ? (xfs * df) : 0.0f;
+                    float fv_s = r ? (xfs * rf) : 0.0f;
                     ul_trk_f32_l[ti_v][i] = fl_s;
                     ul_trk_f32_r[ti_v][i] = fr_s;
                     ul_trk_f32_c[ti_v][i] = fc_s;
@@ -1856,7 +1903,12 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
 #endif
     for (i = 0; i < n; i++) {
         int32_t x = ((b[i] >> 2) * lvl) >> 10, a = x < 0 ? -x : x, y = ((d[i] >> 2) * lvl) >> 10;
+#if FELUCCA_UNLEASHED
+        int32_t xs_raw = (lvl_send == lvl) ? x : (((b[i] >> 2) * lvl_send) >> 10);
+        int32_t xs = clamp(xs_raw, -xmax, xmax);
+#else
         int32_t xs = clamp(x, -xmax, xmax);
+#endif
         if (a > pk)
             pk = a;
         if (c)
@@ -2113,10 +2165,7 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                     bf[i] += (float)(b[i] - b_voc_pre[i]) * (1.0f / 32768.0f);
             }
             track_dist(t, b, n);
-            if (t->p[P_DIST]) {
-                for (i = 0; i < n; i++)
-                    bf[i] = (float)b[i] * (1.0f / 32768.0f);
-            }
+            track_dist_f32(t, bf, n);
             {
                 uint32_t pk_i = (uint32_t)(t - trk) % NPART;
                 ins_ul_sd[pk_i] = 0;
@@ -2175,6 +2224,7 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                                                          * them, no spill in the loop: the ISR's cost as before 1.5) */
 #if FELUCCA_UNLEASHED
         int32_t lvl = ul_level_q12(t->p[P_LEVEL]), pan = t->p[P_PAN];
+        int32_t lvl_send = lvl;
         int32_t gl, gr;
         ul_pan_q12(pan, &gl, &gr);
         int32_t c = ul_send_q15(t->p[P_CHOR]), d = ul_send_q15(t->p[P_DLY]), r = ul_send_q15(t->p[P_REV]), pk = t->peak;
@@ -2185,14 +2235,16 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                         ? ul_preset_trim_f32((uint32_t)t->engine,
                                              (trk_init_flag[ti] || t->preset >= 512u) ? 0xFFFEu : (uint32_t)t->preset)
                         : 1.0f;
+            float ptrim_send = ptrim > 1.25f ? 1.25f : ptrim;
             if (tr)
                 lvl = (lvl * duell_trim_q12(tr)) >> 12;
-            if (ptrim != 1.0f)
-                lvl = (int32_t)((float)lvl * ptrim + 0.5f);
             if (ts_rt.play_shut[ti] || ul_voc_mod_muted(ti))
                 lvl = 0;
             else if (ts_rt.ent_fade_q12[ti] < 4096)
                 lvl = (lvl * ts_rt.ent_fade_q12[ti]) >> 12;
+            lvl_send = (ptrim_send != 1.0f) ? (int32_t)((float)lvl * ptrim_send + 0.5f) : lvl;
+            if (ptrim != 1.0f)
+                lvl = (int32_t)((float)lvl * ptrim + 0.5f);
             if (ul_ext.parts_duel) {
                 uint32_t on = parts_on_mask(), rk = 0, j;
                 if (parts_pop4(on) >= 2u && ((on >> ti) & 1u)) {
@@ -2213,7 +2265,12 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
         xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);   /* sends: loud chords at a high LEVEL */
         for (i = 0; i < n; i++) {
             int32_t x = ((b[i] >> 2) * lvl) >> 10, a = x < 0 ? -x : x;   /* pre-shift: 8 loud voices */
+#if FELUCCA_UNLEASHED
+            int32_t xs_raw = (lvl_send == lvl) ? x : (((b[i] >> 2) * lvl_send) >> 10);
+            int32_t xs = clamp(xs_raw, -xmax, xmax);         /* sends: mulq15 would overflow */
+#else
             int32_t xs = clamp(x, -xmax, xmax);         /* sends: mulq15 would overflow */
+#endif
             if (a > pk)
                 pk = a;
             if (c)
@@ -2303,23 +2360,28 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                                 ? ul_preset_trim_f32((uint32_t)t->engine,
                                                      (trk_init_flag[ti_f] || t->preset >= 512u) ? 0xFFFEu : (uint32_t)t->preset)
                                 : 1.0f;
-                    float lvl_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f) * ptrim;
+                    float ptrim_send = ptrim > 1.25f ? 1.25f : ptrim;
+                    float lvl_base_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f);
                     float gl_f = (float)gl * (1.0f / 4096.0f), gr_f = (float)gr * (1.0f / 4096.0f);
                     float cf = (float)c * (1.0f / 32768.0f), df = (float)d * (1.0f / 32768.0f), rf = (float)r * (1.0f / 32768.0f);
                     int8_t tr_f = ul_ext.duell[ti_f].trim_off;
+                    float lvl_f, lvl_send_f;
                     if (tr_f)
-                        lvl_f *= (float)duell_trim_q12(tr_f) * (1.0f / 4096.0f);
+                        lvl_base_f *= (float)duell_trim_q12(tr_f) * (1.0f / 4096.0f);
                     if (ts_rt.play_shut[ti_f] || ul_voc_mod_muted(ti_f))
-                        lvl_f = 0.0f;
+                        lvl_base_f = 0.0f;
                     else if (ts_rt.ent_fade_q12[ti_f] < 4096)
-                        lvl_f *= (float)ts_rt.ent_fade_q12[ti_f] * (1.0f / 4096.0f);
+                        lvl_base_f *= (float)ts_rt.ent_fade_q12[ti_f] * (1.0f / 4096.0f);
+                    lvl_f = lvl_base_f * ptrim;
+                    lvl_send_f = lvl_base_f * ptrim_send;
                     for (i = 0; i < n; i++) {
                         float xf = bf[i] * lvl_f;
+                        float xfs = bf[i] * lvl_send_f;
                         ul_trk_f32_l[ti_f][i] = xf * gl_f;
                         ul_trk_f32_r[ti_f][i] = xf * gr_f;
-                        ul_trk_f32_c[ti_f][i] = c ? (xf * cf) : 0.0f;
-                        ul_trk_f32_d[ti_f][i] = d ? (xf * df) : 0.0f;
-                        ul_trk_f32_v[ti_f][i] = r ? (xf * rf) : 0.0f;
+                        ul_trk_f32_c[ti_f][i] = c ? (xfs * cf) : 0.0f;
+                        ul_trk_f32_d[ti_f][i] = d ? (xfs * df) : 0.0f;
+                        ul_trk_f32_v[ti_f][i] = r ? (xfs * rf) : 0.0f;
                     }
                     if (t->engine == ENGI_DRONE && drone_st[pk_i].sd) {
                         for (i = 0; i < n; i++) {
@@ -2483,6 +2545,7 @@ static void ul_master_f32_reset_state(void)
     ul_mlim_reset_f32(&ul_mlim_f32);
     memset(&ul_mast_f32, 0, sizeof ul_mast_f32);
     ul_mast_f32.saf_env = UL_DBTP_1_LIN;
+    memset(track_dist_f32_st, 0, sizeof track_dist_f32_st);
 }
 
 static void ul_f32_sanitize_block(float *l, float *r, uint32_t n)
@@ -2636,6 +2699,7 @@ static uint32_t mix_split(void)
 #endif
 
 static void (*ul_midi_pc_tick_fn)(void);
+static void (*fx_lmid_tick_fn)(uint32_t nsamp);
 
 static void mix_block(int32_t *out, uint32_t n)
 {
@@ -2653,6 +2717,8 @@ static void mix_block(int32_t *out, uint32_t n)
 #endif
     }
     events_block(n);
+    if (fx_lmid_tick_fn)
+        fx_lmid_tick_fn(n);
     if (ul_midi_pc_tick_fn)
         ul_midi_pc_tick_fn();
 #if FELUCCA_UNLEASHED

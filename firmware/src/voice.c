@@ -123,7 +123,9 @@ static int32_t lfo_perlin_wave(uint32_t ti, uint32_t ph)
     [ENGI_PHASE_VOC] = phase_voc_render_f32, \
     [ENGI_PLATE_2D]  = plate_2d_render_f32, \
     [ENGI_WAVELET]   = wavelet_render_f32, \
-    [ENGI_RAVE_AI]   = rave_ai_render_f32
+    [ENGI_RAVE_AI]   = rave_ai_render_f32, \
+    [ENGI_VOXPRO]    = voxpro_render_f32, \
+    [ENGI_HYPER8]    = hyper8_render_f32
 #endif
 #include "unleashed/lote03/ul_modseq.c"
 #include "unleashed/lote12/ul_l45_dsp.c"

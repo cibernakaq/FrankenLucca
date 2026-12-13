@@ -27,7 +27,7 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
        MI_LOWCUT, MI_USB,
        MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE,
 #if FELUCCA_UNLEASHED
-       MI_CURVE, MI_FXOFF, MI_TEMPER,
+       MI_CURVE, MI_FXOFF, MI_TEMPER, MI_PRSTFX,
 #endif
        MI_MIDIIN, MI_TCH1, MI_TCH2, MI_TCH3, MI_TCH4,
 #if NTRK >= 8u
@@ -82,7 +82,7 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
 #endif
                                               "SPEAKER EQ", "USB LEVEL", "CLICK", "CLICK LEVEL", "COUNT-IN", "TUNE",
 #if FELUCCA_UNLEASHED
-                                              "CURVE", "EFFECTS", "TEMPER",
+                                              "CURVE", "EFFECTS", "TEMPER", "PRESET FX",
 #endif
                                               "MIDI IN", "T1 CHANNEL", "T2 CHANNEL", "T3 CHANNEL", "T4 CHANNEL",
 #if NTRK >= 8u
@@ -137,6 +137,7 @@ static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_AUDIO,                                                             /* CURVE: PRO / STOCK (Lote 18) */
     MTAB_AUDIO,                                                             /* EFFECTS: ON / OFF (Guru-600) */
     MTAB_AUDIO,                                                             /* TEMPER: EQUAL / SUIKO / KOTO / USER (FuMi-1) */
+    MTAB_AUDIO,                                                             /* PRESET FX: AUTHENTIC / FULL / DRY */
 #endif
     MTAB_MIDI,                                                              /* MIDI IN (1.2) */
     MTAB_MIDI, MTAB_MIDI, MTAB_MIDI, MTAB_MIDI,                             /* T1..T4 CHANNEL (1.5.5) */
@@ -224,6 +225,7 @@ static const char *const TONE_N[3] = {"FULL", "SOFT", "NIGHT"};
 static const char *const VALLOC_N[2] = {"STEAL", "ACTIVE"};
 static const char *const TAKEOVER_N[2] = {"JUMP", "JOIN"};
 static const char *const MWDEF_N[4] = {"VIBRATO", "TREMOLO", "CUTOFF", "OFF"};
+static const char *const PRSTFX_N[3] = {"AUTHENTIC", "FULL", "DRY"};
 #endif
 /* 1.1.5: SCREEN OFF (ui.c scr_*: the screen dark after this long without panel input; NEVER the default since 1.1.5.1) */
 static const char *const SCROFF_N[5] = {"NEVER", "5 MIN", "15 MIN", "30 MIN", "60 MIN"};
@@ -281,7 +283,7 @@ static uint32_t menu_n(uint32_t row)
            row == MI_HOLD ? 4u : row == MI_LEDS ? LEDS_ROWS : row == MI_SCROFF ? NELEM(SCROFF_N) :
            row == MI_TUNE ? TUNE_N : row == MI_MIDIIN ? NELEM(N_ROUTE) : MI_TCH(row) ? MCH_N : row == MI_ANIM ? 3u : row == MI_HOME ? HV_COUNT :
 #if FELUCCA_UNLEASHED
-           row == MI_3D ? NELEM(G3D_N) : row == MI_TONE ? 3u : row == MI_TEMPER ? FUMI_TN_N : row == MI_MWDEF ? 4u :
+           row == MI_3D ? NELEM(G3D_N) : row == MI_TONE ? 3u : row == MI_TEMPER ? FUMI_TN_N : row == MI_PRSTFX ? 3u : row == MI_MWDEF ? 4u :
 #endif
            row == MI_SELECT ? SEL_N : 2u;
 }
@@ -314,6 +316,7 @@ static uint32_t menu_get(uint32_t row)
     case MI_MKNOBS: return (ui_ul_prefs & UL_PREF_MKNOBS_OFF) != 0u;
     case MI_MWDEF: return mw_default_mode & 3u;
     case MI_TEMPER: return ul_ext.fumi_temper % FUMI_TN_N;
+    case MI_PRSTFX: return ul_preset_fx_mode <= 2u ? ul_preset_fx_mode : 0u;
 #endif
     case MI_MIDIIN: return (uint32_t)clamp(song.g[G_ROUTE], 0, (int32_t)NELEM(N_ROUTE) - 1);
     case MI_TCH1: case MI_TCH2: case MI_TCH3: case MI_TCH4:
@@ -357,6 +360,7 @@ static const char *menu_vname(uint32_t row, uint32_t v)
     case MI_MKNOBS: return N_ONOFF[(v & 1u) ^ 1u];  /* 0 = MIDI KNOBS ON, 1 = OFF */
     case MI_MWDEF: return MWDEF_N[v & 3u];
     case MI_TEMPER: return FUMI_TN_NAMES[v % FUMI_TN_N];
+    case MI_PRSTFX: return PRSTFX_N[v % 3u];
 #endif
     case MI_LEDS: return LEDS_ROW_N[v % LEDS_ROWS];
     case MI_MIDIIN: return N_ROUTE[v % NELEM(N_ROUTE)];
@@ -494,11 +498,16 @@ static void menu_put(uint32_t row, uint32_t v)
         break;
     case MI_MWDEF:
         mw_default_mode = (uint8_t)(v & 3u);
-        favorites.factory[ENGI_DIGITAL][28] = (uint8_t)((favorites.factory[ENGI_DIGITAL][28] & 0x0Fu) | ((mw_default_mode & 3u) << 4));
+        favorites.factory[ENGI_DIGITAL][28] = (uint8_t)((favorites.factory[ENGI_DIGITAL][28] & 0xCFu) | ((mw_default_mode & 3u) << 4));
         ui.force = 1;
         break;
     case MI_TEMPER:
         ul_ext.fumi_temper = (uint8_t)(v % FUMI_TN_N);
+        ui.force = 1;
+        break;
+    case MI_PRSTFX:
+        ul_preset_fx_mode = (uint8_t)(v % 3u);
+        favorites.factory[ENGI_DIGITAL][28] = (uint8_t)((favorites.factory[ENGI_DIGITAL][28] & 0x3Fu) | ((ul_preset_fx_mode & 3u) << 6));
         ui.force = 1;
         break;
 #endif

@@ -49,6 +49,21 @@ Whenever any synthesis engine, preset, or audio DSP gain path is added or modifi
 2. **Mandatory Complex-Preset Melody & Polyphonic Stress Audit:** Compile and run `tests/test_all_engines_melody_poly_audit.c` (linked against `build/host/mi_obj/mi_dsp.lib`) testing every engine (`0..NENG_SHOWN-1`) on `1–2` of its heaviest/most complex presets with a single-note legato melody + rapid staccato retriggers + 4-note chord + 6-note cluster + parameter sweep, asserting `0` NaNs, `0` clipping, balanced solo/poly RMS, and click-free sustain/sweep derivative stability.
 3. **Loudness & Headroom Targets:** Every engine's average RMS must stay balanced within the `~0.10–0.28` target pocket (no engine `< 0.08` or `> 0.35` avg RMS), with `peak < 0.90`, `0` silent engines, `0` NaNs, and `0` clipping (`>= 0.98` / `> 32767`). Re-run affected engine unit tests after any gain adjustment.
 
+# Audio Quality, Spectral Brightness, Distortion & Dry/Wet Fidelity Policy
+
+Whenever any synthesis engine, preset, or audio DSP bus/FX path is added or modified:
+
+1. **Mandatory Master Quality Control Audit:** Compile and run `tests/test_audio_quality_master_qc.c` across all `NENG_SHOWN` (`69`) selectable engines and all built-in presets on every DSP, preset, or audio bus change.
+2. **Distortion, Headroom & Integrity Thresholds:** Verify balanced LUFS/RMS, `0%` unrequested soft-clip/distortion on single notes (`< 0.5%` on 4-note chords), `0` clipping, `0` NaN, and DC offset `< 0.005`.
+3. **Spectral Brightness & Dry/Wet Fidelity:** Verify healthy spectral centroid (Hz) and 4-band energy distribution (catching dullness/opacity or harshness regressions) alongside authentic Dry/Wet fidelity on classic engines under `PRESET FX = AUTHENTIC`.
+
+# FrankenLucca Studio Exhaustive UI Controls Test Policy
+
+Whenever Studio UI (`RemoteFM1Android`) or host controls change:
+
+1. **Mandatory Exhaustive UI Regression Run:** Maintain and run `UiControlsExhaustiveTest` covering every interactive control across `WS`, `CTRL`, `PADS`, `LAB` (Studio Deck), Pitch/Mod wheels, `MUTATE` configurator popover/tab, `ARP->STEP`, `Linear MIDI Track Player`, and `Settings`.
+2. **Mod Wheel Non-Return Contract:** Explicitly verify that the Mod Wheel has **no** auto-return on finger release and resets strictly on `RST`, engine change, or preset change.
+
 # Pending Author External Setup (Permanent Reminder)
 
 - `Polar.sh` (`https://polar.sh/cibernakaq`) returned HTTP `404` and `Ko-fi` (`https://ko-fi.com/cibernakaq`) returned HTTP `403`. The author/user still needs to create and verify those external creator accounts before uncommenting `.github/FUNDING.yml` and flipping `KOFI_ACTIVE` / `POLAR_ACTIVE` to `true` in `SupportCommunity.kt`.

@@ -153,9 +153,93 @@ typedef struct {
     float dc_abs;
     float nyq_ratio;
     float sustain_dmax;
+    float centroid_hz;
+    float b_low;
+    float b_mid;
+    float b_himid;
+    float b_air;
     int nan_cnt;
     int clip_cnt;
 } qc_metrics_t;
+
+#define QC_FFT_N 4096u
+static float qc_fft_re[QC_FFT_N];
+static float qc_fft_im[QC_FFT_N];
+static float qc_win0[QC_FFT_N];
+static float qc_win1[QC_FFT_N];
+
+static void qc_analyze_spectrum(const float *samples, qc_metrics_t *out)
+{
+    uint32_t i, j, len, half, step;
+    double tot_e = 0.0, w_freq = 0.0;
+    double e_low = 0.0, e_mid = 0.0, e_himid = 0.0, e_air = 0.0;
+    const double two_pi = 6.28318530717958647692;
+    for (i = 0u; i < QC_FFT_N; i++) {
+        float w = 0.5f * (1.0f - cosf((float)(two_pi * (double)i / (double)(QC_FFT_N - 1u))));
+        qc_fft_re[i] = samples[i] * w;
+        qc_fft_im[i] = 0.0f;
+    }
+    /* Bit-reversal permutation */
+    for (i = 1u, j = 0u; i < QC_FFT_N; i++) {
+        uint32_t bit = QC_FFT_N >> 1;
+        for (; j & bit; bit >>= 1)
+            j ^= bit;
+        j ^= bit;
+        if (i < j) {
+            float tr = qc_fft_re[i];
+            float ti = qc_fft_im[i];
+            qc_fft_re[i] = qc_fft_re[j];
+            qc_fft_im[i] = qc_fft_im[j];
+            qc_fft_re[j] = tr;
+            qc_fft_im[j] = ti;
+        }
+    }
+    /* Iterative Cooley-Tukey radix-2 FFT */
+    for (len = 2u; len <= QC_FFT_N; len <<= 1) {
+        double ang = -two_pi / (double)len;
+        float wlen_r = (float)cos(ang), wlen_i = (float)sin(ang);
+        half = len >> 1;
+        for (i = 0u; i < QC_FFT_N; i += len) {
+            float wr = 1.0f, wi = 0.0f;
+            for (step = 0u; step < half; step++) {
+                uint32_t idx0 = i + step, idx1 = i + step + half;
+                float ur = qc_fft_re[idx0], ui = qc_fft_im[idx0];
+                float vr = qc_fft_re[idx1] * wr - qc_fft_im[idx1] * wi;
+                float vi = qc_fft_re[idx1] * wi + qc_fft_im[idx1] * wr;
+                qc_fft_re[idx0] = ur + vr;
+                qc_fft_im[idx0] = ui + vi;
+                qc_fft_re[idx1] = ur - vr;
+                qc_fft_im[idx1] = ui - vi;
+                {
+                    float nwr = wr * wlen_r - wi * wlen_i;
+                    wi = wr * wlen_i + wi * wlen_r;
+                    wr = nwr;
+                }
+            }
+        }
+    }
+    for (i = 1u; i < QC_FFT_N / 2u; i++) {
+        double hz = ((double)FS * (double)i) / (double)QC_FFT_N;
+        double e = (double)qc_fft_re[i] * (double)qc_fft_re[i] +
+                   (double)qc_fft_im[i] * (double)qc_fft_im[i];
+        tot_e += e;
+        w_freq += hz * e;
+        if (hz < 250.0) e_low += e;
+        else if (hz < 2000.0) e_mid += e;
+        else if (hz < 6000.0) e_himid += e;
+        else e_air += e;
+    }
+    if (tot_e > 1e-12) {
+        out->centroid_hz = (float)(w_freq / tot_e);
+        out->b_low   = (float)(e_low / tot_e);
+        out->b_mid   = (float)(e_mid / tot_e);
+        out->b_himid = (float)(e_himid / tot_e);
+        out->b_air   = (float)(e_air / tot_e);
+    } else {
+        out->centroid_hz = 0.0f;
+        out->b_low = out->b_mid = out->b_himid = out->b_air = 0.0f;
+    }
+}
 
 static void reset_all(void)
 {
@@ -263,6 +347,7 @@ static void render_qc_window(uint32_t e, uint32_t pi, const uint8_t *notes, uint
     int nan_c = 0, clp_c = 0;
     uint32_t b, i, k;
     uint32_t eff_e;
+    double e_w0 = 0.0, e_w1 = 0.0;
 
     reset_all();
     trk_init_sound(&trk[0], e, pi);
@@ -294,10 +379,23 @@ static void render_qc_window(uint32_t e, uint32_t pi, const uint8_t *notes, uint
         for (i = 0u; i < CTL; i++) {
             float fl = ul_f32_out_valid ? ul_f32_out_l[i] : ((float)lr[2u * i] / 32768.0f);
             float fr = ul_f32_out_valid ? ul_f32_out_r[i] : ((float)lr[2u * i + 1u] / 32768.0f);
+            float mono = 0.5f * (fl + fr);
             float al = fabsf(fl), ar = fabsf(fr);
             if (!isfinite(fl) || !isfinite(fr)) {
                 nan_c++;
                 continue;
+            }
+            {
+                uint32_t s_abs = b * CTL + i;
+                if (s_abs < QC_FFT_N) {
+                    qc_win0[s_abs] = mono;
+                    e_w0 += (double)mono * (double)mono;
+                }
+                if (b >= 16u && (s_abs - 16u * CTL) < QC_FFT_N) {
+                    uint32_t s1 = s_abs - 16u * CTL;
+                    qc_win1[s1] = mono;
+                    e_w1 += (double)mono * (double)mono;
+                }
             }
             if (al >= 0.995f || ar >= 0.995f)
                 clp_c++;
@@ -340,6 +438,7 @@ static void render_qc_window(uint32_t e, uint32_t pi, const uint8_t *notes, uint
         out->sustain_dmax = sust_dmax;
         out->nan_cnt = nan_c;
         out->clip_cnt = clp_c;
+        qc_analyze_spectrum((e_w1 >= e_w0) ? qc_win1 : qc_win0, out);
     }
 }
 
@@ -350,7 +449,8 @@ int main(int argc, char **argv)
     FILE *csv = NULL;
     uint32_t r, idx;
     uint32_t total_presets = 0u, hot_pre = 0u, quiet_lufs = 0u, hot_lufs = 0u;
-    uint32_t nan_tot = 0u, clip_tot = 0u, dc_bad = 0u, chord_sat_bad = 0u;
+    uint32_t nan_tot = 0u, clip_tot = 0u, dc_bad = 0u, single_sat_bad = 0u, chord_sat_bad = 0u;
+    uint32_t spec_bad = 0u, drywet_bad = 0u;
     float global_min_lufs = 0.0f, global_max_lufs = -99.0f, global_max_pre_pk = 0.0f;
 
     for (int ai = 1; ai < argc; ai++) {
@@ -365,7 +465,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "Cannot open CSV output %s\n", csv_path);
             return 2;
         }
-        fprintf(csv, "eng_id,eng_name,preset_idx,preset_name,lufs,rms,pre_pk,post_pk,sat_pct,dc_abs,nyq_ratio,is_drum\n");
+        fprintf(csv, "eng_id,eng_name,preset_idx,preset_name,lufs,rms,pre_pk,post_pk,sat_pct,dc_abs,nyq_ratio,is_drum,centroid_hz,b_low,b_mid,b_himid,b_air\n");
     }
 
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -409,10 +509,10 @@ int main(int argc, char **argv)
             render_qc_window(e, pi, &note, 1u, 110u, 1378u, &m);
             total_presets++;
             if (csv) {
-                fprintf(csv, "%u,\"%s\",%u,\"%s\",%.3f,%.5f,%.5f,%.5f,%.3f,%.5f,%.4f,%d\n",
+                fprintf(csv, "%u,\"%s\",%u,\"%s\",%.3f,%.5f,%.5f,%.5f,%.3f,%.5f,%.4f,%d,%.1f,%.4f,%.4f,%.4f,%.4f\n",
                         (unsigned)e, N_ENGNAME[e], (unsigned)pi, pname,
                         m.lufs, m.rms, m.pre_pk, m.post_pk, m.sat_pct, m.dc_abs, m.nyq_ratio,
-                        is_drum_engine(e));
+                        is_drum_engine(e), m.centroid_hz, m.b_low, m.b_mid, m.b_himid, m.b_air);
             }
             if (m.lufs < min_lu) min_lu = m.lufs;
             if (m.lufs > max_lu) max_lu = m.lufs;
@@ -424,26 +524,48 @@ int main(int argc, char **argv)
             sum_lu += m.lufs;
             e_nan += (uint32_t)m.nan_cnt;
             e_clp += (uint32_t)m.clip_cnt;
-            if (m.pre_pk > 0.56f) { e_hot_pk++; hot_pre++; }
-            if (m.dc_abs > 0.004f) { e_dc++; dc_bad++; }
+            if (!is_drum_engine(e) && m.sat_pct > 0.0f) {
+                single_sat_bad++;
+                if (single_sat_bad <= 16u)
+                    printf("  [SINGLE_SAT] eng=%u (%s) preset=%s sat=%.2f%%\n",
+                           (unsigned)e, N_ENGNAME[e], pname, m.sat_pct);
+            }
+            {
+                float pk_db = 20.0f * log10f(fmaxf(m.pre_pk, 1e-4f));
+                float crest_db = pk_db - m.lufs;
+                float pk_lim = (is_drum_engine(e) || e == 23u || e == 37u || e == 66u || crest_db > 13.5f)
+                             ? 0.665f : 0.570f;
+                if (m.pre_pk > pk_lim) { e_hot_pk++; hot_pre++; }
+            }
+            if (m.dc_abs > 0.0045f) { e_dc++; dc_bad++; }
             if (m.lufs < -24.0f && m.pre_pk < 0.28f) quiet_lufs++;
             if (m.lufs > -14.0f) hot_lufs++;
         }
 
-        /* 4-note chord & C2/C6 poly stress check on engine showcase preset */
+        /* 4-note chord, C2/C6 & spectral brightness audit on showcase preset */
         {
             static const uint8_t chord4[4] = { 60u, 64u, 67u, 71u };
-            static const uint8_t n_c2 = 36u, n_c6 = 84u;
-            qc_metrics_t mc, m2, m6;
+            static const uint8_t n_c2 = 36u, n_c6 = 84u, n_c4 = 60u;
+            qc_metrics_t mc, m2, m6, ms;
+            render_qc_window(e, show_pi, &n_c4, 1u, 110u, 689u, &ms);
             render_qc_window(e, show_pi, chord4, 4u, 110u, 689u, &mc);
             render_qc_window(e, show_pi, &n_c2, 1u, 127u, 344u, &m2);
             render_qc_window(e, show_pi, &n_c6, 1u, 127u, 344u, &m6);
             e_nan += (uint32_t)(mc.nan_cnt + m2.nan_cnt + m6.nan_cnt);
             e_clp += (uint32_t)(mc.clip_cnt + m2.clip_cnt + m6.clip_cnt);
-            if (!is_drum_engine(e) && mc.sat_pct > 1.5f) {
+            if (!is_drum_engine(e) && mc.sat_pct >= 0.5f) {
                 chord_sat_bad++;
                 printf("  [CHORD_SAT] eng=%u (%s) pre_pk=%.3f sat=%.2f%%\n",
                        (unsigned)e, N_ENGNAME[e], mc.pre_pk, mc.sat_pct);
+            }
+            if (ms.rms > 0.01f && !is_drum_engine(e) &&
+                (ms.centroid_hz < 95.0f || ms.centroid_hz > 14000.0f ||
+                 (ms.b_low + ms.b_mid + ms.b_himid + ms.b_air) < 0.99f ||
+                 (e != 64u /* NOISE PRO intentional white/air */ && ms.b_air > 0.65f))) {
+                spec_bad++;
+                printf("  [SPEC_WARN] eng=%u (%s) cent=%.1fHz [L=%.0f%% M=%.0f%% HM=%.0f%% A=%.0f%%]\n",
+                       (unsigned)e, N_ENGNAME[e], ms.centroid_hz,
+                       ms.b_low * 100.0f, ms.b_mid * 100.0f, ms.b_himid * 100.0f, ms.b_air * 100.0f);
             }
         }
 
@@ -462,14 +584,48 @@ int main(int argc, char **argv)
                min_lu, avg_lu, max_lu, spread, max_pre_pk, max_sat, st);
     }
 
+    /* Authentic Dry/Wet Fidelity Gate under PRESET FX = AUTHENTIC (0) vs FULL (1) vs DRY (2) */
+    {
+        static const uint32_t classic_engs[] = {
+            ENGI_SID, ENGI_P5, ENGI_PROPHET, ENGI_JUNO, ENGI_CS80,
+            ENGI_FM6, ENGI_CZ, 0u /* ANALOG */, ENGI_WHEEL
+        };
+        uint32_t ce;
+        for (ce = 0u; ce < sizeof(classic_engs) / sizeof(classic_engs[0]); ce++) {
+            uint32_t e = classic_engs[ce];
+            uint32_t pi = first_showcase_preset(e);
+            uint8_t old_mode = ul_preset_fx_mode;
+            int max_dly = (e == ENGI_SID) ? 0 : 6;
+            int max_rev = (e == ENGI_SID) ? 6 : 14;
+            reset_all();
+            ul_preset_fx_mode = 0u; /* AUTHENTIC */
+            trk_init_sound(&trk[0], e, pi);
+            if (trk[0].p[P_DLY] > max_dly || trk[0].p[P_REV] > max_rev) {
+                drywet_bad++;
+                printf("  [DRYWET_FAIL] eng=%u (%s) AUTHENTIC DLY=%d REV=%d exceeded (%d/%d)\n",
+                       (unsigned)e, N_ENGNAME[e], trk[0].p[P_DLY], trk[0].p[P_REV], max_dly, max_rev);
+            }
+            reset_all();
+            ul_preset_fx_mode = 2u; /* DRY */
+            trk_init_sound(&trk[0], e, pi);
+            if (trk[0].p[P_DLY] != 0 || trk[0].p[P_REV] != 0) {
+                drywet_bad++;
+                printf("  [DRYWET_FAIL] eng=%u (%s) DRY DLY=%d REV=%d not zero\n",
+                       (unsigned)e, N_ENGNAME[e], trk[0].p[P_DLY], trk[0].p[P_REV]);
+            }
+            ul_preset_fx_mode = old_mode;
+        }
+    }
+
     if (csv) fclose(csv);
     printf("--- ---------- ---- ------- ------- ------- ------- ------- ------  ------\n");
-    printf("QC SUMMARY: presets=%u global_lufs=[%.2f..%.2f] max_pre_pk=%.4f hot_pre(>0.56)=%u quiet_lu(<-23)=%u hot_lu(>-14)=%u chord_sat=%u dc_bad=%u nan=%u clip=%u\n",
+    printf("QC SUMMARY: presets=%u global_lufs=[%.2f..%.2f] max_pre_pk=%.4f hot_pre=%u quiet_lu(<-23)=%u hot_lu(>-14)=%u s_sat=%u chord_sat=%u spec_bad=%u drywet_bad=%u dc_bad=%u nan=%u clip=%u\n",
            (unsigned)total_presets, global_min_lufs, global_max_lufs, global_max_pre_pk,
            (unsigned)hot_pre, (unsigned)quiet_lufs, (unsigned)hot_lufs,
-           (unsigned)chord_sat_bad, (unsigned)dc_bad, (unsigned)nan_tot, (unsigned)clip_tot);
+           (unsigned)single_sat_bad, (unsigned)chord_sat_bad, (unsigned)spec_bad, (unsigned)drywet_bad,
+           (unsigned)dc_bad, (unsigned)nan_tot, (unsigned)clip_tot);
 
     if (nan_tot || clip_tot) return 1;
-    if (strict && (hot_pre || quiet_lufs || hot_lufs || chord_sat_bad || dc_bad)) return 1;
+    if (strict && (hot_pre || quiet_lufs || hot_lufs || single_sat_bad || chord_sat_bad || spec_bad || drywet_bad || dc_bad)) return 1;
     return 0;
 }

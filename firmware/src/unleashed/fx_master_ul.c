@@ -267,7 +267,8 @@ static int ul_master_comp_block(int32_t *l, int32_t *r, uint32_t n)
 
 #if !defined(__PI32V2__)
 #define UL_DBTP_1_LIN   0.891250938f   /* -1.0 dBTP ceiling (10^(-1/20)) */
-#define UL_SAT_KNEE_F32 0.794328235f   /* -2.0 dBFS ADAA2 saturation knee */
+#define UL_SAT_KNEE_F32 0.944060876f   /* -0.5 dBTP emergency ADAA2 saturation knee */
+#define UL_SAT_CEIL_F32 0.998000000f   /* < 0.0 dBFS emergency ADAA2 hard ceiling */
 
 static const float UL_MLIM_CEIL_F32[7] = {
     0.98855309f, /* -0.1 dB */
@@ -515,16 +516,19 @@ static __attribute__((noinline)) int ul_master_comp_block_f32(float *l, float *r
     return ul_mlim_f32.on;
 }
 
-/* C1-continuous ADAA2 soft-saturation knee from -2.0 dBFS (0.794328f) to -1.0 dBTP (0.89125f):
- * 100% transparent linear below -2.0 dBFS, strictly bounded < 0.89125f above. */
+/* C1-continuous ADAA2 emergency soft-saturation knee from -0.5 dBTP (0.944061f) to < 1.0f:
+ * 100% strictly linear (zero THD / zero ADAA state smear) for |x| <= 0.944061f. */
 static inline float ul_soft_sat_f32(float x, fm_adaa2_t *st)
 {
     const float k = UL_SAT_KNEE_F32;
-    const float h = UL_DBTP_1_LIN - UL_SAT_KNEE_F32;
-    float x_lin = fm_clampf(x, -k, k);
-    float x_over = x - x_lin;
-    float y = x_lin + h * fm_tanh_adaa2(x_over / h, st);
-    return fm_clampf(y, -UL_DBTP_1_LIN, UL_DBTP_1_LIN);
+    const float h = UL_SAT_CEIL_F32 - UL_SAT_KNEE_F32;
+    float x_lin, x_over, y;
+    if (fm_fabsf(x) <= k && st->x1 == 0.0f && st->x2 == 0.0f)
+        return x;
+    x_lin = fm_clampf(x, -k, k);
+    x_over = x - x_lin;
+    y = x_lin + h * fm_tanh_adaa2(x_over / h, st);
+    return fm_clampf(y, -UL_SAT_CEIL_F32, UL_SAT_CEIL_F32);
 }
 
 static inline float ul_spk_bass_f32(float m)
@@ -642,8 +646,11 @@ static __attribute__((noinline)) void ul_master_out_f32(float *l, float *r, uint
             }
         }
 
-        l[i] = ul_soft_sat_f32(yl, &ul_mast_f32.sat[0]);
-        r[i] = ul_soft_sat_f32(yr, &ul_mast_f32.sat[1]);
+        /* Strictly linear below -1.0 dBTP (safety/lookahead limited); only emergency > -0.5 dBTP soft-clips */
+        l[i] = (fm_fabsf(yl) > UL_SAT_KNEE_F32 || ul_mast_f32.sat[0].x1 != 0.0f || ul_mast_f32.sat[0].x2 != 0.0f)
+             ? ul_soft_sat_f32(yl, &ul_mast_f32.sat[0]) : yl;
+        r[i] = (fm_fabsf(yr) > UL_SAT_KNEE_F32 || ul_mast_f32.sat[1].x1 != 0.0f || ul_mast_f32.sat[1].x2 != 0.0f)
+             ? ul_soft_sat_f32(yr, &ul_mast_f32.sat[1]) : yr;
     }
     if (had_signal)
         dce_l = 1;

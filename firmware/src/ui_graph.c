@@ -2187,6 +2187,10 @@ static uint32_t graph_signature(void)
              ((uint32_t)ul_arp_cfg[song.sel % NTRK].roam << 6) ^
              ((uint32_t)ul_arp_rt[song.sel % NTRK].snap_sel << 18) ^
              ((uint32_t)ul_arp_rt[song.sel % NTRK].arp_sub_pg << 28) ^
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].cap_reps << 19) ^
+             ((uint32_t)ul_arp_cfg[song.sel % NTRK].cap_mode << 27) ^
+             ((uint32_t)ul_arp_rt[song.sel % NTRK].last_cap << 5) ^
+             ((uint32_t)ul_arp_rt[song.sel % NTRK].undo_valid << 29) ^
              ((uint32_t)ul_arp_rt[song.sel % NTRK].tap_flash << 2) ^
              ((uint32_t)ul_arp_rt[song.sel % NTRK].seq_step << 15) ^
              ((uint32_t)t->mw << 14) ^ ((uint32_t)t->arp_idx << 11) ^ ((uint32_t)t->nheld << 22) ^

@@ -636,15 +636,16 @@ struct W3FdnReverb {
         y[k] = lp[k] * line_gain[k];
       }
 
-      /* True-stereo decorrelated output tap matrix + gentle diffused early presence */
-      float out_l = (y[0] - y[2] + y[4] - y[6]) * 0.56f + xd * 0.14f;
-      float out_r = (y[1] - y[3] + y[5] - y[7]) * 0.56f - xd * 0.14f;
+      /* True-stereo decorrelated output tap matrix + gentle diffused early presence (-3.5 dB rebalance) */
+      float out_l = (y[0] - y[2] + y[4] - y[6]) * 0.38f + xd * 0.09f;
+      float out_r = (y[1] - y[3] + y[5] - y[7]) * 0.38f - xd * 0.09f;
 
       /* Optional Shimmer (+12 st) / Cloud (+12 st + -12 st) grain feedback */
       float fb_shim_l = 0.0f;
       float fb_shim_r = 0.0f;
       if (is_shimmer || is_cloud) {
-        float mono_tank = 0.5f * (out_l + out_r);
+        /* Tap full tank energy (0.28 = 0.5 * 0.56) so -3.5 dB wet out rebalance preserves shimmer harmonic bloom */
+        float mono_tank = 0.28f * ((y[0] - y[2] + y[4] - y[6]) + (y[1] - y[3] + y[5] - y[7]));
         shim_buf.write(mono_tank);
         float sh_sum = 0.0f;
         for (int g = 0; g < 2; ++g) {

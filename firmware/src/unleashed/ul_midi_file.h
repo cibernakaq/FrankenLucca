@@ -37,7 +37,7 @@ typedef struct {
     uint8_t assign_engines; /* 1 = map GM Program -> Felucca engine/preset */
     uint8_t target_trk;     /* 0..3 for 1-track import, or 0xFF = auto/song.sel */
     uint8_t quant_div;      /* 0=1/4, 1=1/8, 2=1/16 (default), 3=1/32 */
-    uint8_t split_long;     /* 1 = split >512 steps into proj_slot[] + chain_config */
+    uint8_t split_long;     /* 1 = split >NSTEP (1024) steps into proj_slot[] + chain_config */
     uint8_t clear_unused;   /* 1 = clear unmapped tracks */
 } ul_smf_import_opts_t;
 

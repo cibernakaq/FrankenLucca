@@ -3,7 +3,7 @@
  * Lote 03 (v0.20) State & Data Model:
  *   - Custom 16-node LFO Shaper (RAMP / STEP / SMOOTH) for both LFO 1 & LFO 2
  *   - Loopable 8-point MSEG with per-segment log/lin/exp curvature + PING-PONG
- *   - 4 continuous 512-step Mod Lanes (SM_SRC_ML1..4) with slew smoothing
+ *   - 4 continuous 1024-step Mod Lanes (SM_SRC_ML1..4) with slew smoothing
  *   - Non-destructive Spice & Dice macro mutation over sequence & mod lanes */
 #ifndef UNLEASHED_UL_MODSEQ_STATE_H
 #define UNLEASHED_UL_MODSEQ_STATE_H

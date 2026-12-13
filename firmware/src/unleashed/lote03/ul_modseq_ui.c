@@ -3,7 +3,7 @@
  * Lote 03 UI Pages (Wave 3 Full-Height 480x360 T_* Palette Overhaul):
  *   - GR_SHAPER (LFO > SHAPER): 16-node Custom LFO Shaper for LFO 1 & LFO 2
  *   - GR_MSEG   (ENV > MSEG):   8-point Loopable / Ping-Pong MSEG
- *   - GR_MLANES (SEQ > MOD LNS): 4 x 512-step Continuous Mod Lanes + Spice Overlay + Playhead
+ *   - GR_MLANES (SEQ > MOD LNS): 4 x 1024-step Continuous Mod Lanes + Spice Overlay + Playhead
  *   - GR_SPICE  (SEQ > SPICE):  Instant Spice / Dice / Lock / Lane-Len + Real Deviation Overlay */
 #ifndef UNLEASHED_UL_MODSEQ_UI_C
 #define UNLEASHED_UL_MODSEQ_UI_C
@@ -12,7 +12,7 @@ static uint8_t ul_ui_shp_tgt[NTRK];   /* 0=LFO1, 1=LFO2 */
 static uint8_t ul_ui_shp_node[NTRK];  /* 0..15 */
 static uint8_t ul_ui_mseg_pt[NTRK];   /* 0..7 */
 static uint8_t ul_ui_ml_lane[NTRK];   /* 0..3 */
-static uint16_t ul_ui_ml_step[NTRK];  /* 0..511 */
+static uint16_t ul_ui_ml_step[NTRK];  /* 0..1023 */
 
 static const char *const SHP_MODE_NAMES[SHP_MODE_N] = {"RAMP", "STEP", "SMTH"};
 static const char *const MSEG_MODE_NAMES[MSEG_MODE_N] = {"OFF", "ONE", "LOOP", "PING"};
@@ -228,7 +228,7 @@ static void ul_modseq_draw_mlanes_480(uint32_t ti, int32_t h)
     if (mh < 40) mh = 40;
     /* Header [4..235] x [4..20] */
     cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
-    cv_text_on(14, 6, &AF_S, "MOD LANES 512", tc, T_BG);
+    cv_text_on(14, 6, &AF_S, "MOD LANES 1024", tc, T_BG);
     str_cpy(b, "L", sizeof b);
     b[1] = (char)('1' + ln); b[2] = ' '; b[3] = 'S';
     fmt_int(b + 4, (int32_t)cur + 1);

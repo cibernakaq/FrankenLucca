@@ -3,7 +3,7 @@
  * Lote 03 (v0.20) DSP & Sequencer Engine:
  *   - 16-node Custom LFO Shaper (RAMP / STEP / Cosine SMOOTH)
  *   - Loopable 8-point MSEG with per-segment concavity curves
- *   - 4 x 512-step Mod Lanes with divider & slew interpolation
+ *   - 4 x 1024-step Mod Lanes with divider & slew interpolation
  *   - Non-destructive Spice & Dice harmonic/octave/velocity/lane variation */
 #ifndef UNLEASHED_UL_MODSEQ_C
 #define UNLEASHED_UL_MODSEQ_C
@@ -143,7 +143,7 @@ static int32_t ul_mseg_val_of(uint32_t ti, uint32_t vi)
     return ul_mseg_rt[ti % NTRK][vi % NVOICE].val_q15;
 }
 
-/* 3. 4 x 512-Step Continuous Mod Lanes + Spice Jitter */
+/* 3. 4 x 1024-Step Continuous Mod Lanes + Spice Jitter */
 static inline uint32_t ul_hash32(uint32_t a, uint32_t b, uint32_t c)
 {
     uint32_t x = a * 0x9E3779B9u ^ b * 0x85EBCA6Bu ^ c * 0xC2B2AE35u;
@@ -175,7 +175,7 @@ static void ul_mlane_seq_step(uint32_t ti, uint32_t slen, int reset_pos)
         int32_t v = (int32_t)ul_mlane_val[ti][ln][rt->pos[ln] % NSTEP];
         int32_t eff_sp = clamp((int32_t)sp->spice + (int32_t)ul_spice_mod_off[ti], 0, 100);
         if (eff_sp > 0) {
-            uint32_t h = ul_hash32(sp->dice_seed, (ti << 12) | (ln << 9) | rt->pos[ln], 0x51A7u);
+            uint32_t h = ul_hash32(sp->dice_seed, (ti << 12) | (ln << 10) | rt->pos[ln], 0x51A7u);
             int32_t j = (int32_t)(h % 201u) - 100;
             v = clamp(v + (j * eff_sp) / 100, -100, 100);
         }

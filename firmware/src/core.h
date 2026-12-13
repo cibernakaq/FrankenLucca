@@ -13,7 +13,7 @@
 #endif
 #if FELUCCA_UNLEASHED
 #define NVOICE 32                /* voices per part, and the budget shared by all parts */
-#define NSTEP 512u               /* 32 pages x 16 steps per track (Fantasy CFW expanded limit) */
+#define NSTEP 1024u              /* 64 pages x 16 steps per track (Fantasy CFW expanded limit) */
 #define PROJ_SLOTS 8u            /* quick flash/RAM project slots A..H (+ unlimited /data/ via fs1) */
 #else
 #define NVOICE 8                 /* voices per part, and the budget shared by all parts */
@@ -692,6 +692,7 @@ static inline void ul_duell_reset_macros(uint32_t ti)
 static volatile uint8_t ul_curve_pro = 1u;   /* MENU > AUDIO > CURVE: 1 = PRO (default), 0 = STOCK (bit-identical 1.8.4) */
 static volatile uint8_t ul_mknobs_off;       /* MENU > MIDI > MIDI KNOBS: 0 = ON (default), 1 = OFF */
 static volatile uint8_t mw_default_mode;     /* MENU > MIDI > MW DEFAULT: 0 = VIBRATO (default), 1 = TREMOLO, 2 = CUTOFF, 3 = OFF */
+static volatile uint8_t ul_preset_fx_mode;   /* MENU > AUDIO > PRESET FX: 0 = AUTHENTIC (default), 1 = FULL, 2 = DRY */
 static uint8_t ul_list_cat;                  /* Browser LIST category (CAT2_*), decoupled from favorites.factory[15][11] */
 static int16_t panel_mknob[7];               /* CC16..19 -> KNOB 1..4 delta accumulator (panel.c) */
 static volatile int16_t ul_master_pot_sync = -1; /* ED_CRV op 85 sub 0 -> master.c / fl_daw_core.c pot sync */
@@ -710,6 +711,7 @@ static volatile int16_t ul_master_pot_sync = -1; /* ED_CRV op 85 sub 0 -> master
 #include "unleashed/lote07/ul_usr_smp.h"
 #include "unleashed/lote08/ul_seq_arp_state.h"
 #include "unleashed/lote12/ul_sing_state.h"
+#include "unleashed/lote09/ul_voxpro_state.h"
 #include "unleashed/lote12/ul_hyper8_state.h"
 #include "unleashed/lote12/ul_l45_state.h"
 #include "unleashed/lote17/ul_wave3_fx.h"

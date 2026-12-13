@@ -27,6 +27,8 @@ typedef struct {
     uint8_t seq_flags;  /* ARPSF_CONT | ARPSF_SCALE */
     uint8_t step_drift; /* 0..100% E.Deviation micro-timing jitter */
     uint8_t roam;       /* 0..100% Launchkey MK4 v2.0 controlled octave/inversion wandering */
+    uint8_t cap_reps;   /* ARP -> SEQ copy count: 0..7 = x1..x8, 8 = FILL */
+    uint8_t cap_mode;   /* ARP -> SEQ mode: 0 = OVR (overwrite from 0), 1 = APP (append from P_SLEN) */
 } ul_arp_cfg_t;
 
 #define UL_ARP_SNAP_N 8u
@@ -55,10 +57,11 @@ typedef struct {
     uint8_t  skip_step;
     uint8_t  rat_left;
     uint32_t rat_dur, rat_rem;
-    step_t   undo_step[16];
-    uint16_t undo_slen;
-    uint8_t  undo_valid;
-    uint16_t last_cap;
+    step_t        undo_step[NSTEP];
+    sk_step_ext_t undo_sk[NSTEP];
+    uint16_t      undo_slen;
+    uint8_t       undo_valid;
+    uint16_t      last_cap;
     /* Lote L1 runtime for SEQ ARP */
     uint16_t seq_step;
     uint8_t  seq_root_note;
@@ -93,6 +96,7 @@ static int      ul_arp_snap_recall(uint32_t ti, uint32_t slot);
 static int      ul_arp_seq_fire(track_t *t, const uint32_t *list, uint32_t len, uint32_t cnt, uint32_t period);
 static uint32_t up_pat_count(void);
 static int      ul_up_pat_read(uint32_t rank, uint32_t step, uint8_t *note, uint8_t *flags, char *name12);
+static uint32_t ul_arp_capture_to_seq_ex(uint32_t ti, uint32_t reps, uint32_t append_mode);
 static uint32_t ul_arp_capture_to_seq(uint32_t ti);
 static int      ul_arp_undo_capture(uint32_t ti);
 static uint32_t ts_commit_to_steps(uint32_t ti, uint32_t bars, uint32_t prt_mode);

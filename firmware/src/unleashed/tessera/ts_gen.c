@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Theo Dainis (Tessera), Felucca Unleashed Contributors
  * Tessera Suite (v0.17): 13 Live Algorithmic Generators, ANSWER, STEP EVOLVE / ACC / SEED + KEYS,
- * TWEAK (FOLLOW / LOGIC / BRANCH), GRAVITY, SEQ DIR (PEND / FOLD / DRUNK) & Print-to-512-Steps. */
+ * TWEAK (FOLLOW / LOGIC / BRANCH), GRAVITY, SEQ DIR (PEND / FOLD / DRUNK) & Print-to-1024-Steps. */
 #ifndef UNLEASHED_TS_GEN_C
 #define UNLEASHED_TS_GEN_C
 

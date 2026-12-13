@@ -6,6 +6,14 @@
 
 static const char *const TS_LYR_NAMES[TS_LYR_N] = {"OVR", "FILL", "HARM", "ACMP"};
 static const char *const TS_PRT_NAMES[TS_PRT_N] = {"OVR", "ADD", "APPND"};
+static const char *const ARP_CAP_REPS[9] = {"x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "FILL"};
+static const char *const ARP_CAP_MODE[2] = {"OVR", "APP"};
+
+static inline uint32_t ul_arp_cfg_reps(const ul_arp_cfg_t *ac)
+{
+    uint32_t r = ac->cap_reps % 9u;
+    return r < 8u ? (r + 1u) : 0u;
+}
 
 static int ul_lote08_ui_page(uint32_t g)
 {
@@ -258,7 +266,8 @@ static int ul_lote08_ui_card(uint32_t g, uint32_t c, const char **lb, char *val,
     if (g == GR_ARP_PRO) {
         const ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
         const ul_arp_rt_t *rt = &ul_arp_rt[ti];
-        if (rt->arp_sub_pg) {
+        uint32_t sub = rt->arp_sub_pg % 3u;
+        if (sub == 1u) {
             if (c == 0u) { *lb = "ROAM"; fmt_int(val, ac->roam); *unit = "%"; *ratio = (int32_t)ac->roam * 10; return ac->roam > 0u; }
             if (c == 1u) {
                 *lb = "EUCLID";
@@ -281,6 +290,39 @@ static int ul_lote08_ui_card(uint32_t g, uint32_t c, const char **lb, char *val,
             *ratio = ul_arp_snap[ti][rt->snap_sel & 7u].valid ? 1000 : 250;
             return ul_arp_snap[ti][rt->snap_sel & 7u].valid != 0u;
         }
+        if (sub == 2u) {
+            if (c == 0u) {
+                uint32_t ri = ac->cap_reps % 9u;
+                *lb = "COPY";
+                str_cpy(val, ARP_CAP_REPS[ri], 7);
+                *ratio = (int32_t)ri * 1000 / 8;
+                return ri != 0u;
+            }
+            if (c == 1u) {
+                uint32_t mi = ac->cap_mode ? 1u : 0u;
+                *lb = "MODE";
+                str_cpy(val, ARP_CAP_MODE[mi], 7);
+                *ratio = mi ? 1000 : 0;
+                return mi != 0u;
+            }
+            if (c == 2u) {
+                int32_t sl = clamp(trk[ti].p[P_SLEN], 1, (int32_t)NSTEP);
+                *lb = "PATLEN";
+                fmt_int(val, sl);
+                *unit = "S";
+                *ratio = (sl - 1) * 1000 / (int32_t)(NSTEP - 1u);
+                return sl != 16;
+            }
+            *lb = rt->undo_valid ? "CAP/UN" : "ARP>SQ";
+            if (rt->last_cap) {
+                fmt_int(val, rt->last_cap);
+                str_cpy(val + str_len(val), "S", 2);
+            } else {
+                str_cpy(val, ARP_CAP_REPS[ac->cap_reps % 9u], 7);
+            }
+            *ratio = rt->undo_valid ? 1000 : 500;
+            return rt->undo_valid != 0u;
+        }
         if (c == 0u) { *lb = "RATCH"; fmt_int(val, ac->ratch_prob); *unit = "%"; *ratio = (int32_t)ac->ratch_prob * 10; return ac->ratch_prob > 0u; }
         if (c == 1u) { *lb = "OCT+";  fmt_int(val, ac->oct_prob);   *unit = "%"; *ratio = (int32_t)ac->oct_prob * 10;   return ac->oct_prob > 0u; }
         if (c == 2u) { *lb = "MUTAT"; fmt_int(val, ac->mutate);     *unit = "%"; *ratio = (int32_t)ac->mutate * 10;     return ac->mutate > 0u; }
@@ -292,10 +334,10 @@ static int ul_lote08_ui_card(uint32_t g, uint32_t c, const char **lb, char *val,
             fmt_int(val, rt->last_cap);
             str_cpy(val + str_len(val), "S", 2);
         } else {
-            str_cpy(val, "TURN >", 7);
+            str_cpy(val, ARP_CAP_REPS[ac->cap_reps % 9u], 7);
         }
         *ratio = rt->undo_valid ? 1000 : 500;
-        return rt->undo_valid != 0u || ac->euclid_k > 0u;
+        return rt->undo_valid != 0u || ac->euclid_k > 0u || ac->cap_reps > 0u || ac->cap_mode > 0u;
     }
 
     if (g == GR_ARP_SEQ) {
@@ -405,7 +447,8 @@ static void ul_lote08_ui_knob(uint32_t g, uint32_t c, int32_t s)
     } else if (g == GR_ARP_PRO) {
         ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
         ul_arp_rt_t *rt = &ul_arp_rt[ti];
-        if (rt->arp_sub_pg) {
+        uint32_t sub = rt->arp_sub_pg % 3u;
+        if (sub == 1u) {
             if (c == 0u) ac->roam = (uint8_t)clamp((int32_t)ac->roam + s * 5, 0, 100);
             else if (c == 1u) ac->euclid_k = (uint8_t)clamp((int32_t)ac->euclid_k + s, 0, 16);
             else if (c == 2u) {
@@ -428,13 +471,31 @@ static void ul_lote08_ui_knob(uint32_t g, uint32_t c, int32_t s)
                     ui_say("ARP ", msg);
                 }
             }
+        } else if (sub == 2u) {
+            if (c == 0u) {
+                ac->cap_reps = (uint8_t)clamp((int32_t)(ac->cap_reps % 9u) + step, 0, 8);
+            } else if (c == 1u) {
+                ac->cap_mode = (uint8_t)((ac->cap_mode + (s > 0 ? 1 : 1)) & 1u);
+            } else if (c == 2u) {
+                trk[ti].p[P_SLEN] = (int16_t)clamp((int32_t)trk[ti].p[P_SLEN] + s, 1, (int32_t)NSTEP);
+            } else {
+                if (s > 0) {
+                    uint32_t n = ul_arp_capture_to_seq_ex(ti, ul_arp_cfg_reps(ac), ac->cap_mode);
+                    char b[16];
+                    fmt_int(b, (int32_t)n);
+                    str_cpy(b + str_len(b), " STEPS", 7);
+                    ui_say("ARP -> SEQ ", b);
+                } else if (ul_arp_undo_capture(ti)) {
+                    ui_say("ARP -> SEQ ", "UNDONE");
+                }
+            }
         } else {
             if (c == 0u) ac->ratch_prob = (uint8_t)clamp((int32_t)ac->ratch_prob + s * 5, 0, 100);
             else if (c == 1u) ac->oct_prob = (uint8_t)clamp((int32_t)ac->oct_prob + s * 5, 0, 100);
             else if (c == 2u) ac->mutate = (uint8_t)clamp((int32_t)ac->mutate + s * 5, 0, 100);
             else {
                 if (s > 0) {
-                    uint32_t n = ul_arp_capture_to_seq(ti);
+                    uint32_t n = ul_arp_capture_to_seq_ex(ti, ul_arp_cfg_reps(ac), ac->cap_mode);
                     char b[16];
                     fmt_int(b, (int32_t)n);
                     str_cpy(b + str_len(b), " STEPS", 7);
@@ -507,13 +568,24 @@ static void ul_lote08_ui_graph(uint32_t g, uint32_t c)
         char ebuf[12], mbuf[16];
         uint32_t sl = rt->snap_sel & 7u;
 
-        /* Header: PRO/LK4 pill + Euclid badge + Active Snap badge */
-        cv_rrect(8, 3, 38, 15, 3, rt->arp_sub_pg ? T_ACCENT : T_THEME, T_SURF);
-        cv_text_in(8, 4, 38, &AF_S, rt->arp_sub_pg ? "LK4" : "PRO", T_INK, rt->arp_sub_pg ? T_ACCENT : T_THEME);
-        str_cpy(ebuf, "E", sizeof ebuf);
-        fmt_int(ebuf + 1, (int32_t)ek);
-        str_cpy(ebuf + str_len(ebuf), "/16", sizeof ebuf - str_len(ebuf));
-        cv_text_on(50, 4, &AF_S, ebuf, ac->euclid_k ? T_THEME : T_MID, T_SURF);
+        /* Header: PRO/LK4/CAP pill + Euclid badge + Capture Copy/Mode pills + Active Snap badge */
+        {
+            uint32_t sub = rt->arp_sub_pg % 3u;
+            uint32_t ri = ac->cap_reps % 9u;
+            uint32_t mi = ac->cap_mode ? 1u : 0u;
+            static const char *const SUB_NM[3] = {"PRO", "LK4", "CAP"};
+            uint16_t scol = (sub == 0u) ? T_THEME : T_ACCENT;
+            cv_rrect(8, 3, 38, 15, 3, scol, T_SURF);
+            cv_text_in(8, 4, 38, &AF_S, SUB_NM[sub], T_INK, scol);
+            str_cpy(ebuf, "E", sizeof ebuf);
+            fmt_int(ebuf + 1, (int32_t)ek);
+            str_cpy(ebuf + str_len(ebuf), "/16", sizeof ebuf - str_len(ebuf));
+            cv_text_on(50, 4, &AF_S, ebuf, ac->euclid_k ? T_THEME : T_MID, T_SURF);
+            cv_rrect(92, 3, 34, 15, 3, ri ? T_THEME : T_RAISE, T_SURF);
+            cv_text_in(92, 4, 34, &AF_S, ARP_CAP_REPS[ri], ri ? T_INK : T_TEXT, ri ? T_THEME : T_RAISE);
+            cv_rrect(129, 3, 34, 15, 3, mi ? T_ACCENT : T_RAISE, T_SURF);
+            cv_text_in(129, 4, 34, &AF_S, ARP_CAP_MODE[mi], mi ? T_INK : T_TEXT, mi ? T_ACCENT : T_RAISE);
+        }
         str_cpy(mbuf, "S", sizeof mbuf);
         mbuf[1] = (char)('1' + sl);
         mbuf[2] = ul_arp_snap[ti][sl].valid ? '*' : ' ';
@@ -814,7 +886,7 @@ static int ul_arp_ui_key(uint32_t g, uint32_t btn)
     ul_arp_rt_t *rt = &ul_arp_rt[ti];
     if (g == GR_ARP_PRO) {
         if (btn == B_OCTUP) {
-            rt->arp_sub_pg ^= 1u;
+            rt->arp_sub_pg = (uint8_t)((rt->arp_sub_pg + 1u) % 3u);
             ui.force = 1;
             return 1;
         }
@@ -865,8 +937,19 @@ static int ul_arp_ui_touch(uint32_t g, int32_t kind, int32_t gx, int32_t gy, int
         return 0;
     }
     if (g == GR_ARP_PRO) {
-        if (gx >= 6 && gx <= 54 && gy >= 0 && gy <= 22) {
-            rt->arp_sub_pg ^= 1u;
+        ul_arp_cfg_t *ac = &ul_arp_cfg[ti];
+        if (gx >= 6 && gx <= 50 && gy >= 0 && gy <= 22) {
+            rt->arp_sub_pg = (uint8_t)((rt->arp_sub_pg + 1u) % 3u);
+            ui.force = 1;
+            return 1;
+        }
+        if (gx >= 90 && gx <= 126 && gy >= 0 && gy <= 22) {
+            ac->cap_reps = (uint8_t)((ac->cap_reps + 1u) % 9u);
+            ui.force = 1;
+            return 1;
+        }
+        if (gx >= 127 && gx <= 165 && gy >= 0 && gy <= 22) {
+            ac->cap_mode ^= 1u;
             ui.force = 1;
             return 1;
         }

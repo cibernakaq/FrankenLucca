@@ -23,7 +23,7 @@ typedef uint16_t sk_step_ext_t;
 
 static sk_step_ext_t sk_step[NTRK][NSTEP] __attribute__((section(".pool")));
 
-/* Working buffers in .pool (NEVER stack-allocated for 512 steps) */
+/* Working buffers in .pool (NEVER stack-allocated for 1024 steps) */
 static step_t        sk_ed_work[NSTEP] __attribute__((section(".pool")));
 static sk_step_ext_t sk_ed_ext[NSTEP]  __attribute__((section(".pool")));
 static step_mask_t   sk_ed_keep;
