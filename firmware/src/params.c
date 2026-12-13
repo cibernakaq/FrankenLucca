@@ -179,6 +179,9 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "PULSAR", "SCANNED", "NEURAL",
                                              "MOSAIC", "ATTRACTOR", "SPECTRA",
                                              "TZFM-LPG", "WIND-BOW", "TEXTURA",
+                                             "BRASS-LIP", "SUBHARM", "GENDYN", "CHEBYSHEV",
+                                             "GLISSON", "LPC-BEND", "BYTEBEAT", "PHASE-VOC",
+                                             "PLATE-2D", "WAVELET", "RAVE-AI",
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -733,7 +736,7 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_FORM, GR_TS_LEN, GR_TS_TIMING, GR_TS_ENERGY,
        GR_TS_MATRIX, GR_TS_KEY, GR_TS_CHAIN, GR_TS_PERF,
        GR_KOMPLEX, GR_NLOCK, GR_FFT_SPEC, GR_DIGI_FRM, GR_PLAITS_PRO, GR_BRAIDS_PRO,
-       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS, GR_GEN3
+       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS, GR_GEN3, GR_GEN4
 }; /* (+ Skiff..Wave4) */
 
 typedef struct {
@@ -951,6 +954,7 @@ static const page_t PAGES[] = {
     {"GEN", FAM_SEQ, SC_TRACK, GR_GEN, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"GEN 2", FAM_SEQ, SC_TRACK, GR_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"GEN 3", FAM_SEQ, SC_TRACK, GR_GEN3, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"GEN 4", FAM_SEQ, SC_TRACK, GR_GEN4, {0xFF, 0xFF, 0xFF, 0xFF}},
 #else
     {"AUTOMATION", FAM_SEQ, SC_TRACK, GR_EVENTS, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif

@@ -18,9 +18,18 @@
 
 #include "grids_maps.h"
 
-enum { SGEN_GRIDS, SGEN_MARBL, SGEN_TB3PO, SGEN_HARM, SGEN_CA1D, SGEN_EUCMKV, SGEN_CNTRPT, SGEN_N };
+enum {
+    SGEN_GRIDS = 0, SGEN_MARBL, SGEN_TB3PO, SGEN_HARM, SGEN_CA1D, SGEN_EUCMKV, SGEN_CNTRPT,
+    SGEN_TONNETZ, SGEN_LSYS, SGEN_TINTIN, SGEN_SIEVES, SGEN_MESSIAEN, SGEN_VOICELDR,
+    SGEN_LIFE2D, SGEN_PENDULUM, SGEN_BOIDS, SGEN_RUNGLER, SGEN_GENETIC,
+    SGEN_N
+};
 
-static const char *const N_SGEN[SGEN_N] = {"GRIDS", "MARBL", "TB3PO", "HARM", "CA 1D", "EUCMK", "CNTPT"};
+static const char *const N_SGEN[SGEN_N] = {
+    "GRIDS", "MARBL", "TB3PO", "HARM", "CA 1D", "EUCMK", "CNTPT",
+    "TONNTZ", "L-SYS", "TINTN", "SIEVE", "MESSN", "V-LDR",
+    "LIFE2", "PENDL", "BOIDS", "RUNGL", "GENET"
+};
 static const char *const N_HPROG[6] = {"DRONE", "SWAY", "DEEP", "EPIC", "POP", "MOOD"};
 static const uint8_t SGEN_CA_RULES[4] = {30u, 90u, 110u, 184u};
 static const char *const N_CA_RULE[4] = {"R 30", "R 90", "R 110", "R 184"};
@@ -50,6 +59,11 @@ static uint32_t sgen_em_pri, sgen_em_sec;
 static uint8_t  sgen_em_deg[16];
 static uint8_t  sgen_cp_v1[16], sgen_cp_v2[16];
 
+#include "seq_gen_theory.c"
+#include "seq_gen_math.c"
+#include "seq_gen_spatial.c"
+#include "seq_gen_chaos.c"
+
 static void sgen_ensure_defaults(void)
 {
     if (!sgen.inited) {
@@ -64,6 +78,7 @@ static void sgen_ensure_defaults(void)
         sgen.cp_motion = 0; sgen.cp_ref = 0; sgen.cp_dens = 75; sgen.cp_seed = 1;
         sgen.inited = 1;
     }
+    if (sgen.mode >= SGEN_N) sgen.mode = SGEN_GRIDS;
     if (!sgen.ca_oct) sgen.ca_oct = 2u;
     if (!sgen.ca_seed) sgen.ca_seed = 1u;
     if (!sgen.ca_dens) sgen.ca_dens = 70u;
@@ -72,6 +87,10 @@ static void sgen_ensure_defaults(void)
     if (!sgen.em_seed) sgen.em_seed = 1u;
     if (!sgen.cp_dens) sgen.cp_dens = 75u;
     if (!sgen.cp_seed) sgen.cp_seed = 1u;
+    sgen_th_ensure_defaults();
+    sgen_ma_ensure_defaults();
+    sgen_sp_ensure_defaults();
+    sgen_ch_ensure_defaults();
 }
 
 static inline uint32_t sgen_xorshift(uint32_t *st)
@@ -786,13 +805,24 @@ static void sgen_apply(track_t *t)
 {
     sgen_ensure_defaults();
     switch (sgen.mode) {
-    case SGEN_GRIDS:  sgen_run_grids(t); break;
-    case SGEN_MARBL:  sgen_run_marbles(t); break;
-    case SGEN_TB3PO:  sgen_run_tb3po(t); break;
-    case SGEN_HARM:   sgen_run_harmony(t); break;
-    case SGEN_CA1D:   sgen_run_ca1d(t); break;
-    case SGEN_EUCMKV: sgen_run_eucmkv(t); break;
-    case SGEN_CNTRPT: sgen_run_cntrpt(t); break;
+    case SGEN_GRIDS:    sgen_run_grids(t); break;
+    case SGEN_MARBL:    sgen_run_marbles(t); break;
+    case SGEN_TB3PO:    sgen_run_tb3po(t); break;
+    case SGEN_HARM:     sgen_run_harmony(t); break;
+    case SGEN_CA1D:     sgen_run_ca1d(t); break;
+    case SGEN_EUCMKV:   sgen_run_eucmkv(t); break;
+    case SGEN_CNTRPT:   sgen_run_cntrpt(t); break;
+    case SGEN_TONNETZ:  sgen_run_tonnetz(t, (step_t *)0, 0u); break;
+    case SGEN_LSYS:     sgen_run_lsys(t, (step_t *)0, 0u); break;
+    case SGEN_TINTIN:   sgen_run_tintin(t, (step_t *)0, 0u); break;
+    case SGEN_SIEVES:   sgen_run_sieves(t, (step_t *)0, 0u); break;
+    case SGEN_MESSIAEN: sgen_run_messiaen(t, (step_t *)0, 0u); break;
+    case SGEN_VOICELDR: sgen_run_voiceldr(t, (step_t *)0, 0u); break;
+    case SGEN_LIFE2D:   sgen_run_life2d(t, (step_t *)0, 0u); break;
+    case SGEN_PENDULUM: sgen_run_pendulum(t, (step_t *)0, 0u); break;
+    case SGEN_BOIDS:    sgen_run_boids(t, (step_t *)0, 0u); break;
+    case SGEN_RUNGLER:  sgen_run_rungler(t, (step_t *)0, 0u); break;
+    case SGEN_GENETIC:  sgen_run_genetic(t, (step_t *)0, 0u); break;
     default: break;
     }
 }

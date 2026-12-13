@@ -7,7 +7,7 @@
  * presets) in factory[15][13], a byte no firmware before it used (kept there as saved) */
 #define FAV_ENGINES 14u
 #if FELUCCA_UNLEASHED
-#define FAV_UL_ENGINES 66u                  /* engines 14..79 (covers all 70+ Unleashed engines) */
+#define FAV_UL_ENGINES 80u                  /* engines 14..93 (covers all 85+ Unleashed engines) */
 #define FAV_EXT_HASH_N 256u                 /* persistent FNV-1a hashes for external .ulp2/.fs1 presets */
 #endif
 typedef struct {

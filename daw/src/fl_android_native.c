@@ -407,6 +407,19 @@ FM1CORE_EXPORT int32_t rfm1_stress_bench_run(int32_t tier, char *json_out, int32
     return fl_stress_bench_run(tier, json_out, max_len);
 }
 
+FM1CORE_EXPORT int32_t fl_rave_inject_latent(uint32_t track_idx, const float *latent16, uint32_t dim)
+{
+#if FELUCCA_UNLEASHED
+    ul_rave_inject_latent(track_idx, latent16, dim);
+    return 0;
+#else
+    (void)track_idx;
+    (void)latent16;
+    (void)dim;
+    return -1;
+#endif
+}
+
 /* ------------------------------------------------ ABI 6 descriptor --- */
 static fm1core_t FRANKENLUCCA_CORE = {
     .abi_version = FM1CORE_ABI,

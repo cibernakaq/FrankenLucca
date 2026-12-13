@@ -936,18 +936,18 @@ static void test_t2a_3group_tessera_pro_gen3(void)
 
     /* 1. Exact 3-group contiguous ordering in FAM_SEQ */
     {
-        static const char *const EXPECTED_SEQ_TITLES[22] = {
+        static const char *const EXPECTED_SEQ_TITLES[23] = {
             /* G1:STEP (10) */
             "STEP", "DETAIL", "NOTES", "FEEL", "TAKE", "AUTOMATION", "MOD LNS", "SPICE", "CAPTURE", "CHNCE+TX",
             /* G2:TESSERA (9) */
             "SEQ MIX", "LIVE GEN", "GEN MOD", "EVOLVE", "TWEAK", "LOGIC", "FORM", "LENGTH", "TIMING",
-            /* G3:GEN LAB (3) */
-            "GEN", "GEN 2", "GEN 3"
+            /* G3:GEN LAB (4) */
+            "GEN", "GEN 2", "GEN 3", "GEN 4"
         };
-        static const int EXPECTED_GROUPS[22] = {
+        static const int EXPECTED_GROUPS[23] = {
             1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
             2, 2, 2, 2, 2, 2, 2, 2, 2,
-            3, 3, 3
+            3, 3, 3, 3
         };
         uint32_t seq_idx[32], cnt = 0u, i;
         int order_ok = 1, grp_ok = 1, contiguous_ok = 1;
@@ -962,20 +962,21 @@ static void test_t2a_3group_tessera_pro_gen3(void)
                 cnt++;
             }
         }
-        if (cnt != 22u) order_ok = 0;
-        for (i = 0u; i < cnt && i < 22u; i++) {
+        if (cnt != 23u) order_ok = 0;
+        for (i = 0u; i < cnt && i < 23u; i++) {
             const page_t *pg = &PAGES[seq_idx[i]];
             if (!str_eq(pg->title, EXPECTED_SEQ_TITLES[i])) order_ok = 0;
             if (ul_seq_group(pg->graph) != EXPECTED_GROUPS[i]) grp_ok = 0;
         }
-        check("FAM_SEQ has exact 22 contiguous pages in 3 groups (10 STEP, 9 TESSERA, 3 GEN LAB)",
+        check("FAM_SEQ has exact 23 contiguous pages in 3 groups (10 STEP, 9 TESSERA, 4 GEN LAB)",
               order_ok && grp_ok && contiguous_ok);
         check("Group tag labels match G1:STEP, G2:TESSERA, G3:GEN LAB",
               str_eq(ul_seq_group_tag(GR_ROLL), "G1:STEP") &&
               str_eq(ul_seq_group_tag(GR_OPQ), "G1:STEP") &&
               str_eq(ul_seq_group_tag(GR_TS_MIX), "G2:TESSERA") &&
               str_eq(ul_seq_group_tag(GR_TS_GEN), "G2:TESSERA") &&
-              str_eq(ul_seq_group_tag(GR_GEN3), "G3:GEN LAB"));
+              str_eq(ul_seq_group_tag(GR_GEN3), "G3:GEN LAB") &&
+              str_eq(ul_seq_group_tag(GR_GEN4), "G3:GEN LAB"));
     }
 
     /* 2. Tessera Pro: base_oct (1..6) & oct_span (1..4) shift/bound all melodic Tessera engines + 0 stuck notes */
@@ -1231,6 +1232,99 @@ static void test_t2a_3group_tessera_pro_gen3(void)
         undo_swap();
         check("UNDO after ED_CRV GEN 3 PRINT restores original STEP pattern",
               memcmp(trk[0].step, orig, sizeof orig) == 0);
+    }
+
+    /* 6. Lote 4 18-Engine G3:GEN LAB Matrix (All 18 SGEN_* + GR_GEN4 + ED_CRV ns=2 sub=4/5/6) */
+    {
+        int32_t pg_g4 = find_page_by_graph(GR_GEN4);
+        step_t orig[NSTEP];
+        int all_18_ok = 1;
+        uint32_t m;
+        check("GR_GEN4 page exists in FAM_SEQ Group 3",
+              pg_g4 >= 0 && ul_seq_group(GR_GEN4) == 3 && SGEN_N == 18u);
+
+        reset_env();
+        for (uint32_t ti = 0u; ti < NTRK; ti++) {
+            set_engine_of(&trk[ti], 0u);
+            trk[ti].p[P_ROOT] = 0; trk[ti].p[P_SCALE] = 1; trk[ti].p[P_SLEN] = 16;
+            memset(trk[ti].step, 0, sizeof trk[ti].step);
+        }
+        trk[0].step[0] = (step_t){{60}, 1, ST_NOTE, 0, 0};
+        step_set_vel(&trk[0].step[0], 100u);
+        memcpy(orig, trk[0].step, sizeof orig);
+
+        ui.home = 0u;
+        ui.page = (uint8_t)pg_g4;
+        page_entered();
+        check("sgen_prev_audition activates cleanly on GR_GEN4", sgen_prev_audition == 1u);
+
+        for (m = 0u; m < SGEN_N; m++) {
+            uint32_t cnt = 0u;
+            int valid = 1;
+            sgen.mode = (uint8_t)m;
+            sgenu_build_preview(&trk[0]);
+            for (uint32_t i = 0u; i < 16u; i++) {
+                const step_t *st = &sgen_prev_steps[0][i];
+                if (st->time == ST_NOTE) {
+                    if (st->n == 0u || st->vel == 0u || st->vel > 127u) valid = 0;
+                    for (uint32_t k = 0u; k < st->n; k++) {
+                        if (st->note[k] > 127u) valid = 0;
+                    }
+                    cnt++;
+                }
+            }
+            if (cnt == 0u || !valid || memcmp(trk[0].step, orig, sizeof orig) != 0)
+                all_18_ok = 0;
+        }
+        check("All 18 G3:GEN LAB modes render non-destructive preview on Track 0", all_18_ok);
+
+        /* Drum track fallback across all 11 new Lote 3/4 modes */
+        int drum_11_ok = 1;
+        set_engine_of(&trk[7], ENGI_DRUM);
+        trk[7].p[P_SLEN] = 16;
+        for (m = SGEN_TONNETZ; m < SGEN_N; m++) {
+            uint32_t hits = 0u;
+            sgen.mode = (uint8_t)m;
+            sgenu_build_preview(&trk[7]);
+            for (uint32_t i = 0u; i < 16u; i++) {
+                const step_t *st = &sgen_prev_steps[7][i];
+                if (st->time == ST_NOTE && st->hit) hits++;
+            }
+            if (hits == 0u) drum_11_ok = 0;
+        }
+        check("All 11 Lote 3/4 GEN LAB modes support drum hits on Track 8 (ti=7)", drum_11_ok);
+
+        /* ED_CRV op 87 ns=2 sub=4/5/6 interactive controls */
+        uint8_t a[12];
+        uint32_t wn;
+        memset(sgen_l2d_grid, 0, sizeof sgen_l2d_grid);
+        a[0] = 2u; a[1] = 4u; a[2] = 0u; a[3] = 0u; a[4] = 5u; a[5] = 6u; /* toggle (5,6) */
+        wn = seq_send_crv_op(87u, a, 6u);
+        check("ED_CRV ns=2 sub=4 toggles LIFE2D cell & sets custom flag",
+              wn >= 11u && seq_wire[8] == 0u && sgen_l2d_custom == 1u && ((sgen_l2d_grid[6] >> 5) & 1u) == 1u);
+
+        a[0] = 2u; a[1] = 5u; a[2] = 0u; a[3] = 0u; /* genetic evolve step */
+        wn = seq_send_crv_op(87u, a, 4u);
+        check("ED_CRV ns=2 sub=5 advances GENETIC generation",
+              wn >= 12u && seq_wire[8] == 0u && sgen_ch.gn_gen >= 2u);
+
+        a[0] = 2u; a[1] = 5u; a[2] = 0u; a[3] = 1u; a[4] = 3u; /* toggle lock bit 3 */
+        wn = seq_send_crv_op(87u, a, 5u);
+        check("ED_CRV ns=2 sub=5 act=1 toggles GENETIC step lock bit 3",
+              wn >= 12u && seq_wire[8] == 0u && ((sgen_ch.gn_lock_mask >> 3) & 1u) == 1u);
+
+        a[0] = 2u; a[1] = 6u; a[2] = 0u; a[3] = 0u; a[4] = 99u; a[5] = 12u; a[6] = 88u; /* BOIDS XYZ */
+        wn = seq_send_crv_op(87u, a, 7u);
+        check("ED_CRV ns=2 sub=6 steers BOIDS XYZ attractor cleanly",
+              wn >= 11u && seq_wire[8] == 0u && sgen_sp.bd_attr_x == 99u && sgen_sp.bd_attr_y == 12u && sgen_sp.bd_attr_z == 88u);
+
+        /* PRINT->STEP on Track 8 (ti=7) commits cleanly */
+        sgen.mode = SGEN_VOICELDR;
+        sgenu_build_preview(&trk[6]);
+        sgenu_print_to_step(&trk[6]);
+        uint32_t t6_notes = 0u;
+        for (uint32_t i = 0u; i < 16u; i++) if (trk[6].step[i].time == ST_NOTE) t6_notes++;
+        check("GEN LAB PRINT->STEP commits cleanly on Track 7 (ti=6 < NTRK=8)", t6_notes > 0u);
     }
 }
 

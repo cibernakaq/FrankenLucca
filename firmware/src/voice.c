@@ -110,9 +110,20 @@ static int32_t lfo_perlin_wave(uint32_t ti, uint32_t ph)
 #if FELUCCA_UNLEASHED
 #if !defined(__PI32V2__) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA)
 #define UL_ENG_RENDER_F32_INIT \
-    [ENGI_TZFM_LPG] = tzfm_lpg_render_f32, \
-    [ENGI_WIND_BOW] = wind_bow_render_f32, \
-    [ENGI_TEXTURA]  = textura_render_f32
+    [ENGI_TZFM_LPG]  = tzfm_lpg_render_f32, \
+    [ENGI_WIND_BOW]  = wind_bow_render_f32, \
+    [ENGI_TEXTURA]   = textura_render_f32, \
+    [ENGI_BRASS_LIP] = brass_lip_render_f32, \
+    [ENGI_SUBHARM]   = subharm_render_f32, \
+    [ENGI_GENDYN]    = gendyn_render_f32, \
+    [ENGI_CHEBYSHEV] = chebyshev_render_f32, \
+    [ENGI_GLISSON]   = glisson_render_f32, \
+    [ENGI_LPC_BEND]  = lpc_bend_render_f32, \
+    [ENGI_BYTEBEAT]  = bytebeat_render_f32, \
+    [ENGI_PHASE_VOC] = phase_voc_render_f32, \
+    [ENGI_PLATE_2D]  = plate_2d_render_f32, \
+    [ENGI_WAVELET]   = wavelet_render_f32, \
+    [ENGI_RAVE_AI]   = rave_ai_render_f32
 #endif
 #include "unleashed/lote03/ul_modseq.c"
 #include "unleashed/lote12/ul_l45_dsp.c"

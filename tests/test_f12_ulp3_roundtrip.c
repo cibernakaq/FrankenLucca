@@ -371,6 +371,12 @@ int main(void)
     ul_user_dsp_cfg[0].synth_p[3] = 109u;
     ul_user_dsp_cfg[0].ins_p[2] = 44u;
     ul_user_dsp_cfg[0].bypass = 0u;
+    sgen_ensure_defaults();
+    sgen_th.tn_root = 7u; sgen_th.tn_rule = 2u;
+    sgen_ma.sv_expr = 3u; sgen_ma.vl_prog = 4u;
+    sgen_sp.bd_attr_x = 91u; sgen_sp.bd_attr_y = 22u;
+    sgen_l2d_custom = 1u; sgen_l2d_grid[3] = 0x05A5u;
+    sgen_ch.rg_chaos = 83u; sgen_ch.gn_lock_mask = 0x0015u;
 
     uint32_t f12_len = proj_save_f12(f12_buf, sizeof f12_buf);
     check("proj_save_f12 succeeds", f12_len > F12_HDR_SZ);
@@ -417,6 +423,12 @@ int main(void)
           mifx.pitch == -7 && mifx.freeze == 1u && ul_vitalis_dual[1].warp_b_amt == 66u &&
           ul_user_dsp_cfg[0].prog_hash == 0x2A55u && ul_user_dsp_cfg[0].synth_p[3] == 109u &&
           ul_user_dsp_cfg[0].ins_p[2] == 44u);
+    check(".f12 ENGX GENL (GEN LAB v2 18-mode state + custom Life2D + Genetic locks)",
+          sgen_th.tn_root == 7u && sgen_th.tn_rule == 2u &&
+          sgen_ma.sv_expr == 3u && sgen_ma.vl_prog == 4u &&
+          sgen_sp.bd_attr_x == 91u && sgen_sp.bd_attr_y == 22u &&
+          sgen_l2d_custom == 1u && sgen_l2d_grid[3] == 0x05A5u &&
+          sgen_ch.rg_chaos == 83u && sgen_ch.gn_lock_mask == 0x0015u);
 
     /* Unknown TLV chunk forward-skip & corrupt CRC rejection */
     memcpy(f12_xtra, f12_buf, f12_len);

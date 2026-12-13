@@ -405,6 +405,9 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x32, 0x23, 0x67,                                 /* PULSAR (FORM/DUTY), SCANNED (STIF/DAMP), NEURAL (BRGT/WARM) */
     0x25, 0x25, 0x24,                                 /* MOSAIC (CENT/LEN), ATTRACTOR (CHAOS/DAMP), SPECTRA (FORM/SMEAR) */
     0x80, 0x67, 0x56,                                 /* TZFM-LPG (VACTROL), WIND-BOW (TONE/BODY), TEXTURA (BODY/RESO) */
+    0x45, 0x35, 0x76, 0x35,                           /* BRASS-LIP (BELL/MUTE), SUBHARM (FRM1/2), GENDYN (CUT/PIT), CHEBYSHEV */
+    0x34, 0x43, 0x67, 0x45,                           /* GLISSON, LPC-BEND (FORM/BEND), BYTEBEAT (FLT/LP), PHASE-VOC */
+    0x23, 0x25, 0x23,                                 /* PLATE-2D (STF/DMP), WAVELET (TILT/DET), RAVE-AI (LATX/Y) */
 #endif
 };
 static volatile uint16_t cc_hit;

@@ -67,7 +67,7 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 59 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 70 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define PRESET_INIT_SLOT 0xFFFEu
 #define ENGI_WHEEL   7u
@@ -131,9 +131,20 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #define ENGI_TZFM_LPG  71u
 #define ENGI_WIND_BOW  72u
 #define ENGI_TEXTURA   73u
+#define ENGI_BRASS_LIP 74u
+#define ENGI_SUBHARM   75u
+#define ENGI_GENDYN    76u
+#define ENGI_CHEBYSHEV 77u
+#define ENGI_GLISSON   78u
+#define ENGI_LPC_BEND  79u
+#define ENGI_BYTEBEAT  80u
+#define ENGI_PHASE_VOC 81u
+#define ENGI_PLATE_2D  82u
+#define ENGI_WAVELET   83u
+#define ENGI_RAVE_AI   84u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #if FELUCCA_UNLEASHED
-#define NENG_SHOWN (58u + FELUCCA_FM4)         /* 58 consolidated engines (+ DIGITAL with FELUCCA_FM4) */
+#define NENG_SHOWN (69u + FELUCCA_FM4)         /* 69 consolidated engines (+ DIGITAL with FELUCCA_FM4) */
 #else
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
@@ -568,6 +579,8 @@ typedef struct {
 #define MCH_N 18u                    /* channels 1..16, OMNI, OFF */
 
 static track_t trk[NTRK];        /* the instrument: four parts */
+static uint8_t trk_init_flag[NTRK];
+static uint16_t trk_ext_lib[NTRK];
 static song_t song;
 #define TSEL (&trk[song.sel])    /* the selected track */
 /* MIDI IN TRACK: track i's channel 0..15, MCH_OMNI or MCH_OFF (song.mch), and set */

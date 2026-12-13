@@ -3179,21 +3179,93 @@ static int ed_crv_op87(const uint8_t *a, uint32_t n)
             if (!rc) {
                 sgen.mode = a[4];
                 if (n >= 9u) {
-                    if (sgen.mode == SGEN_CA1D) {
+                    switch (sgen.mode) {
+                    case SGEN_CA1D:
                         sgen.ca_rule = (uint8_t)(a[5] & 3u);
                         sgen.ca_dens = (uint8_t)clamp((int32_t)a[6], 10, 100);
                         sgen.ca_oct = (uint8_t)clamp((int32_t)a[7], 1, 3);
                         sgen.ca_seed = a[8] ? a[8] : 1u;
-                    } else if (sgen.mode == SGEN_EUCMKV) {
+                        break;
+                    case SGEN_EUCMKV:
                         sgen.em_steps = (uint8_t)clamp((int32_t)a[5], 4, 32);
                         sgen.em_pulses = (uint8_t)clamp((int32_t)a[6], 1, sgen.em_steps);
                         sgen.em_leap = (uint8_t)clamp((int32_t)a[7], 0, 100);
                         sgen.em_seed = a[8] ? a[8] : 1u;
-                    } else if (sgen.mode == SGEN_CNTRPT) {
+                        break;
+                    case SGEN_CNTRPT:
                         sgen.cp_motion = (uint8_t)(a[5] & 3u);
                         sgen.cp_ref = (uint8_t)clamp((int32_t)a[6], 0, (int32_t)NTRK);
                         sgen.cp_dens = (uint8_t)clamp((int32_t)a[7], 16, 100);
                         sgen.cp_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_TONNETZ:
+                        sgen_th.tn_root = (uint8_t)(a[5] % 12u);
+                        sgen_th.tn_rule = (uint8_t)(a[6] % 6u);
+                        sgen_th.tn_voicing = (uint8_t)(a[7] & 3u);
+                        sgen_th.tn_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_LSYS:
+                        sgen_th.ls_axiom = (uint8_t)(a[5] % 6u);
+                        sgen_th.ls_gen = (uint8_t)clamp((int32_t)a[6], 1, 4);
+                        sgen_th.ls_angle = (uint8_t)clamp((int32_t)a[7], 1, 7);
+                        sgen_th.ls_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_TINTIN:
+                        sgen_th.tt_mode = (uint8_t)(a[5] % 6u);
+                        sgen_th.tt_m_dir = (uint8_t)(a[6] % 5u);
+                        sgen_th.tt_t_chord = (uint8_t)(a[7] & 3u);
+                        sgen_th.tt_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_SIEVES:
+                        sgen_ma.sv_expr = (uint8_t)(a[5] % SV_EXPR_N);
+                        sgen_ma.sv_m1 = (uint8_t)clamp((int32_t)a[6], 2, 13);
+                        sgen_ma.sv_m2 = (uint8_t)clamp((int32_t)a[7], 2, 13);
+                        sgen_ma.sv_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_MESSIAEN:
+                        sgen_ma.ms_mode = (uint8_t)(a[5] % 7u);
+                        sgen_ma.ms_transp = (uint8_t)(a[6] % 12u);
+                        sgen_ma.ms_palin = (uint8_t)(a[7] % 6u);
+                        sgen_ma.ms_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_VOICELDR:
+                        sgen_ma.vl_prog = (uint8_t)(a[5] % VL_PROG_N);
+                        sgen_ma.vl_orn = (uint8_t)clamp((int32_t)a[6], 0, 100);
+                        sgen_ma.vl_bass = a[7] ? 1u : 0u;
+                        sgen_ma.vl_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_LIFE2D:
+                        sgen_sp.l2_preset = (uint8_t)(a[5] % SGEN_L2_PRESET_N);
+                        sgen_sp.l2_rule = (uint8_t)(a[6] % SGEN_L2_RULE_N);
+                        sgen_sp.l2_gens = (uint8_t)clamp((int32_t)a[7], 0, 32);
+                        sgen_sp.l2_seed = a[8] ? a[8] : 1u;
+                        sgen_l2d_custom = 0u;
+                        break;
+                    case SGEN_PENDULUM:
+                        sgen_sp.pd_count = (uint8_t)clamp((int32_t)a[5], 3, 8);
+                        sgen_sp.pd_spread = (uint8_t)clamp((int32_t)a[6], 1, 127);
+                        sgen_sp.pd_grav = (uint8_t)clamp((int32_t)a[7], 1, 127);
+                        sgen_sp.pd_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_BOIDS:
+                        sgen_sp.bd_sep = a[5];
+                        sgen_sp.bd_align = a[6];
+                        sgen_sp.bd_cohes = a[7];
+                        sgen_sp.bd_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_RUNGLER:
+                        sgen_ch.rg_chaos = a[5];
+                        sgen_ch.rg_ratio = (uint8_t)clamp((int32_t)a[6], 1, 16);
+                        sgen_ch.rg_bits = (uint8_t)clamp((int32_t)a[7], 4, 16);
+                        sgen_ch.rg_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_GENETIC:
+                        sgen_ch.gn_target = (uint8_t)(a[5] % SGEN_GN_TARGET_N);
+                        sgen_ch.gn_mut = (uint8_t)clamp((int32_t)a[6], 0, 100);
+                        sgen_ch.gn_xover = (uint8_t)clamp((int32_t)a[7], 0, 100);
+                        sgen_ch.gn_seed = a[8] ? a[8] : 1u;
+                        break;
+                    default: break;
                     }
                 }
 #ifdef UNLEASHED_UI_GEN_H
@@ -3260,6 +3332,116 @@ static int ed_crv_op87(const uint8_t *a, uint32_t n)
             ed_b(rc);
             ed_b(ti & 0x7Fu);
             ed_b(active > 127u ? 127u : active);
+            return 1;
+        }
+        if (sub == 4u) {
+            /* sub=4: LIFE2D interactive cell/generation control [87, 2, 4, trk, act, x, y] */
+            uint32_t rc = (n < 5u || a[3] >= NTRK) ? 1u : 0u;
+            uint32_t alive = 0u, y, x;
+            sgen_ensure_defaults();
+            if (!rc) {
+                uint32_t act = a[4];
+                sgen.mode = SGEN_LIFE2D;
+                if (act == 0u && n >= 7u) {
+                    sgen_life2d_toggle_cell((uint32_t)a[5] & 15u, (uint32_t)a[6] & 15u);
+                } else if (act == 1u) {
+                    sgen_life2d_step_gen();
+                } else if (act == 2u) {
+                    sgen_l2d_custom = 0u;
+                } else {
+                    rc = 1u;
+                }
+                if (!rc) {
+#ifdef UNLEASHED_UI_GEN_H
+                    sgenu_build_preview(&trk[ti]);
+#else
+                    sgen_run_life2d(&trk[ti], sgen_prev_steps[ti], NSTEP);
+                    sgen_prev_valid[ti] = 1u;
+                    sgen_prev_audition = 1u;
+#endif
+                    ui.force = 1;
+                }
+            }
+            for (y = 0u; y < 16u; y++)
+                for (x = 0u; x < 16u; x++)
+                    if ((sgen_l2d_grid[y] >> x) & 1u) alive++;
+            ed_b(87u);
+            ed_b(2u);
+            ed_b(4u);
+            ed_b(rc);
+            ed_b(ti & 0x7Fu);
+            ed_b(alive > 127u ? 127u : alive);
+            return 1;
+        }
+        if (sub == 5u) {
+            /* sub=5: GENETIC breeder control [87, 2, 5, trk, act, arg1, arg2] */
+            uint32_t rc = (n < 5u || a[3] >= NTRK) ? 1u : 0u;
+            sgen_ensure_defaults();
+            if (!rc) {
+                uint32_t act = a[4];
+                sgen.mode = SGEN_GENETIC;
+                if (act == 0u) {
+                    sgen_genetic_evolve_step();
+                } else if (act == 1u && n >= 6u) {
+                    sgen_genetic_toggle_lock((uint32_t)a[5] & 15u);
+                } else if (act == 2u && n >= 7u) {
+                    sgen_genetic_set_rating((uint32_t)a[5] % SGEN_GN_POP, (uint8_t)clamp((int32_t)a[6], 0, 100));
+                } else {
+                    rc = 1u;
+                }
+                if (!rc) {
+#ifdef UNLEASHED_UI_GEN_H
+                    sgenu_build_preview(&trk[ti]);
+#else
+                    sgen_run_genetic(&trk[ti], sgen_prev_steps[ti], NSTEP);
+                    sgen_prev_valid[ti] = 1u;
+                    sgen_prev_audition = 1u;
+#endif
+                    ui.force = 1;
+                }
+            }
+            ed_b(87u);
+            ed_b(2u);
+            ed_b(5u);
+            ed_b(rc);
+            ed_b(ti & 0x7Fu);
+            ed_b((uint32_t)sgen_ch.gn_gen & 0x7Fu);
+            ed_b((uint32_t)(sgen_gn_fitness[0] > 127u ? 127u : sgen_gn_fitness[0]));
+            return 1;
+        }
+        if (sub == 6u) {
+            /* sub=6: TONNETZ / BOIDS XYZ steering [87, 2, 6, trk, mode_sel, x7, y7, z7] */
+            uint32_t rc = (n < 8u || a[3] >= NTRK) ? 1u : 0u;
+            uint32_t msel = n >= 5u ? a[4] : 0u;
+            sgen_ensure_defaults();
+            if (!rc) {
+                if (msel == 0u) {
+                    sgen.mode = SGEN_BOIDS;
+                    sgen_sp.bd_attr_x = a[5] & 0x7Fu;
+                    sgen_sp.bd_attr_y = a[6] & 0x7Fu;
+                    sgen_sp.bd_attr_z = a[7] & 0x7Fu;
+                } else {
+                    sgen.mode = SGEN_TONNETZ;
+                    sgen_th.tn_root = (uint8_t)(a[5] % 12u);
+                    sgen_th.tn_rule = (uint8_t)(a[6] % 6u);
+                    sgen_th.tn_voicing = (uint8_t)(a[7] & 3u);
+                }
+#ifdef UNLEASHED_UI_GEN_H
+                sgenu_build_preview(&trk[ti]);
+#else
+                if (sgen.mode == SGEN_BOIDS) sgen_run_boids(&trk[ti], sgen_prev_steps[ti], NSTEP);
+                else sgen_run_tonnetz(&trk[ti], sgen_prev_steps[ti], NSTEP);
+                sgen_prev_valid[ti] = 1u;
+                sgen_prev_audition = 1u;
+#endif
+                ui.force = 1;
+            }
+            ed_b(87u);
+            ed_b(2u);
+            ed_b(6u);
+            ed_b(rc);
+            ed_b(ti & 0x7Fu);
+            ed_b(msel & 0x7Fu);
             return 1;
         }
         ed_b(87u);

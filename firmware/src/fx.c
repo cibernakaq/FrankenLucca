@@ -5,6 +5,7 @@
 #if FELUCCA_UNLEASHED
 #include "unleashed/ul_wave3_bridge.h"
 #include "unleashed/ul_f32_bus.h"
+#include "generated/preset_trim_lut.h"
 #if !defined(__PI32V2__)
 #include "unleashed/ul_ebur128.h"
 #endif
@@ -1731,11 +1732,17 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
     int32_t xmax = c > dl ? c : dl;
     xmax = 0x7FFFFFFF / ((xmax > r ? xmax : r) | 1);
 #if FELUCCA_UNLEASHED
+    float ptrim = 1.0f;
     {
         uint32_t ti = (uint32_t)(t - trk) % NTRK;
         int8_t tr = ul_ext.duell[ti].trim_off;
+        if (!t->user && !trk_ext_lib[ti])
+            ptrim = ul_preset_trim_f32((uint32_t)t->engine,
+                                       (trk_init_flag[ti] || t->preset >= 512u) ? 0xFFFEu : (uint32_t)t->preset);
         if (tr)
             lvl = (lvl * duell_trim_q12(tr)) >> 12;
+        if (ptrim != 1.0f)
+            lvl = (int32_t)((float)lvl * ptrim + 0.5f);
         if (ul_ext.parts_duel) {
             uint32_t on = parts_on_mask(), rk = 0, j;
             if (parts_pop4(on) >= 2u && ((on >> ti) & 1u)) {
@@ -1801,7 +1808,7 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
                     tf_s[i] += (float)(d[i] - d_pre[i]) * (1.0f / 32768.0f);
             }
             {
-                float lvl_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f);
+                float lvl_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f) * ptrim;
                 int8_t tr_m = ul_ext.duell[ti_v].trim_off;
                 float glm_f = (float)glm * (1.0f / 4096.0f), grm_f = (float)grm * (1.0f / 4096.0f);
                 float gld_f = (float)gld * (1.0f / 4096.0f), grd_f = (float)grd * (1.0f / 4096.0f);
@@ -1893,6 +1900,9 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                             210, 220, 240,                  /* PULSAR, SCANNED, NEURAL */
                                             230, 220, 240,                  /* MOSAIC, ATTRACTOR, SPECTRA */
                                             220, 250, 240,                  /* TZFM-LPG, WIND-BOW, TEXTURA */
+                                            250, 210, 220, 230,             /* BRASS-LIP, SUBHARM, GENDYN, CHEBYSHEV */
+                                            240, 220, 210, 270,             /* GLISSON, LPC-BEND, BYTEBEAT, PHASE-VOC */
+                                            260, 230, 250,                  /* PLATE-2D, WAVELET, RAVE-AI */
 #endif
 };
 #endif
@@ -2171,8 +2181,14 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
         {
             uint32_t ti = (uint32_t)(t - trk) % NTRK;
             int8_t tr = ul_ext.duell[ti].trim_off;
+            float ptrim = (!t->user && !trk_ext_lib[ti])
+                        ? ul_preset_trim_f32((uint32_t)t->engine,
+                                             (trk_init_flag[ti] || t->preset >= 512u) ? 0xFFFEu : (uint32_t)t->preset)
+                        : 1.0f;
             if (tr)
                 lvl = (lvl * duell_trim_q12(tr)) >> 12;
+            if (ptrim != 1.0f)
+                lvl = (int32_t)((float)lvl * ptrim + 0.5f);
             if (ts_rt.play_shut[ti] || ul_voc_mod_muted(ti))
                 lvl = 0;
             else if (ts_rt.ent_fade_q12[ti] < 4096)
@@ -2283,7 +2299,11 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                 uint32_t ti_f = (uint32_t)(t - trk) % NTRK;
                 if (ul_trk_f32_m_on[ti_f]) {
                     const float *bf = ul_trk_f32_m[ti_f];
-                    float lvl_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f);
+                    float ptrim = (!t->user && !trk_ext_lib[ti_f])
+                                ? ul_preset_trim_f32((uint32_t)t->engine,
+                                                     (trk_init_flag[ti_f] || t->preset >= 512u) ? 0xFFFEu : (uint32_t)t->preset)
+                                : 1.0f;
+                    float lvl_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f) * ptrim;
                     float gl_f = (float)gl * (1.0f / 4096.0f), gr_f = (float)gr * (1.0f / 4096.0f);
                     float cf = (float)c * (1.0f / 32768.0f), df = (float)d * (1.0f / 32768.0f), rf = (float)r * (1.0f / 32768.0f);
                     int8_t tr_f = ul_ext.duell[ti_f].trim_off;

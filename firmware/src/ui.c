@@ -315,7 +315,7 @@ static struct {
 
 #if FELUCCA_UNLEASHED
 enum { PLAY_SRC_AUTO = 0, PLAY_SRC_STEP, PLAY_SRC_GEN, PLAY_SRC_SONG, PLAY_SRC_CAP, PLAY_SRC_N };
-enum { UL_EFAM_HYB, UL_EFAM_VA, UL_EFAM_FM, UL_EFAM_PHY, UL_EFAM_SMP, UL_EFAM_BIO, UL_EFAM_MOD, UL_EFAM_N };
+enum { UL_EFAM_HYB, UL_EFAM_VA, UL_EFAM_FM, UL_EFAM_PHY, UL_EFAM_SMP, UL_EFAM_BIO, UL_EFAM_MOD, UL_EFAM_EXP, UL_EFAM_N };
 #define UL_EFAM_WT  UL_EFAM_HYB
 #define UL_EFAM_MI  UL_EFAM_PHY
 #define UL_EFAM_DRM UL_EFAM_BIO
@@ -323,13 +323,14 @@ typedef struct { const char *short_name, *full_name; uint8_t start, count; } ul_
 static const ul_efam_t UL_ENG_FAM[UL_EFAM_N] = {
     {"HYB/WT", "FLAGSHIP HYBRID & WT", 0u, 11u},
     {"VA/CLS", "VIRTUAL ANALOG & CLS", 11u, 14u},
-    {"FM/CHS", "FM, PHASE & CHAOS",    25u, (uint8_t)(6u + FELUCCA_FM4)},
-    {"PHYS",   "PHYSICAL, KEYS & ORG", (uint8_t)(31u + FELUCCA_FM4), 9u},
-    {"SMP/VX", "GRANULAR, SMP & VOX",  (uint8_t)(40u + FELUCCA_FM4), 9u},
-    {"BIO/PR", "BIO, NOISE & PERC",    (uint8_t)(49u + FELUCCA_FM4), 6u},
-    {"MOD/AI", "MODULAR, AI & WASM",   (uint8_t)(55u + FELUCCA_FM4), 3u},
+    {"FM/CHS", "FM, WAVE, PHS & CHS",  25u, (uint8_t)(7u + FELUCCA_FM4)},
+    {"PHYS",   "PHYSICAL, BRASS & KY", (uint8_t)(32u + FELUCCA_FM4), 11u},
+    {"SMP/VX", "GRANULAR, SMP & VOX",  (uint8_t)(43u + FELUCCA_FM4), 10u},
+    {"BIO/PR", "BIO, NOISE & PERC",    (uint8_t)(53u + FELUCCA_FM4), 6u},
+    {"MOD/AI", "MODULAR, AI & WASM",   (uint8_t)(59u + FELUCCA_FM4), 4u},
+    {"EXP/SP", "SPECTRAL & MICROSD",   (uint8_t)(63u + FELUCCA_FM4), 6u},
 };
-typedef char ul_efam_fits[(58u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
+typedef char ul_efam_fits[(69u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
 static uint32_t ul_efam_of_eng(uint32_t eng)
 {
     uint32_t rk = eng_rank(eng), f;
@@ -783,7 +784,7 @@ static void page_entered(void)
 #if FELUCCA_UNLEASHED
     if (!ui.home && pg->graph == GR_FILES)
         fs1_ui_ensure_scan();
-    sgen_prev_audition = (!ui.home && (pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3)) ? 1u : 0u;
+    sgen_prev_audition = (!ui.home && (pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3 || pg->graph == GR_GEN4)) ? 1u : 0u;
 #endif
     if (!ui.home && lock_page_ok(ui.page))
         ui.plk_src = (uint8_t)(ui.page + 1u);
@@ -1279,8 +1280,6 @@ typedef struct {
 
 static ul_preset_base_t ul_preset_base[NTRK] __attribute__((section(".pool")));
 static uint8_t ul_base_skip;
-static uint8_t trk_init_flag[NTRK];
-static uint16_t trk_ext_lib[NTRK];
 
 static uint32_t ext_lib_of(const track_t *t)
 {

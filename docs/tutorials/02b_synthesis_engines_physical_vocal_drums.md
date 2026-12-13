@@ -58,7 +58,7 @@ Part 2 completes all **67 selectable synthesis engines (`68` total incl. `#1 DIG
 
 ## 4. True Dual-Engine Per-Voice Architecture (`EDIT > DUAL ENG` & `DUAL MOD`)
 
-Open **`EDIT > DUAL ENG`** to layer or cross-modulate *any* of the **67 selectable engines (`ENG A`)** with a per-voice secondary engine **`ENG B`** (`VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `SAWS`, `NOIS`) across **5 sample-accurate 44.1 kHz topologies**:
+Open **`EDIT > DUAL ENG`** to layer or cross-modulate *any* of the **69 selectable engines (`ENG A`, 8 families including Wave 6 `#74..#80` & Wave 7 `#81..#84`)** with a per-voice secondary engine **`ENG B`** (`VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `SAWS`, `NOIS`) across **5 sample-accurate 44.1 kHz topologies**:
 1. **`LYR` (`A + B`):** Balanced parallel layer (stack `PLCK` chimes onto `GRIMM` pads, or `SAWS` under `FRODHES`).
 2. **`FLTFM` (`B->FLT`):** Audio-rate Twin Filter cutoff modulation driven by `ENG B`.
 3. **`XFM` (`B<>PM`):** Sample-by-sample through-zero phase cross-modulation.

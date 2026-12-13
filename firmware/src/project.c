@@ -3158,6 +3158,18 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
         ul_tlv_put_bytes(&w, ul_slc_user_pat, sizeof ul_slc_user_pat);
         ul_tlv_end(&w, h_sub);
     }
+    {
+        h_sub = ul_tlv_begin(&w, "GENL");
+        ul_tlv_put_u8(&w, 1u);
+        ul_tlv_put_bytes(&w, &sgen, sizeof sgen);
+        ul_tlv_put_bytes(&w, &sgen_th, sizeof sgen_th);
+        ul_tlv_put_bytes(&w, &sgen_ma, sizeof sgen_ma);
+        ul_tlv_put_bytes(&w, &sgen_sp, sizeof sgen_sp);
+        ul_tlv_put_bytes(&w, &sgen_ch, sizeof sgen_ch);
+        ul_tlv_put_u8(&w, sgen_l2d_custom);
+        ul_tlv_put_bytes(&w, sgen_l2d_grid, sizeof sgen_l2d_grid);
+        ul_tlv_end(&w, h_sub);
+    }
     ul_tlv_end(&w, h_top);
 
     motion_unguard(f);
@@ -3641,6 +3653,18 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
                         uint32_t cp = (cn < NTRK) ? cn : NTRK;
                         memcpy(ul_slc_user_pat, sd + off, cp * 2u);
                     }
+                } else if (memcmp(stag, "GENL", 4u) == 0 && slen >= 1u) {
+                    uint32_t off = 1u;
+                    if (off + sizeof sgen <= slen) { memcpy(&sgen, sd + off, sizeof sgen); off += (uint32_t)sizeof sgen; }
+                    if (off + sizeof sgen_th <= slen) { memcpy(&sgen_th, sd + off, sizeof sgen_th); off += (uint32_t)sizeof sgen_th; }
+                    if (off + sizeof sgen_ma <= slen) { memcpy(&sgen_ma, sd + off, sizeof sgen_ma); off += (uint32_t)sizeof sgen_ma; }
+                    if (off + sizeof sgen_sp <= slen) { memcpy(&sgen_sp, sd + off, sizeof sgen_sp); off += (uint32_t)sizeof sgen_sp; }
+                    if (off + sizeof sgen_ch <= slen) { memcpy(&sgen_ch, sd + off, sizeof sgen_ch); off += (uint32_t)sizeof sgen_ch; }
+                    if (off + 1u + sizeof sgen_l2d_grid <= slen) {
+                        sgen_l2d_custom = sd[off++];
+                        memcpy(sgen_l2d_grid, sd + off, sizeof sgen_l2d_grid);
+                    }
+                    sgen_ensure_defaults();
                 }
             }
         }

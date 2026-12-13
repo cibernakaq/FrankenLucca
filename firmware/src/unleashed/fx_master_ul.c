@@ -549,6 +549,15 @@ static inline float ul_spk_bass_f32(float m)
     return ul_mast_f32.sb_hl * 1.5f;
 }
 
+static float ul_pre_lim_pk_l, ul_pre_lim_pk_r;
+static uint32_t ul_pre_lim_sat_hits;
+static void ul_pre_lim_reset_metrics(void)
+{
+    ul_pre_lim_pk_l = 0.0f;
+    ul_pre_lim_pk_r = 0.0f;
+    ul_pre_lim_sat_hits = 0u;
+}
+
 static __attribute__((noinline)) void ul_master_out_f32(float *l, float *r, uint32_t n, int lim_on)
 {
     uint32_t i;
@@ -573,13 +582,20 @@ static __attribute__((noinline)) void ul_master_out_f32(float *l, float *r, uint
         if (xl != 0.0f || xr != 0.0f)
             had_signal = 1;
 
-        /* ~2 Hz float32 DC blocker */
-        yl = xl - ul_mast_f32.dc_x[0] + 0.999715f * ul_mast_f32.dc_y[0];
+        /* ~10.5 Hz float32 DC blocker (fast settling, zero bass loss) */
+        yl = xl - ul_mast_f32.dc_x[0] + 0.9985f * ul_mast_f32.dc_y[0];
         ul_mast_f32.dc_x[0] = xl;
         ul_mast_f32.dc_y[0] = fm_flush(yl);
-        yr = xr - ul_mast_f32.dc_x[1] + 0.999715f * ul_mast_f32.dc_y[1];
+        yr = xr - ul_mast_f32.dc_x[1] + 0.9985f * ul_mast_f32.dc_y[1];
         ul_mast_f32.dc_x[1] = xr;
         ul_mast_f32.dc_y[1] = fm_flush(yr);
+        {
+            float axl = fm_fabsf(yl), axr = fm_fabsf(yr);
+            if (axl > ul_pre_lim_pk_l) ul_pre_lim_pk_l = axl;
+            if (axr > ul_pre_lim_pk_r) ul_pre_lim_pk_r = axr;
+            if (axl > UL_SAT_KNEE_F32 || axr > UL_SAT_KNEE_F32)
+                ul_pre_lim_sat_hits++;
+        }
 
         if (fx_lowcut) {
             float k = (fx_lowcut == 2u) ? (1.0f / 32.0f) : (1.0f / 64.0f);

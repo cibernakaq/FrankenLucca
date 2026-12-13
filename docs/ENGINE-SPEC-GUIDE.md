@@ -1,6 +1,6 @@
-# FrankenLucca Unleashed — Engine Specification Guide (58 Consolidated Engines)
+# FrankenLucca Unleashed — Engine Specification Guide (69 Consolidated Engines Across 8 Families)
 
-FrankenLucca Unleashed organizes **58 curated synthesis engines** across **7 Flagship-First families** (`NENGINES = 74`). Legacy engine IDs `0..70` remain intact internally (`core.h`): the 15 retired redundant engines redirect automatically to their consolidated parents via `ul_engine_resolve_alias()` so existing `.f11`/`.f12` projects, `.ulp2`/`.u3p` presets, user slots, and SysEx scripts continue to load without breakage.
+FrankenLucca Unleashed organizes **69 curated synthesis engines** across **8 Flagship-First families** (`NENGINES = 85`). Legacy engine IDs remain intact internally (`core.h`): the 15 retired redundant engines redirect automatically to their consolidated parents via `ul_engine_resolve_alias()` so existing `.f11`/`.f12` projects, `.ulp2`/`.u3p` presets, user slots, and SysEx scripts continue to load without breakage.
 
 ---
 
@@ -43,7 +43,7 @@ FrankenLucca Unleashed organizes **58 curated synthesis engines** across **7 Fla
 
 ---
 
-## Family 3: FM, Phase & Chaos (`6` Engines)
+## Family 3: FM, Phase & Chaos (`7` Engines)
 
 | ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
 |---|---|---|---|---|
@@ -53,10 +53,11 @@ FrankenLucca Unleashed organizes **58 curated synthesis engines** across **7 Fla
 | 27 | **CZ** | Double-DCW Casio-style phase distortion + ring/noise modulation | Warm-to-nasal PD sweeps without resonant filter loss | PD brass, hollow organs, glass bells, resonant sweeps |
 | 69 | **ATTRACTOR** | Chaotic dynamical oscillator (Lorenz/Rossler) + harmonic folding | Organic non-repeating pitch/timbre drift and grit | Experimental leads, evolving drones, chaotic textures |
 | 71 | **TZFM-LPG** | Clean-room West Coast Through-Zero PM + Bessel Wavefolder + Vactrol Low-Pass Gate (`24` presets) | Elastic zero-crossing FM symmetry & natural woody vactrol ring-out | West Coast bongo/plucks, metallic bells, rubbery TZFM basses |
+| 77 | **CHEBYSHEV** | Wave 6 Le Brun Chebyshev $T_n(x)$ polynomial harmonic shaper up to order 12 (`24` presets) | Exact bandlimited partial weights and odd/even waveshaping morphs | Additive brass, glass organs, harmonic leads, elastic basses |
 
 ---
 
-## Family 4: Physical Modeling, Keys & Organs (`9` Engines)
+## Family 4: Physical Modeling, Keys & Organs (`11` Engines)
 
 | ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
 |---|---|---|---|---|
@@ -69,10 +70,12 @@ FrankenLucca Unleashed organizes **58 curated synthesis engines** across **7 Fla
 | 66 | **SCANNED** | 2D spring-mass scanned synthesis mesh | Slow organic morphing spectra with tactile hammer attacks | Evolving hybrid keys, woody basses, bowed drones |
 | 65 | **PULSAR** | Pulsar & Formant-Wave-Function (FOF) train synthesis | Elastic formant bursts, vocal-electronic hybrid timbres | Talking leads, pulsar textures, resonant bells |
 | 72 | **WIND-BOW** | Clean-room coupled conical/cylindrical bore jet-flute, single-reed & Helmholtz bowed string (`28` presets) | Expression-responsive acoustic embouchure, overblow harmonics & bow slip-stick bite | Shakuhachi, Quena, Duduk, Ney, Cello, Erhu, Bowed Vibraphone |
+| 74 | **BRASS-LIP** | Wave 6 bidirectional lip-reed pressure ODE + flaring bell waveguide (`24` presets) | Dynamic embouchure pedal rumble to bright trumpet/horn flare | French horn, trumpet, trombone, mute brass, didgeridoo |
+| 82 | **PLATE-2D** | Wave 7 bilinear 2D FDTD Kirchhoff plate resonator (`24` presets) | Rich inharmonic cymbal, gong & mallet membrane propagation | Tam-tam gongs, metallic bowls, bowed plates, cinema impacts |
 
 ---
 
-## Family 5: Granular, Sampler & Vocoder (`9` Engines)
+## Family 5: Granular, Sampler & Vocoder (`10` Engines)
 
 | ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
 |---|---|---|---|---|
@@ -85,6 +88,7 @@ FrankenLucca Unleashed organizes **58 curated synthesis engines** across **7 Fla
 | 54 | **VOX SING** | Bilingual Spanish/English G2P text-to-singing phoneme synthesizer (up to 60 chars) | Programmable sung phrases & melodic lyric synthesis | Sung choir hooks, vocoder-like vocal phrasing, spoken melodies |
 | 19 | **DRONE** | Self-sustaining harmonic drone & CELL ambient engine | Continuous hands-free harmonic beds and subtle motion | Ambient drones, meditative beds, textural layers |
 | 47 | **HYBRID** | 3-oscillator wavetable + dual filter + 16-slot matrix + 4 macros | Deep self-contained hybrid modulation architecture | Complex evolving leads, layered hybrid pads, cinematic keys |
+| 79 | **LPC-BEND** | Wave 6 Linear Predictive Coding formant filter bank + bent excitation (`24` presets) | Crisp vocal tract articulation with glitch, whisper & pitch-warped formants | Talkboxes, vintage speech synths, whispered choirs, warped electro basses |
 
 ---
 
@@ -101,13 +105,27 @@ FrankenLucca Unleashed organizes **58 curated synthesis engines** across **7 Fla
 
 ---
 
-## Family 7: Modular, AI & User WASM (`3` Engines)
+## Family 7: Modular, AI & User WASM (`4` Engines)
 
 | ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
 |---|---|---|---|---|
 | 35 | **PLAITS** | Full 24-model official macro synth (incl. DX7, speech, chords, modal, swarm) (MIT) | Instant bread-and-butter modular palette across 24 algorithms | Chords, FM percussion, wavefold leads, speech, bass |
 | 67 | **NEURAL** | Neural-inspired DDSP harmonic+noise morph synthesizer (Hexagon NPU / CPU) | Smooth learned-timbre harmonic morphing | Hybrid acoustic-electronic leads, expressive pads |
+| 84 | **RAVE-AI** | Wave 7 clean-room Neural Audio Variational Timbre Space + live 16-D LiteRT latent injection (`24` presets) | Smooth real-time neural timbre morphing steered by NPU/CPU LiteRT `.tflite` models | Expressive AI-steered leads, glass choirs, hybrid cellos & evolving beds |
 | 63 | **USER DSP** | 8 built-in topologies + `wasm3` sandboxed custom `.wasm` (Faust / Plugdata `hvcc` / C) | User-authored synthesis modules without reflashing firmware | Custom community synths, Faust instruments, Pure Data patches |
+
+---
+
+## Family 8: Spectral & Experimental (`6` Engines)
+
+| ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
+|---|---|---|---|---|
+| 75 | **SUBHARM** | Wave 6 Mixtur-Trautonium & Subharmonicon 4-subharmonic Polyrhythmic Undertone engine (`24` presets) | Rich sub-octave choral stacks and stepped undertone polyrhythms | West/Berlin-School sub-basses, subharmonic chords, cinematic brass |
+| 76 | **GENDYN** | Wave 6 Xenakis Dynamic Stochastic Synthesis (`24` presets) | Evolving non-periodic stochastic timber with barrier reflection | Avant-garde leads, Brownian textures, metallic/bowed morphs |
+| 78 | **GLISSON** | Wave 6 Curtis Roads microsound glisson grain clouds (`24` presets) | Shimmering frequency-swept micro-grains & stochastic scatter | Microsound clouds, sci-fi choirs, granular risers & bells |
+| 80 | **BYTEBEAT** | Wave 6 integer bitwise algorithmic micro-synth (`24` presets) | Crunchy Sierpinski harmonics, bit-shift basslines & chip glitches | Algorithmic electro, chiptune percussion, glitch FX |
+| 81 | **PHASE-VOC** | Wave 7 128-pt real FFT analysis-resynthesis Phase Vocoder (`24` presets) | Spectral freeze, odd/even filter tilt & formant-shifted resonance | Frozen spectral pads, crystal atmospheres, phase-blurred keys |
+| 83 | **WAVELET** | Wave 7 6-level Haar & Daubechies-4 discrete wavelet packet synthesizer (`24` presets) | Localized time-frequency scaling transients & transient-harmonic separation | Plucked transient sparkles, wavelet organs, glitch textures |
 
 ---
 

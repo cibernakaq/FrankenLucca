@@ -328,6 +328,17 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/wave5/eng_tzfm_lpg.c"        /* 71 TZFM-LPG: West Coast TZFM + Buchla Wavefolder + Vactrol LPG */
 #include "unleashed/wave5/eng_wind_bow.c"        /* 72 WIND-BOW: Coupled Waveguide Winds & Helmholtz Bowed Strings */
 #include "unleashed/wave5/eng_textura.c"         /* 73 TEXTURA: Clean-Room Procedural Biome, Nature & Foley Soundscape */
+#include "unleashed/wave6/eng_brass_lip.c"       /* 74 BRASS-LIP: Physical Lip-Reed + Flaring Brass Bell Waveguide */
+#include "unleashed/wave6/eng_subharm.c"         /* 75 SUBHARM: Trautonium / Subharmonicon Subharmonic Mixture Synth */
+#include "unleashed/wave6/eng_gendyn.c"          /* 76 GENDYN: Xenakis Dynamic Stochastic Waveform Synthesis */
+#include "unleashed/wave6/eng_chebyshev.c"       /* 77 CHEBYSHEV: Harmonic Chebyshev Polynomial T1..T8 Morph Synth */
+#include "unleashed/wave6/eng_glisson.c"         /* 78 GLISSON: Curtis Roads Glissando Microsound Swarm */
+#include "unleashed/wave6/eng_lpc_bend.c"        /* 79 LPC-BEND: 10-Pole Lattice LPC Speech & Circuit-Bend Synth */
+#include "unleashed/wave6/eng_bytebeat.c"        /* 80 BYTEBEAT: Anti-Aliased Algorithmic Bitwise Synthesis */
+#include "unleashed/wave7/eng_phase_voc.c"       /* 81 PHASE-VOC: 1024-pt STFT Phase Vocoder & Spectral Freeze */
+#include "unleashed/wave7/eng_plate_2d.c"        /* 82 PLATE-2D: 2D Kirchhoff Stiff Plate & Membrane FDTD Model */
+#include "unleashed/wave7/eng_wavelet.c"         /* 83 WAVELET: Dyadic Haar/DB4/Sym4/Morlet Wavelet Packet Synth */
+#include "unleashed/wave7/eng_rave_ai.c"         /* 84 RAVE-AI: Clean-Room 8D Neural Latent Timbre Decoder */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -435,6 +446,17 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_TZFM_LPG,               /* 71 (ENGI_TZFM_LPG) */
     &ENG_WIND_BOW,               /* 72 (ENGI_WIND_BOW) */
     &ENG_TEXTURA,                /* 73 (ENGI_TEXTURA) */
+    &ENG_BRASS_LIP,              /* 74 (ENGI_BRASS_LIP) */
+    &ENG_SUBHARM,                /* 75 (ENGI_SUBHARM) */
+    &ENG_GENDYN,                 /* 76 (ENGI_GENDYN) */
+    &ENG_CHEBYSHEV,              /* 77 (ENGI_CHEBYSHEV) */
+    &ENG_GLISSON,                /* 78 (ENGI_GLISSON) */
+    &ENG_LPC_BEND,               /* 79 (ENGI_LPC_BEND) */
+    &ENG_BYTEBEAT,               /* 80 (ENGI_BYTEBEAT) */
+    &ENG_PHASE_VOC,              /* 81 (ENGI_PHASE_VOC) */
+    &ENG_PLATE_2D,               /* 82 (ENGI_PLATE_2D) */
+    &ENG_WAVELET,                /* 83 (ENGI_WAVELET) */
+    &ENG_RAVE_AI,                /* 84 (ENGI_RAVE_AI) */
 #endif
 };
 
@@ -513,7 +535,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_STRINGS,                /* STRINGS */
     ENGI_SID,                    /* SID */
     3,                           /* LOFI */
-    /* Family 3: FM, Phase & Chaos (6 + FM4) */
+    /* Family 3: FM, Phase, Waveshaping & Chaos (7 + FM4) */
     ENGI_FMX,                    /* FMX */
     12,                          /* FM6 */
 #if FELUCCA_FM4
@@ -521,19 +543,22 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 #endif
     ENGI_TONE,                   /* TONE */
     ENGI_CZ,                     /* CZ */
+    ENGI_CHEBYSHEV,              /* CHEBYSHEV */
     ENGI_TZFM_LPG,               /* TZFM-LPG */
     ENGI_ATTRACTOR,              /* ATTRACTOR */
-    /* Family 4: Physical Modeling, Keys & Organs (9) */
+    /* Family 4: Physical Modeling, Winds, Keys & Organs (11) */
     ENGI_FRODHES,                /* FRODHES */
     7,                           /* TONEWHEEL */
     ENGI_PHYS2,                  /* PHYS 2 */
     ENGI_WIND_BOW,               /* WIND-BOW */
+    ENGI_BRASS_LIP,              /* BRASS-LIP */
+    ENGI_PLATE_2D,               /* PLATE-2D */
     ENGI_RINGS,                  /* RINGS */
     ENGI_ELEM,                   /* ELEM */
     ENGI_MACRO,                  /* BRAIDS */
     ENGI_SCANNED,                /* SCANNED */
     ENGI_PULSAR,                 /* PULSAR */
-    /* Family 5: Granular, Sampler & Vocoder (9) */
+    /* Family 5: Granular, Sampler & Vocoder (10) */
     ENGI_GRNSM,                  /* GRNSM */
     ENGI_BEADS,                  /* BEADS */
     4,                           /* SAMPLE */
@@ -541,6 +566,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_GRIMM,                  /* GRIMM */
     ENGI_VOXPRO,                 /* VOX PRO */
     ENGI_VOXSING,                /* VOX SING */
+    ENGI_LPC_BEND,               /* LPC-BEND */
     ENGI_DRONE,                  /* DRONE */
     ENGI_HYBRID,                 /* HYBRID */
     /* Family 6: Bio-Acoustic, Organic & Percussion (6) */
@@ -550,10 +576,18 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_DRUMX,                  /* DRUM-X */
     ENGI_HEX,                    /* HEX */
     10,                          /* DRUM */
-    /* Family 7: Modular, AI & User WASM (3) */
+    /* Family 7: Modular, AI & User WASM (4) */
     ENGI_PRISM,                  /* PLAITS */
     ENGI_NEURAL,                 /* NEURAL */
+    ENGI_RAVE_AI,                /* RAVE-AI */
     ENGI_USERDSP,                /* USER DSP */
+    /* Family 8: Experimental, Spectral & Microsound (6) */
+    ENGI_SUBHARM,                /* SUBHARM */
+    ENGI_GENDYN,                 /* GENDYN */
+    ENGI_GLISSON,                /* GLISSON */
+    ENGI_BYTEBEAT,               /* BYTEBEAT */
+    ENGI_PHASE_VOC,              /* PHASE-VOC */
+    ENGI_WAVELET,                /* WAVELET */
 #else
     0,                           /* ANALOG */
     12,                          /* FM6 */

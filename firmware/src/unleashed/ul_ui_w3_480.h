@@ -249,6 +249,7 @@ static int ul_w3_draw_seq_left_480(uint32_t g, const track_t *t, uint16_t c, int
     case GR_GEN:
     case GR_GEN2:
     case GR_GEN3:
+    case GR_GEN4:
     case GR_CAP:
     case GR_OPQ:
         return sgenu_draw_left_480(g, t, c, h);
@@ -275,7 +276,7 @@ static int ul_w3_draw_seq_left_480(uint32_t g, const track_t *t, uint16_t c, int
 static int ul_w3_is_seq_fam_graph(uint32_t g)
 {
     return g == GR_TS_MIX || (g >= GR_TS_GEN && g <= GR_TS_TWK2) ||
-           g == GR_GEN || g == GR_GEN2 || g == GR_GEN3 || g == GR_CAP || g == GR_OPQ ||
+           g == GR_GEN || g == GR_GEN2 || g == GR_GEN3 || g == GR_GEN4 || g == GR_CAP || g == GR_OPQ ||
            g == GR_TS_FORM || g == GR_TS_LEN || g == GR_TS_TIMING;
 }
 
@@ -830,7 +831,8 @@ static void ul_w3_draw_tessera_right_480(uint32_t g, uint32_t ti, uint16_t tc, i
 
     case GR_GEN:
     case GR_GEN2:
-    case GR_GEN3: {
+    case GR_GEN3:
+    case GR_GEN4: {
         cv_text_on(12, 28, &AF_S, "4-TRACK GEN TELEMETRY", T_TEXT, T_SURF);
         for (i = 0u; i < NTRK; i++) {
             int32_t ry = 46 + (int32_t)i * 28;
@@ -990,7 +992,7 @@ static void ul_w3_draw_edit_right_480(const page_t *pg, const track_t *t, uint32
                 int32_t gy = my + 28 + (int32_t)((sd >> 4) % 36u);
                 ul_w3_disc(gx, gy, (i & 1u) ? 2 : 3, (i & 1u) ? tc : T_ACCENT, T_BG);
             }
-        } else if (efam == UL_EFAM_FM || eng == ENGI_ADDTV || eng == ENGI_SURGE || eng == ENGI_VITALIS ||
+        } else if (efam == UL_EFAM_FM || efam == UL_EFAM_EXP || eng == ENGI_ADDTV || eng == ENGI_SURGE || eng == ENGI_VITALIS ||
                    eng == ENGI_WAVE || eng == ENGI_DWAVE || eng == ENGI_CZ || eng == ENGI_SID) {
             cv_text_on(16, my + 4, &AF_S, "HARMONIC SPECTRUM", T_MID, T_BG);
             int32_t bright = clamp((int32_t)t->p[P_E1] + (int32_t)t->p[P_E4], 16, 254);

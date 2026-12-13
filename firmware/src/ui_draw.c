@@ -1655,8 +1655,8 @@ static void draw_columns_row(void)
         }
         return;
     }
-    if (cur_page()->graph == GR_GEN || cur_page()->graph == GR_GEN2 || cur_page()->graph == GR_GEN3) {   /* SEQ > GEN / GEN 2 / GEN 3 (ui_gen.c) */
-        int p2 = cur_page()->graph == GR_GEN3 ? 2 : (cur_page()->graph == GR_GEN2 ? 1 : 0);
+    if (cur_page()->graph == GR_GEN || cur_page()->graph == GR_GEN2 || cur_page()->graph == GR_GEN3 || cur_page()->graph == GR_GEN4) {   /* SEQ > GEN 1..4 (ui_gen.c) */
+        int p2 = cur_page()->graph == GR_GEN4 ? 3 : (cur_page()->graph == GR_GEN3 ? 2 : (cur_page()->graph == GR_GEN2 ? 1 : 0));
         for (c = 0; c < 4u; c++) {
             const char *lb, *u;
             int32_t r;

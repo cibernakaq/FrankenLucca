@@ -17,20 +17,25 @@ static int ed_gen_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     if (op == 0u) {
         ed_b(0u);
         ed_b(sgen.mode);
-        if (sgen.mode == SGEN_GRIDS) {
-            ed_b(sgen.g_x); ed_b(sgen.g_y); ed_b(sgen.g_fill); ed_b(sgen.g_chaos); ed_b(0u);
-        } else if (sgen.mode == SGEN_MARBL) {
-            ed_b(sgen.m_deja); ed_b(sgen.m_bias); ed_b(sgen.m_steps); ed_b(sgen.m_seed); ed_b(0u);
-        } else if (sgen.mode == SGEN_TB3PO) {
-            ed_b(sgen.t_dens); ed_b(sgen.t_acc); ed_b(sgen.t_slide); ed_b(sgen.t_oct); ed_b(sgen.t_seed);
-        } else if (sgen.mode == SGEN_HARM) {
-            ed_b(sgen.h_prog); ed_b(sgen.h_dens); ed_b(sgen.h_oct); ed_b(sgen.h_seed); ed_b(sgen.h_all);
-        } else if (sgen.mode == SGEN_CA1D) {
-            ed_b(sgen.ca_rule); ed_b(sgen.ca_dens); ed_b(sgen.ca_oct); ed_b(sgen.ca_seed); ed_b(0u);
-        } else if (sgen.mode == SGEN_EUCMKV) {
-            ed_b(sgen.em_steps); ed_b(sgen.em_pulses); ed_b(sgen.em_leap); ed_b(sgen.em_seed); ed_b(0u);
-        } else {
-            ed_b(sgen.cp_motion); ed_b(sgen.cp_ref); ed_b(sgen.cp_dens); ed_b(sgen.cp_seed); ed_b(0u);
+        switch (sgen.mode) {
+        case SGEN_GRIDS:    ed_b(sgen.g_x); ed_b(sgen.g_y); ed_b(sgen.g_fill); ed_b(sgen.g_chaos); ed_b(0u); break;
+        case SGEN_MARBL:    ed_b(sgen.m_deja); ed_b(sgen.m_bias); ed_b(sgen.m_steps); ed_b(sgen.m_seed); ed_b(0u); break;
+        case SGEN_TB3PO:    ed_b(sgen.t_dens); ed_b(sgen.t_acc); ed_b(sgen.t_slide); ed_b(sgen.t_oct); ed_b(sgen.t_seed); break;
+        case SGEN_HARM:     ed_b(sgen.h_prog); ed_b(sgen.h_dens); ed_b(sgen.h_oct); ed_b(sgen.h_seed); ed_b(sgen.h_all); break;
+        case SGEN_CA1D:     ed_b(sgen.ca_rule); ed_b(sgen.ca_dens); ed_b(sgen.ca_oct); ed_b(sgen.ca_seed); ed_b(0u); break;
+        case SGEN_EUCMKV:   ed_b(sgen.em_steps); ed_b(sgen.em_pulses); ed_b(sgen.em_leap); ed_b(sgen.em_seed); ed_b(0u); break;
+        case SGEN_CNTRPT:   ed_b(sgen.cp_motion); ed_b(sgen.cp_ref); ed_b(sgen.cp_dens); ed_b(sgen.cp_seed); ed_b(0u); break;
+        case SGEN_TONNETZ:  ed_b(sgen_th.tn_root); ed_b(sgen_th.tn_rule); ed_b(sgen_th.tn_voicing); ed_b(sgen_th.tn_oct); ed_b(sgen_th.tn_seed); break;
+        case SGEN_LSYS:     ed_b(sgen_th.ls_axiom); ed_b(sgen_th.ls_gen); ed_b(sgen_th.ls_angle); ed_b(sgen_th.ls_dens); ed_b(sgen_th.ls_seed); break;
+        case SGEN_TINTIN:   ed_b(sgen_th.tt_mode); ed_b(sgen_th.tt_m_dir); ed_b(sgen_th.tt_t_chord); ed_b(sgen_th.tt_dens); ed_b(sgen_th.tt_seed); break;
+        case SGEN_SIEVES:   ed_b(sgen_ma.sv_expr); ed_b(sgen_ma.sv_m1); ed_b(sgen_ma.sv_m2); ed_b(sgen_ma.sv_op); ed_b(sgen_ma.sv_seed); break;
+        case SGEN_MESSIAEN: ed_b(sgen_ma.ms_mode); ed_b(sgen_ma.ms_transp); ed_b(sgen_ma.ms_palin); ed_b(sgen_ma.ms_dens); ed_b(sgen_ma.ms_seed); break;
+        case SGEN_VOICELDR: ed_b(sgen_ma.vl_prog); ed_b(sgen_ma.vl_orn); ed_b(sgen_ma.vl_bass); ed_b(sgen_ma.vl_dens); ed_b(sgen_ma.vl_seed); break;
+        case SGEN_LIFE2D:   ed_b(sgen_sp.l2_preset); ed_b(sgen_sp.l2_rule); ed_b(sgen_sp.l2_gens); ed_b(sgen_sp.l2_dens); ed_b(sgen_sp.l2_seed); break;
+        case SGEN_PENDULUM: ed_b(sgen_sp.pd_count); ed_b(sgen_sp.pd_spread); ed_b(sgen_sp.pd_grav); ed_b(sgen_sp.pd_dens); ed_b(sgen_sp.pd_seed); break;
+        case SGEN_BOIDS:    ed_b(sgen_sp.bd_sep); ed_b(sgen_sp.bd_align); ed_b(sgen_sp.bd_cohes); ed_b(sgen_sp.bd_speed); ed_b(sgen_sp.bd_seed); break;
+        case SGEN_RUNGLER:  ed_b(sgen_ch.rg_chaos); ed_b(sgen_ch.rg_ratio); ed_b(sgen_ch.rg_bits); ed_b(sgen_ch.rg_dens); ed_b(sgen_ch.rg_seed); break;
+        default:            ed_b(sgen_ch.gn_target); ed_b(sgen_ch.gn_gen); ed_b(sgen_ch.gn_mut); ed_b(sgen_ch.gn_xover); ed_b(sgen_ch.gn_seed); break;
         }
         return 1;
     }
@@ -43,37 +48,123 @@ static int ed_gen_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             track_t *t = &trk[a[1]];
             uint32_t i, len;
             sgen.mode = a[2];
-            if (sgen.mode == SGEN_GRIDS) {
+            switch (sgen.mode) {
+            case SGEN_GRIDS:
                 sgen.g_x = a[3]; sgen.g_y = a[4]; sgen.g_fill = a[5]; sgen.g_chaos = a[6];
-            } else if (sgen.mode == SGEN_MARBL) {
+                break;
+            case SGEN_MARBL:
                 sgen.m_deja = a[3]; sgen.m_bias = a[4]; sgen.m_steps = a[5]; sgen.m_seed = a[6] ? a[6] : 1u;
-            } else if (sgen.mode == SGEN_TB3PO) {
+                break;
+            case SGEN_TB3PO:
                 sgen.t_dens = (uint8_t)clamp((int32_t)a[3], 5, 100);
                 sgen.t_acc = (uint8_t)clamp((int32_t)a[4], 0, 100);
                 sgen.t_slide = (uint8_t)clamp((int32_t)a[5], 0, 100);
                 sgen.t_oct = (uint8_t)clamp((int32_t)a[6], 1, 3);
                 sgen.t_seed = a[7] ? a[7] : 1u;
-            } else if (sgen.mode == SGEN_HARM) {
+                break;
+            case SGEN_HARM:
                 sgen.h_prog = (uint8_t)(a[3] % 6u);
                 sgen.h_dens = (uint8_t)clamp((int32_t)a[4], 16, 127);
                 sgen.h_oct = (uint8_t)clamp((int32_t)a[5], 1, 5);
                 sgen.h_seed = a[6] ? a[6] : 1u;
                 sgen.h_all = a[7] ? 1u : 0u;
-            } else if (sgen.mode == SGEN_CA1D) {
+                break;
+            case SGEN_CA1D:
                 sgen.ca_rule = (uint8_t)(a[3] & 3u);
                 sgen.ca_dens = (uint8_t)clamp((int32_t)a[4], 10, 100);
                 sgen.ca_oct = (uint8_t)clamp((int32_t)a[5], 1, 3);
                 sgen.ca_seed = a[6] ? a[6] : 1u;
-            } else if (sgen.mode == SGEN_EUCMKV) {
+                break;
+            case SGEN_EUCMKV:
                 sgen.em_steps = (uint8_t)clamp((int32_t)a[3], 4, 32);
                 sgen.em_pulses = (uint8_t)clamp((int32_t)a[4], 1, sgen.em_steps);
                 sgen.em_leap = (uint8_t)clamp((int32_t)a[5], 0, 100);
                 sgen.em_seed = a[6] ? a[6] : 1u;
-            } else {
+                break;
+            case SGEN_CNTRPT:
                 sgen.cp_motion = (uint8_t)(a[3] & 3u);
                 sgen.cp_ref = (uint8_t)clamp((int32_t)a[4], 0, (int32_t)NTRK);
                 sgen.cp_dens = (uint8_t)clamp((int32_t)a[5], 16, 100);
                 sgen.cp_seed = a[6] ? a[6] : 1u;
+                break;
+            case SGEN_TONNETZ:
+                sgen_th.tn_root = (uint8_t)(a[3] % 12u);
+                sgen_th.tn_rule = (uint8_t)(a[4] % 6u);
+                sgen_th.tn_voicing = (uint8_t)(a[5] & 3u);
+                sgen_th.tn_oct = (uint8_t)clamp((int32_t)a[6], 1, 5);
+                sgen_th.tn_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_LSYS:
+                sgen_th.ls_axiom = (uint8_t)(a[3] % 6u);
+                sgen_th.ls_gen = (uint8_t)clamp((int32_t)a[4], 1, 4);
+                sgen_th.ls_angle = (uint8_t)clamp((int32_t)a[5], 1, 7);
+                sgen_th.ls_dens = (uint8_t)clamp((int32_t)a[6], 1, 100);
+                sgen_th.ls_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_TINTIN:
+                sgen_th.tt_mode = (uint8_t)(a[3] % 6u);
+                sgen_th.tt_m_dir = (uint8_t)(a[4] % 5u);
+                sgen_th.tt_t_chord = (uint8_t)(a[5] & 3u);
+                sgen_th.tt_dens = (uint8_t)clamp((int32_t)a[6], 1, 100);
+                sgen_th.tt_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_SIEVES:
+                sgen_ma.sv_expr = (uint8_t)(a[3] % SV_EXPR_N);
+                sgen_ma.sv_m1 = (uint8_t)clamp((int32_t)a[4], 2, 13);
+                sgen_ma.sv_m2 = (uint8_t)clamp((int32_t)a[5], 2, 13);
+                sgen_ma.sv_op = (uint8_t)(a[6] % SV_OP_N);
+                sgen_ma.sv_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_MESSIAEN:
+                sgen_ma.ms_mode = (uint8_t)(a[3] % 7u);
+                sgen_ma.ms_transp = (uint8_t)(a[4] % 12u);
+                sgen_ma.ms_palin = (uint8_t)(a[5] % 6u);
+                sgen_ma.ms_dens = (uint8_t)clamp((int32_t)a[6], 10, 100);
+                sgen_ma.ms_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_VOICELDR:
+                sgen_ma.vl_prog = (uint8_t)(a[3] % VL_PROG_N);
+                sgen_ma.vl_orn = (uint8_t)clamp((int32_t)a[4], 0, 100);
+                sgen_ma.vl_bass = a[5] ? 1u : 0u;
+                sgen_ma.vl_dens = (uint8_t)clamp((int32_t)a[6], 20, 100);
+                sgen_ma.vl_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_LIFE2D:
+                sgen_sp.l2_preset = (uint8_t)(a[3] % SGEN_L2_PRESET_N);
+                sgen_sp.l2_rule = (uint8_t)(a[4] % SGEN_L2_RULE_N);
+                sgen_sp.l2_gens = (uint8_t)clamp((int32_t)a[5], 0, 32);
+                sgen_sp.l2_dens = (uint8_t)clamp((int32_t)a[6], 1, 100);
+                sgen_sp.l2_seed = a[7] ? a[7] : 1u;
+                sgen_l2d_custom = 0u;
+                break;
+            case SGEN_PENDULUM:
+                sgen_sp.pd_count = (uint8_t)clamp((int32_t)a[3], 3, 8);
+                sgen_sp.pd_spread = (uint8_t)clamp((int32_t)a[4], 1, 127);
+                sgen_sp.pd_grav = (uint8_t)clamp((int32_t)a[5], 1, 127);
+                sgen_sp.pd_dens = (uint8_t)clamp((int32_t)a[6], 1, 100);
+                sgen_sp.pd_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_BOIDS:
+                sgen_sp.bd_sep = a[3];
+                sgen_sp.bd_align = a[4];
+                sgen_sp.bd_cohes = a[5];
+                sgen_sp.bd_speed = (uint8_t)clamp((int32_t)a[6], 1, 127);
+                sgen_sp.bd_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_RUNGLER:
+                sgen_ch.rg_chaos = a[3];
+                sgen_ch.rg_ratio = (uint8_t)clamp((int32_t)a[4], 1, 16);
+                sgen_ch.rg_bits = (uint8_t)clamp((int32_t)a[5], 4, 16);
+                sgen_ch.rg_dens = (uint8_t)clamp((int32_t)a[6], 0, 100);
+                sgen_ch.rg_seed = a[7] ? a[7] : 1u;
+                break;
+            default:
+                sgen_ch.gn_target = (uint8_t)(a[3] % SGEN_GN_TARGET_N);
+                sgen_ch.gn_gen = (uint8_t)clamp((int32_t)a[4], 1, 32);
+                sgen_ch.gn_mut = (uint8_t)clamp((int32_t)a[5], 0, 100);
+                sgen_ch.gn_xover = (uint8_t)clamp((int32_t)a[6], 0, 100);
+                sgen_ch.gn_seed = a[7] ? a[7] : 1u;
+                break;
             }
             sgen_apply(t);
             ui.force = 1;

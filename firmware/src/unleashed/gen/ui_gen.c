@@ -8,6 +8,20 @@
 #ifndef UNLEASHED_UI_GEN_H
 #define UNLEASHED_UI_GEN_H
 
+static uint32_t sgenu_page3_mode(uint32_t m)
+{
+    if ((m >= SGEN_CA1D && m <= SGEN_CNTRPT) || (m >= SGEN_LIFE2D && m <= SGEN_BOIDS))
+        return m;
+    return SGEN_LIFE2D;
+}
+
+static uint32_t sgenu_page4_mode(uint32_t m)
+{
+    if ((m >= SGEN_TONNETZ && m <= SGEN_VOICELDR) || m >= SGEN_RUNGLER)
+        return m;
+    return SGEN_TONNETZ;
+}
+
 static int sgenu_card(int page_idx, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
 {
     sgen_ensure_defaults();
@@ -16,44 +30,71 @@ static int sgenu_card(int page_idx, uint32_t c, const char **lb, char *val, cons
     val[0] = 0;
 
     if (page_idx == 2) {
-        /* SEQ > GEN 3: Frontier Algorithmic Lab (CA 1D, EUCMKV, CNTRPT) */
-        uint32_t fmode = (sgen.mode >= SGEN_CA1D) ? sgen.mode : SGEN_CA1D;
+        /* SEQ > GEN 3: Spatial & Frontier Lab (CA1D, EUCMK, CNTPT, LIFE2, PENDL, BOIDS) */
+        uint32_t fmode = sgenu_page3_mode(sgen.mode);
         switch (c & 3u) {
         case 0u:
             *lb = "FRONT";
             str_cpy(val, N_SGEN[fmode % SGEN_N], 7);
-            *ratio = (int32_t)((fmode - SGEN_CA1D) * 500u);
+            *ratio = (int32_t)(fmode * 1000u / (SGEN_N - 1u));
             return 1;
         case 1u:
-            if (fmode == SGEN_CA1D) {
-                *lb = "RULE";
-                str_cpy(val, N_CA_RULE[sgen.ca_rule & 3u], 7);
-                *ratio = (int32_t)(sgen.ca_rule & 3u) * 333;
-            } else if (fmode == SGEN_EUCMKV) {
-                *lb = "PULSE";
-                fmt_int(val, sgen.em_pulses);
-                *ratio = (int32_t)sgen.em_pulses * 1000 / (sgen.em_steps ? sgen.em_steps : 16);
-            } else {
-                *lb = "MOTN";
-                str_cpy(val, N_CP_MOT[sgen.cp_motion & 3u], 7);
-                *ratio = (int32_t)(sgen.cp_motion & 3u) * 333;
-            }
+            if (fmode == SGEN_CA1D) { *lb = "RULE"; str_cpy(val, N_CA_RULE[sgen.ca_rule & 3u], 7); *ratio = (int32_t)(sgen.ca_rule & 3u) * 333; }
+            else if (fmode == SGEN_EUCMKV) { *lb = "PULSE"; fmt_int(val, sgen.em_pulses); *ratio = (int32_t)sgen.em_pulses * 1000 / (sgen.em_steps ? sgen.em_steps : 16); }
+            else if (fmode == SGEN_CNTRPT) { *lb = "MOTN"; str_cpy(val, N_CP_MOT[sgen.cp_motion & 3u], 7); *ratio = (int32_t)(sgen.cp_motion & 3u) * 333; }
+            else if (fmode == SGEN_LIFE2D) { *lb = "PRSET"; str_cpy(val, N_L2_PRESET[sgen_sp.l2_preset % SGEN_L2_PRESET_N], 7); *ratio = (int32_t)sgen_sp.l2_preset * 200; }
+            else if (fmode == SGEN_PENDULUM) { *lb = "COUNT"; fmt_int(val, sgen_sp.pd_count); *ratio = (int32_t)(sgen_sp.pd_count - 3) * 200; }
+            else { *lb = "COHES"; fmt_int(val, sgen_sp.bd_cohes); *ratio = (int32_t)sgen_sp.bd_cohes * 1000 / 127; }
             return 1;
         case 2u:
-            if (fmode == SGEN_CA1D) {
-                *lb = "DENS";
-                fmt_int(val, sgen.ca_dens); *unit = "%";
-                *ratio = (int32_t)sgen.ca_dens * 10;
-            } else if (fmode == SGEN_EUCMKV) {
-                *lb = "LEAP";
-                fmt_int(val, sgen.em_leap); *unit = "%";
-                *ratio = (int32_t)sgen.em_leap * 10;
-            } else {
+            if (fmode == SGEN_CA1D) { *lb = "DENS"; fmt_int(val, sgen.ca_dens); *unit = "%"; *ratio = (int32_t)sgen.ca_dens * 10; }
+            else if (fmode == SGEN_EUCMKV) { *lb = "LEAP"; fmt_int(val, sgen.em_leap); *unit = "%"; *ratio = (int32_t)sgen.em_leap * 10; }
+            else if (fmode == SGEN_CNTRPT) {
                 *lb = "REF";
                 if (!sgen.cp_ref) str_cpy(val, "MOTIF", 7);
                 else { val[0] = 'T'; fmt_int(val + 1, sgen.cp_ref); }
                 *ratio = (int32_t)sgen.cp_ref * 1000 / (int32_t)NTRK;
             }
+            else if (fmode == SGEN_LIFE2D) { *lb = "RULE"; str_cpy(val, N_L2_RULE[sgen_sp.l2_rule % SGEN_L2_RULE_N], 7); *ratio = (int32_t)sgen_sp.l2_rule * 333; }
+            else if (fmode == SGEN_PENDULUM) { *lb = "SPRD"; fmt_int(val, sgen_sp.pd_spread); *ratio = (int32_t)sgen_sp.pd_spread * 1000 / 127; }
+            else { *lb = "SPEED"; fmt_int(val, sgen_sp.bd_speed); *ratio = (int32_t)sgen_sp.bd_speed * 1000 / 127; }
+            return 1;
+        default:
+            *lb = "PRINT";
+            str_cpy(val, sgen_prev_valid[song.sel % NTRK] ? "->STP" : "SYNC", 7);
+            *ratio = sgen_prev_valid[song.sel % NTRK] ? 1000 : 0;
+            return 1;
+        }
+    }
+
+    if (page_idx == 3) {
+        /* SEQ > GEN 4: Theory/Math + Evolve Lab (TONNETZ..VOICELDR, RUNGLER, GENETIC) */
+        uint32_t emode = sgenu_page4_mode(sgen.mode);
+        switch (c & 3u) {
+        case 0u:
+            *lb = "EVOLV";
+            str_cpy(val, N_SGEN[emode % SGEN_N], 7);
+            *ratio = (int32_t)(emode * 1000u / (SGEN_N - 1u));
+            return 1;
+        case 1u:
+            if (emode == SGEN_TONNETZ) { *lb = "RULE"; fmt_int(val, sgen_th.tn_rule); *ratio = (int32_t)sgen_th.tn_rule * 200; }
+            else if (emode == SGEN_LSYS) { *lb = "AXIOM"; fmt_int(val, sgen_th.ls_axiom); *ratio = (int32_t)sgen_th.ls_axiom * 200; }
+            else if (emode == SGEN_TINTIN) { *lb = "MODE"; fmt_int(val, sgen_th.tt_mode); *ratio = (int32_t)sgen_th.tt_mode * 200; }
+            else if (emode == SGEN_SIEVES) { *lb = "EXPR"; str_cpy(val, N_SV_EXPR[sgen_ma.sv_expr % SV_EXPR_N], 7); *ratio = (int32_t)sgen_ma.sv_expr * 200; }
+            else if (emode == SGEN_MESSIAEN) { *lb = "MODE"; str_cpy(val, N_MS_MODE[sgen_ma.ms_mode % 7u], 7); *ratio = (int32_t)sgen_ma.ms_mode * 166; }
+            else if (emode == SGEN_VOICELDR) { *lb = "PROG"; str_cpy(val, N_VL_PROG[sgen_ma.vl_prog % VL_PROG_N], 7); *ratio = (int32_t)sgen_ma.vl_prog * 200; }
+            else if (emode == SGEN_RUNGLER) { *lb = "CHAOS"; fmt_int(val, sgen_ch.rg_chaos); *ratio = (int32_t)sgen_ch.rg_chaos * 1000 / 127; }
+            else { *lb = "FIT"; str_cpy(val, N_GN_TARGET[sgen_ch.gn_target % SGEN_GN_TARGET_N], 7); *ratio = (int32_t)sgen_ch.gn_target * 200; }
+            return 1;
+        case 2u:
+            if (emode == SGEN_TONNETZ) { *lb = "VOIC"; fmt_int(val, sgen_th.tn_voicing); *ratio = (int32_t)sgen_th.tn_voicing * 333; }
+            else if (emode == SGEN_LSYS) { *lb = "GEN"; fmt_int(val, sgen_th.ls_gen); *ratio = (int32_t)(sgen_th.ls_gen - 1) * 333; }
+            else if (emode == SGEN_TINTIN) { *lb = "M-DIR"; fmt_int(val, sgen_th.tt_m_dir); *ratio = (int32_t)sgen_th.tt_m_dir * 250; }
+            else if (emode == SGEN_SIEVES) { *lb = "M1/M2"; fmt_int(val, sgen_ma.sv_m1); *ratio = (int32_t)(sgen_ma.sv_m1 - 2) * 90; }
+            else if (emode == SGEN_MESSIAEN) { *lb = "TRNSP"; fmt_int(val, sgen_ma.ms_transp); *ratio = (int32_t)sgen_ma.ms_transp * 1000 / 11; }
+            else if (emode == SGEN_VOICELDR) { *lb = "ORN"; fmt_int(val, sgen_ma.vl_orn); *unit = "%"; *ratio = (int32_t)sgen_ma.vl_orn * 10; }
+            else if (emode == SGEN_RUNGLER) { *lb = "RATIO"; fmt_int(val, sgen_ch.rg_ratio); *ratio = (int32_t)(sgen_ch.rg_ratio - 1) * 66; }
+            else { *lb = "GEN+"; fmt_int(val, sgen_ch.gn_gen); *ratio = (int32_t)(sgen_ch.gn_gen - 1) * 1000 / 31; }
             return 1;
         default:
             *lb = "PRINT";
@@ -71,165 +112,128 @@ static int sgenu_card(int page_idx, uint32_t c, const char **lb, char *val, cons
             *ratio = (int32_t)((sgen.mode % SGEN_N) * 1000u / (SGEN_N - 1u));
             return 1;
         case 1u:
-            if (sgen.mode == SGEN_GRIDS) {
-                *lb = "MAP X";
-                fmt_int(val, ((int32_t)sgen.g_x * 100 + 63) / 127);
-                *unit = "%";
-                *ratio = ((int32_t)sgen.g_x * 1000) / 127;
-            } else if (sgen.mode == SGEN_MARBL) {
-                *lb = "DEJA";
-                fmt_int(val, ((int32_t)sgen.m_deja * 100 + 63) / 127);
-                *unit = "%";
-                *ratio = ((int32_t)sgen.m_deja * 1000) / 127;
-            } else if (sgen.mode == SGEN_TB3PO) {
-                *lb = "DENS";
-                fmt_int(val, sgen.t_dens);
-                *unit = "%";
-                *ratio = ((int32_t)sgen.t_dens * 1000) / 100;
-            } else if (sgen.mode == SGEN_HARM) {
-                *lb = "PROG";
-                str_cpy(val, N_HPROG[sgen.h_prog % 6u], 7);
-                *ratio = (int32_t)((sgen.h_prog % 6u) * 1000u / 5u);
-            } else if (sgen.mode == SGEN_CA1D) {
-                *lb = "RULE";
-                str_cpy(val, N_CA_RULE[sgen.ca_rule & 3u], 7);
-                *ratio = (int32_t)(sgen.ca_rule & 3u) * 333;
-            } else if (sgen.mode == SGEN_EUCMKV) {
-                *lb = "STEPS";
-                fmt_int(val, sgen.em_steps);
-                *ratio = (int32_t)(sgen.em_steps - 4) * 1000 / 28;
-            } else {
-                *lb = "MOTN";
-                str_cpy(val, N_CP_MOT[sgen.cp_motion & 3u], 7);
-                *ratio = (int32_t)(sgen.cp_motion & 3u) * 333;
+            switch (sgen.mode) {
+            case SGEN_GRIDS:    *lb = "MAP X"; fmt_int(val, ((int32_t)sgen.g_x * 100 + 63) / 127); *unit = "%"; *ratio = ((int32_t)sgen.g_x * 1000) / 127; break;
+            case SGEN_MARBL:    *lb = "DEJA";  fmt_int(val, ((int32_t)sgen.m_deja * 100 + 63) / 127); *unit = "%"; *ratio = ((int32_t)sgen.m_deja * 1000) / 127; break;
+            case SGEN_TB3PO:    *lb = "DENS";  fmt_int(val, sgen.t_dens); *unit = "%"; *ratio = ((int32_t)sgen.t_dens * 10); break;
+            case SGEN_HARM:     *lb = "PROG";  str_cpy(val, N_HPROG[sgen.h_prog % 6u], 7); *ratio = (int32_t)((sgen.h_prog % 6u) * 200u); break;
+            case SGEN_CA1D:     *lb = "RULE";  str_cpy(val, N_CA_RULE[sgen.ca_rule & 3u], 7); *ratio = (int32_t)(sgen.ca_rule & 3u) * 333; break;
+            case SGEN_EUCMKV:   *lb = "STEPS"; fmt_int(val, sgen.em_steps); *ratio = (int32_t)(sgen.em_steps - 4) * 1000 / 28; break;
+            case SGEN_CNTRPT:   *lb = "MOTN";  str_cpy(val, N_CP_MOT[sgen.cp_motion & 3u], 7); *ratio = (int32_t)(sgen.cp_motion & 3u) * 333; break;
+            case SGEN_TONNETZ:  *lb = "ROOT";  fmt_int(val, sgen_th.tn_root); *ratio = (int32_t)sgen_th.tn_root * 1000 / 11; break;
+            case SGEN_LSYS:     *lb = "AXIOM"; fmt_int(val, sgen_th.ls_axiom); *ratio = (int32_t)sgen_th.ls_axiom * 200; break;
+            case SGEN_TINTIN:   *lb = "MODE";  fmt_int(val, sgen_th.tt_mode); *ratio = (int32_t)sgen_th.tt_mode * 200; break;
+            case SGEN_SIEVES:   *lb = "EXPR";  str_cpy(val, N_SV_EXPR[sgen_ma.sv_expr % SV_EXPR_N], 7); *ratio = (int32_t)sgen_ma.sv_expr * 200; break;
+            case SGEN_MESSIAEN: *lb = "MODE";  str_cpy(val, N_MS_MODE[sgen_ma.ms_mode % 7u], 7); *ratio = (int32_t)sgen_ma.ms_mode * 166; break;
+            case SGEN_VOICELDR: *lb = "PROG";  str_cpy(val, N_VL_PROG[sgen_ma.vl_prog % VL_PROG_N], 7); *ratio = (int32_t)sgen_ma.vl_prog * 200; break;
+            case SGEN_LIFE2D:   *lb = "PRSET"; str_cpy(val, N_L2_PRESET[sgen_sp.l2_preset % SGEN_L2_PRESET_N], 7); *ratio = (int32_t)sgen_sp.l2_preset * 200; break;
+            case SGEN_PENDULUM: *lb = "COUNT"; fmt_int(val, sgen_sp.pd_count); *ratio = (int32_t)(sgen_sp.pd_count - 3) * 200; break;
+            case SGEN_BOIDS:    *lb = "SEP";   fmt_int(val, sgen_sp.bd_sep); *ratio = (int32_t)sgen_sp.bd_sep * 1000 / 127; break;
+            case SGEN_RUNGLER:  *lb = "CHAOS"; fmt_int(val, sgen_ch.rg_chaos); *ratio = (int32_t)sgen_ch.rg_chaos * 1000 / 127; break;
+            default:            *lb = "FIT";   str_cpy(val, N_GN_TARGET[sgen_ch.gn_target % SGEN_GN_TARGET_N], 7); *ratio = (int32_t)sgen_ch.gn_target * 200; break;
             }
             return 1;
         case 2u:
-            if (sgen.mode == SGEN_GRIDS) {
-                *lb = "MAP Y";
-                fmt_int(val, ((int32_t)sgen.g_y * 100 + 63) / 127);
-                *unit = "%";
-                *ratio = ((int32_t)sgen.g_y * 1000) / 127;
-            } else if (sgen.mode == SGEN_MARBL) {
-                *lb = "BIAS";
-                fmt_int(val, ((int32_t)sgen.m_bias * 100 + 63) / 127);
-                *unit = "%";
-                *ratio = ((int32_t)sgen.m_bias * 1000) / 127;
-            } else if (sgen.mode == SGEN_TB3PO) {
-                *lb = "ACC";
-                fmt_int(val, sgen.t_acc);
-                *unit = "%";
-                *ratio = ((int32_t)sgen.t_acc * 1000) / 100;
-            } else if (sgen.mode == SGEN_HARM) {
-                *lb = "DENS";
-                fmt_int(val, ((int32_t)sgen.h_dens * 100 + 63) / 127);
-                *unit = "%";
-                *ratio = ((int32_t)sgen.h_dens * 1000) / 127;
-            } else if (sgen.mode == SGEN_CA1D) {
-                *lb = "DENS";
-                fmt_int(val, sgen.ca_dens); *unit = "%";
-                *ratio = (int32_t)sgen.ca_dens * 10;
-            } else if (sgen.mode == SGEN_EUCMKV) {
-                *lb = "PULSE";
-                fmt_int(val, sgen.em_pulses);
-                *ratio = (int32_t)sgen.em_pulses * 1000 / (sgen.em_steps ? sgen.em_steps : 16);
-            } else {
+            switch (sgen.mode) {
+            case SGEN_GRIDS:    *lb = "MAP Y"; fmt_int(val, ((int32_t)sgen.g_y * 100 + 63) / 127); *unit = "%"; *ratio = ((int32_t)sgen.g_y * 1000) / 127; break;
+            case SGEN_MARBL:    *lb = "BIAS";  fmt_int(val, ((int32_t)sgen.m_bias * 100 + 63) / 127); *unit = "%"; *ratio = ((int32_t)sgen.m_bias * 1000) / 127; break;
+            case SGEN_TB3PO:    *lb = "ACC";   fmt_int(val, sgen.t_acc); *unit = "%"; *ratio = (int32_t)sgen.t_acc * 10; break;
+            case SGEN_HARM:     *lb = "DENS";  fmt_int(val, ((int32_t)sgen.h_dens * 100 + 63) / 127); *unit = "%"; *ratio = ((int32_t)sgen.h_dens * 1000) / 127; break;
+            case SGEN_CA1D:     *lb = "DENS";  fmt_int(val, sgen.ca_dens); *unit = "%"; *ratio = (int32_t)sgen.ca_dens * 10; break;
+            case SGEN_EUCMKV:   *lb = "PULSE"; fmt_int(val, sgen.em_pulses); *ratio = (int32_t)sgen.em_pulses * 1000 / (sgen.em_steps ? sgen.em_steps : 16); break;
+            case SGEN_CNTRPT:
                 *lb = "REF";
                 if (!sgen.cp_ref) str_cpy(val, "MOTIF", 7);
                 else { val[0] = 'T'; fmt_int(val + 1, sgen.cp_ref); }
                 *ratio = (int32_t)sgen.cp_ref * 1000 / (int32_t)NTRK;
+                break;
+            case SGEN_TONNETZ:  *lb = "RULE";  fmt_int(val, sgen_th.tn_rule); *ratio = (int32_t)sgen_th.tn_rule * 200; break;
+            case SGEN_LSYS:     *lb = "GEN";   fmt_int(val, sgen_th.ls_gen); *ratio = (int32_t)(sgen_th.ls_gen - 1) * 333; break;
+            case SGEN_TINTIN:   *lb = "CHRD";  fmt_int(val, sgen_th.tt_t_chord); *ratio = (int32_t)sgen_th.tt_t_chord * 333; break;
+            case SGEN_SIEVES:   *lb = "M1";    fmt_int(val, sgen_ma.sv_m1); *ratio = (int32_t)(sgen_ma.sv_m1 - 2) * 90; break;
+            case SGEN_MESSIAEN: *lb = "TRNSP"; fmt_int(val, sgen_ma.ms_transp); *ratio = (int32_t)sgen_ma.ms_transp * 1000 / 11; break;
+            case SGEN_VOICELDR: *lb = "ORN";   fmt_int(val, sgen_ma.vl_orn); *unit = "%"; *ratio = (int32_t)sgen_ma.vl_orn * 10; break;
+            case SGEN_LIFE2D:   *lb = "RULE";  str_cpy(val, N_L2_RULE[sgen_sp.l2_rule % SGEN_L2_RULE_N], 7); *ratio = (int32_t)sgen_sp.l2_rule * 333; break;
+            case SGEN_PENDULUM: *lb = "SPRD";  fmt_int(val, sgen_sp.pd_spread); *ratio = (int32_t)sgen_sp.pd_spread * 1000 / 127; break;
+            case SGEN_BOIDS:    *lb = "ALIGN"; fmt_int(val, sgen_sp.bd_align); *ratio = (int32_t)sgen_sp.bd_align * 1000 / 127; break;
+            case SGEN_RUNGLER:  *lb = "RATIO"; fmt_int(val, sgen_ch.rg_ratio); *ratio = (int32_t)(sgen_ch.rg_ratio - 1) * 66; break;
+            default:            *lb = "MUT";   fmt_int(val, sgen_ch.gn_mut); *unit = "%"; *ratio = (int32_t)sgen_ch.gn_mut * 10; break;
             }
             return 1;
-        default:
-            if (sgen.mode == SGEN_GRIDS) {
-                *lb = "FILL";
-                fmt_int(val, ((int32_t)sgen.g_fill * 100 + 63) / 127);
-                *unit = "%";
-                *ratio = ((int32_t)sgen.g_fill * 1000) / 127;
-            } else if (sgen.mode == SGEN_MARBL) {
-                *lb = "SEED";
-                fmt_int(val, sgen.m_seed);
-                *ratio = ((int32_t)sgen.m_seed * 1000) / 127;
-            } else if (sgen.mode == SGEN_TB3PO) {
-                *lb = "SEED";
-                fmt_int(val, sgen.t_seed);
-                *ratio = ((int32_t)sgen.t_seed * 1000) / 127;
-            } else if (sgen.mode == SGEN_HARM) {
-                *lb = "SEED";
-                fmt_int(val, sgen.h_seed);
-                *ratio = ((int32_t)sgen.h_seed * 1000) / 127;
-            } else if (sgen.mode == SGEN_CA1D) {
-                *lb = "SEED";
-                fmt_int(val, sgen.ca_seed);
-                *ratio = ((int32_t)sgen.ca_seed * 1000) / 127;
-            } else if (sgen.mode == SGEN_EUCMKV) {
-                *lb = "SEED";
-                fmt_int(val, sgen.em_seed);
-                *ratio = ((int32_t)sgen.em_seed * 1000) / 127;
-            } else {
-                *lb = "SEED";
-                fmt_int(val, sgen.cp_seed);
-                *ratio = ((int32_t)sgen.cp_seed * 1000) / 127;
+        default: {
+            uint8_t sd = 1u;
+            switch (sgen.mode) {
+            case SGEN_GRIDS:    *lb = "FILL"; fmt_int(val, ((int32_t)sgen.g_fill * 100 + 63) / 127); *unit = "%"; *ratio = ((int32_t)sgen.g_fill * 1000) / 127; return 1;
+            case SGEN_MARBL:    sd = sgen.m_seed; break;
+            case SGEN_TB3PO:    sd = sgen.t_seed; break;
+            case SGEN_HARM:     sd = sgen.h_seed; break;
+            case SGEN_CA1D:     sd = sgen.ca_seed; break;
+            case SGEN_EUCMKV:   sd = sgen.em_seed; break;
+            case SGEN_CNTRPT:   sd = sgen.cp_seed; break;
+            case SGEN_TONNETZ:  sd = sgen_th.tn_seed; break;
+            case SGEN_LSYS:     sd = sgen_th.ls_seed; break;
+            case SGEN_TINTIN:   sd = sgen_th.tt_seed; break;
+            case SGEN_SIEVES:   sd = sgen_ma.sv_seed; break;
+            case SGEN_MESSIAEN: sd = sgen_ma.ms_seed; break;
+            case SGEN_VOICELDR: sd = sgen_ma.vl_seed; break;
+            case SGEN_LIFE2D:   sd = sgen_sp.l2_seed; break;
+            case SGEN_PENDULUM: sd = sgen_sp.pd_seed; break;
+            case SGEN_BOIDS:    sd = sgen_sp.bd_seed; break;
+            case SGEN_RUNGLER:  sd = sgen_ch.rg_seed; break;
+            default:            sd = sgen_ch.gn_seed; break;
             }
+            *lb = "SEED";
+            fmt_int(val, sd);
+            *ratio = ((int32_t)sd * 1000) / 127;
             return 1;
+        }
         }
     }
 
     /* SEQ > GEN 2 */
     switch (c & 3u) {
     case 0u:
-        if (sgen.mode == SGEN_GRIDS) {
-            *lb = "CHAOS";
-            fmt_int(val, ((int32_t)sgen.g_chaos * 100 + 63) / 127);
-            *unit = "%";
-            *ratio = ((int32_t)sgen.g_chaos * 1000) / 127;
-        } else if (sgen.mode == SGEN_MARBL) {
-            *lb = "STEPS";
-            fmt_int(val, ((int32_t)sgen.m_steps * 100 + 63) / 127);
-            *unit = "%";
-            *ratio = ((int32_t)sgen.m_steps * 1000) / 127;
-        } else if (sgen.mode == SGEN_TB3PO) {
-            *lb = "SLIDE";
-            fmt_int(val, sgen.t_slide);
-            *unit = "%";
-            *ratio = ((int32_t)sgen.t_slide * 1000) / 100;
-        } else if (sgen.mode == SGEN_HARM) {
-            *lb = "OCT";
-            fmt_int(val, sgen.h_oct);
-            *ratio = ((int32_t)(sgen.h_oct - 1) * 1000) / 4;
-        } else if (sgen.mode == SGEN_CA1D) {
-            *lb = "OCT";
-            fmt_int(val, sgen.ca_oct);
-            *ratio = ((int32_t)(sgen.ca_oct - 1) * 1000) / 2;
-        } else if (sgen.mode == SGEN_EUCMKV) {
-            *lb = "LEAP";
-            fmt_int(val, sgen.em_leap); *unit = "%";
-            *ratio = (int32_t)sgen.em_leap * 10;
-        } else {
-            *lb = "DENS";
-            fmt_int(val, sgen.cp_dens); *unit = "%";
-            *ratio = (int32_t)sgen.cp_dens * 10;
+        switch (sgen.mode) {
+        case SGEN_GRIDS:    *lb = "CHAOS"; fmt_int(val, ((int32_t)sgen.g_chaos * 100 + 63) / 127); *unit = "%"; *ratio = ((int32_t)sgen.g_chaos * 1000) / 127; break;
+        case SGEN_MARBL:    *lb = "STEPS"; fmt_int(val, ((int32_t)sgen.m_steps * 100 + 63) / 127); *unit = "%"; *ratio = ((int32_t)sgen.m_steps * 1000) / 127; break;
+        case SGEN_TB3PO:    *lb = "SLIDE"; fmt_int(val, sgen.t_slide); *unit = "%"; *ratio = (int32_t)sgen.t_slide * 10; break;
+        case SGEN_HARM:     *lb = "OCT";   fmt_int(val, sgen.h_oct); *ratio = ((int32_t)(sgen.h_oct - 1) * 1000) / 4; break;
+        case SGEN_CA1D:     *lb = "OCT";   fmt_int(val, sgen.ca_oct); *ratio = ((int32_t)(sgen.ca_oct - 1) * 1000) / 2; break;
+        case SGEN_EUCMKV:   *lb = "LEAP";  fmt_int(val, sgen.em_leap); *unit = "%"; *ratio = (int32_t)sgen.em_leap * 10; break;
+        case SGEN_CNTRPT:   *lb = "DENS";  fmt_int(val, sgen.cp_dens); *unit = "%"; *ratio = (int32_t)sgen.cp_dens * 10; break;
+        case SGEN_TONNETZ:  *lb = "DENS";  fmt_int(val, sgen_th.tn_dens); *unit = "%"; *ratio = (int32_t)sgen_th.tn_dens * 10; break;
+        case SGEN_LSYS:     *lb = "ANGL";  fmt_int(val, sgen_th.ls_angle); *ratio = (int32_t)(sgen_th.ls_angle - 1) * 1000 / 6; break;
+        case SGEN_TINTIN:   *lb = "DENS";  fmt_int(val, sgen_th.tt_dens); *unit = "%"; *ratio = (int32_t)sgen_th.tt_dens * 10; break;
+        case SGEN_SIEVES:   *lb = "M2";    fmt_int(val, sgen_ma.sv_m2); *ratio = (int32_t)(sgen_ma.sv_m2 - 2) * 90; break;
+        case SGEN_MESSIAEN: *lb = "PALIN"; fmt_int(val, sgen_ma.ms_palin); *ratio = (int32_t)sgen_ma.ms_palin * 200; break;
+        case SGEN_VOICELDR: *lb = "DENS";  fmt_int(val, sgen_ma.vl_dens); *unit = "%"; *ratio = (int32_t)sgen_ma.vl_dens * 10; break;
+        case SGEN_LIFE2D:   *lb = "GENS";  fmt_int(val, sgen_sp.l2_gens); *ratio = (int32_t)sgen_sp.l2_gens * 1000 / 32; break;
+        case SGEN_PENDULUM: *lb = "DAMP";  fmt_int(val, sgen_sp.pd_damping); *unit = "%"; *ratio = (int32_t)sgen_sp.pd_damping * 10; break;
+        case SGEN_BOIDS:    *lb = "COHES"; fmt_int(val, sgen_sp.bd_cohes); *ratio = (int32_t)sgen_sp.bd_cohes * 1000 / 127; break;
+        case SGEN_RUNGLER:  *lb = "BITS";  fmt_int(val, sgen_ch.rg_bits); *ratio = (int32_t)(sgen_ch.rg_bits - 4) * 1000 / 12; break;
+        default:            *lb = "XOVR";  fmt_int(val, sgen_ch.gn_xover); *unit = "%"; *ratio = (int32_t)sgen_ch.gn_xover * 10; break;
         }
         return 1;
     case 1u:
-        if (sgen.mode == SGEN_TB3PO) {
-            *lb = "OCT";
-            fmt_int(val, sgen.t_oct);
-            *ratio = ((int32_t)(sgen.t_oct - 1) * 1000) / 2;
-            return 1;
-        }
-        if (sgen.mode == SGEN_HARM) {
-            *lb = "SCOPE";
-            str_cpy(val, sgen.h_all ? "ALL" : "TRK", 7);
-            *ratio = sgen.h_all ? 1000 : 0;
-            return 1;
-        }
+        if (sgen.mode == SGEN_TB3PO) { *lb = "OCT"; fmt_int(val, sgen.t_oct); *ratio = ((int32_t)(sgen.t_oct - 1) * 1000) / 2; return 1; }
+        if (sgen.mode == SGEN_HARM) { *lb = "SCOPE"; str_cpy(val, sgen.h_all ? "ALL" : "TRK", 7); *ratio = sgen.h_all ? 1000 : 0; return 1; }
+        if (sgen.mode == SGEN_TONNETZ) { *lb = "OCT"; fmt_int(val, sgen_th.tn_oct); *ratio = (int32_t)(sgen_th.tn_oct - 1) * 250; return 1; }
+        if (sgen.mode == SGEN_LSYS) { *lb = "OCT"; fmt_int(val, sgen_th.ls_oct); *ratio = (int32_t)(sgen_th.ls_oct - 1) * 250; return 1; }
+        if (sgen.mode == SGEN_TINTIN) { *lb = "OCT"; fmt_int(val, sgen_th.tt_oct); *ratio = (int32_t)(sgen_th.tt_oct - 1) * 250; return 1; }
+        if (sgen.mode == SGEN_SIEVES) { *lb = "OP"; str_cpy(val, N_SV_OP[sgen_ma.sv_op % SV_OP_N], 7); *ratio = (int32_t)sgen_ma.sv_op * 333; return 1; }
+        if (sgen.mode == SGEN_MESSIAEN) { *lb = "DENS"; fmt_int(val, sgen_ma.ms_dens); *unit = "%"; *ratio = (int32_t)sgen_ma.ms_dens * 10; return 1; }
+        if (sgen.mode == SGEN_VOICELDR) { *lb = "BASS"; str_cpy(val, sgen_ma.vl_bass ? "ON" : "OFF", 7); *ratio = sgen_ma.vl_bass ? 1000 : 0; return 1; }
+        if (sgen.mode == SGEN_LIFE2D) { *lb = "OCT"; fmt_int(val, sgen_sp.l2_oct); *ratio = (int32_t)(sgen_sp.l2_oct - 1) * 250; return 1; }
+        if (sgen.mode == SGEN_PENDULUM) { *lb = "GRAV"; fmt_int(val, sgen_sp.pd_grav); *ratio = (int32_t)sgen_sp.pd_grav * 1000 / 127; return 1; }
+        if (sgen.mode == SGEN_BOIDS) { *lb = "OCT"; fmt_int(val, sgen_sp.bd_oct); *ratio = (int32_t)(sgen_sp.bd_oct - 1) * 250; return 1; }
+        if (sgen.mode == SGEN_RUNGLER) { *lb = "SLIDE"; fmt_int(val, sgen_ch.rg_slide_pct); *unit = "%"; *ratio = (int32_t)sgen_ch.rg_slide_pct * 10; return 1; }
+        if (sgen.mode == SGEN_GENETIC) { *lb = "GEN"; fmt_int(val, sgen_ch.gn_gen); *ratio = (int32_t)(sgen_ch.gn_gen - 1) * 1000 / 31; return 1; }
         *lb = "--";
         str_cpy(val, "--", 7);
         return 0;
     case 2u:
         *lb = "REGEN";
-        str_cpy(val, "VAR", 7);
+        str_cpy(val, sgen.mode == SGEN_GENETIC ? "BR+1" : (sgen.mode == SGEN_LIFE2D ? "GEN+1" : "VAR"), 7);
         *ratio = 500;
         return 1;
     default:
@@ -302,147 +306,240 @@ static int sgenu_print_to_step(track_t *t)
     return 1;
 }
 
+static uint8_t sgenu_wrap_u8(int32_t v, int32_t n)
+{
+    int32_t r = v % n;
+    return (uint8_t)(r < 0 ? r + n : r);
+}
+
+static void sgenu_regen_mode(uint32_t mode)
+{
+    switch (mode) {
+    case SGEN_GRIDS:    sgen.g_chaos = (uint8_t)((sgen.g_chaos + 7u) & 127u); break;
+    case SGEN_MARBL:    sgen.m_seed = (uint8_t)((sgen.m_seed % 126u) + 1u); break;
+    case SGEN_TB3PO:    sgen.t_seed = (uint8_t)((sgen.t_seed % 126u) + 1u); break;
+    case SGEN_HARM:     sgen.h_seed = (uint8_t)((sgen.h_seed % 126u) + 1u); break;
+    case SGEN_CA1D:     sgen.ca_seed = (uint8_t)((sgen.ca_seed % 126u) + 1u); break;
+    case SGEN_EUCMKV:   sgen.em_seed = (uint8_t)((sgen.em_seed % 126u) + 1u); break;
+    case SGEN_CNTRPT:   sgen.cp_seed = (uint8_t)((sgen.cp_seed % 126u) + 1u); break;
+    case SGEN_TONNETZ:  sgen_th.tn_seed = (uint8_t)((sgen_th.tn_seed % 126u) + 1u); break;
+    case SGEN_LSYS:     sgen_th.ls_seed = (uint8_t)((sgen_th.ls_seed % 126u) + 1u); break;
+    case SGEN_TINTIN:   sgen_th.tt_seed = (uint8_t)((sgen_th.tt_seed % 126u) + 1u); break;
+    case SGEN_SIEVES:   sgen_ma.sv_seed = (uint8_t)((sgen_ma.sv_seed % 126u) + 1u); break;
+    case SGEN_MESSIAEN: sgen_ma.ms_seed = (uint8_t)((sgen_ma.ms_seed % 126u) + 1u); break;
+    case SGEN_VOICELDR: sgen_ma.vl_seed = (uint8_t)((sgen_ma.vl_seed % 126u) + 1u); break;
+    case SGEN_LIFE2D:   sgen_life2d_step_gen(); break;
+    case SGEN_PENDULUM: sgen_sp.pd_seed = (uint8_t)((sgen_sp.pd_seed % 126u) + 1u); break;
+    case SGEN_BOIDS:    sgen_sp.bd_seed = (uint8_t)((sgen_sp.bd_seed % 126u) + 1u); break;
+    case SGEN_RUNGLER:  sgen_ch.rg_seed = (uint8_t)((sgen_ch.rg_seed % 126u) + 1u); break;
+    default:            sgen_genetic_evolve_step(); break;
+    }
+}
+
 static void sgenu_knob(int page_idx, uint32_t c, int32_t s)
 {
+    int dir = s > 0 ? 1 : -1;
     sgen_ensure_defaults();
     if (!s)
         return;
 
     if (page_idx == 2) {
-        /* SEQ > GEN 3: Frontier Lab Knobs (non-destructive preview) */
-        if (sgen.mode < SGEN_CA1D) sgen.mode = SGEN_CA1D;
+        /* SEQ > GEN 3: Frontier & Spatial Lab Knobs (non-destructive preview) */
+        static const uint8_t P3_MODES[6] = {
+            SGEN_CA1D, SGEN_EUCMKV, SGEN_CNTRPT, SGEN_LIFE2D, SGEN_PENDULUM, SGEN_BOIDS
+        };
+        uint32_t fmode = sgenu_page3_mode(sgen.mode);
         switch (c & 3u) {
         case 0u: {
-            int32_t fm = (int32_t)sgen.mode + (s > 0 ? 1 : -1);
-            if (fm < (int32_t)SGEN_CA1D) fm = (int32_t)SGEN_CNTRPT;
-            if (fm >= (int32_t)SGEN_N) fm = (int32_t)SGEN_CA1D;
-            sgen.mode = (uint8_t)fm;
+            uint32_t idx = 3u, k;
+            for (k = 0u; k < 6u; k++) if (P3_MODES[k] == fmode) { idx = k; break; }
+            sgen.mode = P3_MODES[sgenu_wrap_u8((int32_t)idx + dir, 6)];
             break;
         }
         case 1u:
-            if (sgen.mode == SGEN_CA1D)
-                sgen.ca_rule = (uint8_t)((sgen.ca_rule + 4u + (s > 0 ? 1 : -1)) & 3u);
-            else if (sgen.mode == SGEN_EUCMKV)
-                sgen.em_pulses = (uint8_t)clamp((int32_t)sgen.em_pulses + (s > 0 ? 1 : -1), 1, sgen.em_steps ? sgen.em_steps : 16);
-            else
-                sgen.cp_motion = (uint8_t)((sgen.cp_motion + 4u + (s > 0 ? 1 : -1)) & 3u);
+            sgen.mode = (uint8_t)fmode;
+            if (fmode == SGEN_CA1D) sgen.ca_rule = (uint8_t)((sgen.ca_rule + 4u + dir) & 3u);
+            else if (fmode == SGEN_EUCMKV) sgen.em_pulses = (uint8_t)clamp((int32_t)sgen.em_pulses + dir, 1, sgen.em_steps ? sgen.em_steps : 16);
+            else if (fmode == SGEN_CNTRPT) sgen.cp_motion = (uint8_t)((sgen.cp_motion + 4u + dir) & 3u);
+            else if (fmode == SGEN_LIFE2D) { sgen_sp.l2_preset = sgenu_wrap_u8((int32_t)sgen_sp.l2_preset + dir, SGEN_L2_PRESET_N); sgen_l2d_custom = 0u; }
+            else if (fmode == SGEN_PENDULUM) sgen_sp.pd_count = (uint8_t)clamp((int32_t)sgen_sp.pd_count + dir, 3, 8);
+            else sgen_sp.bd_cohes = (uint8_t)clamp((int32_t)sgen_sp.bd_cohes + s * 3, 0, 127);
             break;
         case 2u:
-            if (sgen.mode == SGEN_CA1D)
-                sgen.ca_dens = (uint8_t)clamp((int32_t)sgen.ca_dens + s * 2, 10, 100);
-            else if (sgen.mode == SGEN_EUCMKV)
-                sgen.em_leap = (uint8_t)clamp((int32_t)sgen.em_leap + s * 2, 0, 100);
-            else
-                sgen.cp_ref = (uint8_t)((sgen.cp_ref + (NTRK + 1u) + (s > 0 ? 1 : -1)) % (NTRK + 1u));
+            sgen.mode = (uint8_t)fmode;
+            if (fmode == SGEN_CA1D) sgen.ca_dens = (uint8_t)clamp((int32_t)sgen.ca_dens + s * 2, 10, 100);
+            else if (fmode == SGEN_EUCMKV) sgen.em_leap = (uint8_t)clamp((int32_t)sgen.em_leap + s * 2, 0, 100);
+            else if (fmode == SGEN_CNTRPT) sgen.cp_ref = (uint8_t)((sgen.cp_ref + (NTRK + 1u) + dir) % (NTRK + 1u));
+            else if (fmode == SGEN_LIFE2D) sgen_sp.l2_rule = sgenu_wrap_u8((int32_t)sgen_sp.l2_rule + dir, SGEN_L2_RULE_N);
+            else if (fmode == SGEN_PENDULUM) sgen_sp.pd_spread = (uint8_t)clamp((int32_t)sgen_sp.pd_spread + s * 3, 1, 127);
+            else sgen_sp.bd_speed = (uint8_t)clamp((int32_t)sgen_sp.bd_speed + s * 3, 1, 127);
             break;
         default:
-            /* Turning PRINT rotates frontier seed in preview; tap PRINT->STEP commits */
-            if (sgen.mode == SGEN_CA1D)
-                sgen.ca_seed = (uint8_t)((sgen.ca_seed % 126u) + 1u);
-            else if (sgen.mode == SGEN_EUCMKV)
-                sgen.em_seed = (uint8_t)((sgen.em_seed % 126u) + 1u);
-            else
-                sgen.cp_seed = (uint8_t)((sgen.cp_seed % 126u) + 1u);
+            sgen.mode = (uint8_t)fmode;
+            sgenu_regen_mode(fmode);
+            break;
+        }
+    } else if (page_idx == 3) {
+        /* SEQ > GEN 4: Theory/Math + Evolve Lab Knobs */
+        static const uint8_t P4_MODES[8] = {
+            SGEN_TONNETZ, SGEN_LSYS, SGEN_TINTIN, SGEN_SIEVES,
+            SGEN_MESSIAEN, SGEN_VOICELDR, SGEN_RUNGLER, SGEN_GENETIC
+        };
+        uint32_t emode = sgenu_page4_mode(sgen.mode);
+        switch (c & 3u) {
+        case 0u: {
+            uint32_t idx = 0u, k;
+            for (k = 0u; k < 8u; k++) if (P4_MODES[k] == emode) { idx = k; break; }
+            sgen.mode = P4_MODES[sgenu_wrap_u8((int32_t)idx + dir, 8)];
+            break;
+        }
+        case 1u:
+            sgen.mode = (uint8_t)emode;
+            if (emode == SGEN_TONNETZ) sgen_th.tn_rule = sgenu_wrap_u8((int32_t)sgen_th.tn_rule + dir, 6);
+            else if (emode == SGEN_LSYS) sgen_th.ls_axiom = sgenu_wrap_u8((int32_t)sgen_th.ls_axiom + dir, 6);
+            else if (emode == SGEN_TINTIN) sgen_th.tt_mode = sgenu_wrap_u8((int32_t)sgen_th.tt_mode + dir, 6);
+            else if (emode == SGEN_SIEVES) sgen_ma.sv_expr = sgenu_wrap_u8((int32_t)sgen_ma.sv_expr + dir, SV_EXPR_N);
+            else if (emode == SGEN_MESSIAEN) sgen_ma.ms_mode = sgenu_wrap_u8((int32_t)sgen_ma.ms_mode + dir, 7);
+            else if (emode == SGEN_VOICELDR) sgen_ma.vl_prog = sgenu_wrap_u8((int32_t)sgen_ma.vl_prog + dir, VL_PROG_N);
+            else if (emode == SGEN_RUNGLER) sgen_ch.rg_chaos = (uint8_t)clamp((int32_t)sgen_ch.rg_chaos + s * 3, 0, 127);
+            else sgen_ch.gn_target = sgenu_wrap_u8((int32_t)sgen_ch.gn_target + dir, SGEN_GN_TARGET_N);
+            break;
+        case 2u:
+            sgen.mode = (uint8_t)emode;
+            if (emode == SGEN_TONNETZ) sgen_th.tn_voicing = (uint8_t)((sgen_th.tn_voicing + 4u + dir) & 3u);
+            else if (emode == SGEN_LSYS) sgen_th.ls_gen = (uint8_t)clamp((int32_t)sgen_th.ls_gen + dir, 1, 4);
+            else if (emode == SGEN_TINTIN) sgen_th.tt_m_dir = sgenu_wrap_u8((int32_t)sgen_th.tt_m_dir + dir, 5);
+            else if (emode == SGEN_SIEVES) sgen_ma.sv_m1 = (uint8_t)clamp((int32_t)sgen_ma.sv_m1 + dir, 2, 13);
+            else if (emode == SGEN_MESSIAEN) sgen_ma.ms_transp = sgenu_wrap_u8((int32_t)sgen_ma.ms_transp + dir, 12);
+            else if (emode == SGEN_VOICELDR) sgen_ma.vl_orn = (uint8_t)clamp((int32_t)sgen_ma.vl_orn + s * 4, 0, 100);
+            else if (emode == SGEN_RUNGLER) sgen_ch.rg_ratio = (uint8_t)clamp((int32_t)sgen_ch.rg_ratio + dir, 1, 16);
+            else sgen_genetic_evolve_step();
+            break;
+        default:
+            sgen.mode = (uint8_t)emode;
+            sgenu_regen_mode(emode);
             break;
         }
     } else if (page_idx == 0) {
         switch (c & 3u) {
         case 0u:
-            sgen.mode = (uint8_t)clamp((int32_t)sgen.mode + (s > 0 ? 1 : -1), 0, SGEN_N - 1);
+            sgen.mode = (uint8_t)clamp((int32_t)sgen.mode + dir, 0, SGEN_N - 1);
             break;
         case 1u:
-            if (sgen.mode == SGEN_GRIDS)
-                sgen.g_x = (uint8_t)clamp((int32_t)sgen.g_x + s * 2, 0, 127);
-            else if (sgen.mode == SGEN_MARBL)
-                sgen.m_deja = (uint8_t)clamp((int32_t)sgen.m_deja + s * 2, 0, 127);
-            else if (sgen.mode == SGEN_TB3PO)
-                sgen.t_dens = (uint8_t)clamp((int32_t)sgen.t_dens + s * 2, 5, 100);
-            else if (sgen.mode == SGEN_HARM)
-                sgen.h_prog = (uint8_t)clamp((int32_t)sgen.h_prog + (s > 0 ? 1 : -1), 0, 5);
-            else if (sgen.mode == SGEN_CA1D)
-                sgen.ca_rule = (uint8_t)((sgen.ca_rule + 4u + (s > 0 ? 1 : -1)) & 3u);
-            else if (sgen.mode == SGEN_EUCMKV) {
-                sgen.em_steps = (uint8_t)clamp((int32_t)sgen.em_steps + (s > 0 ? 1 : -1), 4, 32);
+            switch (sgen.mode) {
+            case SGEN_GRIDS:    sgen.g_x = (uint8_t)clamp((int32_t)sgen.g_x + s * 2, 0, 127); break;
+            case SGEN_MARBL:    sgen.m_deja = (uint8_t)clamp((int32_t)sgen.m_deja + s * 2, 0, 127); break;
+            case SGEN_TB3PO:    sgen.t_dens = (uint8_t)clamp((int32_t)sgen.t_dens + s * 2, 5, 100); break;
+            case SGEN_HARM:     sgen.h_prog = (uint8_t)clamp((int32_t)sgen.h_prog + dir, 0, 5); break;
+            case SGEN_CA1D:     sgen.ca_rule = (uint8_t)((sgen.ca_rule + 4u + dir) & 3u); break;
+            case SGEN_EUCMKV:
+                sgen.em_steps = (uint8_t)clamp((int32_t)sgen.em_steps + dir, 4, 32);
                 if (sgen.em_pulses > sgen.em_steps) sgen.em_pulses = sgen.em_steps;
-            } else
-                sgen.cp_motion = (uint8_t)((sgen.cp_motion + 4u + (s > 0 ? 1 : -1)) & 3u);
+                break;
+            case SGEN_CNTRPT:   sgen.cp_motion = (uint8_t)((sgen.cp_motion + 4u + dir) & 3u); break;
+            case SGEN_TONNETZ:  sgen_th.tn_root = sgenu_wrap_u8((int32_t)sgen_th.tn_root + dir, 12); break;
+            case SGEN_LSYS:     sgen_th.ls_axiom = sgenu_wrap_u8((int32_t)sgen_th.ls_axiom + dir, 6); break;
+            case SGEN_TINTIN:   sgen_th.tt_mode = sgenu_wrap_u8((int32_t)sgen_th.tt_mode + dir, 6); break;
+            case SGEN_SIEVES:   sgen_ma.sv_expr = sgenu_wrap_u8((int32_t)sgen_ma.sv_expr + dir, SV_EXPR_N); break;
+            case SGEN_MESSIAEN: sgen_ma.ms_mode = sgenu_wrap_u8((int32_t)sgen_ma.ms_mode + dir, 7); break;
+            case SGEN_VOICELDR: sgen_ma.vl_prog = sgenu_wrap_u8((int32_t)sgen_ma.vl_prog + dir, VL_PROG_N); break;
+            case SGEN_LIFE2D:   sgen_sp.l2_preset = sgenu_wrap_u8((int32_t)sgen_sp.l2_preset + dir, SGEN_L2_PRESET_N); sgen_l2d_custom = 0u; break;
+            case SGEN_PENDULUM: sgen_sp.pd_count = (uint8_t)clamp((int32_t)sgen_sp.pd_count + dir, 3, 8); break;
+            case SGEN_BOIDS:    sgen_sp.bd_sep = (uint8_t)clamp((int32_t)sgen_sp.bd_sep + s * 3, 0, 127); break;
+            case SGEN_RUNGLER:  sgen_ch.rg_chaos = (uint8_t)clamp((int32_t)sgen_ch.rg_chaos + s * 3, 0, 127); break;
+            default:            sgen_ch.gn_target = sgenu_wrap_u8((int32_t)sgen_ch.gn_target + dir, SGEN_GN_TARGET_N); break;
+            }
             break;
         case 2u:
-            if (sgen.mode == SGEN_GRIDS)
-                sgen.g_y = (uint8_t)clamp((int32_t)sgen.g_y + s * 2, 0, 127);
-            else if (sgen.mode == SGEN_MARBL)
-                sgen.m_bias = (uint8_t)clamp((int32_t)sgen.m_bias + s * 2, 0, 127);
-            else if (sgen.mode == SGEN_TB3PO)
-                sgen.t_acc = (uint8_t)clamp((int32_t)sgen.t_acc + s * 2, 0, 100);
-            else if (sgen.mode == SGEN_HARM)
-                sgen.h_dens = (uint8_t)clamp((int32_t)sgen.h_dens + s * 2, 16, 127);
-            else if (sgen.mode == SGEN_CA1D)
-                sgen.ca_dens = (uint8_t)clamp((int32_t)sgen.ca_dens + s * 2, 10, 100);
-            else if (sgen.mode == SGEN_EUCMKV)
-                sgen.em_pulses = (uint8_t)clamp((int32_t)sgen.em_pulses + (s > 0 ? 1 : -1), 1, sgen.em_steps ? sgen.em_steps : 16);
-            else
-                sgen.cp_ref = (uint8_t)((sgen.cp_ref + (NTRK + 1u) + (s > 0 ? 1 : -1)) % (NTRK + 1u));
+            switch (sgen.mode) {
+            case SGEN_GRIDS:    sgen.g_y = (uint8_t)clamp((int32_t)sgen.g_y + s * 2, 0, 127); break;
+            case SGEN_MARBL:    sgen.m_bias = (uint8_t)clamp((int32_t)sgen.m_bias + s * 2, 0, 127); break;
+            case SGEN_TB3PO:    sgen.t_acc = (uint8_t)clamp((int32_t)sgen.t_acc + s * 2, 0, 100); break;
+            case SGEN_HARM:     sgen.h_dens = (uint8_t)clamp((int32_t)sgen.h_dens + s * 2, 16, 127); break;
+            case SGEN_CA1D:     sgen.ca_dens = (uint8_t)clamp((int32_t)sgen.ca_dens + s * 2, 10, 100); break;
+            case SGEN_EUCMKV:   sgen.em_pulses = (uint8_t)clamp((int32_t)sgen.em_pulses + dir, 1, sgen.em_steps ? sgen.em_steps : 16); break;
+            case SGEN_CNTRPT:   sgen.cp_ref = (uint8_t)((sgen.cp_ref + (NTRK + 1u) + dir) % (NTRK + 1u)); break;
+            case SGEN_TONNETZ:  sgen_th.tn_rule = sgenu_wrap_u8((int32_t)sgen_th.tn_rule + dir, 6); break;
+            case SGEN_LSYS:     sgen_th.ls_gen = (uint8_t)clamp((int32_t)sgen_th.ls_gen + dir, 1, 4); break;
+            case SGEN_TINTIN:   sgen_th.tt_t_chord = (uint8_t)((sgen_th.tt_t_chord + 4u + dir) & 3u); break;
+            case SGEN_SIEVES:   sgen_ma.sv_m1 = (uint8_t)clamp((int32_t)sgen_ma.sv_m1 + dir, 2, 13); break;
+            case SGEN_MESSIAEN: sgen_ma.ms_transp = sgenu_wrap_u8((int32_t)sgen_ma.ms_transp + dir, 12); break;
+            case SGEN_VOICELDR: sgen_ma.vl_orn = (uint8_t)clamp((int32_t)sgen_ma.vl_orn + s * 4, 0, 100); break;
+            case SGEN_LIFE2D:   sgen_sp.l2_rule = sgenu_wrap_u8((int32_t)sgen_sp.l2_rule + dir, SGEN_L2_RULE_N); break;
+            case SGEN_PENDULUM: sgen_sp.pd_spread = (uint8_t)clamp((int32_t)sgen_sp.pd_spread + s * 3, 1, 127); break;
+            case SGEN_BOIDS:    sgen_sp.bd_align = (uint8_t)clamp((int32_t)sgen_sp.bd_align + s * 3, 0, 127); break;
+            case SGEN_RUNGLER:  sgen_ch.rg_ratio = (uint8_t)clamp((int32_t)sgen_ch.rg_ratio + dir, 1, 16); break;
+            default:            sgen_ch.gn_mut = (uint8_t)clamp((int32_t)sgen_ch.gn_mut + s * 4, 0, 100); break;
+            }
             break;
         default:
-            if (sgen.mode == SGEN_GRIDS)
-                sgen.g_fill = (uint8_t)clamp((int32_t)sgen.g_fill + s * 2, 0, 127);
-            else if (sgen.mode == SGEN_MARBL)
-                sgen.m_seed = (uint8_t)clamp((int32_t)sgen.m_seed + s, 1, 127);
-            else if (sgen.mode == SGEN_TB3PO)
-                sgen.t_seed = (uint8_t)clamp((int32_t)sgen.t_seed + s, 1, 127);
-            else if (sgen.mode == SGEN_HARM)
-                sgen.h_seed = (uint8_t)clamp((int32_t)sgen.h_seed + s, 1, 127);
-            else if (sgen.mode == SGEN_CA1D)
-                sgen.ca_seed = (uint8_t)clamp((int32_t)sgen.ca_seed + s, 1, 127);
-            else if (sgen.mode == SGEN_EUCMKV)
-                sgen.em_seed = (uint8_t)clamp((int32_t)sgen.em_seed + s, 1, 127);
-            else
-                sgen.cp_seed = (uint8_t)clamp((int32_t)sgen.cp_seed + s, 1, 127);
+            switch (sgen.mode) {
+            case SGEN_GRIDS:    sgen.g_fill = (uint8_t)clamp((int32_t)sgen.g_fill + s * 2, 0, 127); break;
+            case SGEN_MARBL:    sgen.m_seed = (uint8_t)clamp((int32_t)sgen.m_seed + s, 1, 127); break;
+            case SGEN_TB3PO:    sgen.t_seed = (uint8_t)clamp((int32_t)sgen.t_seed + s, 1, 127); break;
+            case SGEN_HARM:     sgen.h_seed = (uint8_t)clamp((int32_t)sgen.h_seed + s, 1, 127); break;
+            case SGEN_CA1D:     sgen.ca_seed = (uint8_t)clamp((int32_t)sgen.ca_seed + s, 1, 127); break;
+            case SGEN_EUCMKV:   sgen.em_seed = (uint8_t)clamp((int32_t)sgen.em_seed + s, 1, 127); break;
+            case SGEN_CNTRPT:   sgen.cp_seed = (uint8_t)clamp((int32_t)sgen.cp_seed + s, 1, 127); break;
+            case SGEN_TONNETZ:  sgen_th.tn_seed = (uint8_t)clamp((int32_t)sgen_th.tn_seed + s, 1, 127); break;
+            case SGEN_LSYS:     sgen_th.ls_seed = (uint8_t)clamp((int32_t)sgen_th.ls_seed + s, 1, 127); break;
+            case SGEN_TINTIN:   sgen_th.tt_seed = (uint8_t)clamp((int32_t)sgen_th.tt_seed + s, 1, 127); break;
+            case SGEN_SIEVES:   sgen_ma.sv_seed = (uint8_t)clamp((int32_t)sgen_ma.sv_seed + s, 1, 127); break;
+            case SGEN_MESSIAEN: sgen_ma.ms_seed = (uint8_t)clamp((int32_t)sgen_ma.ms_seed + s, 1, 127); break;
+            case SGEN_VOICELDR: sgen_ma.vl_seed = (uint8_t)clamp((int32_t)sgen_ma.vl_seed + s, 1, 127); break;
+            case SGEN_LIFE2D:   sgen_sp.l2_seed = (uint8_t)clamp((int32_t)sgen_sp.l2_seed + s, 1, 127); sgen_l2d_custom = 0u; break;
+            case SGEN_PENDULUM: sgen_sp.pd_seed = (uint8_t)clamp((int32_t)sgen_sp.pd_seed + s, 1, 127); break;
+            case SGEN_BOIDS:    sgen_sp.bd_seed = (uint8_t)clamp((int32_t)sgen_sp.bd_seed + s, 1, 127); break;
+            case SGEN_RUNGLER:  sgen_ch.rg_seed = (uint8_t)clamp((int32_t)sgen_ch.rg_seed + s, 1, 127); break;
+            default:            sgen_ch.gn_seed = (uint8_t)clamp((int32_t)sgen_ch.gn_seed + s, 1, 127); break;
+            }
             break;
         }
     } else {
+        /* SEQ > GEN 2 */
         switch (c & 3u) {
         case 0u:
-            if (sgen.mode == SGEN_GRIDS)
-                sgen.g_chaos = (uint8_t)clamp((int32_t)sgen.g_chaos + s * 2, 0, 127);
-            else if (sgen.mode == SGEN_MARBL)
-                sgen.m_steps = (uint8_t)clamp((int32_t)sgen.m_steps + s * 2, 0, 127);
-            else if (sgen.mode == SGEN_TB3PO)
-                sgen.t_slide = (uint8_t)clamp((int32_t)sgen.t_slide + s * 2, 0, 100);
-            else if (sgen.mode == SGEN_HARM)
-                sgen.h_oct = (uint8_t)clamp((int32_t)sgen.h_oct + (s > 0 ? 1 : -1), 1, 5);
-            else if (sgen.mode == SGEN_CA1D)
-                sgen.ca_oct = (uint8_t)clamp((int32_t)sgen.ca_oct + (s > 0 ? 1 : -1), 1, 3);
-            else if (sgen.mode == SGEN_EUCMKV)
-                sgen.em_leap = (uint8_t)clamp((int32_t)sgen.em_leap + s * 2, 0, 100);
-            else
-                sgen.cp_dens = (uint8_t)clamp((int32_t)sgen.cp_dens + s * 2, 16, 100);
+            switch (sgen.mode) {
+            case SGEN_GRIDS:    sgen.g_chaos = (uint8_t)clamp((int32_t)sgen.g_chaos + s * 2, 0, 127); break;
+            case SGEN_MARBL:    sgen.m_steps = (uint8_t)clamp((int32_t)sgen.m_steps + s * 2, 0, 127); break;
+            case SGEN_TB3PO:    sgen.t_slide = (uint8_t)clamp((int32_t)sgen.t_slide + s * 2, 0, 100); break;
+            case SGEN_HARM:     sgen.h_oct = (uint8_t)clamp((int32_t)sgen.h_oct + dir, 1, 5); break;
+            case SGEN_CA1D:     sgen.ca_oct = (uint8_t)clamp((int32_t)sgen.ca_oct + dir, 1, 3); break;
+            case SGEN_EUCMKV:   sgen.em_leap = (uint8_t)clamp((int32_t)sgen.em_leap + s * 2, 0, 100); break;
+            case SGEN_CNTRPT:   sgen.cp_dens = (uint8_t)clamp((int32_t)sgen.cp_dens + s * 2, 16, 100); break;
+            case SGEN_TONNETZ:  sgen_th.tn_dens = (uint8_t)clamp((int32_t)sgen_th.tn_dens + s * 3, 1, 100); break;
+            case SGEN_LSYS:     sgen_th.ls_angle = (uint8_t)clamp((int32_t)sgen_th.ls_angle + dir, 1, 7); break;
+            case SGEN_TINTIN:   sgen_th.tt_dens = (uint8_t)clamp((int32_t)sgen_th.tt_dens + s * 3, 1, 100); break;
+            case SGEN_SIEVES:   sgen_ma.sv_m2 = (uint8_t)clamp((int32_t)sgen_ma.sv_m2 + dir, 2, 13); break;
+            case SGEN_MESSIAEN: sgen_ma.ms_palin = sgenu_wrap_u8((int32_t)sgen_ma.ms_palin + dir, 6); break;
+            case SGEN_VOICELDR: sgen_ma.vl_dens = (uint8_t)clamp((int32_t)sgen_ma.vl_dens + s * 4, 20, 100); break;
+            case SGEN_LIFE2D:   sgen_sp.l2_gens = (uint8_t)clamp((int32_t)sgen_sp.l2_gens + dir, 0, 32); sgen_l2d_custom = 0u; break;
+            case SGEN_PENDULUM: sgen_sp.pd_damping = (uint8_t)clamp((int32_t)sgen_sp.pd_damping + s * 3, 0, 100); break;
+            case SGEN_BOIDS:    sgen_sp.bd_cohes = (uint8_t)clamp((int32_t)sgen_sp.bd_cohes + s * 3, 0, 127); break;
+            case SGEN_RUNGLER:  sgen_ch.rg_bits = (uint8_t)clamp((int32_t)sgen_ch.rg_bits + dir, 4, 16); break;
+            default:            sgen_ch.gn_xover = (uint8_t)clamp((int32_t)sgen_ch.gn_xover + s * 4, 0, 100); break;
+            }
             break;
         case 1u:
-            if (sgen.mode == SGEN_TB3PO)
-                sgen.t_oct = (uint8_t)clamp((int32_t)sgen.t_oct + (s > 0 ? 1 : -1), 1, 3);
-            else if (sgen.mode == SGEN_HARM)
-                sgen.h_all = (uint8_t)(s > 0 ? 1u : 0u);
-            else
-                return;
+            if (sgen.mode == SGEN_TB3PO) sgen.t_oct = (uint8_t)clamp((int32_t)sgen.t_oct + dir, 1, 3);
+            else if (sgen.mode == SGEN_HARM) sgen.h_all = (uint8_t)(s > 0 ? 1u : 0u);
+            else if (sgen.mode == SGEN_TONNETZ) sgen_th.tn_oct = (uint8_t)clamp((int32_t)sgen_th.tn_oct + dir, 1, 5);
+            else if (sgen.mode == SGEN_LSYS) sgen_th.ls_oct = (uint8_t)clamp((int32_t)sgen_th.ls_oct + dir, 1, 5);
+            else if (sgen.mode == SGEN_TINTIN) sgen_th.tt_oct = (uint8_t)clamp((int32_t)sgen_th.tt_oct + dir, 1, 5);
+            else if (sgen.mode == SGEN_SIEVES) sgen_ma.sv_op = sgenu_wrap_u8((int32_t)sgen_ma.sv_op + dir, SV_OP_N);
+            else if (sgen.mode == SGEN_MESSIAEN) sgen_ma.ms_dens = (uint8_t)clamp((int32_t)sgen_ma.ms_dens + s * 4, 10, 100);
+            else if (sgen.mode == SGEN_VOICELDR) sgen_ma.vl_bass = (uint8_t)(s > 0 ? 1u : 0u);
+            else if (sgen.mode == SGEN_LIFE2D) sgen_sp.l2_oct = (uint8_t)clamp((int32_t)sgen_sp.l2_oct + dir, 1, 5);
+            else if (sgen.mode == SGEN_PENDULUM) sgen_sp.pd_grav = (uint8_t)clamp((int32_t)sgen_sp.pd_grav + s * 3, 1, 127);
+            else if (sgen.mode == SGEN_BOIDS) sgen_sp.bd_oct = (uint8_t)clamp((int32_t)sgen_sp.bd_oct + dir, 1, 5);
+            else if (sgen.mode == SGEN_RUNGLER) sgen_ch.rg_slide_pct = (uint8_t)clamp((int32_t)sgen_ch.rg_slide_pct + s * 4, 0, 100);
+            else if (sgen.mode == SGEN_GENETIC) sgen_ch.gn_gen = (uint8_t)clamp((int32_t)sgen_ch.gn_gen + dir, 1, 32);
+            else return;
             break;
         case 2u:
         default:
             /* REGEN / PRINT knob turns always update non-destructive preview; PRINT tap commits */
-            if (sgen.mode == SGEN_GRIDS)
-                sgen.g_chaos = (uint8_t)((sgen.g_chaos + 7u) & 127u);
-            else if (sgen.mode == SGEN_MARBL)
-                sgen.m_seed = (uint8_t)(((sgen.m_seed % 126u) + 1u));
-            else if (sgen.mode == SGEN_TB3PO)
-                sgen.t_seed = (uint8_t)(((sgen.t_seed % 126u) + 1u));
-            else if (sgen.mode == SGEN_HARM)
-                sgen.h_seed = (uint8_t)(((sgen.h_seed % 126u) + 1u));
-            else if (sgen.mode == SGEN_CA1D)
-                sgen.ca_seed = (uint8_t)(((sgen.ca_seed % 126u) + 1u));
-            else if (sgen.mode == SGEN_EUCMKV)
-                sgen.em_seed = (uint8_t)(((sgen.em_seed % 126u) + 1u));
-            else
-                sgen.cp_seed = (uint8_t)(((sgen.cp_seed % 126u) + 1u));
+            sgenu_regen_mode(sgen.mode);
             break;
         }
     }
@@ -519,10 +616,10 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
         }
     }
 
-    uint32_t draw_mode = (g == GR_GEN3 && sgen.mode < SGEN_CA1D) ? SGEN_CA1D : sgen.mode;
+    uint32_t draw_mode = (g == GR_GEN3) ? sgenu_page3_mode(sgen.mode) : ((g == GR_GEN4) ? sgenu_page4_mode(sgen.mode) : sgen.mode);
     /* Header bar [4..235] x [4..20] + clickable PRINT TO STEP pill [142..230] */
     cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
-    str_cpy(b, g == GR_GEN3 ? "GEN3 " : (g == GR_GEN2 ? "GEN2 " : "GEN "), sizeof b);
+    str_cpy(b, g == GR_GEN4 ? "GEN4 " : (g == GR_GEN3 ? "GEN3 " : (g == GR_GEN2 ? "GEN2 " : "GEN ")), sizeof b);
     str_cpy(b + str_len(b), N_SGEN[draw_mode % SGEN_N], sizeof b - str_len(b));
     cv_text_on(12, 6, &AF_S, b, tc, T_BG);
     str_cpy(b, is_prev ? "PRV:" : "ACT:", sizeof b);
@@ -531,7 +628,7 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
     cv_rrect(142, 5, 88, 14, 3, is_prev ? T_ACCENT : T_RAISE, T_BG);
     cv_text_in(142, 6, 88, &AF_S, "PRINT->STEP", is_prev ? T_INK : T_TEXT, is_prev ? T_ACCENT : T_RAISE);
 
-    if (g == GR_GEN || g == GR_GEN3) {
+    if (g == GR_GEN || g == GR_GEN3 || g == GR_GEN4) {
         if (draw_mode == SGEN_GRIDS) {
             /* 5x5 Topographic map (left) + 3-lane BD/SD/HH density bars (right) */
             int32_t mx = 10, my = 24, ms = h >= 190 ? 104 : 76;
@@ -739,8 +836,7 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
             return;
         }
 
-        /* SGEN_CNTRPT */
-        {
+        if (draw_mode == SGEN_CNTRPT) {
             int32_t y_top = 24, card_h = h >= 190 ? 84 : 60;
             cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
             str_cpy(b, "CNTRPT: ", sizeof b);
@@ -765,6 +861,114 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
                 cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
                 cv_text_on(16, sy + 4, &AF_S, "2-VOICE COUNTERPOINT", T_MID, T_BG);
                 sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+            }
+            return;
+        }
+
+        /* Visualizers for Lote 3 (TONNETZ..VOICELDR) & Lote 4 (LIFE2D..GENETIC) */
+        {
+            int32_t y_top = 24, card_h = h >= 190 ? (draw_mode == SGEN_LIFE2D ? 116 : 86) : 62;
+            cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
+            if (draw_mode == SGEN_TONNETZ) {
+                static const char *const NTN[12] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+                cv_text_on(16, y_top + 4, &AF_S, "TONNETZ P/L/R LATTICE", T_TEXT, T_BG);
+                cv_text_r(224, y_top + 4, &AF_S, NTN[sgen_th.tn_root % 12u], T_ACCENT, T_BG);
+                for (i = 0u; i < 8u; i++) {
+                    int32_t bx = 18 + (int32_t)i * 25;
+                    int32_t by = y_top + 26 + ((i & 1u) ? 26 : 0);
+                    sgenu_draw_disc(bx, by, (sgen_tn_ops[i] == SGEN_TN_OP_INIT) ? 5 : 4, i == 0u ? T_ACCENT : tc, T_BG);
+                    if (i < 7u) cv_line(bx, by, bx + 25, y_top + 26 + (((i + 1u) & 1u) ? 26 : 0), T_THEME);
+                }
+            } else if (draw_mode == SGEN_LSYS) {
+                cv_text_on(16, y_top + 4, &AF_S, "L-SYSTEM TURTLE GRAMMAR", T_TEXT, T_BG);
+                for (i = 0u; i < 16u; i++) {
+                    int32_t bh = 8 + ((sgen_ls_syms[i] * 9) % (card_h - 30));
+                    cv_rrect(16 + (int32_t)i * 13, y_top + card_h - 6 - bh, 9, bh, 1, sgen_ls_syms[i] ? tc : T_DIM, T_BG);
+                }
+            } else if (draw_mode == SGEN_TINTIN) {
+                cv_text_on(16, y_top + 4, &AF_S, "TINTINNABULI M+T VOICES", T_TEXT, T_BG);
+                for (i = 0u; i < 16u; i++) {
+                    int32_t px = 18 + (int32_t)i * 13;
+                    int32_t ym = y_top + card_h - 8 - clamp((int32_t)(sgen_tt_m[i] % 36u) * (card_h - 28) / 36, 0, card_h - 28);
+                    int32_t yt = y_top + card_h - 8 - clamp((int32_t)(sgen_tt_t[i] % 36u) * (card_h - 28) / 36, 0, card_h - 28);
+                    sgenu_draw_disc(px, ym, 2, T_THEME, T_BG);
+                    sgenu_draw_disc(px, yt, 3, tc, T_BG);
+                }
+            } else if (draw_mode == SGEN_SIEVES) {
+                cv_text_on(16, y_top + 4, &AF_S, "XENAKIS RESIDUAL SIEVE", T_TEXT, T_BG);
+                for (i = 0u; i < 16u; i++) {
+                    cv_rrect(16 + (int32_t)i * 13, y_top + 24, 10, card_h - 32, 2, sgen_sv_mask[i] ? tc : T_RAISE, T_BG);
+                }
+            } else if (draw_mode == SGEN_MESSIAEN) {
+                cv_text_on(16, y_top + 4, &AF_S, N_MS_MODE[sgen_ma.ms_mode % 7u], T_TEXT, T_BG);
+                for (i = 0u; i < 12u; i++) {
+                    int on = (SGEN_MESSIAEN_MASK[sgen_ma.ms_mode % 7u] >> ((i + 12u - (sgen_ma.ms_transp % 12u)) % 12u)) & 1u;
+                    cv_rrect(16 + (int32_t)i * 17, y_top + 24, 14, 18, 2, on ? tc : T_RAISE, T_BG);
+                }
+                for (i = 0u; i < 16u; i++) {
+                    cv_rrect(16 + (int32_t)i * 13, y_top + 50, 9, 14, 1, sgen_ms_palin_mask[i] ? T_ACCENT : T_DIM, T_BG);
+                }
+            } else if (draw_mode == SGEN_VOICELDR) {
+                cv_text_on(16, y_top + 4, &AF_S, "SATB 4-VOICE LEADER", T_TEXT, T_BG);
+                for (i = 0u; i < 8u && i < sgen_vl_chord_count; i++) {
+                    uint32_t v;
+                    for (v = 0u; v < 4u; v++) {
+                        int32_t vy = y_top + card_h - 8 - clamp(((int32_t)sgen_vl_chords[i][v] - 36) * (card_h - 28) / 48, 0, card_h - 28);
+                        sgenu_draw_disc(24 + (int32_t)i * 25, vy, 3, v == 3u ? T_ACCENT : tc, T_BG);
+                    }
+                }
+            } else if (draw_mode == SGEN_LIFE2D) {
+                int32_t ch = (card_h - 20) / 16;
+                uint32_t gy, gx;
+                if (ch < 2) ch = 2;
+                cv_text_on(16, y_top + 4, &AF_S, "LIFE 2D (TAP CELLS)", T_TEXT, T_BG);
+                cv_text_r(224, y_top + 4, &AF_S, N_L2_RULE[sgen_sp.l2_rule % SGEN_L2_RULE_N], T_ACCENT, T_BG);
+                for (gy = 0u; gy < 16u; gy++) {
+                    for (gx = 0u; gx < 16u; gx++) {
+                        int on = (sgen_l2d_grid[gy] >> gx) & 1u;
+                        cv_rect(16 + (int32_t)gx * 13, y_top + 18 + (int32_t)gy * ch, 11, ch > 2 ? ch - 1 : 2,
+                                on ? ((song.playing && ((t->seq_idx & 15u) == gx)) ? T_TEXT : tc) : T_RAISE);
+                    }
+                }
+            } else if (draw_mode == SGEN_PENDULUM) {
+                cv_text_on(16, y_top + 4, &AF_S, "COUPLED PENDULUM WAVE", T_TEXT, T_BG);
+                for (i = 0u; i < sgen_sp.pd_count && i < 8u; i++) {
+                    int32_t bx = 24 + (int32_t)i * 25;
+                    int32_t y_p = y_top + 46 + ((int32_t)sgen_pd_angles[i] * 18) / 100;
+                    cv_line(bx, y_top + 22, bx, y_p, T_MID);
+                    sgenu_draw_disc(bx, y_p, 4, tc, T_BG);
+                }
+            } else if (draw_mode == SGEN_BOIDS) {
+                cv_text_on(16, y_top + 4, &AF_S, "BOIDS 3D FLOCK + XYZ", T_TEXT, T_BG);
+                sgenu_draw_disc(16 + (int32_t)sgen_sp.bd_attr_x * 204 / 127,
+                                y_top + 18 + (int32_t)sgen_sp.bd_attr_y * (card_h - 24) / 127, 4, T_ACCENT, T_BG);
+                for (i = 0u; i < 8u; i++) {
+                    int32_t bx = 16 + (int32_t)sgen_bd_xy[i][0] * 204 / 127;
+                    int32_t by = y_top + 18 + (int32_t)sgen_bd_xy[i][1] * (card_h - 24) / 127;
+                    sgenu_draw_disc(bx, by, 3, tc, T_BG);
+                }
+            } else if (draw_mode == SGEN_RUNGLER) {
+                cv_text_on(16, y_top + 4, &AF_S, "BENJOLIN RUNGLER SR-DAC", T_TEXT, T_BG);
+                for (i = 0u; i < 16u; i++) {
+                    int32_t dh = 6 + ((int32_t)sgen_rg_dac[i] * (card_h - 28)) / 7;
+                    cv_rrect(16 + (int32_t)i * 13, y_top + card_h - 6 - dh, 9, dh, 1, sgen_rg_dac[i] >= 5u ? T_ACCENT : tc, T_BG);
+                }
+            } else {
+                str_cpy(b, "GENETIC GEN:", sizeof b); fmt_int(b + 12, sgen_ch.gn_gen);
+                cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
+                for (i = 0u; i < SGEN_GN_POP; i++) {
+                    int32_t fh = clamp((int32_t)sgen_gn_fitness[i] * (card_h - 26) / 120, 4, card_h - 26);
+                    cv_rrect(18 + (int32_t)i * 25, y_top + card_h - 6 - fh, 18, fh, 2, i == 0u ? T_ACCENT : tc, T_BG);
+                }
+            }
+
+            if (h >= 190) {
+                int32_t sy = y_top + card_h + 6, sh = h - sy - 6;
+                if (sh >= 34) {
+                    cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                    cv_text_on(16, sy + 4, &AF_S, N_SGEN[draw_mode % SGEN_N], T_MID, T_BG);
+                    sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+                }
             }
             return;
         }
@@ -941,9 +1145,29 @@ static void sgenu_draw_opq(const track_t *t, int32_t h)
     }
 }
 
+static int sgenu_touch_left_480(uint32_t g, int32_t rx, int32_t ry, int32_t h)
+{
+    uint32_t draw_mode = (g == GR_GEN3) ? sgenu_page3_mode(sgen.mode) : ((g == GR_GEN4) ? sgenu_page4_mode(sgen.mode) : sgen.mode);
+    if ((g == GR_GEN || g == GR_GEN3 || g == GR_GEN4) && draw_mode == SGEN_LIFE2D) {
+        int32_t y_top = 24, card_h = h >= 190 ? 116 : 62;
+        int32_t ch = (card_h - 20) / 16;
+        if (ch < 2) ch = 2;
+        if (rx >= 16 && rx < 16 + 16 * 13 && ry >= y_top + 18 && ry < y_top + 18 + 16 * ch) {
+            uint32_t gx = (uint32_t)((rx - 16) / 13);
+            uint32_t gy = (uint32_t)((ry - (y_top + 18)) / ch);
+            sgen.mode = SGEN_LIFE2D;
+            sgen_life2d_toggle_cell(gx, gy);
+            sgenu_build_preview(TSEL);
+            ui.force = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int sgenu_draw_left_480(uint32_t g, const track_t *t, uint16_t c, int32_t h)
 {
-    if (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3) {
+    if (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3 || g == GR_GEN4) {
         sgenu_draw_gen(g, t, c, h);
         return 1;
     }

@@ -764,7 +764,7 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                     }
                 }
             }
-            if (!ui.home && (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3)) {
+            if (!ui.home && (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3 || g == GR_GEN4)) {
                 int32_t rx = x - (int32_t)ul_lay.graph_x;
                 int32_t ry = y - (int32_t)ul_lay.graph_y;
                 int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
@@ -773,7 +773,11 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                     ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
                     return 1;
                 }
-                if ((g == GR_GEN2 || g == GR_GEN3) && rx >= 0 && rx < 240 && ry >= gh - 20) {
+                if (sgenu_touch_left_480(g, rx, ry, gh)) {
+                    ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
+                    return 1;
+                }
+                if ((g == GR_GEN2 || g == GR_GEN3 || g == GR_GEN4) && rx >= 0 && rx < 240 && ry >= gh - 20) {
                     sgenu_print_to_step(TSEL);
                     ul_touch_st.zone = TOUCH_Z_SCENE_MAT;
                     return 1;
@@ -1150,7 +1154,7 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 preset_mark(!preset_favorite());
                 return 1;
             }
-            if ((eff_g == GR_GEN2 || eff_g == GR_GEN3) && ul_touch_st.col == 3u) {
+            if ((eff_g == GR_GEN2 || eff_g == GR_GEN3 || eff_g == GR_GEN4) && ul_touch_st.col == 3u) {
                 sgenu_print_to_step(TSEL);
                 return 1;
             }

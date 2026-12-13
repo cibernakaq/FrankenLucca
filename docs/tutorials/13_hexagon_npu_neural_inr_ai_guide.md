@@ -38,3 +38,10 @@ FrankenLucca Studio embeds `litert:2.4.1`, `litert-api:2.4.1`, and `litert-npu-r
 
 On any track's **`INSERT 1..3`** (`IT_NNTUBE` or Sound Lab **`MB/NN`**), dial **`NN-AMP`** across five neural nonlinearity curves (`UL_NN_MODEL_N = 5`):
 - `0` **`OFF`** · `1` **`NN-TUBE`** (even-order triode warmth) · `2` **`NN-TAPE`** (soft hysteresis compression) · `3` **`NN-FUZZ`** (asymmetric silicon clip) · `4` **`NN-CRISP`** (treble-focused harmonic exciter).
+
+---
+
+## Step 3 — `#84 RAVE-AI` Latent Space & `Sound Lab › AI SEQ` (`v4.00 / 4.0.0`)
+
+- **`#84 RAVE-AI` (`Sound Lab › DSP/AI`):** Embeds quantized **`rave_tiny_int8.tflite` (`46,016` bytes)** alongside a SAF **`.tflite` Model Picker** to compute real-time 16-D neural timbre latents (or pick `8` curated archetypes) and stream them lock-free over `fl_rave_inject_latent` directly into engine `#84 RAVE-AI`.
+- **`AI SEQ` (`Sound Lab › AI SEQ`):** Embeds quantized **`symbolic_groove_int8.tflite` (`294,048` bytes)** driving native C++ **`SymbolicGrooveEngine`** over LiteRT (`NPU -> GPU -> CPU`) for micro-timing/velocity humanization (**`GROOVE2G`**, `5` styles) and scale-locked masked melody fill (**`INPAINT`**, preserving unmasked steps bit-for-bit).

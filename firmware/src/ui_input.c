@@ -1268,8 +1268,8 @@ static void edit_param(uint32_t slot, int32_t steps)
         crv_filt_knob(steps);
         return;
     }
-    if (pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3) {   /* SEQ > GEN / GEN 2 / GEN 3 (ui_gen.c) */
-        sgenu_knob(pg->graph == GR_GEN3 ? 2 : (pg->graph == GR_GEN2 ? 1 : 0), slot, steps);
+    if (pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3 || pg->graph == GR_GEN4) {   /* SEQ > GEN 1..4 (ui_gen.c) */
+        sgenu_knob(pg->graph == GR_GEN4 ? 3 : (pg->graph == GR_GEN3 ? 2 : (pg->graph == GR_GEN2 ? 1 : 0)), slot, steps);
         return;
     }
     if (duell_inline_slot(pg, slot)) {
@@ -2640,7 +2640,7 @@ static void ui_input(void)
             || pg->graph == GR_SONG || (pg->graph == GR_SLICES && k < 2u) || fop_page(pg->graph)
 #if FELUCCA_UNLEASHED
             || p5u_page(pg->graph) || pg->graph == GR_QGDLY || pg->graph == GR_MIFX
-            || pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3 || pg->graph == GR_AFTER
+            || pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3 || pg->graph == GR_GEN4 || pg->graph == GR_AFTER
             || pg->graph == GR_LFO2A || (pg->graph == GR_LFO2B && k < 3u)
             || pg->graph == GR_CEXT || pg->graph == GR_CAP
             || pg->graph == GR_PARTS || pg->graph == GR_PARTS2

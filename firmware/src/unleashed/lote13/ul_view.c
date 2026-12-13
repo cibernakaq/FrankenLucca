@@ -16,7 +16,7 @@ static int ul_view_wide(void)
 
 static int ul_seq_group(uint32_t g)
 {
-    if (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3)
+    if (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3 || g == GR_GEN4)
         return 3;
     if ((g >= GR_TS_GEN && g <= GR_TS_SCL) || g == GR_TS_MIX ||
         (g >= GR_TS_FORM && g <= GR_TS_PERF))
@@ -60,7 +60,7 @@ static int ul_is_full_480_graph(uint32_t g)
            g == GR_EVENTS || g == GR_MLANES || g == GR_SPICE || g == GR_TS_MIX ||
            (g >= GR_TS_GEN && g <= GR_TS_SCL) ||
            (g >= GR_TS_FORM && g <= GR_TS_PERF) ||
-           g == GR_GEN || g == GR_GEN2 || g == GR_GEN3 || g == GR_CAP || g == GR_OPQ ||
+           g == GR_GEN || g == GR_GEN2 || g == GR_GEN3 || g == GR_GEN4 || g == GR_CAP || g == GR_OPQ ||
            g == GR_MOD || g == GR_SMAT || g == GR_SMGRID || g == GR_MORPH ||
            g == GR_KOMPLEX || g == GR_NLOCK || g == GR_DIGI_FRM ||
            g == GR_TWIN1 || g == GR_TWIN2 || g == GR_AR_FM ||

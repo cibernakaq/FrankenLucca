@@ -2109,13 +2109,19 @@ static uint32_t graph_signature(void)
         pg->graph == GR_INS3 || pg->graph == GR_INS3M ||
         (pg->graph == GR_INS && pg->id[0] == P_IMIX))
         h ^= (uint32_t)(uint8_t)(crv_filt[song.sel % NTRK] + 64) * 7919u;
-    if (pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3) {
+    if (pg->graph == GR_GEN || pg->graph == GR_GEN2 || pg->graph == GR_GEN3 || pg->graph == GR_GEN4) {
         h ^= steps_hash(t) ^ ((uint32_t)sgen.mode * 7919u) ^ ((uint32_t)sgen.g_x << 8) ^
              ((uint32_t)sgen.g_y << 16) ^ ((uint32_t)sgen.m_seed << 20) ^ ((uint32_t)sgen.t_seed << 12) ^
              ((uint32_t)sgen.h_seed << 4) ^ ((uint32_t)sgen.h_prog * 104723u) ^
              ((uint32_t)sgen.ca_rule << 2) ^ ((uint32_t)sgen.ca_seed << 10) ^
              ((uint32_t)sgen.em_pulses << 14) ^ ((uint32_t)sgen.em_seed << 22) ^
-             ((uint32_t)sgen.cp_motion << 6) ^ ((uint32_t)sgen.cp_seed << 18);
+             ((uint32_t)sgen.cp_motion << 6) ^ ((uint32_t)sgen.cp_seed << 18) ^
+             ((uint32_t)sgen_th.tn_root * 313u) ^ ((uint32_t)sgen_th.tn_rule << 5) ^ ((uint32_t)sgen_th.ls_gen << 9) ^
+             ((uint32_t)sgen_th.tt_mode << 13) ^ ((uint32_t)sgen_ma.sv_expr << 17) ^ ((uint32_t)sgen_ma.ms_mode << 21) ^
+             ((uint32_t)sgen_ma.vl_prog << 25) ^ ((uint32_t)sgen_sp.l2_rule << 3) ^ ((uint32_t)sgen_sp.pd_count << 7) ^
+             ((uint32_t)sgen_sp.bd_attr_x << 11) ^ ((uint32_t)sgen_sp.bd_attr_y << 15) ^ ((uint32_t)sgen_ch.rg_chaos << 19) ^
+             ((uint32_t)sgen_ch.gn_gen << 23) ^ ((uint32_t)sgen_ch.gn_lock_mask * 40503u) ^
+             ((uint32_t)sgen_l2d_grid[0] | ((uint32_t)sgen_l2d_grid[7] << 16));
     }
     if (p5u_page(pg->graph) && t->eng_req % NENGINES == ENGI_P5) {
         const uint8_t *rp = p5s_patch_of(t)->raw;
@@ -6421,6 +6427,7 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     case GR_GEN:
     case GR_GEN2:
     case GR_GEN3:
+    case GR_GEN4:
     case GR_CAP:
     case GR_OPQ:
     case GR_SPICE:
@@ -6915,6 +6922,7 @@ static void draw_graph(void)
         case GR_GEN:
         case GR_GEN2:
         case GR_GEN3:
+        case GR_GEN4:
             if (drum_track(t))
                 graph_grid(t, c);
             else

@@ -1,0 +1,981 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Felucca Unleashed Contributors
+ *
+ * #81 PHASE-VOC (ENG_PHASE_VOC, ENGI_PHASE_VOC = 81u):
+ *   Clean-Room 1024-pt Real-FFT Phase-Vocoder & Spectral Re-Synthesis Engine (float32)
+ *
+ *   DSP Architecture:
+ *     - Pitch-tracked multi-source excitation generator across 8 timbral models (P_E0):
+ *       SAW, SUPERSAW, CHOIR, BELL, GLASS, CELLO, ORGAN, SONAR
+ *     - 1024-pt Real-FFT / 513-bin STFT analysis & synthesis (computed via 512-pt complex
+ *       packed radix-2 FFT) with 4x Overlap-Add (hop = 256 samples) & periodic Hann window
+ *       (exact 1.5 constant-OLA normalization, 0 dB passband ripple)
+ *     - Real-time Spectral Domain Processors:
+ *         * FREEZE:   Crossfades live spectrum with captured magnitude + phase-advance frame
+ *         * BLUR:     Exponential inter-frame magnitude smoothing + subtle phase dispersion
+ *         * FORMANT:  Cepstral-style sliding spectral envelope shift (+-24 st) preserving pitch
+ *         * PITCH/BIN:Bin resampling & instantaneous-frequency scaling (+-12 st)
+ *         * ROBOTIZE: Harmonic phase locking -> frame-rate phase-zero robotization + comb
+ *         * SPECTILT: Log-frequency spectral tilt + odd/even harmonic comb sculpting
+ *         * STEREO W: Antisymmetric bin-wise stereo phase decorrelation (L/R packed IFFT)
+ *     - Adaptive frame RMS leveling, DC blocker, ADAA1 tanh soft limiter & clean headroom
+ *
+ *   Zero heap allocations, zero libm calls (uses dsp_float.h), NaN/denormal guarded,
+ *   native ENG_RENDER_F32 float32 + legacy int32 .render wrapper, sizeof(phase_voc_part_t) <= 28672 B.
+ */
+#ifndef UNLEASHED_ENG_PHASE_VOC_C
+#define UNLEASHED_ENG_PHASE_VOC_C
+
+#include "../dsp_float.h"
+#include "../ul_vapro_wdf.h"
+#include "../ul_dsp_compat.h"
+
+#ifndef ENGI_PHASE_VOC
+#define ENGI_PHASE_VOC 81u
+#endif
+
+#define PVOC_N            1024u
+#define PVOC_HALF         512u
+#define PVOC_BINS         513u
+#define PVOC_HOP          256u
+#define PVOC_POLY         NVOICE
+#define PVOC_SRC_N        8u
+#define N_PHASE_VOC_PRESETS 26u
+
+enum {
+    PV_SRC_SAW = 0,
+    PV_SRC_SUPERSAW,
+    PV_SRC_CHOIR,
+    PV_SRC_BELL,
+    PV_SRC_GLASS,
+    PV_SRC_CELLO,
+    PV_SRC_ORGAN,
+    PV_SRC_SONAR
+};
+
+static const char *const N_PVOC_SOURCE[PVOC_SRC_N] = {
+    "SAW", "SUPERSAW", "CHOIR", "BELL", "GLASS", "CELLO", "ORGAN", "SONAR"
+};
+
+typedef struct {
+    float    ph;
+    float    ph2;
+    float    ph3;
+    float    ph4;
+    float    ph5;
+    float    f1_s1;
+    float    f1_s2;
+    float    f2_s1;
+    float    f2_s2;
+    float    tr_env;
+    float    vel01;
+    uint8_t  inited;
+    uint8_t  rsv[3];
+} pvoc_vst_t;
+
+typedef struct {
+    float           in_ring[PVOC_N];
+    float           ola_l[PVOC_N];
+    float           ola_r[PVOC_N];
+    float           prev_phi[PVOC_BINS];
+    float           syn_phi[PVOC_BINS];
+    float           blur_mag[PVOC_BINS];
+    float           frz_mag[PVOC_BINS];
+    float           frz_dphi[PVOC_BINS];
+    float           exc_acc[CTL];
+    float           blk_l[CTL];
+    float           blk_r[CTL];
+    pvoc_vst_t      v[PVOC_POLY];
+    ul_tpt_smooth_t sm_frz;
+    ul_tpt_smooth_t sm_blur;
+    ul_tpt_smooth_t sm_form;
+    ul_tpt_smooth_t sm_pbin;
+    ul_tpt_smooth_t sm_robo;
+    ul_tpt_smooth_t sm_tilt;
+    ul_tpt_smooth_t sm_wid;
+    float           rms_env;
+    float           env_gate;
+    float           max_amp_blk;
+    float           frz_peak_rms;
+    float           dc_xl, dc_yl;
+    float           dc_xr, dc_yr;
+    float           adaa_l_x1, adaa_l_F1;
+    float           adaa_r_x1, adaa_r_F1;
+    uint32_t        rendered_mask;
+    uint32_t        rng;
+    uint16_t        in_pos;
+    uint16_t        ola_pos;
+    uint16_t        hop_cnt;
+    uint8_t         last_vi;
+    uint8_t         frz_captured;
+    uint8_t         frz_cnt;
+    uint8_t         primed;
+    uint8_t         inited;
+    uint8_t         rsv;
+} phase_voc_part_t;
+
+_Static_assert(sizeof(phase_voc_part_t) <= 28672u, "PHASE-VOC state over 28672 B");
+#ifdef ENG_MEM_FITS
+ENG_MEM_FITS("PHASE-VOC", sizeof(phase_voc_part_t));
+#endif
+
+static inline float pv_clampf(float x, float lo, float hi)
+{
+    return x < lo ? lo : (x > hi ? hi : x);
+}
+
+static inline float pv_flushf(float x)
+{
+    if (!(x >= -32.0f && x <= 32.0f))
+        return 0.0f;
+    return fm_flush(x);
+}
+
+static inline float pv_wrap01(float x)
+{
+    x -= fm_floorf(x);
+    if (x < 0.0f) x += 1.0f;
+    if (x >= 1.0f) x -= 1.0f;
+    return x;
+}
+
+static inline float pv_wrap_pm05(float x)
+{
+    return x - fm_floorf(x + 0.5f);
+}
+
+static inline float pv_cos_turns(float ph)
+{
+    return fm_sin_turns(ph + 0.25f);
+}
+
+static inline float pv_hann(uint32_t n)
+{
+    return 0.5f * (1.0f - pv_cos_turns((float)n * (1.0f / (float)PVOC_N)));
+}
+
+/* Bandlimited PolyBLEP sawtooth in [-1, 1] */
+static inline float pv_poly_saw(float ph, float dt)
+{
+    float y = 2.0f * ph - 1.0f;
+    if (dt > 0.0f && dt < 0.48f) {
+        if (ph < dt) {
+            float x = ph / dt;
+            y -= (x + x - x * x - 1.0f);
+        } else if (ph > 1.0f - dt) {
+            float x = (ph - 1.0f) / dt;
+            y -= (x * x + x + x + 1.0f);
+        }
+    }
+    return y;
+}
+
+/* Bandlimited PolyBLEP pulse in [-1, 1] */
+static inline float pv_poly_pulse(float ph, float dt, float pw)
+{
+    float y = (ph < pw) ? 1.0f : -1.0f;
+    if (dt > 0.0f && dt < 0.48f) {
+        float ph2 = ph - pw;
+        if (ph2 < 0.0f) ph2 += 1.0f;
+        if (ph < dt) {
+            float x = ph / dt;
+            y += (x + x - x * x - 1.0f);
+        } else if (ph > 1.0f - dt) {
+            float x = (ph - 1.0f) / dt;
+            y += (x * x + x + x + 1.0f);
+        }
+        if (ph2 < dt) {
+            float x = ph2 / dt;
+            y -= (x + x - x * x - 1.0f);
+        } else if (ph2 > 1.0f - dt) {
+            float x = (ph2 - 1.0f) / dt;
+            y -= (x * x + x + x + 1.0f);
+        }
+    }
+    return y;
+}
+
+/* Fast minimax atan2(y, x) returning turns in [-0.5, 0.5] (zero libm) */
+static inline float pv_atan2_turns(float y, float x)
+{
+    float ax = fm_fabsf(x);
+    float ay = fm_fabsf(y);
+    if (ax < 1e-12f && ay < 1e-12f)
+        return 0.0f;
+    float t, u, ang;
+    int swap = (ay > ax);
+    t = swap ? (ax / ay) : (ay / ax);
+    if (t > 0.41421356f) {
+        u = (t - 1.0f) / (t + 1.0f);
+        float u2 = u * u;
+        ang = 0.78539816f + u * (0.99999933f + u2 * (-0.33332949f + u2 * (0.19977711f - u2 * 0.13877686f)));
+    } else {
+        float u2 = t * t;
+        ang = t * (0.99999933f + u2 * (-0.33332949f + u2 * (0.19977711f - u2 * 0.13877686f)));
+    }
+    if (swap)
+        ang = 1.57079633f - ang;
+    if (x < 0.0f)
+        ang = FM_PI - ang;
+    if (y < 0.0f)
+        ang = -ang;
+    return ang * (1.0f / FM_TWO_PI);
+}
+
+/* In-place 512-pt Radix-2 Cooley-Tukey Complex FFT (dir = +1 forward, -1 inverse unscaled) */
+static void pv_cfft512(float *re, float *im, int dir)
+{
+    uint32_t i, j, len, half, k;
+    /* Bit-reversal permutation */
+    j = 0u;
+    for (i = 0u; i < PVOC_HALF; i++) {
+        if (i < j) {
+            float tr = re[i], ti = im[i];
+            re[i] = re[j]; im[i] = im[j];
+            re[j] = tr;    im[j] = ti;
+        }
+        uint32_t bit = PVOC_HALF >> 1;
+        while (bit && (j & bit)) {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j |= bit;
+    }
+
+    float sgn = (dir > 0) ? -1.0f : 1.0f;
+    for (len = 2u; len <= PVOC_HALF; len <<= 1) {
+        half = len >> 1;
+        float inv_len = 1.0f / (float)len;
+        for (j = 0u; j < half; j++) {
+            float ang = sgn * ((float)j * inv_len);
+            float wr = pv_cos_turns(ang);
+            float wi = fm_sin_turns(ang);
+            for (k = j; k < PVOC_HALF; k += len) {
+                uint32_t k2 = k + half;
+                float tr = wr * re[k2] - wi * im[k2];
+                float ti = wr * im[k2] + wi * re[k2];
+                re[k2] = re[k] - tr;
+                im[k2] = im[k] - ti;
+                re[k] += tr;
+                im[k] += ti;
+            }
+        }
+    }
+}
+
+/* 1024-pt Real Forward FFT via 512-pt Complex FFT -> spec_re[0..512], spec_im[0..512] */
+static void pv_rfft1024_fwd(const float *x_win, float *spec_re, float *spec_im)
+{
+    float zre[PVOC_HALF], zim[PVOC_HALF];
+    uint32_t k;
+    for (k = 0u; k < PVOC_HALF; k++) {
+        zre[k] = x_win[2u * k];
+        zim[k] = x_win[2u * k + 1u];
+    }
+    pv_cfft512(zre, zim, 1);
+
+    spec_re[0] = zre[0] + zim[0];
+    spec_im[0] = 0.0f;
+    spec_re[PVOC_HALF] = zre[0] - zim[0];
+    spec_im[PVOC_HALF] = 0.0f;
+
+    float inv_n = 1.0f / (float)PVOC_N;
+    for (k = 1u; k < PVOC_HALF; k++) {
+        uint32_t mk = PVOC_HALF - k;
+        float ev_r = 0.5f * (zre[k] + zre[mk]);
+        float ev_i = 0.5f * (zim[k] - zim[mk]);
+        float od_r = 0.5f * (zim[k] + zim[mk]);
+        float od_i = -0.5f * (zre[k] - zre[mk]);
+        float ang = -((float)k * inv_n);
+        float wr = pv_cos_turns(ang);
+        float wi = fm_sin_turns(ang);
+        spec_re[k] = ev_r + (wr * od_r - wi * od_i);
+        spec_im[k] = ev_i + (wr * od_i + wi * od_r);
+    }
+}
+
+/* 1024-pt Real Inverse FFT via 512-pt Complex IFFT (scaled by 1/N) */
+static void pv_rfft1024_inv(const float *spec_re, const float *spec_im, float *x_out)
+{
+    float zre[PVOC_HALF], zim[PVOC_HALF];
+    uint32_t k;
+
+    float ev0 = 0.5f * (spec_re[0] + spec_re[PVOC_HALF]);
+    float od0 = 0.5f * (spec_re[0] - spec_re[PVOC_HALF]);
+    zre[0] = ev0;
+    zim[0] = od0;
+
+    float inv_n = 1.0f / (float)PVOC_N;
+    for (k = 1u; k < PVOC_HALF; k++) {
+        uint32_t mk = PVOC_HALF - k;
+        float xr = spec_re[k], xi = spec_im[k];
+        float yr = spec_re[mk], yi = -spec_im[mk];
+        float ev_r = 0.5f * (xr + yr);
+        float ev_i = 0.5f * (xi + yi);
+        float dr = 0.5f * (xr - yr);
+        float di = 0.5f * (xi - yi);
+        float ang = (float)k * inv_n;
+        float wr = pv_cos_turns(ang);
+        float wi = fm_sin_turns(ang);
+        float od_r = wr * dr - wi * di;
+        float od_i = wr * di + wi * dr;
+        zre[k] = ev_r - od_i;
+        zim[k] = ev_i + od_r;
+    }
+
+    pv_cfft512(zre, zim, -1);
+
+    float norm = 1.0f / (float)PVOC_HALF;
+    for (k = 0u; k < PVOC_HALF; k++) {
+        x_out[2u * k]      = zre[k] * norm;
+        x_out[2u * k + 1u] = zim[k] * norm;
+    }
+}
+
+static inline float pv_rng_uni(uint32_t *s)
+{
+    uint32_t x = *s ? *s : 0x50564F43u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *s = x;
+    return (float)(x & 0xFFFFu) * (1.0f / 32768.0f) - 1.0f;
+}
+
+/* Generate 1 sample of pitch-tracked multi-source excitation for a single voice */
+static inline float pv_exc_sample(pvoc_vst_t *vs, uint32_t src, float dt, float fs, uint32_t *rng)
+{
+    float dt1 = pv_clampf(dt, 1e-5f, 0.44f);
+    vs->ph = pv_wrap01(vs->ph + dt1);
+    float sig = 0.0f;
+
+    switch (src) {
+    case PV_SRC_SUPERSAW: {
+        float d2 = pv_clampf(dt1 * 0.9924f, 1e-5f, 0.44f);
+        float d3 = pv_clampf(dt1 * 1.0078f, 1e-5f, 0.44f);
+        float d4 = pv_clampf(dt1 * 0.9852f, 1e-5f, 0.44f);
+        float d5 = pv_clampf(dt1 * 1.0151f, 1e-5f, 0.44f);
+        vs->ph2 = pv_wrap01(vs->ph2 + d2);
+        vs->ph3 = pv_wrap01(vs->ph3 + d3);
+        vs->ph4 = pv_wrap01(vs->ph4 + d4);
+        vs->ph5 = pv_wrap01(vs->ph5 + d5);
+        sig = 0.36f * pv_poly_saw(vs->ph, dt1)
+            + 0.24f * (pv_poly_saw(vs->ph2, d2) + pv_poly_saw(vs->ph3, d3))
+            + 0.16f * (pv_poly_saw(vs->ph4, d4) + pv_poly_saw(vs->ph5, d5));
+        break;
+    }
+    case PV_SRC_CHOIR: {
+        vs->ph2 = pv_wrap01(vs->ph2 + dt1 * 1.0042f);
+        float glot = 0.55f * pv_poly_pulse(vs->ph, dt1, 0.32f)
+                   + 0.35f * pv_poly_saw(vs->ph2, dt1 * 1.0042f)
+                   + 0.06f * pv_rng_uni(rng);
+        /* Dual vocal formant SVF resonators (F1 ~ 580 Hz, F2 ~ 1420 Hz) */
+        float g1 = fm_tanf(FM_PI * pv_clampf(560.0f + 0.35f * dt1 * fs, 180.0f, fs * 0.36f) / fs);
+        float a1 = 1.0f / (1.0f + g1 * (g1 + 0.28f));
+        float v1 = a1 * vs->f1_s1 + g1 * a1 * (glot - vs->f1_s2);
+        float v2 = vs->f1_s2 + g1 * v1;
+        vs->f1_s1 = pv_clampf(2.0f * v1 - vs->f1_s1, -6.0f, 6.0f);
+        vs->f1_s2 = pv_clampf(2.0f * v2 - vs->f1_s2, -6.0f, 6.0f);
+
+        float g2 = fm_tanf(FM_PI * pv_clampf(1380.0f + 0.45f * dt1 * fs, 450.0f, fs * 0.40f) / fs);
+        float a2 = 1.0f / (1.0f + g2 * (g2 + 0.32f));
+        float u1 = a2 * vs->f2_s1 + g2 * a2 * (glot - vs->f2_s2);
+        float u2 = vs->f2_s2 + g2 * u1;
+        vs->f2_s1 = pv_clampf(2.0f * u1 - vs->f2_s1, -6.0f, 6.0f);
+        vs->f2_s2 = pv_clampf(2.0f * u2 - vs->f2_s2, -6.0f, 6.0f);
+        sig = 0.58f * v1 + 0.42f * u1 + 0.22f * fm_sin_turns(vs->ph);
+        break;
+    }
+    case PV_SRC_BELL: {
+        float d2 = dt1 * 2.0f;
+        float d3 = dt1 * 2.756f;
+        float d4 = dt1 * 4.070f;
+        float g2 = (d2 < 0.45f) ? 0.42f : 0.0f;
+        float g3 = (d3 < 0.45f) ? (0.28f + 0.25f * vs->tr_env) : 0.0f;
+        float g4 = (d4 < 0.45f) ? (0.18f + 0.30f * vs->tr_env) : 0.0f;
+        vs->ph2 = pv_wrap01(vs->ph2 + (d2 < 0.48f ? d2 : 0.0f));
+        vs->ph3 = pv_wrap01(vs->ph3 + (d3 < 0.48f ? d3 : 0.0f));
+        vs->ph4 = pv_wrap01(vs->ph4 + (d4 < 0.48f ? d4 : 0.0f));
+        sig = 0.56f * fm_sin_turns(vs->ph)
+            + g2 * fm_sin_turns(vs->ph2)
+            + g3 * fm_sin_turns(vs->ph3)
+            + g4 * fm_sin_turns(vs->ph4);
+        break;
+    }
+    case PV_SRC_GLASS: {
+        float d2 = dt1 * 3.0f;
+        float d3 = dt1 * 5.0f;
+        float d4 = dt1 * 1.498f;
+        float g2 = (d2 < 0.45f) ? 0.34f : 0.0f;
+        float g3 = (d3 < 0.45f) ? 0.22f : 0.0f;
+        float g4 = (d4 < 0.45f) ? 0.30f : 0.0f;
+        vs->ph2 = pv_wrap01(vs->ph2 + (d2 < 0.48f ? d2 : 0.0f));
+        vs->ph3 = pv_wrap01(vs->ph3 + (d3 < 0.48f ? d3 : 0.0f));
+        vs->ph4 = pv_wrap01(vs->ph4 + (d4 < 0.48f ? d4 : 0.0f));
+        sig = 0.58f * fm_sin_turns(vs->ph)
+            + g2 * fm_sin_turns(vs->ph2)
+            + g3 * fm_sin_turns(vs->ph3)
+            + g4 * fm_sin_turns(vs->ph4)
+            + 0.04f * vs->tr_env * pv_rng_uni(rng);
+        break;
+    }
+    case PV_SRC_CELLO: {
+        vs->ph2 = pv_wrap01(vs->ph2 + dt1 * 0.5f);
+        float bow = pv_poly_saw(vs->ph, dt1) + 0.18f * pv_poly_saw(vs->ph2, dt1 * 0.5f) * (dt1 > 0.015f ? 0.3f : 1.0f);
+        float rosin = bow + 0.05f * pv_rng_uni(rng);
+        /* Warm wooden body resonance ~ 280 Hz + 720 Hz */
+        float g1 = fm_tanf(FM_PI * pv_clampf(290.0f + 0.25f * dt1 * fs, 120.0f, fs * 0.32f) / fs);
+        float a1 = 1.0f / (1.0f + g1 * (g1 + 0.65f));
+        float v1 = a1 * vs->f1_s1 + g1 * a1 * (rosin - vs->f1_s2);
+        float v2 = vs->f1_s2 + g1 * v1;
+        vs->f1_s1 = pv_clampf(2.0f * v1 - vs->f1_s1, -6.0f, 6.0f);
+        vs->f1_s2 = pv_clampf(2.0f * v2 - vs->f1_s2, -6.0f, 6.0f);
+        sig = 0.55f * rosin + 0.45f * (v1 + 0.4f * v2);
+        break;
+    }
+    case PV_SRC_ORGAN: {
+        float d2 = dt1 * 2.0f;
+        float d3 = dt1 * 3.0f;
+        float d4 = dt1 * 4.0f;
+        float d5 = dt1 * 6.0f;
+        vs->ph2 = pv_wrap01(vs->ph2 + (d2 < 0.48f ? d2 : 0.0f));
+        vs->ph3 = pv_wrap01(vs->ph3 + (d3 < 0.48f ? d3 : 0.0f));
+        vs->ph4 = pv_wrap01(vs->ph4 + (d4 < 0.48f ? d4 : 0.0f));
+        vs->ph5 = pv_wrap01(vs->ph5 + (d5 < 0.48f ? d5 : 0.0f));
+        sig = 0.45f * fm_sin_turns(vs->ph)
+            + ((d2 < 0.45f) ? 0.32f * fm_sin_turns(vs->ph2) : 0.0f)
+            + ((d3 < 0.45f) ? 0.22f * fm_sin_turns(vs->ph3) : 0.0f)
+            + ((d4 < 0.45f) ? 0.16f * fm_sin_turns(vs->ph4) : 0.0f)
+            + ((d5 < 0.45f) ? 0.12f * fm_sin_turns(vs->ph5) : 0.0f);
+        break;
+    }
+    case PV_SRC_SONAR: {
+        float d2 = dt1 * 2.0f;
+        float d3 = dt1 * 1.498f;
+        vs->ph2 = pv_wrap01(vs->ph2 + (d2 < 0.48f ? d2 : 0.0f));
+        vs->ph3 = pv_wrap01(vs->ph3 + (d3 < 0.48f ? d3 : 0.0f));
+        float ping = fm_sin_turns(vs->ph) + ((d2 < 0.45f) ? 0.35f * vs->tr_env * fm_sin_turns(vs->ph2) : 0.0f);
+        float sh   = (d3 < 0.45f) ? 0.24f * fm_sin_turns(vs->ph3) : 0.0f;
+        sig = 0.68f * ping + sh + 0.08f * pv_rng_uni(rng);
+        break;
+    }
+    case PV_SRC_SAW:
+    default: {
+        vs->ph2 = pv_wrap01(vs->ph2 + dt1 * 0.5f);
+        float sub = (dt1 > 0.01f) ? (0.16f * fm_sin_turns(vs->ph2)) : (0.20f * fm_sin_turns(vs->ph2));
+        sig = 0.80f * pv_poly_saw(vs->ph, dt1) + sub;
+        break;
+    }
+    }
+
+    vs->tr_env *= 0.9985f;
+    return sig * vs->vel01;
+}
+
+/* Process one 1024-pt STFT analysis -> phase-vocoder spectral frame -> stereo synthesis OLA hop */
+static void pv_process_frame(phase_voc_part_t *pm, uint32_t src,
+                             float frz01, float blur01, float form_semi,
+                             float pbin_semi, float robo01, float tilt_bi, float wid01)
+{
+    float x_win[PVOC_N];
+    float sp_re[PVOC_BINS], sp_im[PVOC_BINS];
+    float mag_a[PVOC_BINS], dphi_a[PVOC_BINS];
+    float mag_w[PVOC_BINS], dphi_w[PVOC_BINS];
+    float env[PVOC_BINS];
+    float l_re[PVOC_BINS], l_im[PVOC_BINS];
+    float r_re[PVOC_BINS], r_im[PVOC_BINS];
+    float out_t[PVOC_N];
+    uint32_t k;
+
+    /* 1. Extract circular 1024-sample window ending at in_pos */
+    uint32_t rpos = pm->in_pos;
+    double sq_in = 0.0;
+    for (k = 0u; k < PVOC_N; k++) {
+        float s = pm->in_ring[(rpos + k) & (PVOC_N - 1u)];
+        x_win[k] = s * pv_hann(k);
+        sq_in += (double)(s * s);
+    }
+    float frame_rms = fm_sqrtf((float)(sq_in * (1.0 / (double)PVOC_N)));
+
+    /* 2. Forward 1024-pt Real FFT */
+    pv_rfft1024_fwd(x_win, sp_re, sp_im);
+
+    /* 3. Analysis magnitude + instantaneous frequency (turns per hop) */
+    const float hop_turns = (float)PVOC_HOP * (1.0f / (float)PVOC_N); /* 0.25 */
+    for (k = 0u; k < PVOC_BINS; k++) {
+        float re = sp_re[k];
+        float im = sp_im[k];
+        float mag = fm_sqrtf(re * re + im * im);
+        float phi = pv_atan2_turns(im, re);
+        float expect = (float)k * hop_turns;
+        float dp = pv_wrap_pm05(phi - pm->prev_phi[k] - expect);
+        pm->prev_phi[k] = phi;
+        mag_a[k] = mag;
+        dphi_a[k] = expect + dp;
+    }
+
+    /* 4. Spectral Freeze capture & crossfade (tracks rising attack to capture full harmonic body) */
+    if (frz01 > 0.02f) {
+        if (!pm->frz_captured && frame_rms > 0.002f) {
+            if (frame_rms >= pm->frz_peak_rms * 0.92f || pm->frz_cnt == 0u) {
+                for (k = 0u; k < PVOC_BINS; k++) {
+                    pm->frz_mag[k] = mag_a[k];
+                    pm->frz_dphi[k] = dphi_a[k];
+                }
+                if (frame_rms > pm->frz_peak_rms)
+                    pm->frz_peak_rms = frame_rms;
+            }
+            pm->frz_cnt++;
+            if ((pm->frz_peak_rms >= 0.06f && pm->frz_cnt >= 6u) || pm->frz_cnt >= 14u)
+                pm->frz_captured = 1u;
+        }
+    } else {
+        pm->frz_captured = 0u;
+        pm->frz_cnt = 0u;
+        pm->frz_peak_rms = 0.0f;
+    }
+
+    float frz_mix = (pm->frz_cnt > 0u) ? frz01 : 0.0f;
+    for (k = 0u; k < PVOC_BINS; k++) {
+        mag_w[k]  = mag_a[k] + frz_mix * (pm->frz_mag[k] - mag_a[k]);
+        dphi_w[k] = dphi_a[k] + frz_mix * (pm->frz_dphi[k] - dphi_a[k]);
+    }
+
+    /* 5. Spectral Blur (exponential smoothing across FFT frames) */
+    float blur_a = 1.0f - 0.94f * blur01;
+    if (blur01 > 0.01f && frame_rms < 0.001f && frz_mix < 0.05f)
+        blur_a = fm_maxf(blur_a, 0.14f);
+    for (k = 0u; k < PVOC_BINS; k++) {
+        pm->blur_mag[k] += blur_a * (mag_w[k] - pm->blur_mag[k]);
+        mag_w[k] = pm->blur_mag[k];
+        if (blur01 > 0.02f)
+            dphi_w[k] += 0.018f * blur01 * pv_rng_uni(&pm->rng);
+    }
+
+    /* 6. Formant Shift (+-24 semitones) via smoothed spectral envelope warping */
+    if (fm_fabsf(form_semi) > 0.15f) {
+        const int32_t win_r = 7;
+        for (k = 0u; k < PVOC_BINS; k++) {
+            float sum = 0.0f;
+            float wsum = 0.0f;
+            int32_t d;
+            for (d = -win_r; d <= win_r; d++) {
+                int32_t idx = (int32_t)k + d;
+                if (idx >= 1 && idx < (int32_t)PVOC_BINS) {
+                    float w = 1.0f - (float)(d < 0 ? -d : d) * (1.0f / (float)(win_r + 1));
+                    sum += mag_w[idx] * w;
+                    wsum += w;
+                }
+            }
+            env[k] = (wsum > 0.0f) ? (sum / wsum) : mag_w[k];
+        }
+        float f_ratio = fm_exp2f(-form_semi * (1.0f / 12.0f));
+        for (k = 1u; k < PVOC_BINS; k++) {
+            float fk = (float)k * f_ratio;
+            uint32_t i0 = (uint32_t)fk;
+            float env_sh;
+            if (i0 >= PVOC_BINS - 1u) {
+                env_sh = env[PVOC_BINS - 1u] * 0.25f;
+            } else {
+                float mu = fk - (float)i0;
+                env_sh = env[i0] + mu * (env[i0 + 1u] - env[i0]);
+            }
+            float gain = pv_clampf(env_sh / (env[k] + 1e-4f), 0.18f, 3.80f);
+            mag_w[k] *= gain;
+        }
+    }
+
+    /* 7. Pitch / Bin Shift (+-12 semitones; exact bypass at 0) */
+    if (fm_fabsf(pbin_semi) > 0.12f) {
+        float p_ratio = fm_exp2f(pbin_semi * (1.0f / 12.0f));
+        float inv_pr = 1.0f / p_ratio;
+        float tmp_m[PVOC_BINS], tmp_d[PVOC_BINS];
+        for (k = 0u; k < PVOC_BINS; k++) {
+            tmp_m[k] = mag_w[k];
+            tmp_d[k] = dphi_w[k];
+        }
+        for (k = 1u; k < PVOC_BINS; k++) {
+            float fk = (float)k * inv_pr;
+            uint32_t i0 = (uint32_t)fk;
+            if (i0 >= PVOC_BINS - 1u) {
+                mag_w[k] = 0.0f;
+                dphi_w[k] = (float)k * hop_turns;
+            } else {
+                float mu = fk - (float)i0;
+                mag_w[k]  = tmp_m[i0] + mu * (tmp_m[i0 + 1u] - tmp_m[i0]);
+                dphi_w[k] = (tmp_d[i0] + mu * (tmp_d[i0 + 1u] - tmp_d[i0])) * p_ratio;
+            }
+        }
+    }
+
+    /* 8. Spectral Tilt & Odd/Even Harmonic Comb + Spectral Energy Makeup */
+    float comb_amt = 0.0f;
+    if (src == PV_SRC_GLASS || src == PV_SRC_SONAR)
+        comb_amt = 0.32f;
+    if (robo01 > 0.1f)
+        comb_amt = fm_maxf(comb_amt, 0.38f * robo01);
+
+    double e_before = 0.0, e_after = 0.0;
+    for (k = 1u; k < PVOC_BINS; k++)
+        e_before += (double)(mag_a[k] * mag_a[k]);
+
+    for (k = 1u; k < PVOC_BINS; k++) {
+        float oct = fm_log2f((float)k * (1.0f / 8.0f));
+        float tilt_g = fm_exp2f(pv_clampf(tilt_bi * 0.36f * oct, -2.6f, 2.4f));
+        float comb = 1.0f - comb_amt * ((k & 1u) ? 0.0f : 0.65f);
+        mag_w[k] *= tilt_g * comb;
+        e_after += (double)(mag_w[k] * mag_w[k]);
+    }
+    if (e_after > 1e-9 && e_before > 1e-9) {
+        float makeup = pv_clampf(fm_sqrtf((float)(e_before / e_after)), 0.70f, 2.25f);
+        float blend_m = 1.0f + 0.65f * (makeup - 1.0f);
+        for (k = 1u; k < PVOC_BINS; k++)
+            mag_w[k] *= blend_m;
+    }
+
+    /* 9. Robotize (Schroeder low-crest phase locking) & Stereo Phase Decorrelation */
+    float rob_lock = pv_clampf(robo01 * 2.0f, 0.0f, 1.0f);
+    float rob_zero = pv_clampf((robo01 - 0.35f) * 1.54f, 0.0f, 1.0f);
+
+    /* Zero DC bin */
+    l_re[0] = l_im[0] = 0.0f;
+    r_re[0] = r_im[0] = 0.0f;
+
+    for (k = 1u; k < PVOC_BINS; k++) {
+        float dp_k = dphi_w[k];
+        /* Metallic harmonic quantization pulls dphi toward integer/half-bin hop increments */
+        if (rob_lock > 0.01f) {
+            float q_dp = fm_floorf(dp_k * 2.0f + 0.5f) * 0.5f;
+            dp_k += rob_lock * (q_dp - dp_k);
+        }
+        float phi_adv = pv_wrap_pm05(pm->syn_phi[k] + dp_k);
+        /* Schroeder static phase target creates crisp frame-rate robotization with low crest factor */
+        float phi_sch = pv_wrap_pm05(0.5f * (float)k * (float)(k + 1u) * (1.0f / (float)PVOC_N));
+        float phi_syn = pv_wrap_pm05(phi_adv + rob_zero * pv_wrap_pm05(phi_sch - phi_adv));
+        pm->syn_phi[k] = phi_syn;
+
+        /* Antisymmetric bin-wise stereo phase decorrelation (tapered at low bins for bass solidity) */
+        float bass_taper = (k < 5u) ? ((float)k * 0.20f) : 1.0f;
+        float h = (float)k * 0.61803399f;
+        h = h - fm_floorf(h) - 0.5f;
+        float d_st = h * wid01 * bass_taper * 0.85f;
+
+        float phi_l = phi_syn + d_st;
+        float phi_r = phi_syn - d_st;
+        float m_k = mag_w[k];
+        if (k == PVOC_HALF) {
+            l_re[k] = m_k * pv_cos_turns(phi_l);
+            l_im[k] = 0.0f;
+            r_re[k] = m_k * pv_cos_turns(phi_r);
+            r_im[k] = 0.0f;
+        } else {
+            l_re[k] = m_k * pv_cos_turns(phi_l);
+            l_im[k] = m_k * fm_sin_turns(phi_l);
+            r_re[k] = m_k * pv_cos_turns(phi_r);
+            r_im[k] = m_k * fm_sin_turns(phi_r);
+        }
+    }
+
+    /* 10. Inverse 1024-pt Real FFTs -> 4x OLA Hann synthesis window (norm = 1 / 1.5) */
+    const float ola_norm = 1.0f / 1.5f;
+    uint32_t wpos = pm->ola_pos;
+
+    pv_rfft1024_inv(l_re, l_im, out_t);
+    for (k = 0u; k < PVOC_N; k++)
+        pm->ola_l[(wpos + k) & (PVOC_N - 1u)] += out_t[k] * pv_hann(k) * ola_norm;
+
+    pv_rfft1024_inv(r_re, r_im, out_t);
+    for (k = 0u; k < PVOC_N; k++)
+        pm->ola_r[(wpos + k) & (PVOC_N - 1u)] += out_t[k] * pv_hann(k) * ola_norm;
+}
+
+static void phase_voc_note_on(track_t *t, voice_t *v)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    uint32_t vi = (uint32_t)(v - t->v);
+    phase_voc_part_t *pm;
+    pvoc_vst_t *vs;
+    const int16_t *p = t->p;
+
+    if (ti >= NPART)
+        ti %= NPART;
+    if (vi >= PVOC_POLY)
+        return;
+
+    pm = (phase_voc_part_t *)ENG_MEM(ti);
+    if (!pm->inited) {
+        memset(pm, 0, sizeof *pm);
+        pm->inited = 1u;
+        pm->rng = 0x50564F43u ^ (ti * 2654435761u);
+        pm->hop_cnt = PVOC_HOP - CTL;
+        ul_tpt_smooth_snap(&pm->sm_frz,  (float)clamp(p[P_E1], 0, 127) * (1.0f / 127.0f));
+        ul_tpt_smooth_snap(&pm->sm_blur, (float)clamp(p[P_E2], 0, 127) * (1.0f / 127.0f));
+        ul_tpt_smooth_snap(&pm->sm_form, (float)clamp(p[P_E3], -64, 63) * (24.0f / 63.0f));
+        ul_tpt_smooth_snap(&pm->sm_pbin, (float)clamp(p[P_E4], -64, 63) * (12.0f / 63.0f));
+        ul_tpt_smooth_snap(&pm->sm_robo, (float)clamp(p[P_E5], 0, 127) * (1.0f / 127.0f));
+        ul_tpt_smooth_snap(&pm->sm_tilt, (float)clamp(p[P_E6], -64, 63) * (1.0f / 63.0f));
+        ul_tpt_smooth_snap(&pm->sm_wid,  (float)clamp(p[P_E7], 0, 127) * (1.0f / 127.0f));
+    }
+
+    vs = &pm->v[vi];
+    if (!vs->inited) {
+        memset(vs, 0, sizeof *vs);
+        vs->inited = 1u;
+    }
+
+    /* Deterministic per-voice initial phase decorrelation for clean 4-note chords */
+    vs->ph  = pv_wrap01((float)(vi & 7u) * 0.125f);
+    vs->ph2 = pv_wrap01(vs->ph + 0.173f);
+    vs->ph3 = pv_wrap01(vs->ph + 0.317f);
+    vs->ph4 = pv_wrap01(vs->ph + 0.541f);
+    vs->ph5 = pv_wrap01(vs->ph + 0.789f);
+    vs->tr_env = 1.0f;
+    vs->vel01 = pv_clampf((float)v->vel * (1.0f / 127.0f), 0.14f, 1.0f);
+}
+
+static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    uint32_t vi = (uint32_t)(v - t->v);
+    phase_voc_part_t *pm;
+    pvoc_vst_t *vs;
+    const int16_t *p = t->p;
+    float fs = (float)FS;
+    uint32_t i;
+
+    if (!out_l || !out_r || n == 0u || n > CTL || vi >= PVOC_POLY)
+        return;
+    if (ti >= NPART)
+        ti %= NPART;
+
+    pm = (phase_voc_part_t *)ENG_MEM(ti);
+    vs = &pm->v[vi];
+    if (!pm->inited || !vs->inited)
+        phase_voc_note_on(t, v);
+
+    uint32_t src_idx = (uint32_t)clamp(p[P_E0], 0, (int)PVOC_SRC_N - 1);
+    float cut_mod    = m ? ((float)m->cutoff * (1.0f / (127.0f * 256.0f))) : 0.0f;
+    float shape_mod  = m ? ((float)(m->shape - (64 << 8)) * (0.5f / 16384.0f)) : 0.0f;
+
+    float frz_tgt  = pv_clampf((float)clamp(p[P_E1], 0, 127) * (1.0f / 127.0f), 0.0f, 1.0f);
+    float blur_tgt = pv_clampf((float)clamp(p[P_E2], 0, 127) * (1.0f / 127.0f), 0.0f, 1.0f);
+    float form_tgt = pv_clampf((float)clamp(p[P_E3], -64, 63) * (24.0f / 63.0f) + shape_mod * 12.0f, -24.0f, 24.0f);
+    float pbin_tgt = pv_clampf((float)clamp(p[P_E4], -64, 63) * (12.0f / 63.0f), -12.0f, 12.0f);
+    float robo_tgt = pv_clampf((float)clamp(p[P_E5], 0, 127) * (1.0f / 127.0f), 0.0f, 1.0f);
+    float tilt_tgt = pv_clampf((float)clamp(p[P_E6], -64, 63) * (1.0f / 63.0f) + cut_mod * 0.45f, -1.0f, 1.0f);
+    float wid_tgt  = (p[P_VOICE] == V_MONO) ? 0.0f : pv_clampf((float)clamp(p[P_E7], 0, 127) * (1.0f / 127.0f), 0.0f, 1.0f);
+
+    uint32_t base_inc = (m && m->inc) ? m->inc : pitch_inc((uint32_t)clamp(v->pitch_cur, 0, 2047));
+    if (base_inc == 0u)
+        base_inc = 1u;
+    float dt = pv_clampf((float)base_inc * (1.0f / 4294967296.0f), 1e-5f, 0.42f);
+
+    float amp0 = m ? ((float)m->amp0 * (1.0f / 32768.0f)) : 1.0f;
+    float amp1 = m ? ((float)m->amp1 * (1.0f / 32768.0f)) : 1.0f;
+    float d_amp = (amp1 - amp0) / (float)n;
+
+    /* Detect new audio block across polyphonic voices */
+    int new_block = (pm->rendered_mask == 0u) ||
+                    ((pm->rendered_mask & (1u << vi)) != 0u) ||
+                    (vi <= pm->last_vi);
+
+    if (new_block) {
+        pm->rendered_mask = 0u;
+
+        /* Pre-warm STFT analysis buffer on the very first sounding block so attack has zero gap */
+        if (!pm->primed && (amp1 > 0.01f || amp0 > 0.01f)) {
+            pvoc_vst_t tmp_vs = *vs;
+            uint32_t warm_rng = pm->rng ^ 0xA55A1234u;
+            uint32_t wi;
+            for (wi = 0u; wi < PVOC_HALF; wi++) {
+                float ramp = 0.5f * (1.0f - pv_cos_turns((float)wi * (0.5f / (float)PVOC_HALF)));
+                float s = pv_exc_sample(&tmp_vs, src_idx, dt, fs, &warm_rng) * ramp * fm_maxf(amp1, 0.15f);
+                pm->in_ring[pm->in_pos] = s;
+                pm->in_pos = (uint16_t)((pm->in_pos + 1u) & (PVOC_N - 1u));
+            }
+            pm->primed = 1u;
+            pm->hop_cnt = PVOC_HOP - n;
+        }
+
+        /* Step smoothers once per block at block rate */
+        float g_sm = ul_tpt_smooth_G(65.0f, fs / (float)n);
+        float frz_c  = ul_tpt_smooth_step(&pm->sm_frz,  frz_tgt,  g_sm);
+        float blur_c = ul_tpt_smooth_step(&pm->sm_blur, blur_tgt, g_sm);
+        float form_c = ul_tpt_smooth_step(&pm->sm_form, form_tgt, g_sm);
+        float pbin_c = ul_tpt_smooth_step(&pm->sm_pbin, pbin_tgt, g_sm);
+        float robo_c = ul_tpt_smooth_step(&pm->sm_robo, robo_tgt, g_sm);
+        float tilt_c = ul_tpt_smooth_step(&pm->sm_tilt, tilt_tgt, g_sm);
+        float wid_c  = ul_tpt_smooth_step(&pm->sm_wid,  wid_tgt,  g_sm);
+
+        /* Push accumulated excitation from the previous block into STFT input ring */
+        for (i = 0u; i < n; i++) {
+            pm->in_ring[pm->in_pos] = pm->exc_acc[i];
+            pm->exc_acc[i] = 0.0f;
+            pm->in_pos = (uint16_t)((pm->in_pos + 1u) & (PVOC_N - 1u));
+        }
+
+        pm->hop_cnt += (uint16_t)n;
+        if (pm->hop_cnt >= PVOC_HOP) {
+            pm->hop_cnt -= (uint16_t)PVOC_HOP;
+            pv_process_frame(pm, src_idx, frz_c, blur_c, form_c, pbin_c, robo_c, tilt_c, wid_c);
+        }
+
+        /* Read synthesized OLA samples, apply adaptive RMS leveler, DC blocker & ADAA1 soft limiter */
+        float env_tgt = fm_maxf(pm->max_amp_blk, fm_maxf(amp0, amp1));
+        pm->max_amp_blk = 0.0f;
+        float vfs_scale = (float)VOICE_FS * (1.0f / 32768.0f) * 0.50f;
+
+        for (i = 0u; i < n; i++) {
+            uint16_t rp = pm->ola_pos;
+            float sl = pm->ola_l[rp];
+            float sr = pm->ola_r[rp];
+            pm->ola_l[rp] = 0.0f;
+            pm->ola_r[rp] = 0.0f;
+            pm->ola_pos = (uint16_t)((rp + 1u) & (PVOC_N - 1u));
+
+            /* Smooth gate follows max active voice ADSR so freeze cleanly releases on note-off */
+            float eg_rate = (env_tgt > pm->env_gate) ? 0.015f : 0.0028f;
+            pm->env_gate += eg_rate * (env_tgt - pm->env_gate);
+
+            float sq = 0.5f * (sl * sl + sr * sr);
+            pm->rms_env += 0.00085f * (sq - pm->rms_env);
+            float rms_cur = fm_sqrtf(pm->rms_env > 1e-6f ? pm->rms_env : 1e-6f);
+            float agc_g = pv_clampf(0.58f / (0.06f + rms_cur), 0.72f, 3.85f);
+
+            float in_l = sl * agc_g * (0.20f + 0.80f * pm->env_gate);
+            float in_r = sr * agc_g * (0.20f + 0.80f * pm->env_gate);
+
+            float dcl = in_l - pm->dc_xl + 0.9965f * pm->dc_yl;
+            pm->dc_xl = in_l;
+            pm->dc_yl = dcl;
+            float dcr = in_r - pm->dc_xr + 0.9965f * pm->dc_yr;
+            pm->dc_xr = in_r;
+            pm->dc_yr = dcr;
+
+            float sat_l = fm_tanh_adaa1(dcl * 1.95f, &pm->adaa_l_x1, &pm->adaa_l_F1);
+            float sat_r = fm_tanh_adaa1(dcr * 1.95f, &pm->adaa_r_x1, &pm->adaa_r_F1);
+
+            pm->blk_l[i] = pv_clampf(sat_l * vfs_scale, -0.43f, 0.43f);
+            pm->blk_r[i] = pv_clampf(sat_r * vfs_scale, -0.43f, 0.43f);
+        }
+
+        pm->dc_xl = pv_flushf(pm->dc_xl);
+        pm->dc_yl = pv_flushf(pm->dc_yl);
+        pm->dc_xr = pv_flushf(pm->dc_xr);
+        pm->dc_yr = pv_flushf(pm->dc_yr);
+        pm->rms_env = pv_flushf(pm->rms_env);
+        pm->env_gate = pv_flushf(pm->env_gate);
+    }
+
+    pm->rendered_mask |= (1u << vi);
+    pm->last_vi = (uint8_t)vi;
+
+    /* Accumulate this voice's pitch-tracked excitation for the STFT */
+    if (amp1 > pm->max_amp_blk) pm->max_amp_blk = amp1;
+    if (amp0 > pm->max_amp_blk) pm->max_amp_blk = amp0;
+    for (i = 0u; i < n; i++) {
+        float amp_cur = amp0 + d_amp * (float)i;
+        float exc = pv_exc_sample(vs, src_idx, dt, fs, &pm->rng);
+        pm->exc_acc[i] += exc * amp_cur;
+    }
+
+    /* Output the shared STFT block once per block (from the first active voice) */
+    if (new_block) {
+        for (i = 0u; i < n; i++) {
+            out_l[i] += pm->blk_l[i];
+            out_r[i] += pm->blk_r[i];
+        }
+    }
+}
+
+static void phase_voc_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    float fl[CTL], fr[CTL];
+    int32_t *vside = ul_voice_side_ptr();
+    int has_side = 0;
+    uint32_t i;
+
+    if (!out || n == 0u || n > CTL)
+        return;
+    for (i = 0u; i < n; i++)
+        fl[i] = fr[i] = 0.0f;
+    phase_voc_render_f32(t, v, fl, fr, n, m);
+    for (i = 0u; i < n; i++) {
+        float mf = 0.5f * (fl[i] + fr[i]);
+        float sf = 0.5f * (fr[i] - fl[i]);
+        out[i] += (int32_t)(mf >= 0.0f ? (mf * 32768.0f + 0.5f) : (mf * 32768.0f - 0.5f));
+        if (vside) {
+            int32_t ss = (int32_t)(sf >= 0.0f ? (sf * 32768.0f + 0.5f) : (sf * 32768.0f - 0.5f));
+            vside[i] = ss;
+            if (ss != 0)
+                has_side = 1;
+        }
+    }
+    if (has_side)
+        ul_voice_side_commit();
+}
+
+/* 26 Curated Phase-Vocoder & Spectral Re-Synthesis Presets (ZERO "INIT"):
+ * {SOURCE, FREEZE, BLUR, FORMANT, PITCH/BIN, ROBOTIZE, SPECTILT, STEREO_W}, {A,D,S,R}, fenv, mono, FX, PAT */
+static const preset_t PHASE_VOC_PRESETS[N_PHASE_VOC_PRESETS] = {
+    { "SPECTRAL FR", { PV_SRC_SUPERSAW, 108,  74,   6,   0,  10,   8, 108 }, { 30, 96, 120, 84 }, 14, 0, FX(0, 42, 38, 86), PAT(5)  },
+    { "GHOST CHOIR", { PV_SRC_CHOIR,     42,  86,  10,   0,   6, -10, 114 }, { 34, 96, 120, 86 }, 12, 0, FX(0, 40, 36, 88), PAT(5)  },
+    { "GLASS FRMNT", { PV_SRC_GLASS,      0,  36,  28,   0,  16,  24,  96 }, {  2, 92, 108, 74 }, 18, 0, FX(0, 28, 36, 78), PAT(6)  },
+    { "METAL VOCOD", { PV_SRC_SAW,        0,  22, -16,   0, 108,  14,  84 }, {  2, 86, 114, 42 }, 22, 0, FX(4, 24, 30, 56), PAT(1)  },
+    { "CELLO SPECT", { PV_SRC_CELLO,      0,  58,  -8,   0,   4,  -8,  82 }, { 24, 92, 118, 66 }, 16, 0, FX(0, 30, 26, 72), PAT(5)  },
+    { "SUB SONAR",   { PV_SRC_SONAR,     68,  64, -18,   0,  24, -14, 104 }, {  0, 94,  98, 82 }, 18, 0, FX(0, 26, 44, 86), PAT(7)  },
+    { "CYBER WHSPR", { PV_SRC_CHOIR,     18,  72,  22,   0,  86,  20, 108 }, { 16, 92, 114, 68 }, 16, 0, FX(2, 32, 38, 76), PAT(13) },
+    { "GREGORN MRP", { PV_SRC_CHOIR,     32,  78, -22,   0,   8, -18, 102 }, { 36, 96, 122, 84 }, 10, 0, FX(0, 36, 32, 88), PAT(5)  },
+    { "CRYSTL BLUR", { PV_SRC_BELL,      54, 112,  16,   0,  18,  28, 120 }, { 22, 96, 118, 86 }, 14, 0, FX(0, 44, 40, 88), PAT(5)  },
+    { "BRASS SPECT", { PV_SRC_SAW,        0,  28,  12,   0,  14,  18,  76 }, { 12, 88, 116, 46 }, 24, 0, FX(4, 22, 22, 54), PAT(4)  },
+    { "SITAR FRMNT", { PV_SRC_CELLO,      0,  18,  34,   0,  36,  22,  86 }, {  0, 90,  88, 56 }, 24, 0, FX(0, 20, 34, 64), PAT(3)  },
+    { "ICE ORGAN",   { PV_SRC_ORGAN,     24,  48,  14,   0,  12,  26,  94 }, {  4, 90, 120, 58 }, 16, 0, FX(0, 34, 30, 76), PAT(6)  },
+    { "FROZN BELLS", { PV_SRC_BELL,     118,  66,   8,   0,  28,  20, 116 }, {  2, 94, 112, 84 }, 18, 0, FX(0, 34, 42, 88), PAT(7)  },
+    { "SPECTRAL BS", { PV_SRC_SAW,        0,  26, -32,   0,  18, -28,  32 }, {  2, 84, 114, 34 }, 24, 1, FX(6, 10, 14, 28), PAT(2)  },
+
+    { "ROBOT PULSE", { PV_SRC_SUPERSAW,   0,  16, -10,   0, 122,  10,  78 }, {  0, 82, 112, 36 }, 22, 0, FX(6, 18, 28, 48), PAT(1)  },
+    { "ANGELIC PAD", { PV_SRC_CHOIR,     88,  98,  18,   0,   0,  12, 122 }, { 40, 98, 122, 90 }, 10, 0, FX(0, 46, 40, 90), PAT(5)  },
+    { "SUB ZERO BS", { PV_SRC_CELLO,      0,  34, -44,   0,  12, -36,  24 }, {  4, 86, 116, 36 }, 20, 1, FX(6,  8, 10, 24), PAT(8)  },
+    { "PHASE PLUCK", { PV_SRC_GLASS,      0,  20,  20,   0,  22,  16,  88 }, {  0, 90,  82, 52 }, 22, 0, FX(0, 22, 32, 62), PAT(3)  },
+    { "ALIEN FORMN", { PV_SRC_SONAR,     36,  52,  46,   0,  74,  18, 112 }, { 10, 92, 114, 68 }, 20, 0, FX(2, 30, 42, 78), PAT(13) },
+    { "NEON LEAD",   { PV_SRC_SUPERSAW,   0,  24,  16,   0,  42,  22,  80 }, {  2, 86, 116, 44 }, 24, 1, FX(4, 24, 28, 52), PAT(4)  },
+    { "GLASS CHORD", { PV_SRC_GLASS,     46,  62,   6,   0,  10,  18, 110 }, { 16, 94, 118, 76 }, 14, 0, FX(0, 36, 34, 80), PAT(6)  },
+    { "HOLLOW REED", { PV_SRC_ORGAN,      0,  44, -18,   0,  32,  -6,  84 }, { 10, 90, 116, 56 }, 18, 0, FX(0, 26, 28, 66), PAT(4)  },
+    { "DRONE SHIMM", { PV_SRC_SUPERSAW,  96, 106,  24,   0,  20,  16, 124 }, { 38, 98, 122, 90 }, 12, 0, FX(0, 46, 42, 90), PAT(5)  },
+    { "CYBRNET VOX", { PV_SRC_CHOIR,      0,  32, -26,   0, 114,   8,  92 }, {  2, 86, 114, 44 }, 20, 0, FX(4, 26, 34, 60), PAT(13) },
+    { "PRISM KEYS",  { PV_SRC_BELL,       0,  38,  14,   0,  16,  14,  98 }, {  2, 92, 108, 68 }, 18, 0, FX(0, 30, 34, 74), PAT(6)  },
+    { "DEEP SPACE",  { PV_SRC_SONAR,     92, 116, -28,   0,  14, -22, 126 }, { 42, 98, 122, 92 }, 10, 0, FX(0, 48, 44, 92), PAT(5)  }
+};
+
+static const char *const PHASE_VOC_CAT[N_PHASE_VOC_PRESETS] = {
+    "PAD",   "VOCAL", "KEYS",  "FX",    "STRING","FX",    "VOCAL", "VOCAL",
+    "PAD",   "BRASS", "PLUCK", "ORGAN", "KEYS",  "BASS",
+    "LEAD",  "PAD",   "BASS",  "PLUCK", "FX",    "LEAD",  "CHORD", "WIND",
+    "PAD",   "VOCAL", "KEYS",  "PAD"
+};
+_Static_assert(NELEM(PHASE_VOC_CAT) == NELEM(PHASE_VOC_PRESETS), "PHASE_VOC_CAT matches presets");
+
+static const engine_t ENG_PHASE_VOC = {
+    .name       = "PHASE-VOC",
+    .page_title = { "PHASE-VOC", "SPECTRAL" },
+    .edit = {
+        { "SOURCE",    F_ENUM,   0, PVOC_SRC_N - 1,  1, N_PVOC_SOURCE, 0 },
+        { "FREEZE",    F_PCT,    0, 127,            36, 0,             0 },
+        { "BLUR",      F_PCT,    0, 127,            48, 0,             0 },
+        { "FORMANT",   F_BIPCT,-64, 63,              0, 0,             0 },
+        { "PITCH/BIN", F_BIPCT,-64, 63,              0, 0,             0 },
+        { "ROBOTIZE",  F_PCT,    0, 127,            12, 0,             0 },
+        { "SPECTILT",  F_BIPCT,-64, 63,              6, 0,             0 },
+        { "STEREO W",  F_PCT,    0, 127,            96, 0,             0 },
+    },
+    .presets  = PHASE_VOC_PRESETS,
+    .npresets = NELEM(PHASE_VOC_PRESETS),
+    .knob     = { P_E1, P_E2, P_E3, P_E5 },
+    .poly     = PVOC_POLY,
+    .mem      = (uint16_t)sizeof(phase_voc_part_t),
+    .keep     = 0u,
+    .note_on  = phase_voc_note_on,
+    .render   = phase_voc_render,
+};
+
+#endif /* UNLEASHED_ENG_PHASE_VOC_C */

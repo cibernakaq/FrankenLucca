@@ -1451,16 +1451,16 @@ static void eqa_row(uint32_t n)
 #if FELUCCA_UNLEASHED
 static void layer_edit_wide(void)
 {
-    static const char *const FAM_TABS[UL_EFAM_N] = {"1:HYB", "2:VA", "3:FM", "4:PHYS", "5:SMP", "6:BIO", "7:MOD"};
+    static const char *const FAM_TABS[UL_EFAM_N] = {"1:HYB", "2:VA", "3:FM", "4:PHY", "5:SMP", "6:BIO", "7:MOD", "8:EXP"};
     uint32_t f = ul_edit_fam_idx(), fs = ul_edit_fam_start(f), fc = ul_edit_fam_count(f);
     uint32_t cur_eng = TSEL->eng_req % NENGINES, cur_fam = ul_efam_of_eng(cur_eng);
     uint32_t i, na = eqa_count(TSEL);
     int32_t y_eq = 192;
     for (i = 0; i < UL_EFAM_N; i++) {
-        int32_t tx = 8 + (int32_t)i * 67;
+        int32_t tx = 6 + (int32_t)i * 59;
         uint32_t st = i == f ? LS_SEL : i == cur_fam ? LS_WAIT : LS_OFF;
-        uint16_t ink, fill = lc_box(tx, 6, 63, 20, lc_fill(st, &ink));
-        cv_text_in(tx, 6 + CAP_IN(S, 20), 63, &AF_S, FAM_TABS[i], ink, fill);
+        uint16_t ink, fill = lc_box(tx, 6, 56, 20, lc_fill(st, &ink));
+        cv_text_in(tx, 6 + CAP_IN(S, 20), 56, &AF_S, FAM_TABS[i], ink, fill);
     }
     for (i = 0; i < fc && (fs + i) < NENG_SHOWN; i++) {
         int32_t col = (int32_t)(i % 4u), row = (int32_t)(i / 4u);
@@ -1683,8 +1683,8 @@ static int layer_hold_edit_touch(uint32_t kind, int32_t x, int32_t y)
         uint32_t f = ul_edit_fam_idx(), fs = ul_edit_fam_start(f), fc = ul_edit_fam_count(f);
         int32_t y_eq = 192;
         for (i = 0; i < UL_EFAM_N; i++) {
-            int32_t tx = 8 + (int32_t)i * 78;
-            if (layer_wide_in(rx, ry, tx, 6, 74, 20)) {
+            int32_t tx = 6 + (int32_t)i * 59;
+            if (layer_wide_in(rx, ry, tx, 6, 56, 20)) {
                 ui.edit_fam = (uint8_t)i;
                 ui_say("FAM ", UL_ENG_FAM[i].short_name);
                 ui.force = 1;

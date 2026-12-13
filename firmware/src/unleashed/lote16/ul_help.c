@@ -133,8 +133,41 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_TEXTURA
     /* 73 TEXTURA  */ {"PROCEDURAL BIOME & FOLEY ENGINE", "8 biomes (Rain/Storm/Wind/Fire/Stream/Ocean/Forest/Urban) + 6-mode SVF.", "EDIT 1..2, TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_BRASS_LIP
+    /* 74 BRASS-LIP */ {"WAVEGUIDE LIP-REED BRASS MODEL", "Elastic sprung-mass lip reed, flaring bell & 8 mutes / world horns.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_SUBHARM
+    /* 75 SUBHARM   */ {"TRAUTONIUM SUBHARMONIC MIXTURES", "PolyBLEP osc + 4 integer frequency dividers f/N + 3-band formant filter.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_GENDYN
+    /* 76 GENDYN    */ {"XENAKIS STOCHASTIC SYNTHESIS", "Elastic-barrier breakpoint walks (Cauchy/Uniform/Logistic) + ZDF SVF.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_CHEBYSHEV
+    /* 77 CHEBYSHEV */ {"CHEBYSHEV POLYNOMIAL MORPH", "T1..T8 harmonic waveshaper banks, odd/even balance & 2x HIIR OS.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_GLISSON
+    /* 78 GLISSON   */ {"ROADS GLISSANDO MICROSOUND", "16 overlapping pitched glissando grains with trajectory & freeze.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_LPC_BEND
+    /* 79 LPC-BEND  */ {"10-POLE LPC SPEECH & BEND", "All-pole Schur-Cohn vowel/consonant lattice + safe circuit bending.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_BYTEBEAT
+    /* 80 BYTEBEAT  */ {"ANTI-ALIASED BITWISE BYTEBEAT", "16 musical algorithmic formulas + 2x HIIR decimation + SVF post-filter.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_PHASE_VOC
+    /* 81 PHASE-VOC */ {"1024-PT STFT PHASE VOCODER", "Real-FFT spectral freeze, blur, +-24st formant shift & robotize.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_PLATE_2D
+    /* 82 PLATE-2D  */ {"2D KIRCHHOFF PLATE & MEMBRANE", "Coupled 20x20 FDTD plate/gong/tabla physical model with stereo pickups.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_WAVELET
+    /* 83 WAVELET   */ {"DYADIC WAVELET PACKET SYNTH", "Haar/Daubechies-4/Symlet/Morlet multi-scale packet synthesis.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_RAVE_AI
+    /* 84 RAVE-AI   */ {"8D NEURAL LATENT SYNTHESIZER", "Clean-room float32 latent decoder + live LiteRT TFLite latent hook.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
 };
-#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA) && FELUCCA_SLICE && FELUCCA_ADPCM
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA) && defined(ENGI_RAVE_AI) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
 #endif
 
@@ -238,7 +271,8 @@ static const char *ul_help_page_desc(uint32_t g, uint32_t fam, const char *title
     case GR_TS_TWK2:  return "Tessera Tweak & Logic: transpose, drop, humanize, follow & boolean gates.";
     case GR_GEN:
     case GR_GEN2:
-    case GR_GEN3:     return "Pattern generators: Grids, Marbles, TB-3PO, Harmony, CA 1D, Euclid-Markov & Counterpoint.";
+    case GR_GEN3:
+    case GR_GEN4:     return "G3:GEN LAB (18 engines): Classic/CA/Euclid, Tonnetz/L-Sys/Tintin/Sieves/Messiaen/VoiceLdr, Life2D/Pendulum/Boids & Rungler/Genetic.";
     case GR_CAP:      return "Retrospective MIDI/Key looper: captures recent playing without arming REC.";
     case GR_OPQ:      return "Chance + TX: step probability gates & MIDI output channel transposition.";
     case GR_MORPH:    return "Preset Morph A<->B + Section-Wise Mutator (OSC/FLT/ENV/MOD/FX/ALL) + 1-Step Undo.";
