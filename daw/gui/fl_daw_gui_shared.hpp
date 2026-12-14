@@ -1312,7 +1312,7 @@ struct GuiState {
 
         /* Compact Obsidian Hardware Console Header */
         char hdr[96];
-        std::snprintf(hdr, sizeof hdr, "STUDIO DECK · v5.00  ·  T%u %s  ·  %s",
+        std::snprintf(hdr, sizeof hdr, "STUDIO DECK · v5.01  ·  T%u %s  ·  %s",
                       unsigned(telem.active_track + 1), telem.engine_name, telem.preset_name);
         d.drawText({p.x + 20, p.y + 12, 410, 32}, hdr, secCol, 12.0f, TextAlign::Left, true);
         for (int i = 0; i < 8; ++i) {
@@ -1514,6 +1514,17 @@ struct GuiState {
             drawDeckTabKey(d, rectDeckMutBtn(1), "WILD MUTATE", telem.mut_wild != 0, deckSectionAccent(2));
             drawDeckTabKey(d, rectDeckMutBtn(2), "UNDO MUTATE", telem.mut_undo_avail != 0, deckSectionAccent(0));
             drawDeckTabKey(d, rectDeckMutBtn(3), "RESET SOUND (RST)", false, pal::RED);
+            if (core && fl_daw_userdsp_is_loaded(core)) {
+                char ujson[512] = {};
+                if (fl_daw_userdsp_status(core, ujson, sizeof ujson)) {
+                    int av = 0, pv = 1;
+                    if (const char *p = std::strstr(ujson, "\"active_voices\":")) av = std::atoi(p + 16);
+                    if (const char *p = std::strstr(ujson, "\"poly_voices\":")) pv = std::atoi(p + 14);
+                    char uline[128];
+                    std::snprintf(uline, sizeof uline, "WASM · VOICES %d/%d", av, pv);
+                    d.drawText({plot.x + 12, plot.y + plot.h - 24, 340, 18}, uline, deckSectionAccent(0), 10.0f, TextAlign::Left, true);
+                }
+            }
         }
     }
 

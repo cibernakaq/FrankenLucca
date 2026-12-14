@@ -64,6 +64,8 @@ void     fl_userdsp_wasm_set_channel_filter(uint32_t slot, int ch);
 void     fl_userdsp_wasm_set_active_channel(uint32_t slot, int ch1);
 void     fl_userdsp_wasm_set_poly_voices(uint32_t slot, int voices);
 int      fl_userdsp_wasm_poly_voices(uint32_t slot);
+void     fl_userdsp_wasm_set_mpe_bend_range(uint32_t slot, int semis);
+void     fl_userdsp_wasm_set_param_cc(uint32_t slot, int idx, int cc);
 void     fl_userdsp_wasm_set_dry_wet(uint32_t slot, float mix01);
 void     fl_userdsp_wasm_set_transport(uint32_t slot, float bpm, int playing, float beat_pos);
 int      fl_userdsp_wasm_push_midi(uint32_t slot, uint8_t status, uint8_t d1, uint8_t d2);
@@ -94,6 +96,8 @@ static inline void fl_userdsp_wasm_set_channel_filter(uint32_t s, int ch) { (voi
 static inline void fl_userdsp_wasm_set_active_channel(uint32_t s, int ch1) { (void)s; (void)ch1; }
 static inline void fl_userdsp_wasm_set_poly_voices(uint32_t s, int v) { (void)s; (void)v; }
 static inline int fl_userdsp_wasm_poly_voices(uint32_t s) { (void)s; return 0; }
+static inline void fl_userdsp_wasm_set_mpe_bend_range(uint32_t s, int semis) { (void)s; (void)semis; }
+static inline void fl_userdsp_wasm_set_param_cc(uint32_t s, int idx, int cc) { (void)s; (void)idx; (void)cc; }
 static inline void fl_userdsp_wasm_set_dry_wet(uint32_t s, float w) { (void)s; (void)w; }
 static inline void fl_userdsp_wasm_set_transport(uint32_t s, float b, int p, float bp) { (void)s; (void)b; (void)p; (void)bp; }
 static inline int fl_userdsp_wasm_push_midi(uint32_t s, uint8_t st, uint8_t d1, uint8_t d2) { (void)s; (void)st; (void)d1; (void)d2; return 0; }
@@ -186,6 +190,9 @@ public:
     int activeChannel() const { return activeChannel_.load(std::memory_order_relaxed); }
     void setPolyVoices(int voices);
     int polyVoices() const { return polyVoices_.load(std::memory_order_relaxed); }
+    void setMpeBendRange(int semis);
+    int mpeBendRange() const { return mpeBendRange_.load(std::memory_order_relaxed); }
+    void setParamCc(int idx, int cc);
     void setDryWet(float mix01);
     float dryWet() const { return dryWet_.load(std::memory_order_relaxed); }
     void setTransportState(float bpm, bool playing, float beatPos);
@@ -356,6 +363,7 @@ private:
     std::atomic<int> channelFilter_{kChannelAll};
     std::atomic<int> activeChannel_{1};
     std::atomic<int> polyVoices_{4};
+    std::atomic<int> mpeBendRange_{48};
     std::atomic<bool> polyDirty_{false};
     std::atomic<float> dryWet_{1.0f};
     std::atomic<float> transportBpm_{120.0f};
@@ -364,6 +372,7 @@ private:
     std::atomic<bool> transportDirty_{false};
     std::atomic<float> params_[kNumParams];
     std::atomic<bool> paramDirty_[kNumParams];
+    std::atomic<int> paramCcOverride_[kNumParams];
     std::atomic<bool> trapped_{false};
     std::atomic<uint32_t> trapCount_{0};
     std::atomic<uint32_t> moduleHash_{0};

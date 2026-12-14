@@ -836,8 +836,16 @@ void testAbiFaustPolyAndMpe()
     check("faust MPE CC74 + AT on ch2 boosts ch2", checkAudioClean(L, R, 512, rmsMpeSameCh, pk) && rmsMpeSameCh > rmsMpeBase * 1.4f);
 
     // Status JSON check
+    dsp.setMpeBendRange(24);
+    dsp.setParamCc(0, 71);
+    dsp.pushMidi(0xB1, 71, 127);
+    std::memset(L, 0, sizeof(L)); std::memset(R, 0, sizeof(R));
+    dsp.process(L, R, 512);
     const std::string sj = dsp.statusJson();
     check("faust statusJson contains poly_voices:8", sj.find("\"poly_voices\":8") != std::string::npos);
+    check("faust statusJson contains active_voices:1", sj.find("\"active_voices\":1") != std::string::npos);
+    check("faust statusJson contains mpe_bend_range:24", sj.find("\"mpe_bend_range\":24") != std::string::npos);
+    check("faust statusJson contains param_ccs:[71", sj.find("\"param_ccs\":[71") != std::string::npos);
 }
 
 void testDawCoreIntegration()

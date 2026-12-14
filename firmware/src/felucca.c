@@ -54,7 +54,7 @@
 #define FM1_CRASH_CTX_N 1u         /* chip/fm1_irq.h: the registers of the last crash only (80 B of .noinit; four would
                                     * not fit beside the project slots) */
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v5.00"    /* FrankenLucca Unleashed version (shown in menu, console, native bundle, and /demo/) */
+#define FELUCCA_VERSION "v5.01"    /* FrankenLucca Unleashed version (shown in menu, console, native bundle, and /demo/) */
 #endif
 #if FELUCCA_OTA && !FELUCCA_FLASH
 #error "FELUCCA_OTA needs FELUCCA_FLASH"

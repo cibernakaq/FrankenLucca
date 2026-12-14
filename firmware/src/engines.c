@@ -40,6 +40,9 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #endif
 #include "../engines/src/eng_phase.c"   /* Felucca-Engines (MIT): PHASE */
 #include "../engines/src/eng_lofi.c"
+#if FELUCCA_UNLEASHED
+#include "unleashed/ul_lofi_bank.h"
+#endif
 #include "eng_sample.c"
 #include "eng_formant.c"
 #include "../engines/src/eng_trio.c"
@@ -358,7 +361,11 @@ static const engine_t *const ENGINES[NENGINES] = {
 #else
     &ENG_PHASE,                  /* 2 */
 #endif
+#if FELUCCA_UNLEASHED
+    &ENG_LOFI_UL,                /* 3 (long preset names without touching Felucca-Engines submodule) */
+#else
     &ENG_LOFI,                   /* 3 */
+#endif
     &ENG_SAMPLE,                 /* 4 */
     &ENG_FORMANT,                /* 5 VOICE (eng_formant.c: "voice" is a sounding note in voice.c) */
 #if FELUCCA_UNLEASHED
