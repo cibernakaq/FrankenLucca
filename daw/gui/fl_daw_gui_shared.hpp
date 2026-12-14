@@ -83,8 +83,12 @@ enum class DragKind {
     PitchWheel,
     ModWheel,
     DeckKnob,
+    DeckStripKnob,
+    DeckCoreEnc,
+    DeckFader,
     Keyboard,
-    LcdTouch
+    LcdTouch,
+    DeckLcdTouch
 };
 
 struct GuiState {
@@ -96,6 +100,8 @@ struct GuiState {
 
     bool deck_open{false};
     int  deck_tab{0}; /* 0..5 */
+    bool deck_lcd_sync{true};
+    int  deck_strip_mode{0}; /* 0=CONTEXT, 1=PARAM 8, 2=MACROS */
     bool preset_open{false};
     bool kb_hidden{false};
     bool macro_strip_mode{false}; /* false = PARAM 8, true = MACROS 1-8 */
@@ -266,29 +272,64 @@ struct GuiState {
     static Rect rectKbHoldBtn()    { return {1276, 650, 62, 24}; }
     static Rect rectKeyboard()     { return {538, 680, 800, 174}; }
 
-    /* Studio Deck Drawer / Overlay */
-    static Rect rectDeckPanel()    { return {20, 44, 1320, 822}; }
-    static Rect rectDeckClose()    { return {1218, 56, 106, 32}; }
-    static Rect rectDeckTrack(int i){ return {440.0f + i * 54.0f, 56.0f, 48.0f, 32.0f}; }
-    static Rect rectDeckTab(int i) {
-        float w = (1280.0f - 50.0f) / 6.0f;
-        return {40.0f + i * (w + 10.0f), 98.0f, w, 36.0f};
+    /* Studio Deck — Geometry A Center-LCD Hardware Cockpit (1360x880 canonical) */
+    static Rect rectDeckPanel()          { return {8, 8, 1344, 864}; }
+    static Rect rectDeckHdrTitle()       { return {16, 16, 258, 34}; }
+    static Rect rectDeckTab(int i)       { return {282.0f + i * 98.0f, 16.0f, 90.0f, 34.0f}; }
+    static Rect rectDeckLcdSync()        { return {876, 16, 90, 34}; }
+    static Rect rectDeckTrack(int i)     { return {974.0f + i * 36.0f, 16.0f, 33.0f, 34.0f}; }
+    static Rect rectDeckClose()          { return {1268, 16, 76, 34}; }
+
+    /* Upper 3-Zone Hardware Row (y=58..512, exact 4:3 zero-sidebar Center LCD) */
+    static Rect rectDeckCoreBox()        { return {16, 58, 354, 224}; }
+    static Rect rectDeckCoreEnc(int i)   {
+        int col = i % 2, row = i / 2;
+        return {32.0f + col * 168.0f, 84.0f + row * 72.0f, 154.0f, 66.0f};
     }
-    static Rect rectDeckVis()      { return {40, 146, 1280, 210}; }
+    static Rect rectDeckCoreBtn(int i)   { return {24.0f + i * 85.0f, 240.0f, 80.0f, 32.0f}; }
+    static Rect rectDeckBankABox()       { return {16, 288, 354, 224}; }
+    static Rect rectDeckCenterBox()      { return {378, 58, 604, 454}; }
+    static Rect rectDeckLcd()            { return {380, 60, 600, 450}; } /* 4:3 exact zero-sidebar */
+    static Rect rectDeckLcdUtilBtn(int i){
+        /* 0:MUTATE, 1:UNDO, 2:RST — placed in lower E1..E8 header band outside LCD */
+        return {448.0f + i * 80.0f, 521.0f, 74.0f, 22.0f};
+    }
+    static Rect rectDeckBankB1Box()      { return {990, 58, 354, 224}; }
+    static Rect rectDeckBankB2Box()      { return {990, 288, 354, 224}; }
+
     static Rect rectDeckKnob(int i, int total) {
-        int cols = (total <= 8) ? 4 : 6;
-        int col = i % cols, row = i / cols;
-        float cellW = 1280.0f / float(cols);
-        float cellH = 228.0f;
-        return {40.0f + col * cellW + 10.0f, 376.0f + row * cellH + 8.0f, cellW - 20.0f, cellH - 16.0f};
+        (void)total;
+        if (i < 4) {
+            int col = i % 2, row = i / 2;
+            return {32.0f + col * 168.0f, 318.0f + row * 94.0f, 154.0f, 88.0f};
+        }
+        int bank = (i - 4) / 4;
+        int local = (i - 4) % 4;
+        int col = local % 2, row = local / 2;
+        float topY = (bank == 0) ? 88.0f : 318.0f;
+        return {1006.0f + col * 168.0f, topY + row * 94.0f, 154.0f, 88.0f};
+    }
+
+    /* Lower Full-Width Console Row 1 (E1..E8 Strip, y=518..672) & Row 2 (y=680..862) */
+    static Rect rectDeckStripBox()       { return {16, 518, 1328, 154}; }
+    static Rect rectDeckStripMode(int m) { return {1046.0f + m * 98.0f, 521.0f, 92.0f, 22.0f}; }
+    static Rect rectDeckStripEnc(int i)  { return {26.0f + i * 164.0f, 550.0f, 154.0f, 116.0f}; }
+    static Rect rectDeckBotBox()         { return {16, 678, 1328, 186}; }
+    static Rect rectDeckBotFader(int i)  { return {34.0f + i * 106.0f, 712.0f, 92.0f, 140.0f}; }
+    static Rect rectDeckBotAction(int i) {
+        int col = i % 2, row = i / 2;
+        return {904.0f + col * 212.0f, 720.0f + row * 64.0f, 200.0f, 52.0f};
     }
     static Rect rectDeckModRow(int i) {
-        int col = i % 2, row = i / 2;
-        return {44.0f + col * 644.0f, 382.0f + row * 110.0f, 628.0f, 98.0f};
+        int col = i % 2, row = i / 4;
+        return {28.0f + col * 654.0f, 706.0f + row * 38.0f, 640.0f, 34.0f};
     }
     static Rect rectDeckMutBtn(int i) {
         /* 0: SMART MUTATE, 1: WILD MUTATE, 2: UNDO, 3: RST SOUND */
-        return {976.0f, 162.0f + i * 44.0f, 320.0f, 36.0f};
+        return {28.0f + i * 326.0f, 708.0f, 314.0f, 44.0f};
+    }
+    static Rect rectDeckSeqPad(int i) {
+        return {28.0f + i * 81.5f, 768.0f, 74.0f, 82.0f};
     }
 
     /* Preset Browser Overlay */
@@ -559,9 +600,10 @@ struct GuiState {
             return 1;
         }
 
-        /* 2. Studio Deck Overlay */
+        /* 2. Studio Deck Overlay (Geometry A Center-LCD Hardware Cockpit) */
         if (deck_open) {
             if (rectDeckClose().contains(cx, cy)) { deck_open = false; return 1; }
+            if (rectDeckLcdSync().contains(cx, cy)) { deck_lcd_sync = !deck_lcd_sync; return 1; }
             for (int i = 0; i < 8; ++i) {
                 if (rectDeckTrack(i).contains(cx, cy)) {
                     fl_daw_select_track(core, uint32_t(i));
@@ -571,26 +613,83 @@ struct GuiState {
             for (int i = 0; i < 6; ++i) {
                 if (rectDeckTab(i).contains(cx, cy)) {
                     deck_tab = i;
+                    if (deck_lcd_sync) {
+                        static const int TAB_NAV[6] = {
+                            FL_DAW_NAV_EDIT, FL_DAW_NAV_EDIT, FL_DAW_NAV_ENV,
+                            FL_DAW_NAV_LFO,  FL_DAW_NAV_FX,   FL_DAW_NAV_SEQ
+                        };
+                        fl_daw_set_page_nav(core, TAB_NAV[i]);
+                    }
                     return 1;
                 }
             }
+            Rect dlcd = rectDeckLcd();
+            if (dlcd.contains(cx, cy)) {
+                int tx = std::clamp(int((cx - dlcd.x) * 800.0f / dlcd.w), 0, 799);
+                int ty = std::clamp(int((cy - dlcd.y) * 600.0f / dlcd.h), 0, 599);
+                fl_daw_touch(core, FL_DAW_TOUCH_DOWN, tx, ty);
+                drag_kind = DragKind::DeckLcdTouch;
+                return 1;
+            }
+            if (rectDeckLcdUtilBtn(0).contains(cx, cy)) { fl_daw_mutate(core, int(telem.mut_sect), int(telem.mut_wild), 0); return 1; }
+            if (rectDeckLcdUtilBtn(1).contains(cx, cy)) { fl_daw_mutate(core, int(telem.mut_sect), int(telem.mut_wild), 1); return 1; }
+            if (rectDeckLcdUtilBtn(2).contains(cx, cy)) { fl_daw_reset_sound(core); mod_wheel = 0; return 1; }
+
+            /* Fixed Core Nav Encoders & Buttons */
+            for (int i = 0; i < 4; ++i) {
+                if (rectDeckCoreEnc(i).contains(cx, cy)) {
+                    drag_kind = DragKind::DeckCoreEnc;
+                    drag_index = i;
+                    drag_start_y = cy;
+                    return 1;
+                }
+            }
+            if (rectDeckCoreBtn(0).contains(cx, cy)) { fl_daw_set_page_nav(core, FL_DAW_NAV_PAGE_PREV); return 1; }
+            if (rectDeckCoreBtn(1).contains(cx, cy)) { fl_daw_set_page_nav(core, FL_DAW_NAV_PAGE_NEXT); return 1; }
+            if (rectDeckCoreBtn(2).contains(cx, cy)) { fl_daw_step_preset(core, -1); return 1; }
+            if (rectDeckCoreBtn(3).contains(cx, cy)) { fl_daw_step_preset(core, 1); return 1; }
+
+            /* Lower E1..E8 Strip Mode & Knobs */
+            for (int m = 0; m < 3; ++m) {
+                if (rectDeckStripMode(m).contains(cx, cy)) { deck_strip_mode = m; return 1; }
+            }
+            for (int i = 0; i < 8; ++i) {
+                if (rectDeckStripEnc(i).contains(cx, cy)) {
+                    drag_kind = DragKind::DeckStripKnob;
+                    drag_index = i;
+                    drag_start_y = cy;
+                    if (deck_strip_mode == 0) {
+                        fl_daw_deck_param_t dp{};
+                        fl_daw_deck_get_param(core, deck_tab, uint32_t(i), &dp);
+                        drag_start_val = dp.norm;
+                    }
+                    return 1;
+                }
+            }
+
             if (deck_tab == 5) {
                 if (rectDeckMutBtn(0).contains(cx, cy)) { fl_daw_mutate(core, int(telem.mut_sect), 0, 0); return 1; }
                 if (rectDeckMutBtn(1).contains(cx, cy)) { fl_daw_mutate(core, int(telem.mut_sect), 1, 0); return 1; }
                 if (rectDeckMutBtn(2).contains(cx, cy)) { fl_daw_mutate(core, int(telem.mut_sect), 0, 1); return 1; }
                 if (rectDeckMutBtn(3).contains(cx, cy)) { fl_daw_reset_sound(core); mod_wheel = 0; return 1; }
-            }
-            if (deck_tab == 3) {
+                for (int s = 0; s < 16; ++s) {
+                    if (rectDeckSeqPad(s).contains(cx, cy)) {
+                        active_pad = s;
+                        triggerPad(s, true);
+                        return 1;
+                    }
+                }
+            } else if (deck_tab == 3) {
                 uint32_t mcnt = fl_daw_mod_slot_count();
                 for (int i = 0; i < int(mcnt) && i < 8; ++i) {
                     Rect row = rectDeckModRow(i);
                     if (row.contains(cx, cy)) {
                         fl_daw_mod_slot_t ms{};
                         fl_daw_mod_slot_get(core, uint32_t(i), &ms);
-                        Rect srcBtn{row.x + 12, row.y + 40, 150, 38};
-                        Rect dstBtn{row.x + 176, row.y + 40, 150, 38};
-                        Rect amtBtn{row.x + 340, row.y + 40, 150, 38};
-                        Rect bypBtn{row.x + 506, row.y + 40, 108, 38};
+                        Rect srcBtn{row.x + 92, row.y + 4, 150, 26};
+                        Rect dstBtn{row.x + 260, row.y + 4, 150, 26};
+                        Rect amtBtn{row.x + 418, row.y + 4, 118, 26};
+                        Rect bypBtn{row.x + 542, row.y + 4, 88, 26};
                         if (srcBtn.contains(cx, cy)) fl_daw_mod_slot_set(core, uint32_t(i), 1, 0, ms.amt, 0);
                         else if (dstBtn.contains(cx, cy)) fl_daw_mod_slot_set(core, uint32_t(i), 0, 1, ms.amt, 0);
                         else if (bypBtn.contains(cx, cy)) fl_daw_mod_slot_set(core, uint32_t(i), 0, 0, ms.amt, 1);
@@ -602,8 +701,27 @@ struct GuiState {
                         return 1;
                     }
                 }
-                return 1;
+            } else {
+                for (int f = 0; f < 8; ++f) {
+                    Rect fr = rectDeckBotFader(f);
+                    if (fr.contains(cx, cy)) {
+                        drag_kind = DragKind::DeckFader;
+                        drag_index = f;
+                        float n = std::clamp(1.0f - (cy - (fr.y + 24.0f)) / (fr.h - 48.0f), 0.0f, 1.0f);
+                        if (deck_tab != 4) fl_daw_deck_set_param(core, deck_tab, uint32_t(f), n);
+                        else {
+                            fl_daw_select_track(core, uint32_t(f));
+                            fl_daw_deck_set_param(core, 5, 0, n);
+                        }
+                        return 1;
+                    }
+                }
+                if (rectDeckBotAction(0).contains(cx, cy)) { fl_daw_set_play_stop(core, -1); return 1; }
+                if (rectDeckBotAction(1).contains(cx, cy)) { fl_daw_panic(core); return 1; }
+                if (rectDeckBotAction(2).contains(cx, cy)) { fl_daw_mutate(core, int(telem.mut_sect), 0, 0); return 1; }
+                if (rectDeckBotAction(3).contains(cx, cy)) { fl_daw_reset_sound(core); mod_wheel = 0; return 1; }
             }
+
             uint32_t pcnt = fl_daw_deck_param_count(deck_tab);
             for (int i = 0; i < int(pcnt); ++i) {
                 Rect kr = rectDeckKnob(i, int(pcnt));
@@ -617,7 +735,6 @@ struct GuiState {
                     return 1;
                 }
             }
-            /* Also allow clicking bottom controls even when deck is closed or top right close */
             return 1;
         }
 
@@ -791,8 +908,8 @@ struct GuiState {
         hover_y = cy;
         if (!core || drag_kind == DragKind::None) return 0;
 
-        if (drag_kind == DragKind::LcdTouch) {
-            Rect lcd = rectLcd();
+        if (drag_kind == DragKind::LcdTouch || drag_kind == DragKind::DeckLcdTouch) {
+            Rect lcd = (drag_kind == DragKind::DeckLcdTouch) ? rectDeckLcd() : rectLcd();
             int tx = std::clamp(int((cx - lcd.x) * 800.0f / lcd.w), 0, 799);
             int ty = std::clamp(int((cy - lcd.y) * 600.0f / lcd.h), 0, 599);
             fl_daw_touch(core, FL_DAW_TOUCH_MOVE, tx, ty);
@@ -805,6 +922,37 @@ struct GuiState {
         if (drag_kind == DragKind::DeckKnob) {
             float n = std::clamp(drag_start_val + (drag_start_y - cy) / 140.0f, 0.0f, 1.0f);
             fl_daw_deck_set_param(core, deck_tab, uint32_t(drag_index), n);
+            return 1;
+        }
+        if (drag_kind == DragKind::DeckCoreEnc) {
+            int steps = int((drag_start_y - cy) / 10.0f);
+            if (steps != 0) {
+                applyRailEncDelta(drag_index, steps);
+                drag_start_y = cy;
+            }
+            return 1;
+        }
+        if (drag_kind == DragKind::DeckStripKnob) {
+            if (deck_strip_mode == 0) {
+                float n = std::clamp(drag_start_val + (drag_start_y - cy) / 140.0f, 0.0f, 1.0f);
+                fl_daw_deck_set_param(core, deck_tab, uint32_t(drag_index), n);
+            } else {
+                int steps = int((drag_start_y - cy) / 8.0f);
+                if (steps != 0) {
+                    bool prevMode = macro_strip_mode;
+                    macro_strip_mode = (deck_strip_mode == 2);
+                    applyStripEncDelta(drag_index, steps);
+                    macro_strip_mode = prevMode;
+                    drag_start_y = cy;
+                }
+            }
+            return 1;
+        }
+        if (drag_kind == DragKind::DeckFader) {
+            Rect fr = rectDeckBotFader(drag_index);
+            float n = std::clamp(1.0f - (cy - (fr.y + 24.0f)) / (fr.h - 48.0f), 0.0f, 1.0f);
+            if (deck_tab != 4) fl_daw_deck_set_param(core, deck_tab, uint32_t(drag_index), n);
+            else fl_daw_deck_set_param(core, 5, 0, n);
             return 1;
         }
         if (drag_kind == DragKind::RailEnc) {
@@ -845,8 +993,8 @@ struct GuiState {
             triggerPad(active_pad, false);
             active_pad = -1;
         }
-        if (drag_kind == DragKind::LcdTouch) {
-            Rect lcd = rectLcd();
+        if (drag_kind == DragKind::LcdTouch || drag_kind == DragKind::DeckLcdTouch) {
+            Rect lcd = (drag_kind == DragKind::DeckLcdTouch) ? rectDeckLcd() : rectLcd();
             int tx = std::clamp(int((cx - lcd.x) * 800.0f / lcd.w), 0, 799);
             int ty = std::clamp(int((cy - lcd.y) * 600.0f / lcd.h), 0, 599);
             fl_daw_touch(core, FL_DAW_TOUCH_UP, tx, ty);
@@ -1305,102 +1453,175 @@ struct GuiState {
     void renderStudioDeck(IGuiDraw &d) {
         Rect p = rectDeckPanel();
         Color secCol = deckSectionAccent(deck_tab);
-        d.fillRect({0, 0, float(FL_DAW_GUI_CANONICAL_W), float(FL_DAW_GUI_CANONICAL_H)}, Color(0xD8080A0Eu));
+        d.fillRect({0, 0, float(FL_DAW_GUI_CANONICAL_W), float(FL_DAW_GUI_CANONICAL_H)}, Color(0xEC080A0Eu));
         d.fillRect(p, Color(0xFF0B0E13u), 10.0f);
         d.strokeRect(p, Color(0xFF222A37u), 1.2f, 10.0f);
         d.fillRect({p.x + 14.0f, p.y + 1.0f, p.w - 28.0f, 2.2f}, secCol, 1.0f);
 
-        /* Compact Obsidian Hardware Console Header */
+        /* Top Signal-Flow Hardware Header */
         char hdr[96];
-        std::snprintf(hdr, sizeof hdr, "STUDIO DECK · v5.01  ·  T%u %s  ·  %s",
-                      unsigned(telem.active_track + 1), telem.engine_name, telem.preset_name);
-        d.drawText({p.x + 20, p.y + 12, 410, 32}, hdr, secCol, 12.0f, TextAlign::Left, true);
+        std::snprintf(hdr, sizeof hdr, "DECK v5.10 · T%u %s", unsigned(telem.active_track + 1), telem.engine_name);
+        drawDeckTabKey(d, rectDeckHdrTitle(), hdr, true, secCol);
+        static const char *TABS[6] = {"1 · OSC", "2 · FLT", "3 · ENV", "4 · MOD", "5 · FX", "6 · SEQ"};
+        for (int i = 0; i < 6; ++i)
+            drawDeckTabKey(d, rectDeckTab(i), TABS[i], deck_tab == i, deckSectionAccent(i));
+        drawDeckTabKey(d, rectDeckLcdSync(), deck_lcd_sync ? "LCD SYNC" : "LCD FREE", deck_lcd_sync, deckSectionAccent(4));
         for (int i = 0; i < 8; ++i) {
-            char tl[8];
-            std::snprintf(tl, sizeof tl, "T%d", i + 1);
-            bool sel = (int(telem.active_track) == i);
-            drawDeckTabKey(d, rectDeckTrack(i), tl, sel, secCol);
+            char tl[8]; std::snprintf(tl, sizeof tl, "T%d", i + 1);
+            drawDeckTabKey(d, rectDeckTrack(i), tl, int(telem.active_track) == i, secCol);
         }
-        drawDeckTabKey(d, rectDeckClose(), "DONE", true, secCol);
+        drawDeckTabKey(d, rectDeckClose(), "WS", true, deckSectionAccent(5));
 
-        /* 6 Hardware Signal-Chain Ribbon Keys */
-        static const char *TABS[6] = {
-            "1 · OSC", "2 · FLT", "3 · ENV",
-            "4 · MOD", "5 · FX",  "6 · SEQ"
+        /* Helper for Obsidian rack bays */
+        auto drawRack = [&](Rect br, const char *title, Color ac) {
+            d.fillRect(br, Color(0xFF11151Cu), 8.0f);
+            d.strokeRect(br, Color(0xFF222A37u), 1.0f, 8.0f);
+            d.fillRect({br.x + 10, br.y + 1.5f, br.w - 20, 2.0f}, ac, 1.0f);
+            d.fillRect({br.x + 1, br.y + 3, br.w - 2, 22}, Color(0xFF090C11u), 4.0f);
+            d.drawText({br.x + 10, br.y + 5, br.w - 20, 18}, title, ac, 10.5f, TextAlign::Left, true);
         };
-        for (int i = 0; i < 6; ++i) {
-            Rect tr = rectDeckTab(i);
-            Color tc = deckSectionAccent(i);
-            drawDeckTabKey(d, tr, TABS[i], deck_tab == i, tc);
-            if (i < 5) {
-                d.drawText({tr.x + tr.w, tr.y, 10.0f, tr.h}, ">",
-                           (deck_tab >= i) ? tc : Color(0xFF334155u), 10.0f, TextAlign::Center, true);
+
+        /* Upper Left Top: Fixed Core Nav (SBC/DIY 1:1) */
+        drawRack(rectDeckCoreBox(), "FIXED CORE NAV (SBC / DIY 1:1)", deckSectionAccent(0));
+        char pbuf[16]; std::snprintf(pbuf, sizeof pbuf, "P %u", unsigned(telem.active_preset + 1));
+        char mpct[12]; std::snprintf(mpct, sizeof mpct, "%d%%", int(telem.master_adc * 100 / 1023));
+        char tbuf[12]; std::snprintf(tbuf, sizeof tbuf, "T%u", unsigned(telem.active_track + 1));
+        drawKnob(d, rectDeckCoreEnc(0), "MASTER", mpct, float(telem.master_adc) / 1023.0f, deckSectionAccent(0), 17.5f);
+        drawKnob(d, rectDeckCoreEnc(1), "SELECT", telem.page_title, 0.50f, deckSectionAccent(0), 17.5f);
+        drawKnob(d, rectDeckCoreEnc(2), "PRESETS", pbuf, float(telem.active_preset % 32) / 31.0f, deckSectionAccent(0), 17.5f);
+        drawKnob(d, rectDeckCoreEnc(3), "TRACK", tbuf, float(telem.active_track) / 7.0f, deckSectionAccent(0), 17.5f);
+        static const char *CBL[4] = {"PAGE-", "PAGE+", "PRST-", "PRST+"};
+        for (int i = 0; i < 4; ++i) drawDeckTabKey(d, rectDeckCoreBtn(i), CBL[i], false, deckSectionAccent(0));
+
+        /* Upper Center Stage: Full-Bleed Live Interactive 800x600 Unleashed LCD */
+        Rect cbox = rectDeckCenterBox();
+        d.fillRect(cbox, Color(0xFF05070Au), 8.0f);
+        d.strokeRect(cbox, secCol, 1.6f, 8.0f);
+        Rect dlcd = rectDeckLcd();
+        d.drawBitmapBGRA(dlcd, fb_bgra, 800, 600);
+
+        /* Upper Wings Bank A (0..3), Bank B1 (4..7), Bank B2 (8..11) */
+        static const char *BA_T[6] = {"OSC CORE BANK A", "FILTER 1 BANK A", "DAHDSR BANK A", "LFO & CHAOS BANK A", "INSERT FX BANK A", "SEQ / ARP BANK A"};
+        static const char *B1_T[6] = {"UNISON & TUNE B1", "FILTER 2 BANK B1", "SLOPES & LFO B1", "MACRO & AT B1", "FX SENDS BANK B1", "ARP TIMING B1"};
+        static const char *B2_T[6] = {"VOICE ALLOC B2", "TOPOLOGY B2", "ENV DEPTH B2", "SMAT QUICK B2", "MASTER BUS B2", "STEP CLOCK B2"};
+        drawRack(rectDeckBankABox(), BA_T[deck_tab], secCol);
+        drawRack(rectDeckBankB1Box(), B1_T[deck_tab], secCol);
+        drawRack(rectDeckBankB2Box(), B2_T[deck_tab], secCol);
+
+        uint32_t pcnt = fl_daw_deck_param_count(deck_tab);
+        for (int i = 0; i < int(pcnt) && i < 12; ++i) {
+            fl_daw_deck_param_t dp{};
+            fl_daw_deck_get_param(core, deck_tab, uint32_t(i), &dp);
+            drawKnob(d, rectDeckKnob(i, int(pcnt)), dp.label, dp.value_text, dp.norm, secCol, 22.0f);
+        }
+        if (pcnt <= 8) {
+            for (int m = 0; m < 4; ++m) {
+                char ml[10], mv[12];
+                std::snprintf(ml, sizeof ml, "MAC %d", m + 1);
+                std::snprintf(mv, sizeof mv, "%+d%%", int(telem.macros[m]));
+                drawKnob(d, rectDeckKnob(8 + m, 12), ml, mv, float(telem.macros[m] + 100) / 200.0f, deckSectionAccent(2), 22.0f);
             }
         }
 
-        /* Recessed OLED Instrument Bay */
-        Rect vis = rectDeckVis();
-        d.fillRect(vis, Color(0xFF11151Cu), 8.0f);
-        d.strokeRect(vis, Color(0xFF222A37u), 1.0f, 8.0f);
-        renderDeckVisualizer(d, vis);
+        /* Lower Row 1: Full-Width 8-Encoder Context Strip (+ Externalized LCD Utility Bar) */
+        drawRack(rectDeckStripBox(), "CONTEXT ENCODER BANK · E1..E8", secCol);
+        static const char *LCD_TAG[6] = {"LCD: EDIT/SRC", "LCD: FILTER", "LCD: ENV", "LCD: LFO/MOD", "LCD: FX/MIX", "LCD: SEQ/ARP"};
+        drawDeckTabKey(d, {312, 521, 130, 22}, LCD_TAG[deck_tab], true, secCol);
+        drawDeckTabKey(d, rectDeckLcdUtilBtn(0), "MUTATE", true, secCol);
+        drawDeckTabKey(d, rectDeckLcdUtilBtn(1), "UNDO", telem.mut_undo_avail != 0, deckSectionAccent(0));
+        drawDeckTabKey(d, rectDeckLcdUtilBtn(2), "RST", false, pal::RED);
+        if (core && fl_daw_userdsp_is_loaded(core)) {
+            char ujson[512] = {};
+            if (fl_daw_userdsp_status(core, ujson, sizeof ujson)) {
+                int av = 0, pv = 1;
+                if (const char *ptr = std::strstr(ujson, "\"active_voices\":")) av = std::atoi(ptr + 16);
+                if (const char *ptr = std::strstr(ujson, "\"poly_voices\":")) pv = std::atoi(ptr + 14);
+                char uline[64];
+                std::snprintf(uline, sizeof uline, "WASM · VOICES %d/%d", av, pv);
+                d.drawText({692, 521, 344, 22}, uline, deckSectionAccent(0), 10.5f, TextAlign::Right, true);
+            }
+        } else {
+            d.drawText({692, 521, 344, 22}, telem.preset_name, pal::TXT_PRI, 10.5f, TextAlign::Right, true);
+        }
+        static const char *SMODES[3] = {"CONTEXT", "PARAM 8", "MACROS"};
+        for (int m = 0; m < 3; ++m)
+            drawDeckTabKey(d, rectDeckStripMode(m), SMODES[m], deck_strip_mode == m, secCol);
+        for (int i = 0; i < 8; ++i) {
+            Rect sr = rectDeckStripEnc(i);
+            if (deck_strip_mode == 0) {
+                fl_daw_deck_param_t dp{};
+                fl_daw_deck_get_param(core, deck_tab, uint32_t(i % std::max(1u, pcnt)), &dp);
+                drawKnob(d, sr, dp.label, dp.value_text, dp.norm, secCol, 24.5f);
+            } else if (deck_strip_mode == 1) {
+                drawKnob(d, sr, telem.knobs[i].label, telem.knobs[i].value, float(telem.knobs[i].ratio_1000) / 1000.0f, pal::CYAN, 24.5f);
+            } else {
+                char ml[10], mv[12];
+                std::snprintf(ml, sizeof ml, "MAC %d", i + 1);
+                std::snprintf(mv, sizeof mv, "%+d%%", int(telem.macros[i]));
+                drawKnob(d, sr, ml, mv, float(telem.macros[i] + 100) / 200.0f, pal::AMBER, 24.5f);
+            }
+        }
 
-        /* Tab Modules */
-        if (deck_tab == 3) {
+        /* Lower Row 2: Tab-Specific Hardware Console Faders / Matrix / Step Pads */
+        static const char *BOT_T[6] = {
+            "OSCILLATOR HARDWARE FADER BANK & QUICK ACTIONS",
+            "FILTER & TONE CHANNEL FADERS & TOPOLOGY",
+            "DAHDSR & LFO VERTICAL FADER BANK",
+            "SMAT 40 PATCH BAY MATRIX (8 ACTIVE SLOTS)",
+            "8-TRACK CONSOLE MIXER FADERS & BUS ACTIONS",
+            "SMART MUTATE CONTROLS & 16 STEP / SCENE LED PADS"
+        };
+        drawRack(rectDeckBotBox(), BOT_T[deck_tab], secCol);
+        if (deck_tab == 5) {
+            drawDeckTabKey(d, rectDeckMutBtn(0), "SMART MUTATE", !telem.mut_wild, secCol);
+            drawDeckTabKey(d, rectDeckMutBtn(1), "WILD MUTATE", telem.mut_wild != 0, deckSectionAccent(2));
+            drawDeckTabKey(d, rectDeckMutBtn(2), "UNDO MUTATE", telem.mut_undo_avail != 0, deckSectionAccent(0));
+            drawDeckTabKey(d, rectDeckMutBtn(3), "RESET SOUND (RST)", false, pal::RED);
+            for (int s = 0; s < 16; ++s) {
+                char sb[6]; std::snprintf(sb, sizeof sb, "%02d", s + 1);
+                drawDeckTabKey(d, rectDeckSeqPad(s), sb, (s % 4) == 0, secCol);
+            }
+        } else if (deck_tab == 3) {
             uint32_t mcnt = fl_daw_mod_slot_count();
             for (int i = 0; i < int(mcnt) && i < 8; ++i) {
                 Rect row = rectDeckModRow(i);
-                fl_daw_mod_slot_t ms{};
-                fl_daw_mod_slot_get(core, uint32_t(i), &ms);
-                d.fillRect(row, Color(0xFF11151Cu), 7.0f);
-                bool slotLit = (ms.src && ms.dst && !ms.bypass);
-                d.strokeRect(row, slotLit ? secCol : Color(0xFF222A37u), 1.0f, 7.0f);
-                char slbl[32];
-                std::snprintf(slbl, sizeof slbl, "MOD SLOT %d", i + 1);
-                d.drawText({row.x + 14, row.y + 8, 160, 22}, slbl, pal::TXT_SEC, 10.0f, TextAlign::Left, true);
-
-                drawDeckTabKey(d, {row.x + 12, row.y + 40, 150, 38}, ms.src_name, ms.src != 0, secCol);
-                d.drawText({row.x + 162, row.y + 40, 14, 38}, "->", secCol, 10.5f, TextAlign::Center, true);
-                drawDeckTabKey(d, {row.x + 176, row.y + 40, 150, 38}, ms.dst_name, ms.dst != 0, deckSectionAccent(2));
-
-                Rect amt{row.x + 340, row.y + 40, 150, 38};
-                d.fillRect(amt, Color(0xFF05070Au), 5.0f);
-                d.strokeRect(amt, Color(0xFF222A37u), 1.0f, 5.0f);
-                float t = float(ms.amt + 100) / 200.0f;
-                d.fillRect({amt.x + 4, amt.y + amt.h - 7, (amt.w - 8) * t, 3.5f}, secCol, 1.5f);
-                char ab[16];
-                std::snprintf(ab, sizeof ab, "AMT %+d%%", int(ms.amt));
-                d.drawText(amt, ab, pal::TXT_PRI, 10.5f, TextAlign::Center, true);
-
-                drawDeckTabKey(d, {row.x + 506, row.y + 40, 108, 38}, ms.bypass ? "BYPASS" : "ACTIVE", !ms.bypass, deckSectionAccent(4));
+                fl_daw_mod_slot_t ms{}; fl_daw_mod_slot_get(core, uint32_t(i), &ms);
+                d.fillRect(row, Color(0xFF0A0D12u), 5.0f);
+                d.strokeRect(row, (ms.src && ms.dst && !ms.bypass) ? secCol : Color(0xFF222A37u), 1.0f, 5.0f);
+                char sl[16]; std::snprintf(sl, sizeof sl, "SLOT %d", i + 1);
+                d.drawText({row.x + 8, row.y + 4, 80, 26}, sl, pal::TXT_SEC, 10.5f, TextAlign::Left, true);
+                drawDeckTabKey(d, {row.x + 92, row.y + 4, 150, 26}, ms.src_name, ms.src != 0, secCol);
+                drawDeckTabKey(d, {row.x + 260, row.y + 4, 150, 26}, ms.dst_name, ms.dst != 0, deckSectionAccent(2));
+                char ab[16]; std::snprintf(ab, sizeof ab, "%+d%%", int(ms.amt));
+                drawDeckTabKey(d, {row.x + 418, row.y + 4, 118, 26}, ab, ms.amt != 0, secCol);
+                drawDeckTabKey(d, {row.x + 542, row.y + 4, 88, 26}, ms.bypass ? "BYP" : "ON", !ms.bypass, deckSectionAccent(4));
             }
-            return;
-        }
-
-        uint32_t pcnt = fl_daw_deck_param_count(deck_tab);
-        for (int i = 0; i < int(pcnt); ++i) {
-            Rect kr = rectDeckKnob(i, int(pcnt));
-            d.fillRect(kr, Color(0xFF11151Cu), 8.0f);
-            d.strokeRect(kr, Color(0xFF222A37u), 1.0f, 8.0f);
-            d.fillRect({kr.x + 10, kr.y + 1, kr.w - 20, 1.6f}, secCol, 0.8f);
-            fl_daw_deck_param_t dp{};
-            fl_daw_deck_get_param(core, deck_tab, uint32_t(i), &dp);
-            Color col = secCol;
-            if (i % 4 == 3) {
-                /* Console-style channel fader with scale ticks */
-                Rect fr{kr.x + kr.w * 0.5f - 18.0f, kr.y + 34.0f, 36.0f, kr.h - 68.0f};
-                d.drawText({kr.x, kr.y + 6, kr.w, 18}, dp.label, pal::TXT_SEC, 10.0f, TextAlign::Center, true);
+        } else {
+            for (int f = 0; f < 8; ++f) {
+                Rect kr = rectDeckBotFader(f);
+                fl_daw_deck_param_t dp{};
+                if (deck_tab != 4) fl_daw_deck_get_param(core, deck_tab, uint32_t(f % std::max(1u, pcnt)), &dp);
+                else {
+                    std::snprintf(dp.label, sizeof dp.label, "T%d", f + 1);
+                    bool on = ((telem.track_on_mask >> f) & 1u) != 0;
+                    dp.norm = on ? 0.78f : 0.25f;
+                    std::snprintf(dp.value_text, sizeof dp.value_text, on ? "ON" : "OFF");
+                }
+                d.drawText({kr.x, kr.y + 2, kr.w, 18}, dp.label, pal::TXT_PRI, 10.5f, TextAlign::Center, true);
+                Rect fr{kr.x + kr.w * 0.5f - 16.0f, kr.y + 24.0f, 32.0f, kr.h - 48.0f};
                 d.fillRect(fr, Color(0xFF05070Au), 5.0f);
                 d.strokeRect(fr, Color(0xFF222A37u), 1.0f, 5.0f);
-                float fh = (fr.h - 10.0f) * std::clamp(dp.norm, 0.0f, 1.0f);
-                d.fillRect({fr.x + 12, fr.y + fr.h - 5 - fh, fr.w - 24, fh}, col, 2.0f);
-                float capY = fr.y + fr.h - 5 - fh;
-                d.fillRect({fr.x + 4, capY - 5.0f, fr.w - 8, 10.0f}, Color(0xFF333D4Du), 2.5f);
-                d.fillRect({fr.x + 6, capY - 1.0f, fr.w - 12, 2.0f}, col, 1.0f);
-                d.drawText({kr.x, kr.y + kr.h - 24, kr.w, 18}, dp.value_text, col, 10.0f, TextAlign::Center, true);
-            } else {
-                drawKnob(d, {kr.x + 8, kr.y + 12, kr.w - 16, kr.h - 22},
-                         dp.label, dp.value_text, dp.norm, col, 32.0f);
+                float fh = (fr.h - 8.0f) * std::clamp(dp.norm, 0.0f, 1.0f);
+                d.fillRect({fr.x + 11, fr.y + fr.h - 4 - fh, fr.w - 22, fh}, secCol, 2.0f);
+                float capY = fr.y + fr.h - 4 - fh;
+                d.fillRect({fr.x + 3, capY - 5.0f, fr.w - 6, 10.0f}, Color(0xFF333D4Du), 2.5f);
+                d.fillRect({fr.x + 5, capY - 1.0f, fr.w - 10, 2.0f}, secCol, 1.0f);
+                d.drawText({kr.x, kr.y + kr.h - 20, kr.w, 18}, dp.value_text, secCol, 10.5f, TextAlign::Center, true);
             }
+            drawDeckTabKey(d, rectDeckBotAction(0), telem.playing ? "STOP" : "PLAY", telem.playing != 0, deckSectionAccent(4));
+            drawDeckTabKey(d, rectDeckBotAction(1), "PANIC (123)", false, pal::RED);
+            drawDeckTabKey(d, rectDeckBotAction(2), "SMART MUTATE", !telem.mut_wild, secCol);
+            drawDeckTabKey(d, rectDeckBotAction(3), "RESET (RST)", false, pal::AMBER);
         }
     }
 
