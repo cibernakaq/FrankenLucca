@@ -525,35 +525,35 @@ static void gendyn_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
 /* 26 Curated Avant-Garde & Musical GENDYN Presets (ZERO "INIT"):
  * {SEGMENTS, DIST, TIME STEP, AMP STEP, BARRIER, PITCH LK, CUTOFF, STEREO W}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t GENDYN_PRESETS[N_GENDYN_PRESETS] = {
-    { "STOCH STRING",  { 14, GD_DIST_LOGISTIC,  24,  34,  68, 114,  88,  72 }, { 26, 94, 118, 68 }, 14, 0, FX(0, 34, 24, 72), PAT(5)  },
+    { "STOCHASTIC STRING",  { 14, GD_DIST_LOGISTIC,  24,  34,  68, 114,  88,  72 }, { 26, 94, 118, 68 }, 14, 0, FX(0, 34, 24, 72), PAT(5)  },
     { "XENAKIS LEAD",  { 12, GD_DIST_CAUCHY,    54,  68,  82,  92, 108,  44 }, {  2, 84, 110, 40 }, 24, 1, FX(4, 20, 28, 48), PAT(4)  },
     { "SWARM PAD",     { 16, GD_DIST_SINUS,     42,  48,  52,  76,  84, 106 }, { 40, 96, 120, 86 }, 12, 0, FX(0, 44, 36, 84), PAT(5)  },
     { "GLITCH BASS",   { 10, GD_DIST_CAUCHY,    64,  78,  94, 118,  78,  16 }, {  0, 76,  88, 26 }, 34, 1, FX(8,  8, 12, 22), PAT(2)  },
     { "BREATH REED",   { 12, GD_DIST_LOGISTIC,  28,  42,  74, 116,  86,  38 }, { 14, 88, 114, 46 }, 22, 1, FX(0, 18, 22, 50), PAT(4)  },
-    { "BROWNIAN BEL",  { 14, GD_DIST_UNIFORM,   18,  52,  86, 120, 106,  64 }, {  0, 94,  68, 74 }, 26, 0, FX(0, 26, 36, 74), PAT(7)  },
+    { "BROWNIAN BELL",  { 14, GD_DIST_UNIFORM,   18,  52,  86, 120, 106,  64 }, {  0, 94,  68, 74 }, 26, 0, FX(0, 26, 36, 74), PAT(7)  },
     { "CAUCHY ORGAN",  { 12, GD_DIST_CAUCHY,    16,  36,  90, 124,  92,  52 }, {  2, 86, 118, 38 }, 12, 0, FX(0, 30, 18, 52), PAT(6)  },
-    { "ELEC VIOLIN",   { 14, GD_DIST_ARCSINE,   32,  46,  76, 112,  98,  56 }, { 20, 88, 116, 48 }, 20, 1, FX(2, 22, 24, 54), PAT(4)  },
+    { "ELECTRIC VIOLIN",   { 14, GD_DIST_ARCSINE,   32,  46,  76, 112,  98,  56 }, { 20, 88, 116, 48 }, 20, 1, FX(2, 22, 24, 54), PAT(4)  },
 
     { "BROKEN TAPE",   { 16, GD_DIST_LOGISTIC,  46,  32,  48,  64,  72,  68 }, { 16, 92, 112, 66 }, 16, 0, FX(2, 36, 34, 70), PAT(5)  },
     { "DRIFT LEAD",    { 12, GD_DIST_SINUS,     30,  28,  62, 104,  96,  48 }, {  4, 86, 112, 46 }, 22, 1, FX(0, 24, 28, 52), PAT(4)  },
-    { "CHAOTIC PLK",   { 12, GD_DIST_EXPONEN,   58,  74,  88, 108, 104,  60 }, {  0, 94,  82, 58 }, 32, 0, FX(2, 20, 30, 56), PAT(3)  },
-    { "INDUS SWARM",   { 16, GD_DIST_CAUCHY,    84,  92,  98,  58, 102,  96 }, {  6, 92, 116, 58 }, 24, 0, FX(8, 28, 32, 62), PAT(13) },
+    { "CHAOTIC PLUCK",   { 12, GD_DIST_EXPONEN,   58,  74,  88, 108, 104,  60 }, {  0, 94,  82, 58 }, 32, 0, FX(2, 20, 30, 56), PAT(3)  },
+    { "INDUSTRIAL SWARM",   { 16, GD_DIST_CAUCHY,    84,  92,  98,  58, 102,  96 }, {  6, 92, 116, 58 }, 24, 0, FX(8, 28, 32, 62), PAT(13) },
     { "WATER GENDYN",  { 14, GD_DIST_EXPONEN,   44,  56,  64,  88,  90,  82 }, {  0, 92,  82, 66 }, 26, 0, FX(0, 28, 40, 80), PAT(7)  },
     { "BOWED WIRE",    { 15, GD_DIST_ARCSINE,   22,  44,  84, 118,  94,  58 }, { 24, 90, 116, 56 }, 18, 0, FX(0, 24, 26, 60), PAT(5)  },
     { "GHOST CHOIR",   { 16, GD_DIST_LOGISTIC,  34,  38,  44,  94,  78,  98 }, { 38, 96, 120, 84 }, 14, 0, FX(0, 42, 34, 84), PAT(5)  },
     { "SUB RUMBLE",    { 12, GD_DIST_UNIFORM,   26,  34,  58, 118,  52,  10 }, {  2, 80, 104, 34 }, 28, 1, FX(6,  6,  8, 22), PAT(2)  },
 
-    { "GLASS FRACT",   { 16, GD_DIST_CAUCHY,    48,  84, 104, 110, 116,  76 }, {  0, 94,  80, 74 }, 30, 0, FX(0, 26, 38, 76), PAT(7)  },
-    { "ELASTIC BRS",   { 12, GD_DIST_SINUS,     28,  58,  96, 116,  92,  44 }, { 10, 86, 112, 42 }, 28, 0, FX(2, 20, 20, 48), PAT(6)  },
+    { "GLASS FRACTAL",   { 16, GD_DIST_CAUCHY,    48,  84, 104, 110, 116,  76 }, {  0, 94,  80, 74 }, 30, 0, FX(0, 26, 38, 76), PAT(7)  },
+    { "ELASTIC BRASS",   { 12, GD_DIST_SINUS,     28,  58,  96, 116,  92,  44 }, { 10, 86, 112, 42 }, 28, 0, FX(2, 20, 20, 48), PAT(6)  },
     { "ARCSINE PAD",   { 16, GD_DIST_ARCSINE,   26,  34,  54, 102,  82,  92 }, { 34, 96, 120, 82 }, 16, 0, FX(0, 40, 32, 78), PAT(5)  },
-    { "LOGIST KEYS",   { 12, GD_DIST_LOGISTIC,  14,  30,  78, 124,  94,  52 }, {  0, 90,  80, 56 }, 22, 0, FX(0, 24, 26, 56), PAT(6)  },
+    { "LOGISTIC KEYS",   { 12, GD_DIST_LOGISTIC,  14,  30,  78, 124,  94,  52 }, {  0, 90,  80, 56 }, 22, 0, FX(0, 24, 26, 56), PAT(6)  },
     { "CAUCHY PERC",   { 10, GD_DIST_CAUCHY,    76,  96, 110,  72, 108,  68 }, {  0, 96,  72, 52 }, 36, 0, FX(6, 14, 24, 46), PAT(12) },
-    { "ELASTIC PLK",   { 13, GD_DIST_SINUS,     32,  52,  92, 118,  98,  54 }, {  0, 94,  78, 56 }, 30, 0, FX(0, 20, 28, 54), PAT(3)  },
+    { "ELASTIC PLUCK",   { 13, GD_DIST_SINUS,     32,  52,  92, 118,  98,  54 }, {  0, 94,  78, 56 }, 30, 0, FX(0, 20, 28, 54), PAT(3)  },
     { "TREMOR BASS",   { 12, GD_DIST_EXPONEN,   38,  48,  80, 120,  68,  14 }, {  0, 78,  96, 28 }, 32, 1, FX(6,  8,  6, 18), PAT(8)  },
     { "NOISE FLUTE",   { 14, GD_DIST_UNIFORM,   52,  46,  46, 106,  86,  62 }, { 16, 90, 112, 52 }, 18, 1, FX(0, 22, 30, 62), PAT(4)  },
 
-    { "FRACTAL CHM",   { 16, GD_DIST_ARCSINE,   40,  72,  98, 114, 112,  84 }, {  0, 96,  78, 80 }, 24, 0, FX(0, 30, 38, 78), PAT(7)  },
-    { "STOCH VOX",     { 14, GD_DIST_LOGISTIC,  36,  44,  66, 108,  84,  78 }, { 22, 92, 116, 64 }, 20, 0, FX(0, 32, 30, 70), PAT(5)  },
+    { "FRACTAL CHIME",   { 16, GD_DIST_ARCSINE,   40,  72,  98, 114, 112,  84 }, {  0, 96,  78, 80 }, 24, 0, FX(0, 30, 38, 78), PAT(7)  },
+    { "STOCHASTIC VOX",     { 14, GD_DIST_LOGISTIC,  36,  44,  66, 108,  84,  78 }, { 22, 92, 116, 64 }, 20, 0, FX(0, 32, 30, 70), PAT(5)  },
 };
 
 static const char *const GENDYN_CAT[N_GENDYN_PRESETS] = {

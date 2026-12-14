@@ -6,7 +6,7 @@
  *   - Persistent lock-free/futex multi-core worker pool (up to 6 workers, NATIVE MC)
  *   - ARM64 Big/Prime cluster sched_setaffinity pinning via sysfs cpuinfo_max_freq
  *   - Optional Android APerformanceHintSession (ADPF) reporting for coordinator + workers
- *   - 64-bit pointer-safe fb1 (up to 480x360 RGB565 BE) & touch1 exports
+ *   - 64-bit pointer-safe fb1 (up to 800x600 RGB565 BE) & touch1 exports
  *   - Stereo audio input push (fm1core_audio_in)
  *   - Native fs1 host dispatch hooks (fm1core_set_fs_host / fl_native_fs_*) */
 
@@ -133,8 +133,8 @@ static void felucca_unleashed_lcd_out(void);
 /* ---------------------------------------- fb1 / touch1 / audio_in / fs1 --- */
 #define FL_FB1_MAGIC   0x31424652u
 #define FL_FB1_VERSION 1u
-#define FL_FB1_MAX_W   480u
-#define FL_FB1_MAX_H   360u
+#define FL_FB1_MAX_W   800u
+#define FL_FB1_MAX_H   600u
 
 typedef struct {
     uint32_t magic;    /* 0x31424652u ('RFB1') */

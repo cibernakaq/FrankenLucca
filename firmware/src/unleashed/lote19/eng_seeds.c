@@ -696,32 +696,32 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
  * {MORPH, TOPO, SCATTR, DUST, TONE, RES, FEEDB, WAVE}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
 static const preset_t SEEDS_PRESETS[24] = {
-    { "MORP PAD", {  28, SEEDS_TOPO_ADD,   42, 18,  86, 22, 18, SEEDS_WAVE_SINE }, { 22,  92, 116,  84 }, 20, 0, FX( 6, 32, 24, 52), PAT(5) },
-    { "SEED CHM", {  64, SEEDS_TOPO_FM,    22, 26, 114, 28, 22, SEEDS_WAVE_SINE }, {  0,  86,  62,  68 }, 18, 0, FX( 4, 22, 34, 48), PAT(7) },
+    { "MORPHING PAD", {  28, SEEDS_TOPO_ADD,   42, 18,  86, 22, 18, SEEDS_WAVE_SINE }, { 22,  92, 116,  84 }, 20, 0, FX( 6, 32, 24, 52), PAT(5) },
+    { "SEED CHIMES", {  64, SEEDS_TOPO_FM,    22, 26, 114, 28, 22, SEEDS_WAVE_SINE }, {  0,  86,  62,  68 }, 18, 0, FX( 4, 22, 34, 48), PAT(7) },
     { "SUB ROOT", {  12, SEEDS_TOPO_ADD,   12,  0,  72, 34, 26, SEEDS_WAVE_SSAW }, {  0,  78, 108,  26 }, 42, 1, FX(12, 18,  0,  8), PAT(2) },
-    { "HYB LEAD", {  76, SEEDS_TOPO_HYBRD, 28,  8,  98, 44, 34, SEEDS_WAVE_SSAW }, {  2,  76, 114,  36 }, 28, 1, FX(12, 20, 24, 26), PAT(4) },
+    { "HYBRID LEAD", {  76, SEEDS_TOPO_HYBRD, 28,  8,  98, 44, 34, SEEDS_WAVE_SSAW }, {  2,  76, 114,  36 }, 28, 1, FX(12, 20, 24, 26), PAT(4) },
     { "GLASS EP", {  34, SEEDS_TOPO_FM,    16, 12, 108, 18, 14, SEEDS_WAVE_TRI  }, {  0,  84,  76,  54 }, 22, 0, FX( 4, 24, 22, 40), PAT(6) },
-    { "DUST ATM", {  92, SEEDS_TOPO_RM,    56, 84,  92, 48, 38, SEEDS_WAVE_HARM }, { 26,  94, 108,  82 }, 26, 0, FX( 4, 36, 44, 64), PAT(5) },
+    { "DUSTY ATMOSPHERE", {  92, SEEDS_TOPO_RM,    56, 84,  92, 48, 38, SEEDS_WAVE_HARM }, { 26,  94, 108,  82 }, 26, 0, FX( 4, 36, 44, 64), PAT(5) },
 
     { "VOID PAD", {  56, SEEDS_TOPO_RM,    48, 24,  78, 32, 28, SEEDS_WAVE_SINE }, { 28,  96, 118,  90 }, 22, 0, FX( 6, 38, 30, 58), PAT(5) },
-    { "SYNC SOL", {  84, SEEDS_TOPO_HYBRD, 24,  4,  94, 52, 40, SEEDS_WAVE_TRI  }, {  0,  74, 108,  34 }, 34, 1, FX(10, 16, 22, 24), PAT(4) },
-    { "WOOD PLK", {  22, SEEDS_TOPO_FM,    18, 20,  94, 30, 16, SEEDS_WAVE_TRI  }, {  0,  84,  74,  48 }, 38, 0, FX( 6, 22, 26, 36), PAT(3) },
-    { "ACID SED", {  48, SEEDS_TOPO_HYBRD, 14,  6,  76, 76, 54, SEEDS_WAVE_SSAW }, {  0,  78, 102,  24 }, 50, 1, FX(14, 16, 14, 10), PAT(1) },
+    { "SYNC SOLO LEAD", {  84, SEEDS_TOPO_HYBRD, 24,  4,  94, 52, 40, SEEDS_WAVE_TRI  }, {  0,  74, 108,  34 }, 34, 1, FX(10, 16, 22, 24), PAT(4) },
+    { "WOODEN PLUCK", {  22, SEEDS_TOPO_FM,    18, 20,  94, 30, 16, SEEDS_WAVE_TRI  }, {  0,  84,  74,  48 }, 38, 0, FX( 6, 22, 26, 36), PAT(3) },
+    { "ACID SEEDS", {  48, SEEDS_TOPO_HYBRD, 14,  6,  76, 76, 54, SEEDS_WAVE_SSAW }, {  0,  78, 102,  24 }, 50, 1, FX(14, 16, 14, 10), PAT(1) },
     { "BELL KEY", {  70, SEEDS_TOPO_RM,    20, 14, 112, 24, 20, SEEDS_WAVE_SINE }, {  0,  88,  68,  66 }, 16, 0, FX( 4, 26, 30, 48), PAT(6) },
-    { "SPRK FX",  { 112, SEEDS_TOPO_HYBRD, 74, 96, 102, 58, 46, SEEDS_WAVE_HARM }, {  6,  84,  92,  72 }, 30, 0, FX( 4, 32, 48, 60), PAT(13) },
+    { "SPARKLE FX",  { 112, SEEDS_TOPO_HYBRD, 74, 96, 102, 58, 46, SEEDS_WAVE_HARM }, {  6,  84,  92,  72 }, 30, 0, FX( 4, 32, 48, 60), PAT(13) },
 
-    { "DRIFT PD", {  96, SEEDS_TOPO_ADD,   68, 22,  82, 26, 20, SEEDS_WAVE_TRI  }, { 26,  92, 116,  86 }, 24, 0, FX( 4, 40, 28, 56), PAT(5) },
+    { "DRIFTING PAD", {  96, SEEDS_TOPO_ADD,   68, 22,  82, 26, 20, SEEDS_WAVE_TRI  }, { 26,  92, 116,  86 }, 24, 0, FX( 4, 40, 28, 56), PAT(5) },
     { "FM LEAD",  {  62, SEEDS_TOPO_FM,    18,  4, 104, 34, 36, SEEDS_WAVE_HARM }, {  0,  74, 110,  38 }, 24, 1, FX( 8, 18, 26, 28), PAT(4) },
     { "KALIMBA",  {  40, SEEDS_TOPO_ADD,   16, 32, 102, 28, 12, SEEDS_WAVE_SINE }, {  0,  84,  68,  50 }, 30, 0, FX( 6, 20, 28, 42), PAT(3) },
-    { "FM GRWL",  { 108, SEEDS_TOPO_FM,    22,  8,  78, 48, 64, SEEDS_WAVE_SSAW }, {  0,  78, 106,  28 }, 46, 1, FX(14, 18,  0, 12), PAT(2) },
-    { "REED ORG", {  50, SEEDS_TOPO_ADD,   26,  6,  90, 20, 24, SEEDS_WAVE_HARM }, {  6,  72, 118,  44 }, 14, 0, FX( 4, 24, 16, 38), PAT(6) },
-    { "RING SWM", { 120, SEEDS_TOPO_RM,    88, 64,  96, 62, 52, SEEDS_WAVE_TRI  }, { 16,  88,  96,  74 }, 28, 0, FX( 4, 34, 42, 58), PAT(13) },
+    { "FM GROWL",  { 108, SEEDS_TOPO_FM,    22,  8,  78, 48, 64, SEEDS_WAVE_SSAW }, {  0,  78, 106,  28 }, 46, 1, FX(14, 18,  0, 12), PAT(2) },
+    { "REED ORGAN", {  50, SEEDS_TOPO_ADD,   26,  6,  90, 20, 24, SEEDS_WAVE_HARM }, {  6,  72, 118,  44 }, 14, 0, FX( 4, 24, 16, 38), PAT(6) },
+    { "RING SWARM", { 120, SEEDS_TOPO_RM,    88, 64,  96, 62, 52, SEEDS_WAVE_TRI  }, { 16,  88,  96,  74 }, 28, 0, FX( 4, 34, 42, 58), PAT(13) },
 
     { "HALO PAD", {  44, SEEDS_TOPO_HYBRD, 54, 28,  84, 30, 22, SEEDS_WAVE_SINE }, { 26,  94, 118,  88 }, 20, 0, FX( 6, 38, 32, 60), PAT(5) },
     { "SAW SING", {  72, SEEDS_TOPO_ADD,   38,  4,  96, 32, 28, SEEDS_WAVE_SSAW }, {  4,  78, 112,  42 }, 26, 0, FX( 6, 26, 24, 34), PAT(4) },
-    { "HARP STR", {  36, SEEDS_TOPO_HYBRD, 24, 22, 102, 26, 18, SEEDS_WAVE_TRI  }, {  0,  86,  68,  56 }, 32, 0, FX( 6, 24, 30, 44), PAT(3) },
-    { "RM BASS",  {  44, SEEDS_TOPO_RM,    18,  4,  86, 46, 38, SEEDS_WAVE_SSAW }, {  0,  78, 108,  24 }, 48, 1, FX(14, 18,  0, 10), PAT(2) },
-    { "TINE CLV", {  42, SEEDS_TOPO_FM,    12, 10, 106, 22, 26, SEEDS_WAVE_HARM }, {  0,  78,  74,  48 }, 24, 0, FX( 4, 20, 24, 36), PAT(6) },
+    { "HARP STRINGS", {  36, SEEDS_TOPO_HYBRD, 24, 22, 102, 26, 18, SEEDS_WAVE_TRI  }, {  0,  86,  68,  56 }, 32, 0, FX( 6, 24, 30, 44), PAT(3) },
+    { "RING MOD BASS",  {  44, SEEDS_TOPO_RM,    18,  4,  86, 46, 38, SEEDS_WAVE_SSAW }, {  0,  78, 108,  24 }, 48, 1, FX(14, 18,  0, 10), PAT(2) },
+    { "TINE CLAVINET", {  42, SEEDS_TOPO_FM,    12, 10, 106, 22, 26, SEEDS_WAVE_HARM }, {  0,  78,  74,  48 }, 24, 0, FX( 4, 20, 24, 36), PAT(6) },
     { "COSMIC",   { 127, SEEDS_TOPO_FM,    82, 76,  94, 54, 48, SEEDS_WAVE_HARM }, { 24,  92, 102,  82 }, 30, 0, FX( 4, 36, 46, 62), PAT(13) },
 };
 

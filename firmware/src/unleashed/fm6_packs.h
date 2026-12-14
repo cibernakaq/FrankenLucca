@@ -97,18 +97,18 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     /* KEYS (0..15) */ \
     FM6_PK_P("STAGE EP",   0, 0, FX(0, 40,  6, 14), 6), \
     FM6_PK_P("SUITCASE",   1, 0, FX(0, 45,  6, 14), 6), \
-    FM6_PK_P("WURLY ED",   2, 0, FX(8, 25,  6, 12), 6), \
+    FM6_PK_P("WURLITZER EDITION",   2, 0, FX(8, 25,  6, 12), 6), \
     FM6_PK_P("DYNO KEYS",  3, 0, FX(0, 45,  8, 16), 6), \
     FM6_PK_P("GLASS EP",   4, 0, FX(0, 35,  8, 18), 6), \
     FM6_PK_P("FM GRAND",   5, 0, FX(0, 15,  6, 14), 6), \
     FM6_PK_P("HONKY",      6, 0, FX(0, 20,  4, 12), 6), \
     FM6_PK_P("UPRIGHT",    7, 0, FX(0, 10,  4, 14), 6), \
     FM6_PK_P("CLAVINET",   8, 0, FX(12, 10, 4,  8), 6), \
-    FM6_PK_P("HARPSICHRD", 9, 0, FX(0, 15,  6, 14), 6), \
+    FM6_PK_P("HARPSICHORD", 9, 0, FX(0, 15,  6, 14), 6), \
     FM6_PK_P("TOY PIANO", 10, 0, FX(0, 10,  8, 16), 7), \
     FM6_PK_P("CELESTA",   11, 0, FX(0, 20,  8, 18), 7), \
     FM6_PK_P("TONEWHEEL", 12, 0, FX(8, 45,  0, 12), 6), \
-    FM6_PK_P("PERC ORGAN",13, 0, FX(8, 40,  0, 12), 6), \
+    FM6_PK_P("PERCUSSIVE ORGAN",13, 0, FX(8, 40,  0, 12), 6), \
     FM6_PK_P("HARMONIUM", 14, 0, FX(0, 25,  4, 14), 5), \
     FM6_PK_P("ACCORDION", 15, 0, FX(0, 25,  4, 14), 4), \
     /* BASS (16..31) */ \
@@ -117,24 +117,24 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("FRETLESS",  18, 1, FX(0, 15,  4,  8), 2), \
     FM6_PK_P("SAW SYNTH", 19, 1, FX(8,  0,  4,  6), 2), \
     FM6_PK_P("SUB BASS",  20, 1, FX(0,  0,  0,  4), 8), \
-    FM6_PK_P("SQUARE BS", 21, 1, FX(8,  0,  4,  6), 2), \
-    FM6_PK_P("DETUNE BS", 22, 1, FX(0, 15,  4,  8), 2), \
+    FM6_PK_P("SQUARE BASS", 21, 1, FX(8,  0,  4,  6), 2), \
+    FM6_PK_P("DETUNE BASS", 22, 1, FX(0, 15,  4,  8), 2), \
     FM6_PK_P("ACID FM",   23, 1, FX(16, 0,  6,  6), 1), \
-    FM6_PK_P("FINGER BS", 24, 1, FX(0,  0,  2,  6), 2), \
-    FM6_PK_P("UPRIGHT BS",25, 1, FX(0,  0,  2,  8), 2), \
+    FM6_PK_P("FINGERED BASS", 24, 1, FX(0,  0,  2,  6), 2), \
+    FM6_PK_P("UPRIGHT BASS",25, 1, FX(0,  0,  2,  8), 2), \
     FM6_PK_P("CLAV BASS", 26, 1, FX(10, 0,  4,  6), 2), \
     FM6_PK_P("MOOG BASS", 27, 1, FX(10, 0,  4,  6), 2), \
     FM6_PK_P("WOBBLE",    28, 1, FX(12, 0,  6,  6), 1), \
     FM6_PK_P("POP BASS",  29, 1, FX(0,  0,  4,  6), 2), \
     FM6_PK_P("BOOM BASS", 30, 1, FX(0,  0,  0,  6), 8), \
-    FM6_PK_P("RUBBER BS", 31, 1, FX(0,  0,  4,  6), 2), \
+    FM6_PK_P("RUBBER BASS", 31, 1, FX(0,  0,  4,  6), 2), \
     /* BELLS (32..47) */ \
     FM6_PK_P("BELL FM",   32, 0, FX(0, 15,  8, 18), 7), \
     FM6_PK_P("TUBULAR",   33, 0, FX(0, 15,  8, 18), 7), \
     FM6_PK_P("VIBES",     34, 0, FX(0, 20,  8, 16), 3), \
     FM6_PK_P("MARIMBA 2", 35, 0, FX(0,  0,  6, 14), 3), \
     FM6_PK_P("XYLOPHONE", 36, 0, FX(0,  0,  6, 14), 3), \
-    FM6_PK_P("GLOCKEN",   37, 0, FX(0, 10,  8, 16), 7), \
+    FM6_PK_P("GLOCKENSPIEL",   37, 0, FX(0, 10,  8, 16), 7), \
     FM6_PK_P("KALIMBA",   38, 0, FX(0, 10,  8, 14), 3), \
     FM6_PK_P("STEEL DRUM",39, 0, FX(0, 15,  8, 14), 3), \
     FM6_PK_P("MUSIC BOX", 40, 0, FX(0, 15,  8, 16), 7), \
@@ -147,7 +147,7 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("DULCIMER",  47, 0, FX(0, 15,  8, 14), 3), \
     /* PADS & LEADS (48..63) */ \
     FM6_PK_P("WARM PAD",  48, 0, FX(0, 55,  8, 18), 5), \
-    FM6_PK_P("STRING ENS",49, 0, FX(0, 55,  6, 16), 5), \
+    FM6_PK_P("STRING ENSEMBLE",49, 0, FX(0, 55,  6, 16), 5), \
     FM6_PK_P("CHOIR AAH", 50, 0, FX(0, 45,  8, 18), 5), \
     FM6_PK_P("SWEEP PAD", 51, 0, FX(0, 50,  8, 18), 5), \
     FM6_PK_P("ICE PAD",   52, 0, FX(0, 50, 10, 18), 5), \
@@ -155,8 +155,8 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("SYNC LEAD", 54, 1, FX(10, 15, 8, 12), 4), \
     FM6_PK_P("FM FLUTE",  55, 0, FX(0, 20,  8, 14), 4), \
     FM6_PK_P("CLARINET",  56, 0, FX(0, 15,  6, 14), 4), \
-    FM6_PK_P("BRASS SEC", 57, 0, FX(0, 25,  6, 14), 4), \
-    FM6_PK_P("SYN BRASS", 58, 0, FX(0, 30,  6, 14), 4), \
+    FM6_PK_P("BRASS SECTION", 57, 0, FX(0, 25,  6, 14), 4), \
+    FM6_PK_P("SYNTH BRASS", 58, 0, FX(0, 30,  6, 14), 4), \
     FM6_PK_P("TRUMPET",   59, 0, FX(0, 15,  6, 14), 4), \
     FM6_PK_P("RISER",     60, 0, FX(0, 35, 10, 18), 5), \
     FM6_PK_P("LASER ZAP", 61, 0, FX(0,  0, 10, 14), 3), \
@@ -167,38 +167,38 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("80S BASS",  65, 1, FX(8,  0,  4,  6), 2), \
     FM6_PK_P("TUBE BELL", 66, 0, FX(0, 20,  8, 18), 7), \
     FM6_PK_P("BRASS 80S", 67, 0, FX(0, 30,  6, 14), 4), \
-    FM6_PK_P("MARIMBA 80",68, 0, FX(0, 10,  8, 14), 3), \
+    FM6_PK_P("MARIMBA 80S",68, 0, FX(0, 10,  8, 14), 3), \
     FM6_PK_P("HARMONICA", 69, 0, FX(0, 20,  6, 12), 4), \
-    FM6_PK_P("BREATH FL", 70, 0, FX(0, 25,  8, 16), 4), \
+    FM6_PK_P("BREATHY FLUTE", 70, 0, FX(0, 25,  8, 16), 4), \
     FM6_PK_P("FUNK CLAV", 71, 0, FX(12, 10, 4,  8), 6), \
     FM6_PK_P("FM KOTO",   72, 0, FX(0, 15,  8, 14), 3), \
-    FM6_PK_P("STRINGS 80",73, 0, FX(0, 55,  6, 16), 5), \
+    FM6_PK_P("STRINGS 80S",73, 0, FX(0, 55,  6, 16), 5), \
     FM6_PK_P("ANGEL VOX", 74, 0, FX(0, 50,  8, 18), 5), \
-    FM6_PK_P("LEAD 80",   75, 1, FX(8, 20,  8, 12), 4), \
+    FM6_PK_P("LEAD 80S",   75, 1, FX(8, 20,  8, 12), 4), \
     FM6_PK_P("FM STAB",   76, 0, FX(8, 25,  6, 12), 6), \
-    FM6_PK_P("FRETLESS80",77, 1, FX(0, 15,  4,  8), 2), \
+    FM6_PK_P("FRETLESS 80S",77, 1, FX(0, 15,  4,  8), 2), \
     FM6_PK_P("SMOOTH SAX",78, 0, FX(0, 20,  8, 14), 4), \
     FM6_PK_P("BRIGHT EP", 79, 0, FX(0, 45,  8, 14), 6), \
     /* FUMI / JAPANESE SHIGIN (80..100: FuMi-1 21 curated voices) */ \
-    FM6_PK_P("JP KOTO",   80, 0, FX(0,  0,  6, 14), 3), \
-    FM6_PK_P("JP KOTO 2", 81, 0, FX(0,  0,  6, 16), 3), \
+    FM6_PK_P("JAPANESE KOTO",   80, 0, FX(0,  0,  6, 14), 3), \
+    FM6_PK_P("JAPANESE KOTO 2", 81, 0, FX(0,  0,  6, 16), 3), \
     FM6_PK_P("KOTO PLUCK",82, 0, FX(0,  0,  6, 14), 3), \
     FM6_PK_P("KOTO RING", 83, 0, FX(0,  5,  8, 16), 3), \
     FM6_PK_P("KOTO WARM", 84, 0, FX(0,  8,  6, 14), 3), \
     FM6_PK_P("KUGO HARP", 85, 0, FX(0, 15,  8, 16), 5), \
-    FM6_PK_P("JP CHIMES", 86, 0, FX(0, 15,  8, 18), 7), \
+    FM6_PK_P("JAPANESE CHIMES", 86, 0, FX(0, 15,  8, 18), 7), \
     FM6_PK_P("RIN BELL",  87, 0, FX(0, 10,  8, 18), 7), \
-    FM6_PK_P("ST BELL",   88, 0, FX(0, 10,  8, 18), 7), \
+    FM6_PK_P("STEEL BELL",   88, 0, FX(0, 10,  8, 18), 7), \
     FM6_PK_P("ICE BELLS", 89, 0, FX(0, 20, 10, 18), 7), \
     FM6_PK_P("SHAKUHACHI",90, 0, FX(0,  0,  8, 16), 4), \
-    FM6_PK_P("BAMB FLUTE",91, 0, FX(0,  5,  6, 14), 4), \
-    FM6_PK_P("DRAGON FLT",92, 0, FX(0,  8,  8, 16), 4), \
+    FM6_PK_P("BAMBOO FLUTE",91, 0, FX(0,  5,  6, 14), 4), \
+    FM6_PK_P("DRAGON FLUTE",92, 0, FX(0,  8,  8, 16), 4), \
     FM6_PK_P("SHO REED",  93, 0, FX(0, 20,  6, 16), 5), \
     FM6_PK_P("KOKYU BOW", 94, 0, FX(0, 15,  8, 16), 4), \
-    FM6_PK_P("JP CLARINT",95, 0, FX(0, 10,  6, 14), 4), \
-    FM6_PK_P("JP STRINGS",96, 0, FX(0, 45,  6, 16), 5), \
+    FM6_PK_P("JAPANESE CLARINET",95, 0, FX(0, 10,  6, 14), 4), \
+    FM6_PK_P("JAPANESE STRINGS",96, 0, FX(0, 45,  6, 16), 5), \
     FM6_PK_P("FAIRYTALE", 97, 0, FX(0, 40,  8, 18), 5), \
-    FM6_PK_P("JP TAIKO",  98, 0, FX(0,  0,  4, 14), 2), \
+    FM6_PK_P("JAPANESE TAIKO",  98, 0, FX(0,  0,  4, 14), 2), \
     FM6_PK_P("HYOSHIGI",  99, 0, FX(0,  0,  6, 12), 2), \
     FM6_PK_P("MOKUGYO",  100, 0, FX(0,  0,  4, 12), 2), \
     /* ZEN-1 (101..109: 9 ZEN-1 original ambient/organic voices ported via Tessera) */ \

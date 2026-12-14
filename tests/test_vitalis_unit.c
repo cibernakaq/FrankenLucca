@@ -221,7 +221,7 @@ static void test_metadata_and_init(void)
     check("sizeof(vitalis_mem_t) <= 34816 B", sizeof(vitalis_mem_t) <= 34816u);
     check("ENG_VITALIS.npresets == 24", ENG_VITALIS.npresets == 24u);
     check("ENG_VITALIS hooks non-null", ENG_VITALIS.note_on != NULL && ENG_VITALIS.render != NULL);
-    check("presets[0].name == SPEC GLASS", strcmp(VITALIS_PRESETS[0].name, "SPEC GLASS") == 0);
+    check("presets[0].name == SPECTRAL GLASS", strcmp(VITALIS_PRESETS[0].name, "SPECTRAL GLASS") == 0);
 
     int no_init_name = 1;
     for (i = 0; i < ENG_VITALIS.npresets; i++) {

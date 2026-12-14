@@ -1647,7 +1647,7 @@ static void fs1_bank_close(void)
 
 static int fs1_bank_load_idx(uint32_t idx)
 {
-    char msg[24] = "SX: ";
+    char msg[40] = "SX: ";
     const ul_ulp1_rec_t *rec;
     const char *nm;
     uint32_t i;
@@ -1673,7 +1673,7 @@ static int fs1_bank_load_idx(uint32_t idx)
     }
     fs1.bank_cur = (uint16_t)(idx + 1u);
     fs1.ui_ver++;
-    for (i = 0; i < 18u && nm[i]; i++)
+    for (i = 0; i < 28u && nm[i]; i++)
         msg[4u + i] = nm[i];
     msg[4u + i] = 0;
     ui_message(msg);

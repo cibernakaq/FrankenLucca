@@ -8,7 +8,11 @@
  * each glyph is rasterised at 1 << psh horizontal phases (S M 4, L 2: drawn at a pen of +0, +1/4 .. px);
  * cv_text takes the phase that puts it within a phase step of its true place. Blending uses a 16-entry
  * ramp per (ink, background) pair, cached, so a pixel costs a nibble read and a store. Colours come from the theme tokens. */
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+typedef struct { uint32_t off; uint16_t adv; int8_t bx; uint8_t by, bw, bh; } aag_t;
+#else
 typedef struct { uint16_t off, adv; int8_t bx; uint8_t by, bw, bh; } aag_t;
+#endif
 typedef struct {
     uint8_t h, asc, first, last, nex;   /* line height, baseline; ASCII range; extras */
     uint16_t nk;                        /* kerning pairs */
@@ -22,7 +26,11 @@ typedef struct {
 } aafont_t;
 typedef struct { const char *name; uint16_t c1, c2, c3, primary, secondary; } ui_pal_t;
 typedef struct { uint16_t off; uint8_t w; const char *label; } kc_t;
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+#include "ui_fonts_hd.h"                /* AF_S 16 px / 400, AF_M 21 px / 500, AF_L 38 px / 600 */
+#else
 #include "ui_fonts.h"                   /* AF_S 12 px / 400, AF_M 15 px / 500, AF_L 28 px / 600 */
+#endif
 #include "ui_palettes.h"
 #include "ui_keycaps.h"                 /* KC_*: the keycaps / badges (tools/gen_aa_keycaps.py), KNOB_* arcs */
 #define ELLIPSIS '\x85'                 /* the ellipsis glyph of AF_S and AF_M */
@@ -67,8 +75,8 @@ typedef struct { uint16_t off; uint8_t w; const char *label; } kc_t;
 #define AL_CELLS 32u                               /* the next cells (cv_rrect), not ink: a row of keys, a fill */
 #define AL_N(n) ((uint32_t)(n) << 8)
 
-#if FELUCCA_UNLEASHED && defined(FM1CORE_RFM1)
-#define CV_MAX (480u * 124u)     /* expanded off-screen strip for WIDE headers/footers & tall 240x202 panes */
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+#define CV_MAX (800u * 600u)     /* native 800x600 full-screen canvas / strip */
 #else
 #define CV_MAX (240u * 124u)     /* the graph strip is 240 x 124 */
 #endif

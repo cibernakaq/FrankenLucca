@@ -142,19 +142,37 @@ static void ul_attractor_draw_240(const track_t *t, uint16_t col, int32_t gh)
     float bifurc01 = (float)clamp((int32_t)t->p[P_E3], 0, 127) * (1.0f / 127.0f);
     float damp01   = (float)clamp((int32_t)t->p[P_E4], 0, 127) * (1.0f / 127.0f);
 
+#ifdef UL_VIEW_H
+    int32_t W = (cv_w > 0u) ? (int32_t)cv_w : (ul_is_hd() ? (int32_t)ul_half_w() : 240);
+#else
+    int32_t W = 240;
+#endif
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
     int32_t tall = (gh >= 184);
-    int32_t box_x = 10, box_y = 23, box_w = 220;
-    int32_t box_h = tall ? (gh - 124) : (gh > 56 ? (gh - 42) : 28);
+    int32_t box_x = pad, box_y = hdr_div + 5, box_w = W - 2 * pad;
+    int32_t row_step = hd_f ? 28 : 20;
+    int32_t row_h = hd_f ? 24 : 17;
+    int32_t rows_res = 4 * row_step + (hd_f ? 32 : 20);
+    int32_t box_h = tall ? (gh - box_y - rows_res) : (gh > 56 ? (gh - box_y - (hd_f ? 24 : 19)) : 28);
     int32_t cx = box_x + box_w / 2;
     int32_t cy = box_y + box_h / 2;
     int32_t live_sys = (av->active && av->system == sys) ? 1 : 0;
     uint32_t i;
     char hdr[36];
 
-    cv_text_on(12, 5, &AF_S, (sys == ATT_CA_R110 || sys == ATT_GRAY_RD) ? "CELL LATTICE" : "PHASE ORBIT",
+#ifdef UL_VIEW_H
+    cv_text_on(pad + 2, hd ? 6 : 5, hd ? &AF_M : &AF_S, (sys == ATT_CA_R110 || sys == ATT_GRAY_RD) ? "CELL LATTICE" : "PHASE ORBIT",
                T_THEME, T_SURF);
-    cv_text_r(228, 5, &AF_S, N_ATTRACTOR_SYSTEM[sys], T_ACCENT, T_SURF);
-    cv_rect(10, 19, 220, 1, T_RAISE);
+    cv_text_r(W - pad - 2, hd ? 6 : 5, hd ? &AF_M : &AF_S, N_ATTRACTOR_SYSTEM[sys], T_ACCENT, T_SURF);
+#else
+    cv_text_on(pad + 2, 5, &AF_S, (sys == ATT_CA_R110 || sys == ATT_GRAY_RD) ? "CELL LATTICE" : "PHASE ORBIT",
+               T_THEME, T_SURF);
+    cv_text_r(W - pad - 2, 5, &AF_S, N_ATTRACTOR_SYSTEM[sys], T_ACCENT, T_SURF);
+#endif
+    cv_rect(pad, hdr_div, box_w, 1, T_RAISE);
 
     cv_rrect(box_x, box_y, box_w, box_h, 4, T_BG, T_SURF);
 
@@ -299,26 +317,31 @@ static void ul_attractor_draw_240(const track_t *t, uint16_t col, int32_t gh)
         static const char *const LBL[4] = { "CHAOS", "COUPLE", "BIFURC", "DAMP" };
         static const uint8_t PID[4] = { P_E1, P_E2, P_E3, P_E4 };
         int32_t y0 = box_y + box_h + 6;
+        int32_t lbl_w = hd_f ? 76 : 58;
+        int32_t trk_w = box_w - lbl_w - (hd_f ? 52 : 46);
+        int32_t fy = gh - (hd_f ? 22 : 14);
         char b[16];
         for (i = 0u; i < 4u; i++) {
-            int32_t ry = y0 + (int32_t)i * 20;
+            int32_t ry = y0 + (int32_t)i * row_step;
             int32_t val = clamp((int32_t)t->p[PID[i]], 0, 127);
-            int32_t bw = clamp((val * 112) / 127, 2, 112);
-            if (ry + 18 > gh - 16)
+            int32_t bw = clamp((val * (trk_w - 4)) / 127, 2, trk_w - 4);
+            int32_t ty = ry + (row_h - (hd_f ? 16 : 10)) / 2;
+            if (ry + row_h > fy - 2)
                 break;
-            cv_rrect(10, ry, 220, 17, 3, T_BG, T_SURF);
-            cv_text_on(16, ry + 3, &AF_S, LBL[i], T_MID, T_BG);
-            cv_rrect(68, ry + 5, 116, 7, 2, T_RAISE, T_BG);
-            cv_rrect(70, ry + 6, bw, 5, 1, (i == 0u && chaos01 > 0.65f) ? T_ACCENT : col, T_RAISE);
+            cv_rrect(box_x, ry, box_w, row_h, 3, T_BG, T_SURF);
+            cv_text_on(box_x + 6, ty, &AF_S, LBL[i], T_MID, T_BG);
+            cv_rrect(box_x + lbl_w, ry + (row_h - 8) / 2, trk_w, 8, 2, T_RAISE, T_BG);
+            cv_rrect(box_x + lbl_w + 2, ry + (row_h - 6) / 2, bw, 6, 1, (i == 0u && chaos01 > 0.65f) ? T_ACCENT : col, T_RAISE);
             fmt_int(b, (val * 100) / 127);
             str_cpy(b + str_len(b), "%", 2);
-            cv_text_r(224, ry + 3, &AF_S, b, T_TEXT, T_BG);
+            cv_text_r(box_x + box_w - 6, ty, &AF_S, b, T_TEXT, T_BG);
         }
         str_cpy(hdr, "SYSTEM:", sizeof hdr);
         str_cpy(hdr + str_len(hdr), N_ATTRACTOR_SYSTEM[sys], sizeof hdr - str_len(hdr));
-        cv_text_on(12, gh - 14, &AF_S, hdr, T_MID, T_SURF);
-        cv_text_r(228, gh - 14, &AF_S, live_sys ? "LIVE" : "IDLE", live_sys ? T_OK : T_DIM, T_SURF);
+        cv_text_on(pad + 2, fy, &AF_S, hdr, T_MID, T_SURF);
+        cv_text_r(W - pad - 2, fy, &AF_S, live_sys ? "LIVE" : "IDLE", live_sys ? T_OK : T_DIM, T_SURF);
     } else {
+        int32_t fy = gh - (hd_f ? 22 : 14);
         str_cpy(hdr, "CH:", sizeof hdr);
         fmt_int(hdr + str_len(hdr), (int32_t)(chaos01 * 100.0f + 0.5f));
         str_cpy(hdr + str_len(hdr), " CP:", sizeof hdr - str_len(hdr));
@@ -327,8 +350,8 @@ static void ul_attractor_draw_240(const track_t *t, uint16_t col, int32_t gh)
         fmt_int(hdr + str_len(hdr), (int32_t)(bifurc01 * 100.0f + 0.5f));
         str_cpy(hdr + str_len(hdr), " DP:", sizeof hdr - str_len(hdr));
         fmt_int(hdr + str_len(hdr), (int32_t)(damp01 * 100.0f + 0.5f));
-        cv_text_on(12, gh - 14, &AF_S, hdr, T_MID, T_SURF);
-        cv_text_r(228, gh - 14, &AF_S, live_sys ? "LIVE" : "IDLE", live_sys ? T_OK : T_DIM, T_SURF);
+        cv_text_on(pad + 2, fy, &AF_S, hdr, T_MID, T_SURF);
+        cv_text_r(W - pad - 2, fy, &AF_S, live_sys ? "LIVE" : "IDLE", live_sys ? T_OK : T_DIM, T_SURF);
     }
 }
 

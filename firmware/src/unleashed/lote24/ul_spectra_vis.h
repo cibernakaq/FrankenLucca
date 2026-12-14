@@ -87,14 +87,28 @@ static void ul_spectra_draw_240(const track_t *t, uint16_t col, int32_t gh)
     float trn_spk = sv->active ? fm_clampf(sv->transient_spike, 0.0f, 1.0f)
                                : ((float)clamp(t->p[P_E6], 0, 127) / 127.0f) * 0.55f;
 
-    int32_t sy = 24;
-    int32_t sh = gh >= 165 ? (gh - 92) : (gh >= 90 ? (gh - 42) : (gh - 28));
+#ifdef UL_VIEW_H
+    int32_t W = (cv_w > 0u) ? (int32_t)cv_w : (ul_is_hd() ? (int32_t)ul_half_w() : 240);
+#else
+    int32_t W = 240;
+#endif
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
+    int32_t row_h = hd_f ? 26 : 20;
+    int32_t row_step = row_h + (hd_f ? 6 : 4);
+    int32_t foot_h = hd_f ? 24 : 18;
+    int32_t sy = hdr_div + 5;
+    int32_t rows_res = 2 * row_step + foot_h + 6;
+    int32_t sh = gh >= 165 ? (gh - sy - rows_res) : (gh >= 90 ? (gh - sy - foot_h - 4) : (gh - sy - 4));
     if (sh < 30) sh = 30;
-    int32_t base_y = sy + sh - 8;
-    int32_t plot_h = sh - 20;
+    int32_t base_y = sy + sh - (hd_f ? 10 : 8);
+    int32_t plot_h = sh - (hd_f ? 28 : 20);
     if (plot_h < 16) plot_h = 16;
-    int32_t plot_x0 = 16;
-    int32_t plot_w = 208;
+    int32_t plot_x0 = pad + 6;
+    int32_t plot_w = inner_w - 12;
 
     float part_lvl[UL_SPECTRA_VIS_N];
     int32_t env_x[UL_SPECTRA_VIS_N];
@@ -102,20 +116,26 @@ static void ul_spectra_draw_240(const track_t *t, uint16_t col, int32_t gh)
     uint32_t k;
     char b[36];
 
-    cv_text_on(12, 5, &AF_S, "SPECTRA SMS", T_THEME, T_SURF);
-    cv_text_r(228, 5, &AF_S, N_SPECTRA_MODEL[model], T_ACCENT, T_SURF);
-    cv_rect(10, 19, 220, 1, T_RAISE);
+#ifdef UL_VIEW_H
+    cv_text_on(pad + 2, hd ? 6 : 5, hd ? &AF_M : &AF_S, "SPECTRA SMS", T_THEME, T_SURF);
+    cv_text_r(W - pad - 2, hd ? 6 : 5, hd ? &AF_M : &AF_S, N_SPECTRA_MODEL[model], T_ACCENT, T_SURF);
+#else
+    cv_text_on(pad + 2, 5, &AF_S, "SPECTRA SMS", T_THEME, T_SURF);
+    cv_text_r(W - pad - 2, 5, &AF_S, N_SPECTRA_MODEL[model], T_ACCENT, T_SURF);
+#endif
+    cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
-    cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+    cv_rrect(pad, sy, inner_w, sh, 4, T_BG, T_SURF);
     cv_rect(plot_x0, base_y, plot_w, 1, T_RAISE);
 
     /* Harmonic reference grid marks (1, 2, 4, 8, 16, 32) to highlight stretch displacement */
     {
         static const uint8_t REF_H[6] = { 1, 2, 4, 8, 16, 32 };
+        int32_t top_g = sy + (hd_f ? 22 : 14);
         for (k = 0u; k < 6u; k++) {
             float u_ref = fm_log2f((float)REF_H[k]) / 5.0f;
             int32_t gx = plot_x0 + (int32_t)(u_ref * (float)(plot_w - 6)) + 2;
-            cv_rect(gx, sy + 14, 1, base_y - (sy + 14), ux_mix(T_BG, T_RAISE, 65));
+            cv_rect(gx, top_g, 1, base_y - top_g, ux_mix(T_BG, T_RAISE, 65));
         }
     }
 
@@ -194,60 +214,69 @@ static void ul_spectra_draw_240(const track_t *t, uint16_t col, int32_t gh)
     /* Top corner tags inside spectral box */
     {
         int32_t str_pct = (int32_t)(stretch * 100.0f + 0.5f);
-        cv_text_on(15, sy + 3, &AF_S, "32-PARTIAL ENV", T_MID, T_BG);
+        cv_text_on(pad + 5, sy + (hd_f ? 4 : 3), &AF_S, "32-PARTIAL ENV", T_MID, T_BG);
         str_cpy(b, "STR +", sizeof b);
         fmt_int(b + 5, str_pct);
         str_cpy(b + str_len(b), "%", 2);
-        cv_text_r(225, sy + 3, &AF_S, b, stretch > 0.02f ? T_ACCENT : T_MID, T_BG);
+        cv_text_r(pad + inner_w - 5, sy + (hd_f ? 4 : 3), &AF_S, b, stretch > 0.02f ? T_ACCENT : T_MID, T_BG);
     }
 
     /* Lower dual-pane telemetry bars when full graph height is available */
     if (gh >= 165) {
         int32_t ry1 = sy + sh + 6;
-        int32_t ry2 = ry1 + 24;
+        int32_t ry2 = ry1 + row_step;
+        int32_t ty1 = ry1 + (row_h - (hd_f ? 16 : 10)) / 2;
+        int32_t ty2 = ry2 + (row_h - (hd_f ? 16 : 10)) / 2;
         int32_t sin_pct = clamp((int32_t)((1.0f - res_lvl * 0.65f) * 100.0f + 0.5f), 15, 100);
         int32_t nz_pct = clamp((int32_t)(res_lvl * 100.0f + 0.5f), 0, 100);
-        int32_t bar_w = 114;
+        int32_t bar_x = pad + (hd_f ? 46 : 34);
+        int32_t bar_w = inner_w - (hd_f ? 114 : 106);
         int32_t nz_w = clamp((int32_t)(res_lvl * (float)bar_w), 2, bar_w);
         int32_t sin_w = bar_w - nz_w;
-        int32_t trn_w = clamp((int32_t)(trn_spk * 84.0f), 2, 84);
-        int32_t str_w = clamp((int32_t)((stretch / 0.35f) * 62.0f), 2, 62);
+        int32_t half_w = (inner_w - (hd_f ? 96 : 74)) / 2;
+        int32_t trn_x = pad + (hd_f ? 44 : 32);
+        int32_t inh_lbl_x = trn_x + half_w + 8;
+        int32_t inh_x = inh_lbl_x + (hd_f ? 38 : 26);
+        int32_t inh_w = (pad + inner_w - 6) - inh_x;
+        int32_t trn_fw = clamp((int32_t)(trn_spk * (float)(half_w - 2)), 2, half_w - 2);
+        int32_t str_fw = clamp((int32_t)((stretch / 0.35f) * (float)(inh_w - 2)), 2, inh_w - 2);
         uint16_t nz_col = ux_mix(T_OK, T_ACCENT, 35);
 
         /* Row 1: SIN vs NOISE balance bar */
-        cv_rrect(10, ry1, 220, 20, 3, T_BG, T_SURF);
-        cv_text_on(15, ry1 + 4, &AF_S, "SIN", col, T_BG);
-        cv_rrect(44, ry1 + 6, bar_w, 8, 2, T_RAISE, T_BG);
+        cv_rrect(pad, ry1, inner_w, row_h, 3, T_BG, T_SURF);
+        cv_text_on(pad + 5, ty1, &AF_S, "SIN", col, T_BG);
+        cv_rrect(bar_x, ry1 + (row_h - 8) / 2, bar_w, 8, 2, T_RAISE, T_BG);
         if (sin_w > 2)
-            cv_rrect(44, ry1 + 6, sin_w, 8, 2, col, T_RAISE);
+            cv_rrect(bar_x, ry1 + (row_h - 8) / 2, sin_w, 8, 2, col, T_RAISE);
         if (nz_w > 2)
-            cv_rrect(44 + sin_w, ry1 + 6, nz_w, 8, 2, nz_col, T_RAISE);
+            cv_rrect(bar_x + sin_w, ry1 + (row_h - 8) / 2, nz_w, 8, 2, nz_col, T_RAISE);
         str_cpy(b, "NZ:", sizeof b);
         fmt_int(b + 3, nz_pct);
         str_cpy(b + str_len(b), "%", 2);
-        cv_text_r(225, ry1 + 4, &AF_S, b, nz_col, T_BG);
+        cv_text_r(pad + inner_w - 5, ty1, &AF_S, b, nz_col, T_BG);
         (void)sin_pct;
 
         /* Row 2: TRANSIENT spike + INHARMONIC stretch */
-        if (ry2 + 20 <= gh - 18) {
-            cv_rrect(10, ry2, 220, 20, 3, T_BG, T_SURF);
-            cv_text_on(15, ry2 + 4, &AF_S, "TRN", T_MID, T_BG);
-            cv_rrect(42, ry2 + 6, 86, 8, 2, T_RAISE, T_BG);
-            cv_rrect(43, ry2 + 7, trn_w, 6, 1, trn_spk > 0.35f ? T_ACCENT : T_THEME, T_RAISE);
-            cv_text_on(134, ry2 + 4, &AF_S, "INH", T_MID, T_BG);
-            cv_rrect(160, ry2 + 6, 64, 8, 2, T_RAISE, T_BG);
-            cv_rrect(161, ry2 + 7, str_w, 6, 1, stretch > 0.04f ? T_ACCENT : col, T_RAISE);
+        if (ry2 + row_h <= gh - foot_h) {
+            cv_rrect(pad, ry2, inner_w, row_h, 3, T_BG, T_SURF);
+            cv_text_on(pad + 5, ty2, &AF_S, "TRN", T_MID, T_BG);
+            cv_rrect(trn_x, ry2 + (row_h - 8) / 2, half_w, 8, 2, T_RAISE, T_BG);
+            cv_rrect(trn_x + 1, ry2 + (row_h - 6) / 2, trn_fw, 6, 1, trn_spk > 0.35f ? T_ACCENT : T_THEME, T_RAISE);
+            cv_text_on(inh_lbl_x, ty2, &AF_S, "INH", T_MID, T_BG);
+            cv_rrect(inh_x, ry2 + (row_h - 8) / 2, inh_w, 8, 2, T_RAISE, T_BG);
+            cv_rrect(inh_x + 1, ry2 + (row_h - 6) / 2, str_fw, 6, 1, stretch > 0.04f ? T_ACCENT : col, T_RAISE);
         }
     }
 
     if (gh >= 90) {
+        int32_t fy = gh - (hd_f ? 22 : 15);
         str_cpy(b, "FRM:", sizeof b);
         fmt_int(b + 4, (int32_t)(form01 * 100.0f + 0.5f));
         str_cpy(b + str_len(b), "%  ODD:", sizeof b - str_len(b));
         fmt_int(b + str_len(b), (int32_t)(odd_evn * 100.0f + 0.5f));
         str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-        cv_text_on(12, gh - 15, &AF_S, b, T_MID, T_SURF);
-        cv_text_r(228, gh - 15, &AF_S, sv->active ? "LIVE" : "IDLE", sv->active ? T_OK : T_DIM, T_SURF);
+        cv_text_on(pad + 2, fy, &AF_S, b, T_MID, T_SURF);
+        cv_text_r(W - pad - 2, fy, &AF_S, sv->active ? "LIVE" : "IDLE", sv->active ? T_OK : T_DIM, T_SURF);
     }
 }
 

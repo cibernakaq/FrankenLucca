@@ -66,6 +66,23 @@ typedef struct {
 _Static_assert(sizeof(up_rec_t) == 192, "user preset record layout");
 _Static_assert(P_COUNT <= UP_PMAX * 2u && P_COUNT < 128, "user preset record: P_COUNT");
 static up_bank_t up_bank[UP_SLOTS / UP_PER_BANK] __attribute__((section(".pool")));   /* (main loop only) */
+#if FELUCCA_UNLEASHED
+static char up_long_name[UP_SLOTS][28] __attribute__((section(".pool")));   /* 27 chars max + NUL */
+static void up_set_long_name(uint32_t k, const char *name)
+{
+    uint32_t i = 0u;
+    if (k >= UP_SLOTS) return;
+    if (!name || !name[0]) {
+        up_long_name[k][0] = 0;
+        return;
+    }
+    while (i < 27u && name[i]) {
+        uint8_t c = (uint8_t)name[i];
+        up_long_name[k][i++] = (c >= 32u && c <= 126u) ? (char)c : ' ';
+    }
+    up_long_name[k][i] = 0;
+}
+#endif
 
 static up_rec_t *up_rec(uint32_t k) { return &up_bank[k / UP_PER_BANK].r[k % UP_PER_BANK]; }
 
@@ -145,8 +162,13 @@ static void up_bank_check(uint32_t b, int len)
         memset(bk, 0, sizeof *bk);
     for (i = 0; i < UP_PER_BANK; i++) {
         up_rec_t *r = &bk->r[i];
-        if (!up_valid(r))
+        if (!up_valid(r)) {
+#if FELUCCA_UNLEASHED
+            if (b * UP_PER_BANK + i < UP_SLOTS)
+                up_long_name[b * UP_PER_BANK + i][0] = 0;
+#endif
             continue;
+        }
         up_migrate(r);
         for (k = 0; k < 16u; k++)
             if (up_grid(r))
@@ -175,10 +197,18 @@ static int up_name_ok(const uint8_t *s, uint32_t n)   /* 1..12 printable ASCII *
     return 1;
 }
 
-static void up_name(uint32_t k, char *b)       /* upper case, 0-terminated: b holds 13 */
+static void up_name(uint32_t k, char *b)       /* b holds UL_PNAME_MAX (13 legacy, 32 Unleashed) */
 {
     const up_rec_t *r = up_rec(k);
     uint32_t i;
+#if FELUCCA_UNLEASHED
+    if (k < UP_SLOTS && up_long_name[k][0]) {
+        for (i = 0; i < 27u && up_long_name[k][i]; i++)
+            b[i] = up_long_name[k][i];
+        b[i] = 0;
+        return;
+    }
+#endif
     for (i = 0; i < 12u && r->name[i]; i++)
         b[i] = r->name[i] >= 'a' && r->name[i] <= 'z' ? (char)(r->name[i] - 32) : r->name[i];
     b[i] = 0;
@@ -350,6 +380,9 @@ static int up_put(uint32_t k, const up_rec_t *r)
             if (trk[i].user == k + 1u)
                 trk[i].user = 0;
     }
+#if FELUCCA_UNLEASHED
+    up_long_name[k][0] = 0;
+#endif
     up_gen++;
 #if FELUCCA_FLASH
     if (flash_ok)
@@ -377,18 +410,26 @@ static void up_auto_name(char *b, uint32_t e, uint32_t k)
     str_cpy(b + str_len(b), l + 1, 3);
 }
 
-/* the record's name = name (at most 12), 0 or "": the automatic one */
+/* the record's name = name (up to 11 upper-case chars in r->name + full 27-char sidecar in Unleashed), 0 or "": auto */
 static void up_set_name(up_rec_t *r, uint32_t k, const char *name)
 {
-    char b[16];
+    char b[32];
     uint32_t i;
     if (!name || !name[0]) {
         up_auto_name(b, r->engine, k);
         name = b;
     }
     memset(r->name, 0, sizeof r->name);
+#if FELUCCA_UNLEASHED
+    for (i = 0; i < 11u && name[i]; i++) {
+        uint8_t c = (uint8_t)name[i];
+        if (c < 32u || c > 126u) c = ' ';
+        r->name[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32u) : (char)c;
+    }
+#else
     for (i = 0; i < 12u && name[i]; i++)
         r->name[i] = name[i];
+#endif
 }
 
 static uint32_t up_cat(uint32_t k) { return up_cat_of(up_rec(k % UP_SLOTS)); }   /* a used slot's category */
@@ -424,6 +465,10 @@ static int up_store_cat(uint32_t k, const char *name, uint32_t cat)
     }
     {
         int rc = up_put(k, &r);                         /* the record first, then its FM6 patch (up_fm6.c) */
+#if FELUCCA_UNLEASHED
+        if (rc == 0 || rc == 3)
+            up_set_long_name(k, name);
+#endif
         if ((rc == 0 || rc == 3) && r.engine == ENGI_FM6) {
             int u = upf_store(k, (uint32_t)(TSEL - trk));
             if (u == 2)
@@ -440,12 +485,18 @@ static int up_store(uint32_t k, const char *name) { return up_store_cat(k, name,
 static int up_rename_cat(uint32_t k, const char *name, uint32_t cat)
 {
     up_rec_t r;
+    int rc;
     if (!up_used(k))
         return 1;
     r = *up_rec(k);
     up_set_name(&r, k, name);
     up_set_cat(&r, cat);
-    return up_put(k, &r);
+    rc = up_put(k, &r);
+#if FELUCCA_UNLEASHED
+    if (rc == 0 || rc == 3)
+        up_set_long_name(k, name);
+#endif
+    return rc;
 }
 static int up_rename(uint32_t k, const char *name) { return up_rename_cat(k, name, 0); }
 

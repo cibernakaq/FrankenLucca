@@ -227,7 +227,7 @@ static const char *const PRESET_CAT[] = {
                                   * STRING, HARP */
 #endif
 #if FELUCCA_UNLEASHED
-    "DDDDDDDDDDDDDDDDDD",        /* 10 DRUM: 4 stock + 14 Unleashed kits */
+    "DDDDDDDDDDDDDDDDDDDDD",     /* 10 DRUM: 4 stock + 14 Unleashed kits + 3 Afro-Peruvian kits */
 #else
     "DDDD",                      /* 10 DRUM: DRUM KIT; 1.5.6: DEEP KIT, TIGHT KIT, PERC KIT */
 #endif
@@ -336,7 +336,7 @@ static const char *const PRESET_CAT[] = {
     "OOFOOLDLFOPDFLOOFBFBPKLKBF",       /* 79 LPC-BEND (26 presets) */
     "LLBFLFPKLBKPDLKFBULBFPKFPL",       /* 80 BYTEBEAT (26 presets) */
     "POKFLFOOPLUKKBLPBUFLPLPOKP",       /* 81 PHASE-VOC (26 presets) */
-    "FDDDKFDKKFPDDKBPKUFDPDBKDP",       /* 82 PLATE-2D (26 presets) */
+    "FDDDKFDKKFPDDKBPKUFDPDBKDPDDDDDDDD", /* 82 PLATE-2D (34 presets) */
     "KPBULBOKDLUKFPLKLBLKLPULDO",       /* 83 WAVELET (26 presets) */
     "LLKDUULOBLFKLLOPBLBULPUBKK",       /* 84 RAVE-AI (26 presets) */
 #endif
@@ -360,7 +360,7 @@ _Static_assert(sizeof("PPFUFKULFLOKPUPFPBLKLFPKPU") - 1u == 26u, "GLISSON catego
 _Static_assert(sizeof("OOFOOLDLFOPDFLOOFBFBPKLKBF") - 1u == 26u, "LPC-BEND category string == 26 presets");
 _Static_assert(sizeof("LLBFLFPKLBKPDLKFBULBFPKFPL") - 1u == 26u, "BYTEBEAT category string == 26 presets");
 _Static_assert(sizeof("POKFLFOOPLUKKBLPBUFLPLPOKP") - 1u == 26u, "PHASE-VOC category string == 26 presets");
-_Static_assert(sizeof("FDDDKFDKKFPDDKBPKUFDPDBKDP") - 1u == 26u, "PLATE-2D category string == 26 presets");
+_Static_assert(sizeof("FDDDKFDKKFPDDKBPKUFDPDBKDPDDDDDDDD") - 1u == 34u, "PLATE-2D category string == 34 presets");
 _Static_assert(sizeof("KPBULBOKDLUKFPLKLBLKLPULDO") - 1u == 26u, "WAVELET category string == 26 presets");
 _Static_assert(sizeof("LLKDUULOBLFKLLOPBLBULPUBKK") - 1u == 26u, "RAVE-AI category string == 26 presets");
 _Static_assert(sizeof("PUBLKFPLUBKFPLUBKFPLUBKF") - 1u == 24u, "SEEDS category string == 24 presets");

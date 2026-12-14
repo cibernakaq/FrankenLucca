@@ -1,12 +1,12 @@
 {
   "felucca_unleashed": {
-    "min_expected": "4.10",
-    "current": "4.10"
+    "min_expected": "5.00",
+    "current": "5.00"
   },
   "remote_fm1_android": {
-    "min_expected_name": "4.1.0",
-    "min_expected_code": 36,
-    "current_name": "4.1.0",
-    "current_code": 36
+    "min_expected_name": "5.0.0",
+    "min_expected_code": 37,
+    "current_name": "5.0.0",
+    "current_code": 37
   }
 }

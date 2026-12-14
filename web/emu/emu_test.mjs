@@ -79,12 +79,17 @@ const colours = (fb) => new Set(fb).size;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
   check(`index.html (${scripts.length} <script> blocks) & worklet.js pass node --check`, syntaxOk);
+  const hasNativeCanvas = /<canvas\b[^>]*id="screen"[^>]*width="800"[^>]*height="600"/.test(htmlText) &&
+    /aspect-ratio:\s*800\s*\/\s*600/.test(htmlText) &&
+    /screenW\s*=\s*800\s*,\s*screenH\s*=\s*600/.test(htmlText) &&
+    !/480\s*[×x/]\s*360/.test(htmlText);
+  check("index.html declares native 800x600 canvas, 4:3 CSS aspect-ratio & no stale 480x360", hasNativeCanvas);
 }
 
 // ---- boot, keys, screen, LEDs
 const a = await device(null);
-check(`480x360 widescreen framebuffer (${a.ex.web_screen_w()}x${a.ex.web_screen_h()})`,
-      a.ex.web_screen_w() === 480 && a.ex.web_screen_h() === 360);
+check(`800x600 native framebuffer (${a.ex.web_screen_w()}x${a.ex.web_screen_h()})`,
+      a.ex.web_screen_w() === 800 && a.ex.web_screen_h() === 600);
 a.render(200);
 const splash = colours(a.screen());
 { // the power-on LED sweep (bsp/boards/fm1/fm1_led_anim.h) under the splash: at 200 ms its head on the middle of the keyboard, the
@@ -99,8 +104,19 @@ const splash = colours(a.screen());
 a.render(800);
 check("  over by 1 s (~0.70 s)", a.ex.web_anim_levels() === 0);
 const home = a.screen();
-check(`boots: the splash, then HOME (${colours(home)} colours), the HOME LED lit`,
-      splash > 1 && colours(home) > 4 && (a.ex.web_lit_buttons() >> B.HOME & 1) === 1);
+const regionColours = (fb, x0, y0, x1, y1) => {
+  const s = new Set();
+  for (let y = y0; y < y1; y++) {
+    const row = y * 800;
+    for (let x = x0; x < x1; x++) s.add(fb[row + x]);
+  }
+  return s.size;
+};
+const rightPaneColours = regionColours(home, 480, 0, 800, 600);
+const bottomPaneColours = regionColours(home, 0, 360, 800, 600);
+check(`boots: the splash, then HOME (${colours(home)} colours, right ${rightPaneColours}, bottom ${bottomPaneColours}), the HOME LED lit`,
+      home.length === 800 * 600 && splash > 1 && colours(home) > 4 &&
+      rightPaneColours > 4 && bottomPaneColours > 4 && (a.ex.web_lit_buttons() >> B.HOME & 1) === 1);
 check("silent at rest", a.peak === 0);
 a.ex.web_keys(1 << 7);                                        // C4
 a.render(300);
@@ -118,13 +134,25 @@ check(`a MIDI note in (USB-MIDI's queue) sounds (peak ${a.peak.toFixed(3)})`, a.
 const draws = a.ex.web_screen_draws();
 a.turn(EN.K1, 3);
 check("KNOB 1 redraws the screen", a.ex.web_screen_draws() > draws);
-{ // touch1 (web_touch): drag K1 card vertically on the 480x360 touchscreen
+{ // touch1 (web_touch): drag K1 card vertically and tap right-side wide mixer dock on the 800x600 touchscreen
   const td0 = a.ex.web_screen_draws();
-  a.ex.web_touch(30, 52, 1);
-  a.ex.web_touch(30, 22, 1);
-  a.ex.web_touch(30, 22, 0);
+  a.ex.web_touch(55, 78, 1);
+  a.ex.web_touch(55, 48, 1);
+  a.ex.web_touch(55, 48, 0);
   a.render(40);
-  check("web_touch: dragging K1 card redraws the 480x360 screen", a.ex.web_screen_draws() > td0);
+  const td1 = a.ex.web_screen_draws();
+  a.ex.web_touch(620, 206, 1);
+  a.ex.web_touch(620, 206, 0);
+  a.render(40);
+  const wsPtr = a.ex.web_ws_state();
+  const selAfterRightTap = new Uint8Array(a.mem.buffer, wsPtr, a.ex.web_ws_state_bytes())[0];
+  // Out-of-bounds clamp sanity (clamped cleanly to [0..799] x [0..599])
+  a.ex.web_touch(900, 700, 1);
+  a.ex.web_touch(799, 599, 0);
+  a.ex.web_select_track(0);
+  a.render(40);
+  check(`web_touch: K1 drag & 800x600 wide mixer tap (selTrk=${selAfterRightTap}) redraw cleanly`,
+        td1 > td0 && a.ex.web_screen_draws() > td1 && selAfterRightTap === 1);
 }
 { // web_select_engine + polyphonic audio on Unleashed engines (#56 VA PRO, #61 VITALIS, #62 FAUNA, #64 NOISE PRO)
   const e0 = a.ex.web_engine();

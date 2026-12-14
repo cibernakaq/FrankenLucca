@@ -624,7 +624,10 @@ static void ul_tape_ui_graph(uint32_t c)
     const ul_tape_trk_t *cfg;
     const ul_tape_rt_t *rt;
     uint16_t tc = T_TRK(ti);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
+    int32_t hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 20;
     uint32_t nsteps;
     uint16_t led_bg, led_fg, led_dot;
     const char *led_txt;
@@ -655,44 +658,53 @@ static void ul_tape_ui_graph(uint32_t c)
     }
 
     if (h >= 180) {
-        int32_t row_h = (h >= 238) ? 24 : 20;
-        int32_t stride = (h >= 238) ? 26 : 22;
+        int32_t led_w = hd_w ? 92 : 72, led_h = hd_y ? 22 : 15;
+        int32_t cas_y = hd_y ? 30 : 22, cas_h = hd_y ? 96 : 68;
+        int32_t spool_r = hd_y ? 30 : 21;
+        int32_t sp_lx = 10 + (hd_w ? 54 : 42), sp_rx = gw - 10 - (hd_w ? 54 : 42);
+        int32_t win_w = hd_w ? 124 : 72, win_x = 10 + (cw_full - win_w) / 2;
+        int32_t win_y = cas_y + (hd_y ? 16 : 13), win_h = hd_y ? 64 : 42;
+        int32_t tile_y = cas_y + cas_h + (hd_y ? 8 : 5), tile_h = hd_y ? 28 : 19;
+        int32_t tile_w = (cw_full - 12) / 4;
+        int32_t row_y0 = tile_y + tile_h + (hd_y ? 8 : 5);
+        int32_t stride = hd_y ? ((h - row_y0 - 28) / 4) : (h >= 238 ? 26 : 22);
+        int32_t row_h = hd_y ? (stride - 4) : (h >= 238 ? 24 : 20);
         uint32_t ang_l = ((uint32_t)rt->phase_q15 << 17);
         uint32_t ang_r = ang_l + 0x2AAAAAABu;
         uint32_t disp_steps = (cfg->len_mode == UL_TAPE_LEN_4BAR) ? 64u : nsteps;
         uint32_t disp_cur = ((cfg->len_mode == UL_TAPE_LEN_4BAR) ? ((uint32_t)(rt->step % nsteps) * 2u) : (uint32_t)(rt->step % nsteps)) + 1u;
-        int32_t pw = clamp(((int32_t)rt->phase_q15 * 60) / 32768, 2, 60);
+        int32_t pw = clamp(((int32_t)rt->phase_q15 * (win_w - 12)) / 32768, 2, win_w - 12);
 
         /* Header + Transport LED Indicator */
-        cv_text_on(10, 4, &AF_S, "TAPE MOTION", T_THEME, T_SURF);
-        cv_rrect(158, 3, 72, 15, 3, led_bg, T_SURF);
+        cv_text_on(10, hd_y ? 6 : 4, &AF_S, "TAPE MOTION", T_THEME, T_SURF);
+        cv_rrect(gw - 10 - led_w, 3, led_w, led_h, 3, led_bg, T_SURF);
         if (cfg->mode != UL_TAPE_OFF) {
-            cv_rrect(164, 7, 6, 7, 3, led_dot, led_bg);
-            cv_text_in(172, 5, 54, &AF_S, led_txt, led_fg, led_bg);
+            cv_rrect(gw - 10 - led_w + 6, 3 + (led_h - 7) / 2, 6, 7, 3, led_dot, led_bg);
+            cv_text_in(gw - 10 - led_w + 14, 3 + CAP_IN(S, led_h), led_w - 18, &AF_S, led_txt, led_fg, led_bg);
         } else {
-            cv_text_in(158, 5, 72, &AF_S, led_txt, led_fg, led_bg);
+            cv_text_in(gw - 10 - led_w, 3 + CAP_IN(S, led_h), led_w, &AF_S, led_txt, led_fg, led_bg);
         }
 
         /* Dual Spinning Vector Cassette / Reel-to-Reel Spools */
-        cv_rrect(10, 22, 220, 68, 5, T_BG, T_SURF);
-        cv_frame(10, 22, 220, 68, T_DIM);
-        cv_line(46, 30, 194, 30, T_RAISE);
-        cv_line(46, 82, 194, 82, T_RAISE);
-        cv_rrect(44, 28, 4, 4, 1, T_MID, T_BG);
-        cv_rrect(192, 28, 4, 4, 1, T_MID, T_BG);
+        cv_rrect(10, cas_y, cw_full, cas_h, 5, T_BG, T_SURF);
+        cv_frame(10, cas_y, cw_full, cas_h, T_DIM);
+        cv_line(sp_lx - 6, cas_y + 8, sp_rx + 6, cas_y + 8, T_RAISE);
+        cv_line(sp_lx - 6, cas_y + cas_h - 8, sp_rx + 6, cas_y + cas_h - 8, T_RAISE);
+        cv_rrect(sp_lx - 8, cas_y + 6, 4, 4, 1, T_MID, T_BG);
+        cv_rrect(sp_rx + 4, cas_y + 6, 4, 4, 1, T_MID, T_BG);
 
-        ul_tape_draw_spool(52, 56, 21, ang_l,
+        ul_tape_draw_spool(sp_lx, cas_y + cas_h / 2, spool_r, ang_l,
                            cfg->mode == UL_TAPE_REC ? T_REC : (cfg->mode == UL_TAPE_PLAY ? T_MID : T_DIM),
                            cfg->mode == UL_TAPE_REC ? T_REC : (cfg->mode == UL_TAPE_PLAY ? T_ACCENT : T_DIM),
                            cfg->mode ? tc : T_RAISE);
-        ul_tape_draw_spool(188, 56, 21, ang_r,
+        ul_tape_draw_spool(sp_rx, cas_y + cas_h / 2, spool_r, ang_r,
                            cfg->mode == UL_TAPE_REC ? T_REC : (cfg->mode == UL_TAPE_PLAY ? T_MID : T_DIM),
                            cfg->mode == UL_TAPE_REC ? T_REC : (cfg->mode == UL_TAPE_PLAY ? T_ACCENT : T_DIM),
                            cfg->mode ? tc : T_RAISE);
 
         /* Center Cassette Window */
-        cv_rrect(84, 35, 72, 42, 4, T_SURF, T_BG);
-        cv_text_in(84, 38, 72, &AF_S, UL_TAPE_LEN_FULL[cfg->len_mode % UL_TAPE_LEN_N], T_THEME, T_SURF);
+        cv_rrect(win_x, win_y, win_w, win_h, 4, T_SURF, T_BG);
+        cv_text_in(win_x, win_y + (hd_y ? 6 : 3), win_w, &AF_S, UL_TAPE_LEN_FULL[cfg->len_mode % UL_TAPE_LEN_N], T_THEME, T_SURF);
         b[0] = 'S';
         b[1] = (char)('0' + (disp_cur / 10u));
         b[2] = (char)('0' + (disp_cur % 10u));
@@ -700,9 +712,9 @@ static void ul_tape_ui_graph(uint32_t c)
         b[4] = (char)('0' + (disp_steps / 10u));
         b[5] = (char)('0' + (disp_steps % 10u));
         b[6] = 0;
-        cv_text_in(84, 53, 72, &AF_S, b, cfg->mode ? T_TEXT : T_MID, T_SURF);
-        cv_rrect(90, 70, 60, 3, 1, T_RAISE, T_SURF);
-        cv_rrect(90, 70, pw, 3, 1, cfg->mode == UL_TAPE_REC ? T_REC : T_ACCENT, T_RAISE);
+        cv_text_in(win_x, win_y + (hd_y ? 28 : 18), win_w, &AF_S, b, cfg->mode ? T_TEXT : T_MID, T_SURF);
+        cv_rrect(win_x + 6, win_y + win_h - (hd_y ? 10 : 7), win_w - 12, hd_y ? 4 : 3, 1, T_RAISE, T_SURF);
+        cv_rrect(win_x + 6, win_y + win_h - (hd_y ? 10 : 7), pw, hd_y ? 4 : 3, 1, cfg->mode == UL_TAPE_REC ? T_REC : T_ACCENT, T_RAISE);
 
         /* 4 Soft Transport & Action Tiles */
         {
@@ -710,44 +722,46 @@ static void ul_tape_ui_graph(uint32_t c)
             uint16_t r_fg = (cfg->mode == UL_TAPE_REC) ? T_INK : T_TEXT;
             uint16_t p_bg = (cfg->mode == UL_TAPE_PLAY) ? T_THEME : T_BG;
             uint16_t p_fg = (cfg->mode == UL_TAPE_PLAY) ? T_INK : T_TEXT;
-            cv_rrect(10,  95, 52, 19, 3, r_bg, T_SURF);
-            cv_text_in(10, 98, 52, &AF_S, "REC", r_fg, r_bg);
-            cv_rrect(66,  95, 52, 19, 3, p_bg, T_SURF);
-            cv_text_in(66, 98, 52, &AF_S, "PLAY", p_fg, p_bg);
-            cv_rrect(122, 95, 52, 19, 3, T_BG, T_SURF);
-            cv_text_in(122, 98, 52, &AF_S, "SNAP", T_ACCENT, T_BG);
-            cv_rrect(178, 95, 52, 19, 3, T_BG, T_SURF);
-            cv_text_in(178, 98, 52, &AF_S, "CLR", T_MID, T_BG);
+            cv_rrect(10,                  tile_y, tile_w, tile_h, 3, r_bg, T_SURF);
+            cv_text_in(10,                tile_y + CAP_IN(S, tile_h), tile_w, &AF_S, "REC", r_fg, r_bg);
+            cv_rrect(10 + (tile_w + 4),   tile_y, tile_w, tile_h, 3, p_bg, T_SURF);
+            cv_text_in(10 + (tile_w + 4), tile_y + CAP_IN(S, tile_h), tile_w, &AF_S, "PLAY", p_fg, p_bg);
+            cv_rrect(10 + 2 * (tile_w + 4), tile_y, tile_w, tile_h, 3, T_BG, T_SURF);
+            cv_text_in(10 + 2 * (tile_w + 4), tile_y + CAP_IN(S, tile_h), tile_w, &AF_S, "SNAP", T_ACCENT, T_BG);
+            cv_rrect(10 + 3 * (tile_w + 4), tile_y, tile_w, tile_h, 3, T_BG, T_SURF);
+            cv_text_in(10 + 3 * (tile_w + 4), tile_y + CAP_IN(S, tile_h), tile_w, &AF_S, "CLR", T_MID, T_BG);
         }
 
         /* 4 Live Lane Telemetry Bars */
         for (ln = 0u; ln < UL_TAPE_LANES; ln++) {
-            int32_t ry = 119 + (int32_t)ln * stride;
+            int32_t ry = row_y0 + (int32_t)ln * stride;
             int has = cfg->written[ln] != 0u;
             int sel = (ln == (cfg->sel_lane % UL_TAPE_LANES));
             int32_t val = (rt->out_q8[ln] >= 0) ? ((rt->out_q8[ln] + 128) >> 8) : -((-rt->out_q8[ln] + 128) >> 8);
+            int32_t bar_x = hd_w ? 78 : 56, bar_w = cw_full - (hd_w ? 132 : 98);
+            int32_t bar_mid = bar_x + bar_w / 2;
             int32_t my = ry + row_h / 2 - 3;
-            int32_t bw = clamp(((val < 0 ? -val : val) * 58) / 64, 1, 58);
-            if (ry + row_h > h - 16)
+            int32_t bw = clamp(((val < 0 ? -val : val) * (bar_w / 2 - 2)) / 64, 1, bar_w / 2 - 2);
+            if (ry + row_h > h - (hd_y ? 22 : 16))
                 break;
-            cv_rrect(10, ry, 220, row_h, 3, T_BG, T_SURF);
+            cv_rrect(10, ry, cw_full, row_h, 3, T_BG, T_SURF);
             if (sel)
-                cv_frame(10, ry, 220, row_h, T_ACCENT);
-            cv_text_on(16, ry + (row_h - 12) / 2, &AF_S, UL_TAPE_LANE_NAMES[ln],
+                cv_frame(10, ry, cw_full, row_h, T_ACCENT);
+            cv_text_on(16, ry + CAP_IN(S, row_h), &AF_S, UL_TAPE_LANE_NAMES[ln],
                        sel ? T_ACCENT : (has ? T_TEXT : T_MID), T_BG);
-            cv_rrect(56, my, 122, 6, 2, T_RAISE, T_BG);
-            cv_rect(56 + 61, my - 1, 1, 8, T_MID);
+            cv_rrect(bar_x, my, bar_w, 6, 2, T_RAISE, T_BG);
+            cv_rect(bar_mid, my - 1, 1, 8, T_MID);
             if (has && val != 0) {
-                int32_t bx = (val >= 0) ? (56 + 61) : (56 + 61 - bw);
+                int32_t bx = (val >= 0) ? bar_mid : (bar_mid - bw);
                 cv_rrect(bx, my, bw, 6, 2, cfg->mode == UL_TAPE_REC ? T_REC : tc, T_RAISE);
             }
             if (has) ul_tape_fmt_signed(num, val);
             else str_cpy(num, "--", sizeof num);
-            cv_text_r(224, ry + (row_h - 12) / 2, &AF_S, num, has ? T_TEXT : T_DIM, T_BG);
+            cv_text_r(gw - 16, ry + CAP_IN(S, row_h), &AF_S, num, has ? T_TEXT : T_DIM, T_BG);
         }
 
         if (h >= 236)
-            cv_text_on(10, h - 14, &AF_S, "DRAG RIGHT LANES / TAP TILES", T_DIM, T_SURF);
+            cv_text_on(10, h - (hd_y ? 20 : 14), &AF_S, "DRAG RIGHT LANES / TAP TILES", T_DIM, T_SURF);
     } else {
         /* Compact 240x240 Layout */
         int32_t stride = (h - 24) / 4;
@@ -794,7 +808,12 @@ static void ul_tape_ui_graph_right(uint32_t g, uint32_t c)
     const ul_tape_trk_t *cfg;
     const ul_tape_rt_t *rt;
     uint16_t tc = T_TRK(ti);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
+    int32_t hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 20;
+    int32_t pil_w = hd_w ? 84 : 64, pil_h = hd_y ? 22 : 15;
+    int32_t y_start = hd_y ? 32 : 24;
     int32_t avail_h, stride, lane_h;
     uint32_t nsteps;
     char num[8];
@@ -807,22 +826,23 @@ static void ul_tape_ui_graph_right(uint32_t g, uint32_t c)
     nsteps = ul_tape_nsteps(cfg);
     cv_oy = 0;
 
-    cv_text_on(10, 4, &AF_S, "MOTION RIBBONS", T_THEME, T_SURF);
-    cv_rrect(166, 3, 64, 15, 3, T_RAISE, T_SURF);
-    cv_text_in(166, 5, 64, &AF_S, UL_TAPE_LEN_FULL[cfg->len_mode % UL_TAPE_LEN_N], T_TEXT, T_RAISE);
-    cv_rect(10, 20, 220, 1, T_RAISE);
+    cv_text_on(10, hd_y ? 6 : 4, &AF_S, "MOTION RIBBONS", T_THEME, T_SURF);
+    cv_rrect(gw - 10 - pil_w, 3, pil_w, pil_h, 3, T_RAISE, T_SURF);
+    cv_text_in(gw - 10 - pil_w, 3 + CAP_IN(S, pil_h), pil_w, &AF_S, UL_TAPE_LEN_FULL[cfg->len_mode % UL_TAPE_LEN_N], T_TEXT, T_RAISE);
+    cv_rect(10, hd_y ? 28 : 20, cw_full, 1, T_RAISE);
 
-    avail_h = h - 40;
+    avail_h = h - (hd_y ? 56 : 40);
     if (avail_h < 80) avail_h = 80;
     stride = avail_h / 4;
     lane_h = stride > 4 ? stride - 4 : stride;
 
     for (ln = 0u; ln < UL_TAPE_LANES; ln++) {
-        int32_t ly = 24 + (int32_t)ln * stride;
+        int32_t ly = y_start + (int32_t)ln * stride;
         int has = cfg->written[ln] != 0u;
         int sel = (ln == (cfg->sel_lane % UL_TAPE_LANES));
         int latched = (cfg->mode == UL_TAPE_REC) && (((cfg->rec_latch >> ln) & 1u) != 0u);
-        int32_t wx = 14, wy = ly + 16, ww = 212, wh = lane_h - 19, mid_y = wy + wh / 2;
+        int32_t wh_off = hd_y ? 22 : 16;
+        int32_t wx = 14, wy = ly + wh_off, ww = cw_full - 8, wh = lane_h - (wh_off + 3), mid_y = wy + wh / 2;
         uint32_t q, s;
         int32_t px = wx, py = mid_y;
         uint16_t wave_col = latched ? T_REC : (has ? (sel ? T_ACCENT : tc) : T_DIM);
@@ -830,14 +850,14 @@ static void ul_tape_ui_graph_right(uint32_t g, uint32_t c)
         const char *tag;
         uint16_t tag_col;
 
-        if (ly + lane_h > h - 16 || wh < 8)
+        if (ly + lane_h > h - (hd_y ? 22 : 16) || wh < 8)
             break;
 
-        cv_rrect(10, ly, 220, lane_h, 4, T_BG, T_SURF);
+        cv_rrect(10, ly, cw_full, lane_h, 4, T_BG, T_SURF);
         if (sel)
-            cv_frame(10, ly, 220, lane_h, latched ? T_REC : T_ACCENT);
+            cv_frame(10, ly, cw_full, lane_h, latched ? T_REC : T_ACCENT);
 
-        cv_text_on(16, ly + 2, &AF_S, UL_TAPE_LANE_FULL[ln],
+        cv_text_on(16, ly + (hd_y ? 4 : 2), &AF_S, UL_TAPE_LANE_FULL[ln],
                    sel ? T_ACCENT : (has ? T_TEXT : T_MID), T_BG);
 
         if (latched) {
@@ -852,7 +872,7 @@ static void ul_tape_ui_graph_right(uint32_t g, uint32_t c)
             tag = "--";
             tag_col = T_DIM;
         }
-        cv_text_r(224, ly + 2, &AF_S, tag, tag_col, T_BG);
+        cv_text_r(gw - 16, ly + (hd_y ? 4 : 2), &AF_S, tag, tag_col, T_BG);
 
         cv_rect(wx, mid_y, ww, 1, T_RAISE);
         for (q = 1u; q < 4u; q++)
@@ -880,7 +900,7 @@ static void ul_tape_ui_graph_right(uint32_t g, uint32_t c)
     }
 
     if (h >= 216)
-        cv_text_on(10, h - 14, &AF_S, "STROKE LANE TO DRAW MOTION", T_DIM, T_SURF);
+        cv_text_on(10, h - (hd_y ? 20 : 14), &AF_S, "STROKE LANE TO DRAW MOTION", T_DIM, T_SURF);
 }
 
 static void ul_tape_touch_stroke(uint32_t ti, uint32_t ln, int32_t step, int32_t val, uint32_t kind)
@@ -921,11 +941,15 @@ static int ul_tape_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int3
     uint32_t ti = song.sel % NTRK;
     ul_tape_trk_t *cfg;
     ul_tape_rt_t *rt;
+    int32_t half_w, hd_y, hd_w;
     if (g != GR_TAPE_MOT)
         return 0;
     ul_tape_ensure_defaults();
     cfg = &ul_tape_cfg[ti];
     rt = &ul_tape_rt[ti];
+    half_w = (gw >= 360) ? (ul_is_hd() ? (int32_t)ul_half_w() : 240) : gw;
+    hd_y = (gh >= 280);
+    hd_w = (half_w >= 340);
 
     if (kind == 2u) {
         rt->touch_prev_step = -1;
@@ -933,28 +957,32 @@ static int ul_tape_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int3
         return 1;
     }
 
-    /* Right panel in 480x360 mode: Loop length pill + 4 interactive automation ribbons */
-    if (gw >= 360 && rx >= 240 && rx < 480) {
-        int32_t lx = rx - 240;
-        int32_t avail_h = gh - 40;
+    /* Right panel in split mode (480w -> 240..479, 800w -> 400..799) */
+    if (gw >= 360 && rx >= half_w && rx < half_w * 2) {
+        int32_t lx = rx - half_w;
+        int32_t right_w = half_w;
+        int32_t y_start = hd_y ? 32 : 24;
+        int32_t avail_h = gh - (hd_y ? 56 : 40);
         int32_t stride, lane_h, ln_i;
         if (avail_h < 80) avail_h = 80;
         stride = avail_h / 4;
         lane_h = stride > 4 ? stride - 4 : stride;
 
-        if (kind == 0u && ry >= 0 && ry <= 22 && lx >= 158 && lx <= 234) {
+        if (kind == 0u && ry >= 0 && ry <= (hd_y ? 26 : 22) && lx >= right_w - (hd_w ? 96 : 82) && lx <= right_w - 6) {
             cfg->len_mode = (uint8_t)((cfg->len_mode + 1u) % UL_TAPE_LEN_N);
             ui.force = 1;
             return 1;
         }
-        if (ry >= 24 && ry < 24 + 4 * stride) {
-            ln_i = clamp((ry - 24) / (stride ? stride : 1), 0, 3);
+        if (ry >= y_start && ry < y_start + 4 * stride) {
+            ln_i = clamp((ry - y_start) / (stride ? stride : 1), 0, 3);
             cfg->sel_lane = (uint8_t)ln_i;
             {
-                int32_t ly = 24 + ln_i * stride;
-                int32_t wy = ly + 16, wh = lane_h - 19, mid_y = wy + wh / 2;
+                int32_t ly = y_start + ln_i * stride;
+                int32_t wh_off = hd_y ? 22 : 16;
+                int32_t wy = ly + wh_off, wh = lane_h - (wh_off + 3), mid_y = wy + wh / 2;
                 int32_t nsteps = (int32_t)ul_tape_nsteps(cfg);
-                int32_t step = clamp(((lx - 14) * nsteps) / 212, 0, nsteps - 1);
+                int32_t ww = right_w - 28;
+                int32_t step = clamp(((lx - 14) * nsteps) / (ww > 1 ? ww : 1), 0, nsteps - 1);
                 int32_t val = clamp(((mid_y - ry) * 64) / (wh > 4 ? (wh / 2 - 2) : 1), -64, 63);
                 ul_tape_touch_stroke(ti, (uint32_t)ln_i, step, val, kind);
             }
@@ -964,40 +992,47 @@ static int ul_tape_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int3
         return 1;
     }
 
-    if (rx < 0 || rx >= 240 || ry < 0 || ry >= gh)
+    if (rx < 0 || rx >= half_w || ry < 0 || ry >= gh)
         return 0;
 
     /* Transport LED pill */
-    if (kind == 0u && ry >= 0 && ry <= 21 && rx >= 154 && rx <= 234) {
+    if (kind == 0u && ry >= 0 && ry <= (hd_y ? 26 : 21) && rx >= half_w - (hd_w ? 104 : 86) && rx <= half_w - 6) {
         ul_tape_set_mode(ti, (uint8_t)((cfg->mode + 1u) % UL_TAPE_MODE_N));
         ui.force = 1;
         return 1;
     }
 
     if (gh >= 180) {
-        int32_t stride = (gh >= 238) ? 26 : 22;
-        if (kind == 0u && ry >= 35 && ry <= 77 && rx >= 84 && rx <= 156) {
+        int32_t cw_full = half_w - 20;
+        int32_t cas_y = hd_y ? 30 : 22, cas_h = hd_y ? 96 : 68;
+        int32_t win_w = hd_w ? 124 : 72, win_x = 10 + (cw_full - win_w) / 2;
+        int32_t win_y = cas_y + (hd_y ? 16 : 13), win_h = hd_y ? 64 : 42;
+        int32_t tile_y = cas_y + cas_h + (hd_y ? 8 : 5), tile_h = hd_y ? 28 : 19;
+        int32_t tile_w = (cw_full - 12) / 4;
+        int32_t row_y0 = tile_y + tile_h + (hd_y ? 8 : 5);
+        int32_t stride = hd_y ? ((gh - row_y0 - 28) / 4) : (gh >= 238 ? 26 : 22);
+        if (kind == 0u && ry >= win_y && ry <= win_y + win_h && rx >= win_x && rx <= win_x + win_w) {
             cfg->len_mode = (uint8_t)((cfg->len_mode + 1u) % UL_TAPE_LEN_N);
             ui.force = 1;
             return 1;
         }
-        if (kind == 0u && ry >= 93 && ry <= 116) {
-            if (rx >= 10 && rx < 62) {
+        if (kind == 0u && ry >= tile_y - 2 && ry <= tile_y + tile_h + 2) {
+            if (rx >= 10 && rx < 10 + tile_w) {
                 ul_tape_set_mode(ti, (cfg->mode == UL_TAPE_REC) ? UL_TAPE_PLAY : UL_TAPE_REC);
-            } else if (rx >= 66 && rx < 118) {
+            } else if (rx >= 10 + (tile_w + 4) && rx < 10 + (tile_w + 4) + tile_w) {
                 ul_tape_set_mode(ti, (cfg->mode == UL_TAPE_PLAY) ? UL_TAPE_OFF : UL_TAPE_PLAY);
-            } else if (rx >= 122 && rx < 174) {
+            } else if (rx >= 10 + 2 * (tile_w + 4) && rx < 10 + 2 * (tile_w + 4) + tile_w) {
                 ul_tape_capture_snapshot(ti);
                 ui_message("TAPE SNAPSHOT");
-            } else if (rx >= 178 && rx < 230) {
+            } else if (rx >= 10 + 3 * (tile_w + 4) && rx < half_w - 8) {
                 ul_tape_clear_lane(ti, cfg->sel_lane);
                 ui_message("LANE CLEARED");
             }
             ui.force = 1;
             return 1;
         }
-        if (kind == 0u && ry >= 119 && ry < gh - 16) {
-            int32_t ln_i = clamp((ry - 119) / (stride ? stride : 1), 0, 3);
+        if (kind == 0u && ry >= row_y0 && ry < gh - (hd_y ? 22 : 16)) {
+            int32_t ln_i = clamp((ry - row_y0) / (stride ? stride : 1), 0, 3);
             cfg->sel_lane = (uint8_t)ln_i;
             ui.force = 1;
             return 1;

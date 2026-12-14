@@ -1361,45 +1361,45 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
  * --------------------------------------------------------------------------- */
 static const preset_t FAUNA_PRESETS[67] = {
     { "DAWN WREN",  { FNA_SP_SONGBIRD,    FNA_PLAY_BIOCALL, 86, 74, 68, 72, 34,  98 }, {  4, 88, 114, 58 }, 16, 0, FX(0, 18, 32, 62), PAT(3)  },
-    { "SYRINX FLT", { FNA_SP_SONGBIRD,    FNA_PLAY_TUNED,   76, 56, 62, 42, 28,  92 }, {  8, 84, 112, 48 }, 18, 0, FX(0, 24, 28, 52), PAT(4)  },
-    { "SMR CICADA", { FNA_SP_CICADA,      FNA_PLAY_BIOCALL, 88, 64, 72, 68, 76, 108 }, { 14, 90, 116, 64 }, 12, 0, FX(0, 22, 24, 58), PAT(5)  },
+    { "SYRINX FLUTE", { FNA_SP_SONGBIRD,    FNA_PLAY_TUNED,   76, 56, 62, 42, 28,  92 }, {  8, 84, 112, 48 }, 18, 0, FX(0, 24, 28, 52), PAT(4)  },
+    { "SUMMER CICADA", { FNA_SP_CICADA,      FNA_PLAY_BIOCALL, 88, 64, 72, 68, 76, 108 }, { 14, 90, 116, 64 }, 12, 0, FX(0, 22, 24, 58), PAT(5)  },
     { "SWARM BUZZ", { FNA_SP_CICADA,      FNA_PLAY_TUNED,   78, 58, 66, 54, 84,  96 }, {  2, 82, 108, 42 }, 22, 0, FX(4, 30, 22, 44), PAT(13) },
 
-    { "NGT CRICKT", { FNA_SP_CRICKET,     FNA_PLAY_BIOCALL, 84, 68, 74, 76, 42, 112 }, {  0, 84, 110, 44 }, 14, 0, FX(0, 14, 28, 56), PAT(7)  },
+    { "NIGHT CRICKET", { FNA_SP_CRICKET,     FNA_PLAY_BIOCALL, 84, 68, 74, 76, 42, 112 }, {  0, 84, 110, 44 }, 14, 0, FX(0, 14, 28, 56), PAT(7)  },
     { "CHIRP BELL", { FNA_SP_CRICKET,     FNA_PLAY_TUNED,   72, 52, 64, 48, 36,  94 }, {  0, 82,  68, 56 }, 24, 0, FX(0, 24, 34, 58), PAT(7)  },
-    { "RAIN PEEPR", { FNA_SP_TREEFROG,    FNA_PLAY_BIOCALL, 82, 78, 70, 64, 26,  96 }, {  2, 84, 110, 48 }, 20, 0, FX(0, 16, 26, 54), PAT(3)  },
+    { "RAIN PEEPER", { FNA_SP_TREEFROG,    FNA_PLAY_BIOCALL, 82, 78, 70, 64, 26,  96 }, {  2, 84, 110, 48 }, 20, 0, FX(0, 16, 26, 54), PAT(3)  },
     { "REED QUACK", { FNA_SP_TREEFROG,    FNA_PLAY_TUNED,   74, 66, 58, 38, 32,  86 }, {  0, 76,  88, 34 }, 28, 0, FX(0, 22, 20, 38), PAT(6)  },
 
     { "BAYOU FROG", { FNA_SP_BULLFROG,    FNA_PLAY_BIOCALL, 90, 62, 54, 56, 38,  78 }, {  6, 88, 114, 52 }, 18, 1, FX(4, 12, 18, 48), PAT(2)  },
     { "GULAR BASS", { FNA_SP_BULLFROG,    FNA_PLAY_TUNED,   84, 54, 48, 28, 26,  72 }, {  0, 74,  96, 28 }, 32, 1, FX(6,  8,  0, 14), PAT(2)  },
-    { "TMBR WOLF",  { FNA_SP_WOLF,        FNA_PLAY_BIOCALL, 86, 72, 64, 52, 48,  88 }, { 16, 92, 116, 72 }, 14, 0, FX(0, 26, 36, 70), PAT(5)  },
+    { "TIMBER WOLF",  { FNA_SP_WOLF,        FNA_PLAY_BIOCALL, 86, 72, 64, 52, 48,  88 }, { 16, 92, 116, 72 }, 14, 0, FX(0, 26, 36, 70), PAT(5)  },
     { "PACK CHOIR", { FNA_SP_WOLF,        FNA_PLAY_TUNED,   78, 60, 68, 40, 72,  86 }, { 32, 92, 118, 78 }, 16, 0, FX(0, 38, 30, 66), PAT(5)  },
 
-    { "BEAST SNRL", { FNA_SP_GROWL,       FNA_PLAY_BIOCALL, 96, 74, 56, 68, 52,  82 }, {  4, 86, 112, 44 }, 26, 1, FX(8, 14, 16, 38), PAT(1)  },
-    { "SUB DIPLO",  { FNA_SP_GROWL,       FNA_PLAY_TUNED,   88, 62, 50, 44, 42,  76 }, {  0, 76, 102, 26 }, 34, 1, FX(8, 10,  0, 16), PAT(2)  },
-    { "OCEAN WHAL", { FNA_SP_CETACEAN,    FNA_PLAY_BIOCALL, 82, 68, 66, 54, 58,  92 }, { 22, 94, 118, 82 }, 14, 0, FX(0, 34, 42, 78), PAT(5)  },
+    { "BEAST SNARL", { FNA_SP_GROWL,       FNA_PLAY_BIOCALL, 96, 74, 56, 68, 52,  82 }, {  4, 86, 112, 44 }, 26, 1, FX(8, 14, 16, 38), PAT(1)  },
+    { "SUB DIPLODOCUS",  { FNA_SP_GROWL,       FNA_PLAY_TUNED,   88, 62, 50, 44, 42,  76 }, {  0, 76, 102, 26 }, 34, 1, FX(8, 10,  0, 16), PAT(2)  },
+    { "OCEAN WHALE", { FNA_SP_CETACEAN,    FNA_PLAY_BIOCALL, 82, 68, 66, 54, 58,  92 }, { 22, 94, 118, 82 }, 14, 0, FX(0, 34, 42, 78), PAT(5)  },
     { "SONAR LEAD", { FNA_SP_CETACEAN,    FNA_PLAY_TUNED,   74, 56, 60, 46, 44,  96 }, {  6, 84, 108, 54 }, 20, 0, FX(0, 28, 36, 62), PAT(4)  },
 
     /* 16..31: Lote A1 Bioacoustic Expansion */
     { "AYAYMAMA",   { FNA_SP_AYAYMAMA,    FNA_PLAY_BIOCALL, 80, 66, 60, 58, 28,  94 }, {  6, 90, 116, 68 }, 12, 0, FX(0, 20, 38, 74), PAT(5)  },
-    { "POTOO FLT",  { FNA_SP_AYAYMAMA,    FNA_PLAY_TUNED,   72, 48, 58, 36, 32,  90 }, { 10, 86, 114, 54 }, 16, 0, FX(0, 24, 34, 64), PAT(4)  },
-    { "GRILLO PRU", { FNA_SP_CRICKET,     FNA_PLAY_BIOCALL, 88, 72, 66, 88, 64, 114 }, {  0, 84, 112, 48 }, 12, 0, FX(0, 18, 32, 62), PAT(7)  },
+    { "POTOO FLUTE",  { FNA_SP_AYAYMAMA,    FNA_PLAY_TUNED,   72, 48, 58, 36, 32,  90 }, { 10, 86, 114, 54 }, 16, 0, FX(0, 24, 34, 64), PAT(4)  },
+    { "GRILLO PERU", { FNA_SP_CRICKET,     FNA_PLAY_BIOCALL, 88, 72, 66, 88, 64, 114 }, {  0, 84, 112, 48 }, 12, 0, FX(0, 18, 32, 62), PAT(7)  },
     { "OWL HOOT",   { FNA_SP_OWL_HOOT,    FNA_PLAY_BIOCALL, 82, 58, 64, 52, 30,  78 }, { 12, 92, 116, 64 }, 14, 0, FX(0, 14, 34, 68), PAT(5)  },
 
-    { "HOOT OCARN", { FNA_SP_OWL_HOOT,    FNA_PLAY_TUNED,   74, 52, 60, 38, 26,  84 }, {  8, 86, 110, 46 }, 18, 0, FX(0, 20, 28, 56), PAT(3)  },
+    { "HOOT OCARINA", { FNA_SP_OWL_HOOT,    FNA_PLAY_TUNED,   74, 52, 60, 38, 26,  84 }, {  8, 86, 110, 46 }, 18, 0, FX(0, 20, 28, 56), PAT(3)  },
     { "LECHUZA",    { FNA_SP_BARN_OWL,    FNA_PLAY_BIOCALL, 92, 78, 68, 62, 48, 108 }, {  2, 86, 112, 52 }, 20, 0, FX(4, 18, 30, 62), PAT(6)  },
-    { "SHRIEK LD",  { FNA_SP_BARN_OWL,    FNA_PLAY_TUNED,   84, 68, 62, 44, 54, 102 }, {  0, 80,  96, 38 }, 26, 0, FX(6, 26, 26, 48), PAT(4)  },
+    { "SHRIEK LEAD",  { FNA_SP_BARN_OWL,    FNA_PLAY_TUNED,   84, 68, 62, 44, 54, 102 }, {  0, 80,  96, 38 }, 26, 0, FX(6, 26, 26, 48), PAT(4)  },
     { "LION ROAR",  { FNA_SP_LION_ROAR,   FNA_PLAY_BIOCALL, 94, 72, 74, 54, 46,  80 }, {  8, 92, 116, 58 }, 24, 1, FX(8, 10, 20, 46), PAT(2)  },
 
     { "ROAR BASS",  { FNA_SP_LION_ROAR,   FNA_PLAY_TUNED,   88, 64, 66, 34, 32,  74 }, {  0, 78, 104, 28 }, 34, 1, FX(8,  6,  0, 14), PAT(8)  },
-    { "STAG BELLO", { FNA_SP_BELLOW,      FNA_PLAY_BIOCALL, 86, 70, 68, 50, 40,  86 }, { 14, 92, 116, 62 }, 18, 1, FX(2, 16, 24, 56), PAT(5)  },
+    { "STAG BELLOW", { FNA_SP_BELLOW,      FNA_PLAY_BIOCALL, 86, 70, 68, 50, 40,  86 }, { 14, 92, 116, 62 }, 18, 1, FX(2, 16, 24, 56), PAT(5)  },
     { "HORN PAD",   { FNA_SP_BELLOW,      FNA_PLAY_TUNED,   78, 62, 64, 38, 66,  88 }, { 34, 94, 118, 76 }, 16, 0, FX(0, 36, 30, 68), PAT(5)  },
     { "PASTOR MOO", { FNA_SP_BOVINE_MOO,  FNA_PLAY_BIOCALL, 82, 58, 62, 52, 34,  82 }, { 10, 90, 114, 54 }, 16, 1, FX(0, 12, 18, 44), PAT(2)  },
 
     { "NASAL KEYS", { FNA_SP_BOVINE_MOO,  FNA_PLAY_TUNED,   76, 54, 60, 34, 30,  88 }, {  4, 82, 106, 40 }, 22, 0, FX(0, 22, 24, 48), PAT(6)  },
     { "CANID BARK", { FNA_SP_CANID_BARK,  FNA_PLAY_BIOCALL, 90, 74, 64, 60, 36,  96 }, {  0, 82, 108, 42 }, 22, 1, FX(4, 10, 22, 46), PAT(6)  },
-    { "PLOSIV PLK", { FNA_SP_CANID_BARK,  FNA_PLAY_TUNED,   80, 66, 58, 28, 28,  92 }, {  0, 70,  48, 34 }, 28, 0, FX(2, 18, 26, 44), PAT(3)  },
-    { "HORNET BZZ", { FNA_SP_BEE_BUZZ,    FNA_PLAY_BIOCALL, 86, 68, 62, 64, 62,  94 }, {  4, 88, 114, 48 }, 18, 0, FX(2, 24, 22, 46), PAT(13) },
+    { "PLOSIVE PLUCK", { FNA_SP_CANID_BARK,  FNA_PLAY_TUNED,   80, 66, 58, 28, 28,  92 }, {  0, 70,  48, 34 }, 28, 0, FX(2, 18, 26, 44), PAT(3)  },
+    { "HORNET BUZZ", { FNA_SP_BEE_BUZZ,    FNA_PLAY_BIOCALL, 86, 68, 62, 64, 62,  94 }, {  4, 88, 114, 48 }, 18, 0, FX(2, 24, 22, 46), PAT(13) },
 
     /* 32..66: FAUNA Pro World Bioacoustics + MYTHOS Sub-Bank */
     /* South America */
@@ -1407,7 +1407,7 @@ static const preset_t FAUNA_PRESETS[67] = {
     { "TUCAN",      { FNA_SP_MACAW,       FNA_PLAY_BIOCALL, 82, 58, 72, 74, 28,  92 }, {  2, 84, 108, 48 }, 16, 0, FX(0, 12, 24, 52), PAT(6)  },
     { "AULLADOR",   { FNA_SP_HOWLER,      FNA_PLAY_BIOCALL, 92, 68, 86, 54, 48,  84 }, { 10, 92, 116, 66 }, 18, 1, FX(4, 16, 26, 62), PAT(2)  },
     { "JAGUAR",     { FNA_SP_GROWL,       FNA_PLAY_BIOCALL, 94, 72, 68, 60, 44,  84 }, {  4, 88, 114, 50 }, 22, 1, FX(6, 12, 20, 48), PAT(1)  },
-    { "CONDOR AND", { FNA_SP_BANSHEE,     FNA_PLAY_BIOCALL, 82, 62, 74, 46, 52,  94 }, { 14, 92, 116, 68 }, 16, 0, FX(0, 22, 34, 70), PAT(5)  },
+    { "CONDOR ANDINO", { FNA_SP_BANSHEE,     FNA_PLAY_BIOCALL, 82, 62, 74, 46, 52,  94 }, { 14, 92, 116, 68 }, 16, 0, FX(0, 22, 34, 70), PAT(5)  },
 
     /* Canto de Sirena */
     { "SIREN SONG", { FNA_SP_SIREN,       FNA_PLAY_BIOCALL, 80, 62, 72, 48, 64,  96 }, { 20, 94, 118, 78 }, 16, 0, FX(0, 32, 38, 78), PAT(5)  },
@@ -1415,8 +1415,8 @@ static const preset_t FAUNA_PRESETS[67] = {
     /* Marine */
     { "DELFIN",     { FNA_SP_DOLPHIN,     FNA_PLAY_BIOCALL, 86, 70, 62, 68, 38, 104 }, {  2, 88, 114, 56 }, 16, 0, FX(0, 20, 32, 64), PAT(4)  },
     { "ORCA",       { FNA_SP_DOLPHIN,     FNA_PLAY_BIOCALL, 88, 52, 82, 54, 46,  90 }, {  4, 90, 116, 64 }, 18, 0, FX(0, 24, 34, 68), PAT(5)  },
-    { "JOROBADA",   { FNA_SP_WHALE,       FNA_PLAY_BIOCALL, 84, 64, 96, 48, 58,  86 }, { 24, 94, 118, 82 }, 14, 0, FX(0, 30, 40, 78), PAT(5)  },
-    { "BALLENA AZ", { FNA_SP_WHALE,       FNA_PLAY_BIOCALL, 96, 62, 78, 42, 54, 106 }, {  6, 96, 122, 86 }, 14, 1, FX(2, 26, 36, 76), PAT(2)  },
+    { "BALLENA JOROBADA",   { FNA_SP_WHALE,       FNA_PLAY_BIOCALL, 84, 64, 96, 48, 58,  86 }, { 24, 94, 118, 82 }, 14, 0, FX(0, 30, 40, 78), PAT(5)  },
+    { "BALLENA AZUL", { FNA_SP_WHALE,       FNA_PLAY_BIOCALL, 96, 62, 78, 42, 54, 106 }, {  6, 96, 122, 86 }, 14, 1, FX(2, 26, 36, 76), PAT(2)  },
 
     /* Insects */
     { "ABEJA",      { FNA_SP_BEE_BUZZ,    FNA_PLAY_BIOCALL, 82, 64, 60, 56, 58,  92 }, {  4, 86, 112, 46 }, 16, 0, FX(0, 20, 18, 40), PAT(13) },
@@ -1426,7 +1426,7 @@ static const preset_t FAUNA_PRESETS[67] = {
 
     /* Primates */
     { "CHIMPANCE",  { FNA_SP_PRIMATE,     FNA_PLAY_BIOCALL, 88, 72, 64, 68, 42,  96 }, {  4, 88, 114, 52 }, 18, 0, FX(0, 16, 24, 54), PAT(6)  },
-    { "GORILA",     { FNA_SP_HOWLER,      FNA_PLAY_BIOCALL, 92, 54, 94, 46, 50,  80 }, {  8, 90, 116, 60 }, 20, 1, FX(6, 12, 18, 48), PAT(2)  },
+    { "GORILA SILVERBACK",     { FNA_SP_HOWLER,      FNA_PLAY_BIOCALL, 92, 54, 94, 46, 50,  80 }, {  8, 90, 116, 60 }, 20, 1, FX(6, 12, 18, 48), PAT(2)  },
     { "GIBON",      { FNA_SP_PRIMATE,     FNA_PLAY_BIOCALL, 82, 82, 58, 52, 36,  98 }, { 10, 90, 116, 66 }, 14, 0, FX(0, 22, 34, 68), PAT(5)  },
     { "TITI MONO",  { FNA_SP_SONGBIRD,    FNA_PLAY_BIOCALL, 84, 80, 56, 86, 30, 104 }, {  2, 84, 108, 44 }, 16, 0, FX(0, 14, 24, 50), PAT(3)  },
 
@@ -1439,9 +1439,9 @@ static const preset_t FAUNA_PRESETS[67] = {
 
     /* Canines */
     { "LOBO",       { FNA_SP_WOLF,        FNA_PLAY_BIOCALL, 86, 70, 68, 50, 50,  88 }, { 16, 92, 116, 72 }, 14, 0, FX(0, 26, 36, 70), PAT(5)  },
-    { "PERRO GRD",  { FNA_SP_CANID_BARK,  FNA_PLAY_BIOCALL, 92, 58, 84, 54, 40,  86 }, {  0, 84, 110, 44 }, 22, 1, FX(4, 10, 20, 44), PAT(6)  },
-    { "PERRO PEQ",  { FNA_SP_CANID_BARK,  FNA_PLAY_BIOCALL, 86, 86, 44, 78, 30, 104 }, {  0, 80, 106, 36 }, 20, 0, FX(2, 12, 22, 42), PAT(7)  },
-    { "COYOTE ZRR", { FNA_SP_WOLF,        FNA_PLAY_BIOCALL, 88, 82, 56, 76, 44,  96 }, {  6, 88, 114, 58 }, 16, 0, FX(0, 20, 30, 62), PAT(5)  },
+    { "PERRO GRANDE",  { FNA_SP_CANID_BARK,  FNA_PLAY_BIOCALL, 92, 58, 84, 54, 40,  86 }, {  0, 84, 110, 44 }, 22, 1, FX(4, 10, 20, 44), PAT(6)  },
+    { "PERRO PEQUENO",  { FNA_SP_CANID_BARK,  FNA_PLAY_BIOCALL, 86, 86, 44, 78, 30, 104 }, {  0, 80, 106, 36 }, 20, 0, FX(2, 12, 22, 42), PAT(7)  },
+    { "COYOTE ZORRO", { FNA_SP_WOLF,        FNA_PLAY_BIOCALL, 88, 82, 56, 76, 44,  96 }, {  6, 88, 114, 58 }, 16, 0, FX(0, 20, 30, 62), PAT(5)  },
 
     /* MYTHOS Sub-Bank */
     { "MYTHOS:DRAGON",  { FNA_SP_DRAGON,  FNA_PLAY_BIOCALL, 94, 76,104, 48, 56,  86 }, { 10, 94, 118, 72 }, 22, 1, FX(2, 18, 28, 68), PAT(2)  },
@@ -1449,8 +1449,8 @@ static const preset_t FAUNA_PRESETS[67] = {
     { "MYTHOS:GRIFO",   { FNA_SP_DRAGON,  FNA_PLAY_TUNED,   88, 72, 74, 54, 48,  94 }, {  6, 88, 114, 58 }, 20, 0, FX(4, 20, 28, 60), PAT(4)  },
     { "MYTHOS:FENIX",   { FNA_SP_PHOENIX, FNA_PLAY_TUNED,   86, 70, 66, 56, 62, 104 }, { 12, 92, 118, 72 }, 18, 0, FX(0, 30, 38, 76), PAT(5)  },
     { "MYTHOS:BANSHEE", { FNA_SP_BANSHEE, FNA_PLAY_BIOCALL, 90, 76, 72, 60, 64,  98 }, { 14, 92, 118, 76 }, 18, 0, FX(2, 28, 38, 78), PAT(5)  },
-    { "MYTHOS:LEVIAT",  { FNA_SP_KRAKEN,  FNA_PLAY_TUNED,   88, 56,112, 40, 58,  82 }, { 22, 94, 118, 76 }, 16, 0, FX(4, 26, 36, 74), PAT(5)  },
-    { "MYTHOS:QUETZL",  { FNA_SP_QUETZAL, FNA_PLAY_BIOCALL, 86, 68, 78, 62, 52,  98 }, {  8, 90, 116, 68 }, 18, 0, FX(0, 24, 34, 70), PAT(4)  },
+    { "MYTHOS:LEVIATAN",  { FNA_SP_KRAKEN,  FNA_PLAY_TUNED,   88, 56,112, 40, 58,  82 }, { 22, 94, 118, 76 }, 16, 0, FX(4, 26, 36, 74), PAT(5)  },
+    { "MYTHOS:QUETZAL",  { FNA_SP_QUETZAL, FNA_PLAY_BIOCALL, 86, 68, 78, 62, 52,  98 }, {  8, 90, 116, 68 }, 18, 0, FX(0, 24, 34, 70), PAT(4)  },
     { "MYTHOS:AMARU",   { FNA_SP_QUETZAL, FNA_PLAY_TUNED,   82, 64, 84, 48, 56,  94 }, { 14, 92, 118, 72 }, 16, 0, FX(0, 28, 36, 72), PAT(5)  },
 };
 

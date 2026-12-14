@@ -282,22 +282,39 @@ static void ul_smat_draw_curve_box(int32_t x, int32_t y, int32_t w, int32_t h, c
     (void)bg;
 }
 
+static int32_t ul_smat_pane_w(void)
+{
+#ifdef UL_VIEW_H
+    return (cv_w > 0u) ? (int32_t)cv_w : (ul_is_hd() ? (int32_t)ul_half_w() : 240);
+#else
+    return 240;
+#endif
+}
+
 static void ul_smat_ui_graph(uint32_t g, uint32_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
     uint16_t tc = T_TRK(ti);
-    int32_t h = (int32_t)graph_h();
+    int32_t W = ul_smat_pane_w();
+    int32_t h = (int32_t)(cv_h ? cv_h : graph_h());
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 9;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
     uint32_t idx = ul_smat_ui_slot[ti] % UL_SMAT_SLOTS;
     const ul_smod_slot_t *sl = &ul_smat[ti][idx];
-    char lbl[32];
+    char lbl[36];
     (void)c;
     cv_oy = 0;
 
     if (g == GR_SMAT || g == GR_SMGRID) {
         uint32_t act_cnt = 0u;
-        int32_t gx0 = 9, gy0 = (h >= 200) ? 22 : 18;
-        int32_t cw = 26, pitch_x = 28;
-        int32_t ch = (h >= 220) ? 24 : 16, pitch_y = (h >= 220) ? 27 : 18;
+        int32_t gy0 = hd ? (hdr_div + 5) : ((h >= 200) ? (hd_f ? 26 : 22) : 18);
+        int32_t pitch_x = hd ? ((inner_w + 3) / 8) : 28;
+        int32_t cw = pitch_x - (hd ? 3 : 2);
+        int32_t pitch_y = hd ? 32 : ((h >= 220) ? 27 : 18);
+        int32_t ch = pitch_y - (hd ? 4 : ((h >= 220) ? 3 : 2));
         int byp = (sl->flags & SM_FLG_BYPASS) != 0u;
 
         for (i = 0; i < UL_SMAT_SLOTS; i++) {
@@ -306,11 +323,20 @@ static void ul_smat_ui_graph(uint32_t g, uint32_t c)
                 act_cnt++;
         }
 
-        cv_text_on(10, 4, &AF_S, g == GR_SMGRID ? "SMAT 40 SHAPE" : "SMAT 40 GRID", tc, T_SURF);
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, g == GR_SMGRID ? "SMAT 40 SHAPE" : "SMAT 40 GRID", tc, T_SURF);
+#else
+        cv_text_on(pad, 4, &AF_S, g == GR_SMGRID ? "SMAT 40 SHAPE" : "SMAT 40 GRID", tc, T_SURF);
+#endif
         str_cpy(lbl, "ACT:", sizeof lbl);
         fmt_int(lbl + 4, (int32_t)act_cnt);
         str_cpy(lbl + str_len(lbl), "/40", sizeof lbl - str_len(lbl));
-        cv_text_r(230, 4, &AF_S, lbl, act_cnt ? T_ACCENT : T_MID, T_SURF);
+#ifdef UL_VIEW_H
+        cv_text_r(W - pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, lbl, act_cnt ? T_ACCENT : T_MID, T_SURF);
+#else
+        cv_text_r(W - pad, 4, &AF_S, lbl, act_cnt ? T_ACCENT : T_MID, T_SURF);
+#endif
+        if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
         /* 8x5 Interactive 40-Slot Route Grid */
         for (i = 0; i < UL_SMAT_SLOTS; i++) {
@@ -320,7 +346,7 @@ static void ul_smat_ui_graph(uint32_t g, uint32_t c)
             int sel = (i == idx);
             int32_t col = (int32_t)(i % 8u);
             int32_t row = (int32_t)(i / 8u);
-            int32_t bx = gx0 + col * pitch_x;
+            int32_t bx = pad + col * pitch_x;
             int32_t by = gy0 + row * pitch_y;
             uint16_t fill = sel ? T_RAISE : T_BG;
             uint16_t numc = (on && !sbyp) ? (si->amt < 0 ? T_ACCENT : tc) : (sel ? T_TEXT : T_DIM);
@@ -329,7 +355,7 @@ static void ul_smat_ui_graph(uint32_t g, uint32_t c)
             if (sel)
                 cv_frame(bx, by, cw, ch, sbyp ? T_WARN : T_ACCENT);
             sm_fmt_2d(nb, i + 1u);
-            cv_text_in(bx, by + 2, cw - 3, &AF_S, nb, numc, fill);
+            cv_text_in(bx, by + (ch > 18 ? (ch - (hd_f ? 16 : 10)) / 2 : 2), cw - 2, &AF_S, nb, numc, fill);
 
             /* Corner status indicator: Active vs Bypass */
             if (on) {
@@ -347,17 +373,20 @@ static void ul_smat_ui_graph(uint32_t g, uint32_t c)
         }
 
         if (h >= 200) {
-            int32_t ry = gy0 + 5 * pitch_y + 2;
+            int32_t ry = gy0 + 5 * pitch_y + (hd ? 6 : 2);
             const char *snm = (sl->src < SM_SRC_N) ? SM_SRC_NAMES[sl->src] : "--";
             char dnm[8], ab[8];
             int32_t ov = ul_smat_out[ti][idx];
-            int32_t px = 120 + (ov * 104) / 32767;
-            int32_t lx = px < 120 ? px : 120;
-            int32_t lw = px < 120 ? (120 - px) : (px - 120);
+            int32_t mid_x = pad + inner_w / 2;
+            int32_t half_s = inner_w / 2 - 8;
+            int32_t px = mid_x + (ov * half_s) / 32767;
+            int32_t lx = px < mid_x ? px : mid_x;
+            int32_t lw = px < mid_x ? (mid_x - px) : (px - mid_x);
+            int32_t sel_h = hd_f ? 26 : 22;
             if (lw < 2) lw = 2;
 
             sm_dst_label(sl->dst, dnm);
-            cv_rrect(9, ry, 222, 22, 3, T_BG, T_SURF);
+            cv_rrect(pad, ry, inner_w, sel_h, 3, T_BG, T_SURF);
             sm_fmt_2d(lbl, idx + 1u);
             str_cpy(lbl + 2, " ", 2);
             if (sl->src && sl->dst) {
@@ -371,33 +400,99 @@ static void ul_smat_ui_graph(uint32_t g, uint32_t c)
             } else {
                 str_cpy(lbl + 3, "EMPTY SLOT", 12);
             }
-            cv_text_fit(14, ry + 5, &AF_S, lbl, byp ? T_DIM : T_TEXT, T_BG, 168);
-            cv_text_r(225, ry + 5, &AF_S, byp ? "BYP" : (sl->ctrl_src ? "CTL" : "ACT"),
+            cv_text_fit(pad + 6, ry + (sel_h - (hd_f ? 16 : 10)) / 2, &AF_S, lbl, byp ? T_DIM : T_TEXT, T_BG, inner_w - 56);
+            cv_text_r(pad + inner_w - 6, ry + (sel_h - (hd_f ? 16 : 10)) / 2, &AF_S, byp ? "BYP" : (sl->ctrl_src ? "CTL" : "ACT"),
                       byp ? T_WARN : (sl->ctrl_src ? T_THEME : T_OK), T_BG);
 
             /* Live modulation meter bar */
-            ry += 26;
-            cv_rrect(9, ry, 222, 12, 2, T_BG, T_SURF);
-            cv_rect(120, ry + 1, 1, 10, T_RAISE);
+            ry += sel_h + 4;
+            cv_rrect(pad, ry, inner_w, 12, 2, T_BG, T_SURF);
+            cv_rect(mid_x, ry + 1, 1, 10, T_RAISE);
             cv_rrect(lx, ry + 2, lw, 8, 1, byp ? T_DIM : (ov < 0 ? T_ACCENT : tc), T_BG);
 
-            /* Bottom strip: curve preview on GR_SMGRID, active route bars on GR_SMAT */
+            /* Bottom area: curve preview on GR_SMGRID, multi-row mod matrix table in HD or 40-bar strip */
             ry += 16;
             if (ry + 28 <= h - 2) {
                 int32_t bh = h - 4 - ry;
-                cv_rrect(9, ry, 222, bh, 3, T_BG, T_SURF);
                 if (g == GR_SMGRID) {
-                    ul_smat_draw_curve_box(9, ry, 222, bh, sl, byp ? T_DIM : tc, T_BG);
+                    cv_rrect(pad, ry, inner_w, bh, 3, T_BG, T_SURF);
+                    ul_smat_draw_curve_box(pad, ry, inner_w, bh, sl, byp ? T_DIM : tc, T_BG);
+                } else if (hd && bh >= 88) {
+                    /* HD Multi-Row Modulation Matrix Table (up to 5 active / focus slots) */
+                    uint32_t rows_idx[5], rcnt = 0u, k;
+                    int32_t row_step = 28, row_h = 25;
+                    int32_t n_vis = bh / row_step;
+                    if (n_vis > 5) n_vis = 5;
+                    if (n_vis < 1) n_vis = 1;
+                    rows_idx[rcnt++] = idx;
+                    for (k = 0u; k < UL_SMAT_SLOTS && rcnt < (uint32_t)n_vis; k++) {
+                        const ul_smod_slot_t *sk = &ul_smat[ti][k];
+                        if (k == idx) continue;
+                        if (sk->src && sk->dst && (sk->amt || sk->scale_vca))
+                            rows_idx[rcnt++] = k;
+                    }
+                    for (k = 1u; k < UL_SMAT_SLOTS && rcnt < (uint32_t)n_vis; k++) {
+                        uint32_t cand = (idx + k) % UL_SMAT_SLOTS;
+                        uint32_t q;
+                        int dup = 0;
+                        for (q = 0u; q < rcnt; q++) if (rows_idx[q] == cand) { dup = 1; break; }
+                        if (!dup) rows_idx[rcnt++] = cand;
+                    }
+                    for (k = 0u; k < rcnt; k++) {
+                        uint32_t si_idx = rows_idx[k];
+                        const ul_smod_slot_t *sk = &ul_smat[ti][si_idx];
+                        int32_t yrow = ry + (int32_t)k * row_step;
+                        int is_sel = (si_idx == idx);
+                        int sk_byp = (sk->flags & SM_FLG_BYPASS) != 0u;
+                        int sk_on = (sk->src && sk->dst && (sk->amt || sk->scale_vca));
+                        char d2[8], a2[8], row_s[32];
+                        int32_t ty_r = yrow + (row_h - (hd_f ? 16 : 10)) / 2;
+                        cv_rrect(pad, yrow, inner_w, row_h, 3, is_sel ? T_RAISE : T_BG, T_SURF);
+                        if (is_sel) cv_frame(pad, yrow, inner_w, row_h, T_ACCENT);
+                        sm_fmt_2d(row_s, si_idx + 1u);
+                        row_s[2] = ' ';
+                        if (sk->src && sk->dst) {
+                            const char *sn2 = (sk->src < SM_SRC_N) ? SM_SRC_NAMES[sk->src] : "--";
+                            sm_dst_label(sk->dst, d2);
+                            str_cpy(row_s + 3, sn2, 8);
+                            str_cpy(row_s + str_len(row_s), "->", 3);
+                            str_cpy(row_s + str_len(row_s), d2, 8);
+                        } else {
+                            str_cpy(row_s + 3, "-- EMPTY --", 12);
+                        }
+                        cv_text_fit(pad + 6, ty_r, &AF_S, row_s,
+                                    sk_on ? (sk_byp ? T_DIM : T_TEXT) : T_MID, is_sel ? T_RAISE : T_BG, inner_w - 134);
+                        if (sk->src && sk->dst) {
+                            int32_t sov = ul_smat_out[ti][si_idx];
+                            int32_t bm_x = pad + inner_w - 122, bm_w = 56, bm_mid = bm_x + bm_w / 2;
+                            int32_t px2 = bm_mid + (sov * (bm_w / 2 - 2)) / 32767;
+                            int32_t lx2 = px2 < bm_mid ? px2 : bm_mid;
+                            int32_t lw2 = px2 < bm_mid ? (bm_mid - px2) : (px2 - bm_mid);
+                            if (lw2 < 2) lw2 = 2;
+                            sm_fmt_signed(a2, sk->amt);
+                            str_cpy(a2 + str_len(a2), "%", 2);
+                            cv_rrect(bm_x, yrow + (row_h - 8) / 2, bm_w, 8, 2, T_SURF, is_sel ? T_RAISE : T_BG);
+                            cv_rect(bm_mid, yrow + (row_h - 8) / 2, 1, 8, T_MID);
+                            cv_rrect(lx2, yrow + (row_h - 6) / 2, lw2, 6, 1, sk_byp ? T_DIM : (sov < 0 ? T_ACCENT : tc), T_SURF);
+                            cv_text_r(pad + inner_w - 6, ty_r, &AF_S, a2, sk_byp ? T_DIM : T_ACCENT, is_sel ? T_RAISE : T_BG);
+                        } else {
+                            cv_text_r(pad + inner_w - 6, ty_r, &AF_S, "OFF", T_DIM, is_sel ? T_RAISE : T_BG);
+                        }
+                    }
                 } else {
+                    int32_t bstep = (inner_w - 12) / (int32_t)UL_SMAT_SLOTS;
+                    int32_t bw = bstep > 3 ? (bstep - 2) : 3;
+                    int32_t bx0 = pad + (inner_w - (int32_t)UL_SMAT_SLOTS * bstep) / 2;
+                    cv_rrect(pad, ry, inner_w, bh, 3, T_BG, T_SURF);
                     for (i = 0; i < UL_SMAT_SLOTS; i++) {
                         const ul_smod_slot_t *si = &ul_smat[ti][i];
-                        int32_t x = 15 + (int32_t)i * 5;
+                        int32_t x = bx0 + (int32_t)i * bstep;
                         int32_t mv = (si->src && si->dst && !(si->flags & SM_FLG_BYPASS))
                                    ? ((int32_t)ul_smat_out[ti][i] * (bh / 2 - 4)) / 32767 : 0;
                         int32_t my = ry + bh / 2;
-                        if (mv > 0)      cv_rect(x, my - mv, 3, mv, i == idx ? T_ACCENT : tc);
-                        else if (mv < 0) cv_rect(x, my, 3, -mv, i == idx ? T_ACCENT : T_THEME);
-                        else             cv_rect(x, my, 3, 1, i == idx ? T_TEXT : T_RAISE);
+                        if (mv > 0)      cv_rect(x, my - mv, bw, mv, i == idx ? T_ACCENT : tc);
+                        else if (mv < 0) cv_rect(x, my, bw, -mv, i == idx ? T_ACCENT : T_THEME);
+                        else             cv_rect(x, my, bw, 1, i == idx ? T_TEXT : T_RAISE);
                     }
                 }
             }
@@ -407,28 +502,42 @@ static void ul_smat_ui_graph(uint32_t g, uint32_t c)
 
     if (g == GR_OPQ) {
         const ul_opq_trk_t *oq = &ul_opq[ti];
-        cv_text(8, 4, &AF_S, "OPQ CHANCE + TX", tc);
+        int32_t py_tx = hdr_div + 4;
+        int32_t pw = (inner_w - 18) / (int32_t)NTRK;
+        int32_t pstep = pw + 6;
+        int32_t ph = hd_f ? 28 : 22;
+        int32_t sc_y = py_tx + ph + 8;
+        int32_t sc_h = h - sc_y - 10;
+        int32_t bars = (int32_t)oq->cv_range * 2 + 1;
+        int32_t mid_x = pad + inner_w / 2;
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, "OPQ CHANCE + TX", tc, T_SURF);
+#else
+        cv_text_on(pad, 4, &AF_S, "OPQ CHANCE + TX", tc, T_SURF);
+#endif
+        if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
         /* Track TX channel pills 1..4 */
         for (i = 0; i < NTRK; i++) {
-            int32_t x = 12 + (int32_t)i * 55;
-            cv_frame(x, 22, 48, 22, i == ti ? T_ACCENT : T_DIM);
+            int32_t x = pad + (int32_t)i * pstep;
+            int32_t ty = py_tx + (ph - (hd_f ? 16 : 10)) / 2;
+            cv_frame(x, py_tx, pw, ph, i == ti ? T_ACCENT : T_DIM);
             lbl[0] = 'T'; lbl[1] = (char)('1' + i); lbl[2] = ':'; lbl[3] = 0;
-            cv_text(x + 4, 27, &AF_S, lbl, T_TEXT);
+            cv_text_on(x + 5, ty, &AF_S, lbl, T_TEXT, T_SURF);
             if (!ul_opq[i].tx_ch) str_cpy(lbl, "A", 4);
             else fmt_int(lbl, ul_opq[i].tx_ch);
-            cv_text(x + 26, 27, &AF_S, lbl, T_TRK(i));
+            cv_text_r(x + pw - 5, ty, &AF_S, lbl, T_TRK(i), T_SURF);
         }
         /* CV-P x CV-R pitch scatter indicator */
-        cv_frame(12, 52, 216, h - 62, T_DIM);
-        int32_t bars = (int32_t)oq->cv_range * 2 + 1;
+        cv_frame(pad, sc_y, inner_w, sc_h, T_DIM);
         for (i = 0; i < (uint32_t)bars && i < 25u; i++) {
-            int32_t bx = 120 + ((int32_t)i - (int32_t)oq->cv_range) * 8;
+            int32_t bstep = hd ? 13 : 8;
+            int32_t bx = mid_x + ((int32_t)i - (int32_t)oq->cv_range) * bstep;
             int32_t dist = (int32_t)i - (int32_t)oq->cv_range;
             if (dist < 0) dist = -dist;
-            int32_t bh = (int32_t)oq->cv_prob * (h - 74) / (100 * (1 + (dist > 0)));
+            int32_t bh = (int32_t)oq->cv_prob * (sc_h - 14) / (100 * (1 + (dist > 0)));
             if (bh < 2) bh = 2;
-            if (bx >= 16 && bx <= 220)
-                cv_rrect(bx - 2, h - 14 - bh, 5, bh, 1, dist == 0 ? T_ACCENT : tc, T_SURF);
+            if (bx >= pad + 4 && bx <= pad + inner_w - 6)
+                cv_rrect(bx - (hd ? 4 : 2), sc_y + sc_h - 4 - bh, hd ? 9 : 5, bh, 1, dist == 0 ? T_ACCENT : tc, T_SURF);
         }
     }
 }
@@ -437,7 +546,17 @@ static void ul_smat_ui_graph_right(uint32_t g, uint32_t c)
 {
     uint32_t ti = song.sel % NTRK;
     uint16_t tc = T_TRK(ti);
-    int32_t h = (int32_t)graph_h();
+    int32_t W = ul_smat_pane_w();
+    int32_t h = (int32_t)(cv_h ? cv_h : graph_h());
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : 27;
+    int32_t pill_w = hd ? 86 : 60;
+    int32_t pill_h = hd ? 22 : 18;
+    int32_t eq_y = hdr_div + 5;
+    int32_t eq_h = hd_f ? 84 : 62;
     uint32_t idx = ul_smat_ui_slot[ti] % UL_SMAT_SLOTS;
     const ul_smod_slot_t *sl = &ul_smat[ti][idx];
     int byp = (sl->flags & SM_FLG_BYPASS) != 0u;
@@ -454,14 +573,15 @@ static void ul_smat_ui_graph_right(uint32_t g, uint32_t c)
     str_cpy(b, "SLOT ", sizeof b);
     sm_fmt_2d(num, idx + 1u);
     str_cpy(b + 5, num, sizeof b - 5);
-    cv_text_on(12, 6, &AF_M, b, T_THEME, T_SURF);
+    cv_text_on(pad + 2, 6, &AF_M, b, T_THEME, T_SURF);
 
-    cv_rrect(168, 5, 60, 18, 3, byp ? T_RAISE : T_ACCENT, T_SURF);
-    cv_text_in(168, 8, 60, &AF_S, byp ? "BYPASS" : "ACTIVE", byp ? T_WARN : T_INK, byp ? T_RAISE : T_ACCENT);
-    cv_rect(10, 27, 220, 1, T_RAISE);
+    cv_rrect(W - pad - pill_w, 5, pill_w, pill_h, 3, byp ? T_RAISE : T_ACCENT, T_SURF);
+    cv_text_in(W - pad - pill_w, 5 + (pill_h - (hd_f ? 16 : 10)) / 2, pill_w, &AF_S,
+               byp ? "BYPASS" : "ACTIVE", byp ? T_WARN : T_INK, byp ? T_RAISE : T_ACCENT);
+    cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
     /* Equation Card: SRC + CTRL * CAMT -> DEST = OUT% */
-    cv_rrect(10, 32, 220, 62, 4, T_BG, T_SURF);
+    cv_rrect(pad, eq_y, inner_w, eq_h, 4, T_BG, T_SURF);
     str_cpy(b, snm, sizeof b);
     if (sl->ctrl_src) {
         str_cpy(b + str_len(b), " x ", sizeof b - str_len(b));
@@ -473,7 +593,7 @@ static void ul_smat_ui_graph_right(uint32_t g, uint32_t c)
     } else {
         str_cpy(b + str_len(b), "  (DIRECT)", sizeof b - str_len(b));
     }
-    cv_text_fit(16, 37, &AF_S, b, sl->src ? T_TEXT : T_DIM, T_BG, 208);
+    cv_text_fit(pad + 6, eq_y + (hd_f ? 6 : 5), &AF_S, b, sl->src ? T_TEXT : T_DIM, T_BG, inner_w - 12);
 
     str_cpy(b, "-> ", sizeof b);
     str_cpy(b + str_len(b), dnm, sizeof b - str_len(b));
@@ -481,72 +601,87 @@ static void ul_smat_ui_graph_right(uint32_t g, uint32_t c)
     sm_fmt_signed(num, sl->amt);
     str_cpy(b + str_len(b), num, sizeof b - str_len(b));
     str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-    cv_text_fit(16, 54, &AF_M, b, (sl->src && sl->dst && !byp) ? tc : T_DIM, T_BG, 208);
+    cv_text_fit(pad + 6, eq_y + (hd_f ? 29 : 22), &AF_M, b, (sl->src && sl->dst && !byp) ? tc : T_DIM, T_BG, inner_w - 12);
 
     str_cpy(b, "OUT: ", sizeof b);
     sm_fmt_signed(num, out_pct);
     str_cpy(b + str_len(b), num, sizeof b - str_len(b));
     str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-    cv_text_on(16, 75, &AF_S, b, byp ? T_DIM : T_ACCENT, T_BG);
-    cv_text_r(224, 75, &AF_S, sl->scale_vca ? "MODE:VCA" : "MODE:ADD", T_MID, T_BG);
+    cv_text_on(pad + 6, eq_y + (hd_f ? 58 : 43), &AF_S, b, byp ? T_DIM : T_ACCENT, T_BG);
+    cv_text_r(pad + inner_w - 6, eq_y + (hd_f ? 58 : 43), &AF_S, sl->scale_vca ? "MODE:VCA" : "MODE:ADD", T_MID, T_BG);
 
     if (h >= 190) {
+        int32_t crv_y = eq_y + eq_h + 8;
+        int32_t foot_res = hd_f ? 72 : 52;
+        int32_t crv_h = hd ? (h - crv_y - foot_res) : 86;
+        int32_t gauge_y = crv_y + crv_h + 8;
+        int32_t mid_x = pad + inner_w / 2;
+        int32_t half_s = inner_w / 2 - 8;
+        int32_t px = mid_x + (ul_smat_out[ti][idx] * half_s) / 32767;
+        int32_t lx = px < mid_x ? px : mid_x;
+        int32_t lw = px < mid_x ? (mid_x - px) : (px - mid_x);
+        if (crv_h < 64) crv_h = 64;
+        if (lw < 2) lw = 2;
+
         /* Curve / Polarity Visual */
-        cv_rrect(10, 100, 220, 86, 4, T_BG, T_SURF);
+        cv_rrect(pad, crv_y, inner_w, crv_h, 4, T_BG, T_SURF);
         str_cpy(b, "CRV:", sizeof b);
         str_cpy(b + str_len(b), SM_CRV_NAMES[sl->curve % SM_CRV_N], sizeof b - str_len(b));
         str_cpy(b + str_len(b), "  POL:", sizeof b - str_len(b));
         str_cpy(b + str_len(b), SM_POL_NAMES[sl->pol % SM_POL_N], sizeof b - str_len(b));
-        cv_text_on(16, 104, &AF_S, b, T_MID, T_BG);
-        ul_smat_draw_curve_box(10, 116, 220, 68, sl, byp ? T_DIM : tc, T_BG);
+        cv_text_on(pad + 6, crv_y + 4, &AF_S, b, T_MID, T_BG);
+        ul_smat_draw_curve_box(pad, crv_y + (hd_f ? 24 : 16), inner_w, crv_h - (hd_f ? 26 : 18),
+                               sl, byp ? T_DIM : tc, T_BG);
 
         /* Live Output Gauge */
-        {
-            int32_t px = 120 + (ul_smat_out[ti][idx] * 102) / 32767;
-            int32_t lx = px < 120 ? px : 120;
-            int32_t lw = px < 120 ? (120 - px) : (px - 120);
-            if (lw < 2) lw = 2;
-            cv_rrect(10, 192, 220, 12, 2, T_BG, T_SURF);
-            cv_rect(120, 193, 1, 10, T_RAISE);
-            cv_rrect(lx, 194, lw, 8, 1, byp ? T_DIM : (ul_smat_out[ti][idx] < 0 ? T_ACCENT : tc), T_BG);
-        }
+        cv_rrect(pad, gauge_y, inner_w, hd_f ? 14 : 12, 2, T_BG, T_SURF);
+        cv_rect(mid_x, gauge_y + 1, 1, hd_f ? 12 : 10, T_RAISE);
+        cv_rrect(lx, gauge_y + 2, lw, hd_f ? 10 : 8, 1, byp ? T_DIM : (ul_smat_out[ti][idx] < 0 ? T_ACCENT : tc), T_BG);
 
         /* Fast Assign / Touch Hints */
-        cv_text_on(12, 211, &AF_S, "2xTAP / CORNER: BYPASS", T_MID, T_SURF);
-        cv_text_on(12, 224, &AF_S, "[ARP]+K1..4: CTRL/CAMT/CRV", T_DIM, T_SURF);
+        cv_text_on(pad + 2, h - (hd_f ? 42 : 29), &AF_S, "2xTAP / CORNER: BYPASS", T_MID, T_SURF);
+        cv_text_on(pad + 2, h - (hd_f ? 22 : 16), &AF_S, "[ARP]+K1..4: CTRL/CAMT/CRV", T_DIM, T_SURF);
     }
 }
 
 static int ul_smat_ui_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_t gw, int32_t gh)
 {
     uint32_t ti = song.sel % NTRK;
-    (void)gw;
+    int32_t half_w = (gw >= 480) ? (gw / 2) : 240;
+    int32_t hd = (half_w >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 9;
+    int32_t inner_w = half_w - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
     if (g != GR_SMAT && g != GR_SMGRID)
         return 0;
     if (kind != 0u) /* handle on DOWN; accept MOVE/UP cleanly */
         return 1;
 
     /* Right inspector: tapping ACTIVE/BYPASS badge toggles current slot */
-    if (rx >= 240 && rx < 480) {
-        int32_t lx = rx - 240;
-        if (lx >= 164 && lx <= 232 && ry >= 2 && ry <= 26) {
+    if (rx >= half_w && rx < half_w * 2) {
+        int32_t lx = rx - half_w;
+        int32_t pill_x = half_w - (hd ? 12 : 10) - (hd ? 86 : 60);
+        if (lx >= pill_x - 4 && lx <= half_w - 6 && ry >= 2 && ry <= hdr_div) {
             ul_smat_toggle_active(ti, ul_smat_ui_slot[ti]);
             ui.force = 1;
         }
         return 1;
     }
 
-    if (rx < 0 || rx >= 240 || ry < 0 || ry >= gh)
+    if (rx < 0 || rx >= half_w || ry < 0 || ry >= gh)
         return 0;
 
     {
-        int32_t gx0 = 9, gy0 = (gh >= 200) ? 22 : 18;
-        int32_t cw = 26, pitch_x = 28;
-        int32_t ch = (gh >= 220) ? 24 : 16, pitch_y = (gh >= 220) ? 27 : 18;
-        if (rx >= gx0 && ry >= gy0 && ry < gy0 + 5 * pitch_y) {
-            int32_t col = (rx - gx0) / pitch_x;
+        int32_t gy0 = hd ? (hdr_div + 5) : ((gh >= 200) ? (hd_f ? 26 : 22) : 18);
+        int32_t pitch_x = hd ? ((inner_w + 3) / 8) : 28;
+        int32_t cw = pitch_x - (hd ? 3 : 2);
+        int32_t pitch_y = hd ? 32 : ((gh >= 220) ? 27 : 18);
+        int32_t ch = pitch_y - (hd ? 4 : ((gh >= 220) ? 3 : 2));
+        if (rx >= pad && ry >= gy0 && ry < gy0 + 5 * pitch_y) {
+            int32_t col = (rx - pad) / pitch_x;
             int32_t row = (ry - gy0) / pitch_y;
-            int32_t cx  = (rx - gx0) % pitch_x;
+            int32_t cx  = (rx - pad) % pitch_x;
             int32_t cy  = (ry - gy0) % pitch_y;
             if (col >= 0 && col < 8 && row >= 0 && row < 5 && cx < cw && cy < ch) {
                 uint32_t slot = (uint32_t)row * 8u + (uint32_t)col;
@@ -563,6 +698,38 @@ static int ul_smat_ui_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, i
                 }
                 ui.force = 1;
                 return 1;
+            }
+        }
+        /* HD Multi-Row Matrix Table row tap selects slot */
+        if (hd && g == GR_SMAT && gh >= 200) {
+            int32_t tbl_y0 = gy0 + 5 * pitch_y + 6 + (hd_f ? 26 : 22) + 4 + 16;
+            int32_t bh = gh - 4 - tbl_y0;
+            if (bh >= 88 && ry >= tbl_y0 && ry < gh - 4 && rx >= pad && rx < pad + inner_w) {
+                uint32_t idx = ul_smat_ui_slot[ti] % UL_SMAT_SLOTS;
+                uint32_t rows_idx[5], rcnt = 0u, k;
+                int32_t row_step = 28, n_vis = bh / row_step;
+                if (n_vis > 5) n_vis = 5;
+                if (n_vis < 1) n_vis = 1;
+                rows_idx[rcnt++] = idx;
+                for (k = 0u; k < UL_SMAT_SLOTS && rcnt < (uint32_t)n_vis; k++) {
+                    const ul_smod_slot_t *sk = &ul_smat[ti][k];
+                    if (k != idx && sk->src && sk->dst && (sk->amt || sk->scale_vca))
+                        rows_idx[rcnt++] = k;
+                }
+                for (k = 1u; k < UL_SMAT_SLOTS && rcnt < (uint32_t)n_vis; k++) {
+                    uint32_t cand = (idx + k) % UL_SMAT_SLOTS, q;
+                    int dup = 0;
+                    for (q = 0u; q < rcnt; q++) if (rows_idx[q] == cand) { dup = 1; break; }
+                    if (!dup) rows_idx[rcnt++] = cand;
+                }
+                {
+                    int32_t trow = (ry - tbl_y0) / row_step;
+                    if (trow >= 0 && (uint32_t)trow < rcnt) {
+                        ul_smat_ui_slot[ti] = (uint8_t)rows_idx[trow];
+                        ui.force = 1;
+                        return 1;
+                    }
+                }
             }
         }
     }

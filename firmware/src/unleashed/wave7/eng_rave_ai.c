@@ -639,21 +639,21 @@ static void rave_ai_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 /* 26 Curated Neural Latent-Space Presets (ZERO "INIT"):
  * {MODEL, LATENT X, LATENT Y, DIFFUSION, HARMONIC, NOISE EXC, FORMANT, STEREO W}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t RAVE_AI_PRESETS[N_RAVE_AI_PRESETS] = {
-    { "NEURAL VLN",   { RAVE_VIOLIN,   0,   6, 28,  92,  44,   4,  58 }, { 20, 88, 116, 52 }, 22, 0, FX(0, 28, 28, 68), PAT(5)  },
+    { "NEURAL VIOLIN",   { RAVE_VIOLIN,   0,   6, 28,  92,  44,   4,  58 }, { 20, 88, 116, 52 }, 22, 0, FX(0, 28, 28, 68), PAT(5)  },
     { "LATENT SAX",   { RAVE_TENOR,    6,  10, 26,  86,  48,  10,  42 }, { 10, 86, 112, 42 }, 24, 1, FX(2, 20, 26, 54), PAT(4)  },
     { "GLASS MORPH",  { RAVE_GLASS,   14,  18, 22,  94,  18,  14,  78 }, {  0, 96,  80, 80 }, 24, 0, FX(0, 32, 36, 78), PAT(7)  },
     { "TAIKO AI",     { RAVE_TAKO,    -8, -14, 18,  78,  84, -22,  36 }, {  0, 92,  64, 40 }, 30, 0, FX(4, 10, 20, 48), PAT(12) },
     { "LATENT ARP",   { RAVE_SYNTH,   18, -12, 20,  96,  16,   8,  64 }, {  0, 88,  76, 44 }, 32, 0, FX(4, 22, 32, 52), PAT(3)  },
     { "NYLON AI",     { RAVE_GUITAR,   0,  -8, 16,  82,  26,  -6,  48 }, {  0, 94,  74, 54 }, 26, 0, FX(0, 18, 28, 56), PAT(3)  },
-    { "HYBRID BRS",   { RAVE_BRASS,   10,   4, 22,  98,  28,   6,  52 }, {  8, 86, 114, 44 }, 28, 0, FX(2, 22, 22, 48), PAT(4)  },
+    { "HYBRID BRASS",   { RAVE_BRASS,   10,   4, 22,  98,  28,   6,  52 }, {  8, 86, 114, 44 }, 28, 0, FX(2, 22, 22, 48), PAT(4)  },
     { "ANGEL CHOIR",  { RAVE_CHOIR,    4,  20, 36,  84,  42,  16,  94 }, { 36, 96, 120, 82 }, 16, 0, FX(0, 44, 34, 82), PAT(5)  },
 
-    { "DARK LTNT",    { RAVE_SYNTH,  -28, -32, 18,  74,  12, -26,  12 }, {  0, 76,  96, 28 }, 32, 1, FX(6,  8,  6, 16), PAT(2)  },
+    { "DARK LATENT",    { RAVE_SYNTH,  -28, -32, 18,  74,  12, -26,  12 }, {  0, 76,  96, 28 }, 32, 1, FX(6,  8,  6, 16), PAT(2)  },
     { "CELLO GLASS",  { RAVE_VIOLIN,  42,  24, 30,  90,  32,  -4,  74 }, { 24, 92, 116, 68 }, 20, 0, FX(0, 34, 32, 74), PAT(5)  },
     { "GLITCH AI",    { RAVE_TAKO,    36,  28, 96, 104,  78,  24,  82 }, {  0, 90,  76, 42 }, 34, 0, FX(6, 24, 38, 58), PAT(13) },
     { "RHODES AI",    { RAVE_GLASS,   32, -16, 18,  78,  14, -10,  56 }, {  0, 92,  82, 62 }, 20, 0, FX(0, 30, 26, 58), PAT(6)  },
     { "FLUTE BELL",   { RAVE_TENOR,   46,  22, 24,  82,  36,  18,  62 }, { 12, 90, 108, 56 }, 20, 0, FX(0, 24, 30, 62), PAT(4)  },
-    { "CYBER STRG",   { RAVE_VIOLIN, -22,  18, 34, 102,  38,  14,  88 }, { 32, 94, 120, 76 }, 18, 0, FX(0, 40, 30, 76), PAT(5)  },
+    { "CYBER STRINGS",   { RAVE_VIOLIN, -22,  18, 34, 102,  38,  14,  88 }, { 32, 94, 120, 76 }, 18, 0, FX(0, 40, 30, 76), PAT(5)  },
     { "VOCAL LEAD",   { RAVE_CHOIR,  -16,  14, 28,  92,  40,  18,  48 }, {  6, 86, 114, 46 }, 24, 1, FX(2, 22, 28, 54), PAT(4)  },
     { "DREAM PAD",    { RAVE_CHOIR,  -24, -14, 42,  76,  34,  -8,  96 }, { 42, 96, 120, 86 }, 14, 0, FX(0, 46, 36, 84), PAT(5)  },
 

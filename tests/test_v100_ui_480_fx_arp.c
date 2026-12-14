@@ -120,13 +120,13 @@ static void fm1_wdt_feed(void) {}
 static void fm1_irq_off(void) {}
 static void fm1_irq_on(void) {}
 
-static uint16_t host_screen[480 * 360];
+static uint16_t host_screen[800 * 600];
 static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 {
     uint32_t i, j;
-    for (j = 0; j < h && y + j < 360u; j++)
-        for (i = 0; i < w && x + i < 480u; i++)
-            host_screen[(y + j) * 480u + x + i] = (uint16_t)((c >> 8) | (c << 8));
+    for (j = 0; j < h && y + j < 600u; j++)
+        for (i = 0; i < w && x + i < 800u; i++)
+            host_screen[(y + j) * 800u + x + i] = (uint16_t)((c >> 8) | (c << 8));
 }
 static void lcd_sync(void) {}
 static void lcd_power(uint32_t s) { (void)s; }
@@ -134,9 +134,9 @@ static void lcd_wake_now(void) {}
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *p)
 {
     uint32_t i, j;
-    for (j = 0; j < h && y + j < 360u; j++)
-        for (i = 0; i < w && x + i < 480u; i++)
-            host_screen[(y + j) * 480u + x + i] = p[j * w + i];
+    for (j = 0; j < h && y + j < 600u; j++)
+        for (i = 0; i < w && x + i < 800u; i++)
+            host_screen[(y + j) * 800u + x + i] = p[j * w + i];
 }
 static struct { uint32_t stage; } felucca_dbg;
 #define FELUCCA_FLASH 0
@@ -150,7 +150,7 @@ typedef struct {
 } lint_box_t;
 static lint_box_t lint_boxes[512];
 static uint32_t lint_nbox = 0u, lint_ink = 0u, lint_oob = 0u, lint_ovl = 0u;
-static int32_t lint_max_w = 480, lint_max_h = 360;
+static int32_t lint_max_w = 800, lint_max_h = 600;
 static int lint_active = 0;
 
 static uint32_t cv_w, cv_h;
@@ -328,8 +328,8 @@ static void reset_ui_480(void)
     panel = PANEL_DEFAULT;
     settings.palette = UI_DEFAULT_INDEX;
     palette_set(UI_DEFAULT_INDEX);
-    ul_lay.host_w = 480u;
-    ul_lay.host_h = 360u;
+    ul_lay.host_w = 800u;
+    ul_lay.host_h = 600u;
     ul_lay_sync();
     memset(host_screen, 0, sizeof host_screen);
 }
@@ -341,11 +341,11 @@ static uint32_t count_non_blank_px(int32_t x0, int32_t y0, int32_t x1, int32_t y
     uint32_t cnt = 0u;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
-    if (x1 > 480) x1 = 480;
-    if (y1 > 360) y1 = 360;
+    if (x1 > 800) x1 = 800;
+    if (y1 > 600) y1 = 600;
     for (int32_t y = y0; y < y1; y++) {
         for (int32_t x = x0; x < x1; x++) {
-            uint16_t px = host_screen[y * 480 + x];
+            uint16_t px = host_screen[y * 800 + x];
             if (px != s_bg && px != s_sf)
                 cnt++;
         }
@@ -364,16 +364,16 @@ static void render_page_at_frame(uint32_t pg_idx, uint32_t frame_val)
     ui.frame = frame_val;
     ul_lay_sync();
     ui.force = 1;
-    lcd_fill(0, 0, 480u, 360u, T_BG);
+    lcd_fill(0, 0, 800u, 600u, T_BG);
     ui_draw();
 }
 
 static void test_all_19_fx_pages_480(void)
 {
-    static uint16_t fb_prev[480 * 360];
+    static uint16_t fb_prev[800 * 600];
     uint32_t n_fx = 0u, anim_diff = 0u;
     int32_t gy, gh;
-    printf("\n[1] ALL 19 FAM_FX Pages 480x360 Dual-Pane & Live Animation...\n");
+    printf("\n[1] ALL 19 FAM_FX Pages 800x600 Dual-Pane & Live Animation...\n");
     reset_ui_480();
     gy = (int32_t)ul_lay.graph_y;
     gh = (int32_t)ul_lay.graph_h;
@@ -391,10 +391,10 @@ static void test_all_19_fx_pages_480(void)
         uint32_t sig0 = graph_signature();
         memcpy(fb_prev, host_screen, sizeof fb_prev);
 
-        uint32_t lu = count_non_blank_px(4, gy, 236, gy + gh / 2);
-        uint32_t ll = count_non_blank_px(4, gy + gh / 2, 236, gy + gh);
-        uint32_t ru = count_non_blank_px(244, gy, 476, gy + gh / 2);
-        uint32_t rl = count_non_blank_px(244, gy + gh / 2, 476, gy + gh);
+        uint32_t lu = count_non_blank_px(4, gy, 396, gy + gh / 2);
+        uint32_t ll = count_non_blank_px(4, gy + gh / 2, 396, gy + gh);
+        uint32_t ru = count_non_blank_px(404, gy, 796, gy + gh / 2);
+        uint32_t rl = count_non_blank_px(404, gy + gh / 2, 796, gy + gh);
         printf("  FX[%02u] %-9s gr=%2u: L=(%u,%u) R=(%u,%u)\n",
                n_fx, PAGES[p].title, PAGES[p].graph, lu, ll, ru, rl);
         check("FX page left upper+lower drawn", (lu > 100u) && (ll > 80u));
@@ -412,10 +412,10 @@ static void test_all_19_fx_pages_480(void)
 
 static void test_all_6_arp_pages_480(void)
 {
-    static uint16_t fb_prev[480 * 360];
+    static uint16_t fb_prev[800 * 600];
     uint32_t n_arp = 0u, anim_diff = 0u;
     int32_t gy, gh;
-    printf("\n[2] ALL 6 FAM_ARP Pages 480x360 Dual-Pane & Live Animation...\n");
+    printf("\n[2] ALL 6 FAM_ARP Pages 800x600 Dual-Pane & Live Animation...\n");
     reset_ui_480();
     gy = (int32_t)ul_lay.graph_y;
     gh = (int32_t)ul_lay.graph_h;
@@ -433,8 +433,8 @@ static void test_all_6_arp_pages_480(void)
         uint32_t sig0 = graph_signature();
         memcpy(fb_prev, host_screen, sizeof fb_prev);
 
-        uint32_t lpx = count_non_blank_px(4, gy, 236, gy + gh);
-        uint32_t rpx = count_non_blank_px(244, gy, 476, gy + gh);
+        uint32_t lpx = count_non_blank_px(4, gy, 396, gy + gh);
+        uint32_t rpx = count_non_blank_px(404, gy, 796, gy + gh);
         printf("  ARP[%u] %-8s gr=%2u: L=%u R=%u\n", n_arp, PAGES[p].title, PAGES[p].graph, lpx, rpx);
         check("ARP page both left and right panes drawn", (lpx > 200u) && (rpx > 200u));
 
@@ -450,7 +450,7 @@ static void test_all_6_arp_pages_480(void)
 
 static void test_lote3_pages_touch_modals(void)
 {
-    printf("\n[3] Lote 3 Pages (CEXT/CLOCK/ENV/LFO/SCL/EDIT/MAC) + Touch + Modals...\n");
+    printf("\n[3] Lote 3 Pages (CEXT/CLOCK/ENV/LFO/SCL/EDIT/MAC/TRK/HOME) + Touch + Modals @800x600...\n");
     reset_ui_480();
     int32_t gy = (int32_t)ul_lay.graph_y;
     int32_t gh = (int32_t)ul_lay.graph_h;
@@ -461,22 +461,48 @@ static void test_lote3_pages_touch_modals(void)
         check("Target Lote 3 page exists in PAGES[]", pg >= 0);
         if (pg >= 0) {
             render_page_at_frame((uint32_t)pg, 4u);
-            check("Page uses 480 full panel graph", ul_view_full_panel_graph() == 1);
-            uint32_t lpx = count_non_blank_px(4, gy, 236, gy + gh);
-            uint32_t rpx = count_non_blank_px(244, gy, 476, gy + gh);
+            check("Page uses 800x600 full panel graph", ul_view_full_panel_graph() == 1);
+            uint32_t lpx = count_non_blank_px(4, gy, 396, gy + gh);
+            uint32_t rpx = count_non_blank_px(404, gy, 796, gy + gh);
             check("Page left & right panes richly rendered", lpx > 200u && rpx > 200u);
         }
     }
 
-    /* MIXER (GR_TRK) and HOME remain 0 for ul_view_full_panel_graph() */
+    /* EDIT 1 renders both 400px left + 400px right */
+    {
+        int ed_pg = -1;
+        for (uint32_t i = 0u; i < NPAGES; i++) {
+            if (PAGES[i].scope == SC_ENGINE && PAGES[i].graph == GR_NONE) {
+                ed_pg = (int)i;
+                break;
+            }
+        }
+        check("EDIT 1 engine page exists", ed_pg >= 0);
+        if (ed_pg >= 0) {
+            render_page_at_frame((uint32_t)ed_pg, 2u);
+            check("EDIT 1 left & right panes rendered @800x600",
+                  count_non_blank_px(4, gy, 396, gy + gh) > 200u &&
+                  count_non_blank_px(404, gy, 796, gy + gh) > 200u);
+        }
+    }
+
+    /* MIXER (GR_TRK) and HOME remain 0 for ul_view_full_panel_graph() & render cleanly */
     int trk_pg = find_page_by_graph(GR_TRK);
     if (trk_pg >= 0) {
-        ui.home = 0u;
-        ui.page = (uint8_t)trk_pg;
+        render_page_at_frame((uint32_t)trk_pg, 2u);
         check("GR_TRK (MIXER) keeps ul_view_full_panel_graph() == 0", ul_view_full_panel_graph() == 0);
+        check("GR_TRK (MIXER) renders left & right @800x600",
+              count_non_blank_px(4, gy, 396, gy + gh) > 200u &&
+              count_non_blank_px(404, gy, 796, gy + gh) > 200u);
     }
     ui.home = 1u;
+    ui.force = 1;
+    lcd_fill(0, 0, 800u, 600u, T_BG);
+    ui_draw();
     check("ui.home keeps ul_view_full_panel_graph() == 0", ul_view_full_panel_graph() == 0);
+    check("ui.home renders left scope & right aux @800x600",
+          count_non_blank_px(4, gy, 396, gy + gh) > 200u &&
+          count_non_blank_px(404, gy, 796, gy + gh) > 200u);
     ui.home = 0u;
 
     /* Wave 3B: Serum 2 UI Hooks (VITALIS Dual-Warp pills, LFO LORENZ/ROSSLER/PATH2D, DRAW FLT, SCENE MATRIX 4x4) */
@@ -500,12 +526,12 @@ static void test_lote3_pages_touch_modals(void)
             trk[0].engine = ENGI_VITALIS;
             memset(&ul_vitalis_dual[0], 0, sizeof ul_vitalis_dual[0]);
             render_page_at_frame((uint32_t)vit_pg, 2u);
-            ul_touch_event(0, 270, gy + gh - 65, 0);
-            ul_touch_event(2, 270, gy + gh - 65, 0);
-            ul_touch_event(0, 395, gy + gh - 65, 0);
-            ul_touch_event(2, 395, gy + gh - 65, 0);
-            ul_touch_event(0, 445, gy + gh - 65, 0);
-            ul_touch_event(2, 445, gy + gh - 65, 0);
+            ul_touch_event(0, 460, gy + gh - 80, 0);
+            ul_touch_event(2, 460, gy + gh - 80, 0);
+            ul_touch_event(0, 660, gy + gh - 80, 0);
+            ul_touch_event(2, 660, gy + gh - 80, 0);
+            ul_touch_event(0, 750, gy + gh - 80, 0);
+            ul_touch_event(2, 750, gy + gh - 80, 0);
             check("VITALIS Dual-Warp pills toggle WB/CUBIC/ORDER via touch",
                   ul_vitalis_dual[0].warp_b_mode == 1u && ul_vitalis_dual[0].warp_b_amt == 50u &&
                   ul_vitalis_dual[0].smooth_cubic == 1u && ul_vitalis_dual[0].chain_order == 1u);
@@ -516,21 +542,22 @@ static void test_lote3_pages_touch_modals(void)
             trk[0].p[P_LWAVE] = 8; /* LORENZ */
             render_page_at_frame((uint32_t)lfo_pg, 2u);
             check("GR_LFO LORENZ renders left & right attractor",
-                  count_non_blank_px(10, gy + 28, 230, gy + gh - 10) > 50u &&
-                  count_non_blank_px(250, gy + 28, 470, gy + gh - 45) > 80u);
+                  count_non_blank_px(10, gy + 40, 390, gy + gh - 10) > 80u &&
+                  count_non_blank_px(410, gy + 40, 790, gy + gh - 50) > 100u);
             trk[0].p[P_LWAVE] = 10; /* PATH2D */
             ul_lfo_v100_ensure(0u, 0u);
             render_page_at_frame((uint32_t)lfo_pg, 4u);
             uint8_t x0_b = ul_lfo_v100[0][0].x[0];
             uint8_t y0_b = ul_lfo_v100[0][0].y[0];
-            int32_t box_h = gh - 76;
-            int32_t n0_x = 240 + 18 + (x0_b * 204) / 100;
-            int32_t n0_y = gy + 34 + (box_h - 12) - (y0_b * (box_h - 12)) / 100;
+            int32_t pw_b = 360, by_b = 42, foot_h = 48;
+            int32_t box_h = gh - by_b - foot_h - 18, ph_b = box_h - 12;
+            int32_t n0_x = 400 + 20 + (x0_b * pw_b) / 100;
+            int32_t n0_y = gy + by_b + 6 + ph_b - (y0_b * ph_b) / 100;
             ul_touch_event(0, n0_x, n0_y, 0);
-            ul_touch_event(1, n0_x - 30, n0_y - 24, 0);
-            ul_touch_event(2, n0_x - 30, n0_y - 24, 0);
+            ul_touch_event(1, n0_x - 36, n0_y - 30, 0);
+            ul_touch_event(2, n0_x - 36, n0_y - 30, 0);
             check("GR_LFO PATH2D node drag updates XY spline",
-                  count_non_blank_px(250, gy + 28, 470, gy + gh - 45) > 80u &&
+                  count_non_blank_px(410, gy + 40, 790, gy + gh - 50) > 100u &&
                   (ul_lfo_v100[0][0].x[0] != x0_b || ul_lfo_v100[0][0].y[0] != y0_b));
         }
 
@@ -539,14 +566,14 @@ static void test_lote3_pages_touch_modals(void)
             ul_draw_flt_ensure(0u);
             ul_draw_flt[0].on = 0u;
             render_page_at_frame((uint32_t)flt_pg, 2u);
-            ul_touch_event(0, 195, gy + 105, 0);
-            ul_touch_event(2, 195, gy + 105, 0);
+            ul_touch_event(0, 350, gy + 20, 0);
+            ul_touch_event(2, 350, gy + 20, 0);
             check("GR_FILT [DRAW] badge toggles DRAW FLT ON", ul_draw_flt[0].on == 1u);
-            ul_touch_event(0, 80, gy + 20, 0);
-            ul_touch_event(2, 80, gy + 20, 0);
+            ul_touch_event(0, 120, gy + 120, 0);
+            ul_touch_event(2, 120, gy + 120, 0);
             check("GR_FILT DRAW FLT finger paint updates band", ul_draw_flt[0].active_mask != 0u);
             render_page_at_frame((uint32_t)tw1_pg, 2u);
-            check("GR_TWIN1 DRAW FLT overlay renders", count_non_blank_px(14, gy + 24, 226, gy + gh - 24) > 200u);
+            check("GR_TWIN1 DRAW FLT overlay renders", count_non_blank_px(14, gy + 24, 386, gy + gh - 24) > 200u);
         }
 
         if (pat_pg >= 0 && sng_pg >= 0 && tmx_pg >= 0) {
@@ -554,13 +581,13 @@ static void test_lote3_pages_touch_modals(void)
             ul_scene_mat_ensure();
             ul_scene_mat.clip_pat[0][1] = 3u;
             render_page_at_frame((uint32_t)pat_pg, 2u);
-            ul_touch_event(0, 240 + 40 + 48 + 10, gy + 54, 0);
-            ul_touch_event(2, 240 + 40 + 48 + 10, gy + 54, 0);
+            ul_touch_event(0, 400 + 68 + 80 + 20, gy + 74 + 12, 0);
+            ul_touch_event(2, 400 + 68 + 80 + 20, gy + 74 + 12, 0);
             check("GR_PATS SCENE MATRIX touch launches clip (trk0, col1)", ul_scene_mat.playing_col[0] == 1u);
             render_page_at_frame((uint32_t)sng_pg, 2u);
             render_page_at_frame((uint32_t)tmx_pg, 2u);
             check("GR_SONG & GR_TS_MIX render SCENE MATRIX 4x4 right card",
-                  count_non_blank_px(250, gy + 28, 470, gy + gh - 8) > 300u);
+                  count_non_blank_px(410, gy + 40, 790, gy + gh - 8) > 400u);
         }
     }
 
@@ -569,42 +596,42 @@ static void test_lote3_pages_touch_modals(void)
     ui.menu = 1u;
     ui.menu_sel = 0u;
     ui.force = 1;
-    lcd_fill(0, 0, 480u, 360u, T_BG);
+    lcd_fill(0, 0, 800u, 600u, T_BG);
     ui_draw();
-    check("MENU renders across 480x360 right pane", count_non_blank_px(244, 56, 476, 300) > 400u);
+    check("MENU renders across 800x600 right pane", count_non_blank_px(400, 90, 790, 520) > 600u);
     uint8_t sel_before = ui.menu_sel;
-    ul_touch_event(0, MW_TAB_X0 + 130, MW_TAB_Y + 12, 0);
-    ul_touch_event(2, MW_TAB_X0 + 130, MW_TAB_Y + 12, 0);
+    ul_touch_event(0, 12 + 220, 46 + 14, 0);
+    ul_touch_event(2, 12 + 220, 46 + 14, 0);
     check("TOUCH_Z_MENU switches menu tab via menu_touch()", ui.menu_sel != sel_before);
-    ul_touch_event(0, 440, 12, 0);
-    ul_touch_event(2, 440, 12, 0);
+    ul_touch_event(0, 760, 18, 0);
+    ul_touch_event(2, 760, 18, 0);
     check("TOUCH_Z_MENU header CLOSE closes menu", ui.menu == 0u);
 
     /* NAME + TOUCH_Z_NAME */
     reset_ui_480();
     name_open(NK_USER_SAVE, 0u);
     ui.force = 1;
-    lcd_fill(0, 0, 480u, 360u, T_BG);
+    lcd_fill(0, 0, 800u, 600u, T_BG);
     ui_draw();
-    check("NAME renders QWERTY keyboard on 480x360", count_non_blank_px(10, 90, 470, 290) > 600u);
+    check("NAME renders QWERTY keyboard on 800x600", count_non_blank_px(20, 150, 780, 500) > 1000u);
     uint8_t len_before = nm.len;
-    ul_touch_event(0, NMW_KB_X0 + 12, NMW_PAN_Y + NMW_KB_Y0 + 12, 0);
-    ul_touch_event(2, NMW_KB_X0 + 12, NMW_PAN_Y + NMW_KB_Y0 + 12, 0);
+    ul_touch_event(0, 24 + 20, (int32_t)ul_head_h() + 100 + 48 + 20, 0);
+    ul_touch_event(2, 24 + 20, (int32_t)ul_head_h() + 100 + 48 + 20, 0);
     check("TOUCH_Z_NAME taps QWERTY key via name_touch()", nm.len != len_before || nm.cur > 0u);
-    ul_touch_event(0, 220, (int32_t)ul_lay.foot_y + 8, 0);
-    ul_touch_event(2, 220, (int32_t)ul_lay.foot_y + 8, 0);
+    ul_touch_event(0, 340, (int32_t)ul_lay.foot_y + 12, 0);
+    ul_touch_event(2, 340, (int32_t)ul_lay.foot_y + 12, 0);
     check("TOUCH_Z_NAME footer CANCEL closes name editor", !name_on());
 
-    /* CONFIRM 396x184 modal + TOUCH_Z_CONFIRM YES/NO */
+    /* CONFIRM 480x216 modal + TOUCH_Z_CONFIRM YES/NO */
     reset_ui_480();
     ui.confirm = CF_CLEAR_TRK;
     ui.confirm_trk = 0u;
     ui.force = 1;
     draw_confirm();
-    int32_t c_dy = (int32_t)H_HEAD + ((int32_t)UI_H - (int32_t)H_HEAD - 184) / 2;
-    check("draw_confirm expands beyond 240px box on 480x360", count_non_blank_px(42, c_dy + 10, 96, c_dy + 170) > 100u);
-    ul_touch_event(0, 150, c_dy + 145, 0);
-    ul_touch_event(2, 150, c_dy + 145, 0);
+    int32_t c_dy = (int32_t)UI_HEAD_H + ((int32_t)UI_H - (int32_t)UI_HEAD_H - 216) / 2;
+    check("draw_confirm expands to 480x216 box on 800x600", count_non_blank_px(170, c_dy + 10, 240, c_dy + 200) > 100u);
+    ul_touch_event(0, 270, c_dy + 165, 0);
+    ul_touch_event(2, 270, c_dy + 165, 0);
     check("TOUCH_Z_CONFIRM left side (NO) dismisses dialog", ui.confirm == 0u);
 
     trk[0].step[0].time = ST_NOTE;
@@ -612,28 +639,29 @@ static void test_lote3_pages_touch_modals(void)
     trk[0].step[0].n = 1;
     ui.confirm = CF_CLEAR_TRK;
     ui.confirm_trk = 0u;
-    ul_touch_event(0, 330, c_dy + 145, 0);
-    ul_touch_event(2, 330, c_dy + 145, 0);
+    ul_touch_event(0, 530, c_dy + 165, 0);
+    ul_touch_event(2, 530, c_dy + 165, 0);
     check("TOUCH_Z_CONFIRM right side (YES) confirms and closes", ui.confirm == 0u);
 
-    /* COUNT-IN & UBOOT 480x360 cards */
+    /* COUNT-IN & UBOOT 800x600 cards */
     cin_total = 4u;
     cin_left = 3u;
     ui.force = 1;
     draw_countin();
-    check("draw_countin renders wide card on 480x360", count_non_blank_px(40, 80, 110, 260) > 100u);
+    check("draw_countin renders wide card on 800x600", count_non_blank_px(170, 170, 280, 420) > 100u);
 
     ui.uboot = 3u;
     ui.force = 1;
     draw_uboot();
-    check("draw_uboot renders wide card on 480x360",
-          count_non_blank_px(130, 110, 350, 270) > 100u &&
-          host_screen[108 * 480 + 56] == swap16(T_SURF));
+    int32_t u_dy = (int32_t)UI_HEAD_H + ((int32_t)UI_H - (int32_t)UI_HEAD_H - 210) / 2;
+    check("draw_uboot renders wide card on 800x600",
+          count_non_blank_px(240, u_dy + 20, 560, u_dy + 190) > 100u &&
+          host_screen[(u_dy + 20) * 800 + 185] == swap16(T_SURF));
 }
 
 static void test_full_lint_sweep(void)
 {
-    printf("\n[4] Multi-Palette + Flat/Line Lint Sweep (480x360 & 240x240)...\n");
+    printf("\n[4] Multi-Palette + Flat/Line Lint Sweep (800x600 & 240x240)...\n");
     lint_ink = lint_oob = lint_ovl = 0u;
     lint_active = 1;
 
@@ -645,15 +673,16 @@ static void test_full_lint_sweep(void)
             ux.style = (uint8_t)st;
             settings.palette = p;
             palette_set(p);
-            lint_max_w = 480;
-            lint_max_h = 360;
+            lint_max_w = 800;
+            lint_max_h = 600;
 
-            /* All FX, ARP, and Lote 3 + Wave 3B key pages */
+            /* All FX, ARP, and Lote 3 + Wave 3B key pages + EDIT 1 + GR_TRK + HOME */
             for (uint32_t i = 0u; i < NPAGES; i++) {
                 uint32_t g = PAGES[i].graph;
                 if (PAGES[i].fam == FAM_FX || PAGES[i].fam == FAM_ARP ||
+                    (PAGES[i].scope == SC_ENGINE && g == GR_NONE) ||
                     g == GR_CEXT || g == GR_CLOCK || g == GR_ADSR || g == GR_LFO || g == GR_SCALE || g == GR_MAC1 ||
-                    g == GR_FILT || g == GR_TWIN1 || g == GR_VITALIS || g == GR_PATS || g == GR_SONG || g == GR_TS_MIX) {
+                    g == GR_TRK || g == GR_FILT || g == GR_TWIN1 || g == GR_VITALIS || g == GR_PATS || g == GR_SONG || g == GR_TS_MIX) {
                     if (g == GR_LFO) {
                         trk[0].p[P_LWAVE] = (int16_t)(8 + ((p + st) % 3u));
                         ul_lfo_v100_ensure(0u, 0u);
@@ -679,6 +708,9 @@ static void test_full_lint_sweep(void)
                     render_page_at_frame(i, (p + st) & 7u);
                 }
             }
+            /* ui.home */
+            ui.home = 1u; ui.force = 1; lcd_fill(0, 0, 800u, 600u, T_BG); ui_draw();
+            ui.home = 0u;
             /* Quick Layers (sampled on default + mono palettes to keep runtime fast) */
             if (p == UI_DEFAULT_INDEX || p == UI_BW_INDEX) {
                 for (uint32_t li = 0u; li < NELEM(LAYERS); li++) {
@@ -701,9 +733,8 @@ static void test_full_lint_sweep(void)
 
     /* Compact 240x240 sanity sweep */
     reset_ui_480();
-    ul_lay.scr_w = 240u; ul_lay.scr_h = 240u;
-    ul_lay.graph_x = 0u; ul_lay.graph_y = Y_GRAPH; ul_lay.graph_w = 240u; ul_lay.graph_h = H_GRAPH;
-    ul_lay.foot_y = Y_FOOT;
+    ul_lay.host_w = 240u; ul_lay.host_h = 240u;
+    ul_lay_sync();
     lint_max_w = 240; lint_max_h = 240;
     {
         static const uint32_t COMP_GRS[] = {GR_MIFX, GR_QGDLY, GR_AFTER, GR_CEXT, GR_ARP_PRO, GR_FUMI_ARP};
@@ -729,11 +760,11 @@ static void test_full_lint_sweep(void)
 
 static void test_cmmt_commit_control(void)
 {
-    printf("\n[4] CMMT / COMMIT control & touch/knob bidirectional unlock...\n");
+    printf("\n[5] CMMT / COMMIT control & touch/knob bidirectional unlock @800x600...\n");
     reset_ui_480();
     lint_active = 1;
-    lint_max_w = 480;
-    lint_max_h = 360;
+    lint_max_w = 800;
+    lint_max_h = 600;
 
     song.sel = 0u;
     ts_cfg.trk[0].mode = TS_ENG_EUCLID; /* active LIVE GEN mode that previously locked CMMT at 1b */
@@ -766,11 +797,11 @@ static void test_cmmt_commit_control(void)
         draw_columns();
         draw_graph();
         int32_t gx0 = (int32_t)ul_lay.graph_x, gy0 = (int32_t)ul_lay.graph_y;
-        int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
-        int32_t bt_y = gy0 + gh - 14;
-        ts_ui_touch(GR_TS_GEN2, TS_TOUCH_DOWN, gx0 + 40, bt_y);
+        int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 414u);
+        int32_t bt_y = gy0 + gh - 20;
+        ts_ui_touch(GR_TS_GEN2, TS_TOUCH_DOWN, gx0 + 60, bt_y);
         check("GR_TS_GEN2 [COMMIT] pill sets undo_valid", ts_run[0].undo_valid != 0u);
-        ts_ui_touch(GR_TS_GEN2, TS_TOUCH_DOWN, gx0 + 180, bt_y);
+        ts_ui_touch(GR_TS_GEN2, TS_TOUCH_DOWN, gx0 + 280, bt_y);
         check("GR_TS_GEN2 [UNDO] pill clears undo_valid", ts_run[0].undo_valid == 0u);
     }
 
@@ -781,10 +812,11 @@ static void test_cmmt_commit_control(void)
         ui.force = 1;
         draw_columns();
         draw_graph();
-        int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
-        ul_arp_ui_touch(GR_TS_MIX, 0, 60, gh - 12, 240, gh);
+        int32_t gw = (int32_t)ul_half_w();
+        int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 414u);
+        ul_arp_ui_touch(GR_TS_MIX, 0, 90, gh - 24, gw, gh);
         check("GR_TS_MIX [ADD>SQ] pill commits cleanly", ts_run[0].undo_valid != 0u);
-        ul_arp_ui_touch(GR_TS_MIX, 0, 180, gh - 12, 240, gh);
+        ul_arp_ui_touch(GR_TS_MIX, 0, 280, gh - 24, gw, gh);
         check("GR_TS_MIX [UNDO] pill undoes cleanly", ts_run[0].undo_valid == 0u);
     }
 
@@ -793,7 +825,7 @@ static void test_cmmt_commit_control(void)
 
 int main(void)
 {
-    printf("=== Wave 2A Verification: 480x360 FX + ARP + Lote 3 Touch/Modals ===\n");
+    printf("=== Lote 3 Step 2b Verification: 800x600 FX + ARP + Lote 3 Touch/Modals ===\n");
     test_all_19_fx_pages_480();
     test_all_6_arp_pages_480();
     test_lote3_pages_touch_modals();

@@ -2480,11 +2480,20 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         int32_t post_pre[CTL];
         if (ti < NTRK)
             for (i = 0u; i < n; i++) post_pre[i] = out[i];
+        ul_vside_on = 0u;
         nr += e->post(t, out, n);
         if (ti < NTRK) {
             for (i = 0u; i < n; i++) {
                 if (out[i] != post_pre[i])
                     ul_v_f32_m[ti][i] += (float)(out[i] - post_pre[i]) * (1.0f / 32768.0f);
+            }
+            if (ul_vside_on && !T_SPREAD(t)) {
+                for (i = 0u; i < n; i++) {
+                    sk_dpan_side[ti % NPART][i] += ul_vside[i];
+                    ul_v_f32_dpan[ti][i] += (float)ul_vside[i] * (1.0f / 32768.0f);
+                }
+                sk_dpan_on[ti % NPART] = 1u;
+                ul_v_f32_dpan_on[ti] = 1u;
             }
         }
 #else

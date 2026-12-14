@@ -471,31 +471,31 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
 static const preset_t BSMONO_PRESETS[] = {
     /* Reese */
     { "REESE 98", { 56,  18, BS2_SUB_M1_SIN,  8, 56, 36,  42, BS2_GRID_OFF  }, { 0,  78, 108, 28 }, 38, 1, FX( 4, 24, 12, 16), PAT(2) },
-    { "DARK REE", { 46,  24, BS2_SUB_M2_SIN, 12, 46, 44,  58, BS2_GRID_OFF  }, { 0,  82, 112, 30 }, 42, 1, FX( 8, 28, 14, 22), PAT(2) },
-    { "NEURO RS", { 68,  28, BS2_SUB_M1_TRI, 42, 62, 68,  84, BS2_GRID_1_8  }, { 0,  84, 114, 26 }, 44, 1, FX(10, 18, 12, 14), PAT(2) },
-    { "SUB REES", { 38,  14, BS2_SUB_M1_SAW,  6, 52, 32,  36, BS2_GRID_OFF  }, { 0,  76, 106, 26 }, 40, 1, FX( 2, 16,  0, 10), PAT(2) },
+    { "DARK REESE", { 46,  24, BS2_SUB_M2_SIN, 12, 46, 44,  58, BS2_GRID_OFF  }, { 0,  82, 112, 30 }, 42, 1, FX( 8, 28, 14, 22), PAT(2) },
+    { "NEURO REESE", { 68,  28, BS2_SUB_M1_TRI, 42, 62, 68,  84, BS2_GRID_1_8  }, { 0,  84, 114, 26 }, 44, 1, FX(10, 18, 12, 14), PAT(2) },
+    { "SUB REESE", { 38,  14, BS2_SUB_M1_SAW,  6, 52, 32,  36, BS2_GRID_OFF  }, { 0,  76, 106, 26 }, 40, 1, FX( 2, 16,  0, 10), PAT(2) },
 
     /* Neuro */
-    { "NEURO BS", { 78,  20, BS2_SUB_M1_PLS, 76, 66, 74,  98, BS2_GRID_OFF  }, { 0,  76, 104, 24 }, 46, 1, FX(12, 14, 10, 14), PAT(1) },
-    { "FM GRWL",  { 92,  36, BS2_SUB_M1_TRI, 94, 58, 82, 108, BS2_GRID_1_4  }, { 0,  80, 110, 26 }, 48, 1, FX(14, 10, 14, 16), PAT(2) },
-    { "TECHBASS", { 64, -22, BS2_SUB_M1_SIN, 58, 60, 62,  86, BS2_GRID_OFF  }, { 0,  70,  92, 22 }, 50, 1, FX( 8,  0, 12, 12), PAT(1) },
+    { "NEURO BASS", { 78,  20, BS2_SUB_M1_PLS, 76, 66, 74,  98, BS2_GRID_OFF  }, { 0,  76, 104, 24 }, 46, 1, FX(12, 14, 10, 14), PAT(1) },
+    { "FM GROWL",  { 92,  36, BS2_SUB_M1_TRI, 94, 58, 82, 108, BS2_GRID_1_4  }, { 0,  80, 110, 26 }, 48, 1, FX(14, 10, 14, 16), PAT(2) },
+    { "TECH BASS", { 64, -22, BS2_SUB_M1_SIN, 58, 60, 62,  86, BS2_GRID_OFF  }, { 0,  70,  92, 22 }, 50, 1, FX( 8,  0, 12, 12), PAT(1) },
     { "CYBER FM", {102,  44, BS2_SUB_M2_PLS, 88, 70, 72, 112, BS2_GRID_1_16 }, { 0,  78, 100, 24 }, 42, 1, FX(12, 12, 18, 18), PAT(1) },
 
     /* Wobble (tempo-synced LFO GRID) */
-    { "WOB 1/8",  { 84,  16, BS2_SUB_M1_SIN, 18, 56, 76,  74, BS2_GRID_1_8  }, { 0,  84, 116, 26 }, 30, 1, FX( 8, 14,  8, 14), PAT(2) },
-    { "WOB 1/4T", { 96,  22, BS2_SUB_M1_TRI, 24, 54, 82,  88, BS2_GRID_1_4T }, { 0,  86, 118, 28 }, 28, 1, FX(10, 12, 12, 14), PAT(2) },
-    { "KWASUB 8", { 34,   8, BS2_SUB_M2_SIN, 14, 50, 56,  62, BS2_GRID_1_8T }, { 0,  82, 112, 26 }, 34, 1, FX( 6,  8, 10, 12), PAT(2) },
+    { "WOBBLE 1/8",  { 84,  16, BS2_SUB_M1_SIN, 18, 56, 76,  74, BS2_GRID_1_8  }, { 0,  84, 116, 26 }, 30, 1, FX( 8, 14,  8, 14), PAT(2) },
+    { "WOBBLE 1/4 TRIPLET", { 96,  22, BS2_SUB_M1_TRI, 24, 54, 82,  88, BS2_GRID_1_4T }, { 0,  86, 118, 28 }, 28, 1, FX(10, 12, 12, 14), PAT(2) },
+    { "KWA SUB 8", { 34,   8, BS2_SUB_M2_SIN, 14, 50, 56,  62, BS2_GRID_1_8T }, { 0,  82, 112, 26 }, 34, 1, FX( 6,  8, 10, 12), PAT(2) },
     { "DUBSTEP",  { 88, -36, BS2_SUB_M1_PLS, 64, 52, 86, 104, BS2_GRID_1_16 }, { 0,  80, 114, 24 }, 36, 1, FX(14, 16, 14, 18), PAT(1) },
 
     /* 808 Sub & K-WASUB */
     { "808 SUB",  {  4,   0, BS2_SUB_M1_SIN,  0, 48, 18,  28, BS2_GRID_OFF  }, { 0,  74,  96, 32 }, 32, 1, FX( 2,  0,  0,  6), PAT(2) },
-    { "808 DIST", { 16,   4, BS2_SUB_M1_TRI,  8, 54, 28,  92, BS2_GRID_OFF  }, { 0,  76,  98, 30 }, 36, 1, FX(12,  0,  0,  8), PAT(2) },
-    { "KWA DEEP", { 12,   6, BS2_SUB_M2_SIN,  4, 46, 24,  44, BS2_GRID_OFF  }, { 0,  78, 104, 34 }, 38, 1, FX( 4,  8,  0, 10), PAT(2) },
+    { "808 DISTORTED", { 16,   4, BS2_SUB_M1_TRI,  8, 54, 28,  92, BS2_GRID_OFF  }, { 0,  76,  98, 30 }, 36, 1, FX(12,  0,  0,  8), PAT(2) },
+    { "KWA DEEP SUB", { 12,   6, BS2_SUB_M2_SIN,  4, 46, 24,  44, BS2_GRID_OFF  }, { 0,  78, 104, 34 }, 38, 1, FX( 4,  8,  0, 10), PAT(2) },
     { "SUB SINK", { 24, -44, BS2_SUB_M2_TRI, 10, 50, 34,  52, BS2_GRID_OFF  }, { 0,  74,  94, 28 }, 42, 1, FX( 6,  0,  0,  8), PAT(2) },
 
     /* Acid 303 */
     { "ACID 303", { 42,   0, BS2_SUB_OFF,     6, 48,104,  84, BS2_GRID_OFF  }, { 0,  68,  72, 18 }, 58, 1, FX( 8,  0, 16, 10), PAT(1) },
-    { "DIODE SQ", { 84,   2, BS2_SUB_OFF,    12, 44,110, 116, BS2_GRID_OFF  }, { 0,  66,  68, 16 }, 60, 1, FX(12,  0, 18, 12), PAT(1) },
+    { "DIODE SQUARE", { 84,   2, BS2_SUB_OFF,    12, 44,110, 116, BS2_GRID_OFF  }, { 0,  66,  68, 16 }, 60, 1, FX(12,  0, 18, 12), PAT(1) },
     { "ACID 12",  { 52,   4, BS2_SUB_M1_SAW, 14, 52, 96, 108, BS2_GRID_OFF  }, { 0,  70,  76, 20 }, 54, 1, FX(10,  0, 14, 10), PAT(1) },
     { "RAVE 303", { 62, -18, BS2_SUB_M1_PLS, 26, 56,114, 120, BS2_GRID_1_16 }, { 0,  72,  82, 20 }, 56, 1, FX(16,  0, 22, 14), PAT(1) },
 
@@ -507,10 +507,10 @@ static const preset_t BSMONO_PRESETS[] = {
 
     /* Folded ACID + Optional Polyphonic Modes */
     { "ACID LINE",{ 44,   0, BS2_SUB_OFF,     8, 42,104,  72, BS2_GRID_OFF  }, { 0,  68,  84, 16 }, 58, 1, FX( 8,  0, 20, 10), PAT(1) },
-    { "ACID SQR", { 96,   0, BS2_SUB_OFF,     6, 36, 94,  68, BS2_GRID_OFF  }, { 0,  64,  76, 14 }, 54, 1, FX( 8,  0, 20, 10), PAT(1) },
+    { "ACID SQUARE", { 96,   0, BS2_SUB_OFF,     6, 36, 94,  68, BS2_GRID_OFF  }, { 0,  64,  76, 14 }, 54, 1, FX( 8,  0, 20, 10), PAT(1) },
     { "ACID RAGE",{ 52,   0, BS2_SUB_M1_SAW, 18, 56,116, 116, BS2_GRID_OFF  }, { 0,  68,  88, 18 }, 60, 1, FX(14,  0, 12,  4), PAT(1) },
     { "ACID DUB", { 38,   0, BS2_SUB_M1_SIN, 10, 32, 74,  52, BS2_GRID_OFF  }, { 0,  82,  92, 24 }, 46, 1, FX( 4,  0, 48, 28), PAT(1) },
-    { "BS2 POLY", { 56,   7, BS2_SUB_M1_SAW, 14, 78, 36,  32, BS2_GRID_OFF  }, { 6,  82, 110, 44 }, 32, 0, FX( 4, 28, 22, 40), PAT(6) },
+    { "BASS STATION POLY", { 56,   7, BS2_SUB_M1_SAW, 14, 78, 36,  32, BS2_GRID_OFF  }, { 6,  82, 110, 44 }, 32, 0, FX( 4, 28, 22, 40), PAT(6) },
     { "ACID POLY",{ 84,  12, BS2_SUB_OFF,    18, 58, 92,  78, BS2_GRID_OFF  }, { 0,  74,  88, 28 }, 48, 0, FX( 8, 22, 26, 32), PAT(3) },
 };
 

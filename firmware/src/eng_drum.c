@@ -50,14 +50,15 @@ enum {
     DK_X909 = DK_UL0 + DUL_X909,                         /* 46: X0X TR-909 */
     DK_X808 = DK_UL0 + DUL_X808,                         /* 47: X0X TR-808 */
     DK_XSTYLE0 = DK_UL0 + DUL_XSTYLE0,                   /* 48..55: 8 X0X style kits */
-    DK_USR = DK_UL0 + DUL_NKITS,                         /* 56: KIT USR (configurable per-lane role) */
-    DK_COUNT = DK_USR + 1,                               /* 57 kits total */
+    DK_AFROPERU = DK_UL0 + DUL_AFROPERU,                 /* 56: AFRO-PERU physical acoustic kit */
+    DK_USR = DK_UL0 + DUL_NKITS,                         /* 57: KIT USR (configurable per-lane role) */
+    DK_COUNT = DK_USR + 1,                               /* 58 kits total */
 };
 static const uint8_t DK_PLAYS[DK_COUNT] = {
     DK_STD, DK_66, DK_10, DK_77, DK_80, DK_10, DK_66, DK_55, DK_77, DK_DEEP, DK_TIGHT, DK_PERC,
     12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
     28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
-    44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56,
+    44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
 };
 #else
 enum { DK_STD, DK_HAND, DK_CYM, DK_HCYM, DK_80, DK_10, DK_66, DK_55, DK_77, DK_DEEP, DK_TIGHT, DK_PERC, DK_COUNT };   /* (stored values) */
@@ -106,9 +107,10 @@ static const char *const N_DRUM_KIT[] = {
     DS_KIT_NAME_LIST,
     "KAWA", "PLAITS", "X909", "X808",
     "X9 TECH", "X9 HOUS", "X9 UKG", "X9 ACID",
-    "X8 TRAP", "X8 BOOM", "X8 ELEC", "X8 MIAM", "USR",
+    "X8 TRAP", "X8 BOOM", "X8 ELEC", "X8 MIAM", "AFROPR", "USR",
 #endif
 };
+_Static_assert(NELEM(N_DRUM_KIT) == DK_COUNT, "N_DRUM_KIT matches DK_COUNT");
 static const char *const N_DRUM_KICK[] = {"PUNCH", "ROUND"};
 
 /* General MIDI notes 35..81 -> the drum (DVT_*; DVT_PUNCH: the kick KICK picks) and semitones from its
@@ -177,6 +179,11 @@ static uint32_t drum_swaps(const track_t *t)
 static const char *drum_lane_name(const track_t *t, uint32_t l)
 {
     static const char *const N[NLANE] = {"KICK", "SNARE", "CLAP", "HATCL", "HATOP", "TOM", "RIM", "BELL"};
+#if FELUCCA_UNLEASHED
+    static const char *const AFRO[NLANE] = {"CAJON", "BORDO", "QUIJG", "QUIJR", "CAJIT", "CHECO", "CAMPA", "ZAPAT"};
+    if (t->engine == ENGI_DRUM && drum_kit_plays(t->p[P_E0]) == DK_AFROPERU)
+        return AFRO[l & (NLANE - 1u)];
+#endif
     uint32_t kit = drum_swaps(t);
     l &= NLANE - 1u;
     if (l == DV_TOM && (kit & 1u))
@@ -189,6 +196,11 @@ static const char *drum_lane_name(const track_t *t, uint32_t l)
 static const char *drum_lane_abbr(const track_t *t, uint32_t l)
 {
     static const char *const N[NLANE] = {"BD", "SD", "CP", "CH", "OH", "TM", "RS", "CB"};
+#if FELUCCA_UNLEASHED
+    static const char *const AFRO[NLANE] = {"CJ", "BR", "QG", "QR", "CT", "CH", "CM", "ZP"};
+    if (t->engine == ENGI_DRUM && drum_kit_plays(t->p[P_E0]) == DK_AFROPERU)
+        return AFRO[l & (NLANE - 1u)];
+#endif
     uint32_t kit = drum_swaps(t);
     l &= NLANE - 1u;
     if (l == DV_TOM && (kit & 1u))
@@ -303,9 +315,9 @@ static void drum_note_on(track_t *t, voice_t *v)
         v->s[0] = (int32_t)lane;
         v->env_out = v->vel * 258;
         v->env = 1 << 24;
-        drum_ul_note_on(&U[lane], kit - DK_UL0, gmn, acc_v, t->p,
+        drum_ul_note_on(&U[lane], kit - DK_UL0, lane, gmn, acc_v, t->p,
                         ul_ext.sk[ti].dlane_tune[lane], ul_ext.sk[ti].dlane_decay[lane]);
-        if (lane == DV_HATC) {
+        if (lane == DV_HATC && kit != DK_AFROPERU) {
             drum_ul_choke(&U[DV_HATO]);
             if (K[DV_HATO].v.live)
                 dv_choke(&K[DV_HATO].v);
@@ -491,14 +503,17 @@ static const preset_t DRUM_PRESETS[] = {
     {"808 TRAP", {DK_XSTYLE0 + 4, 64, 64, 64, 64, 108, 0, 10}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 14), PAT(12)},
     {"808 BOOM", {DK_XSTYLE0 + 5, 64, 64, 64, 64, 110, 0, 16}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 18), PAT(12)},
     {"KAWA KIT", {DK_KAWA, 64, 64, 64, 64, 100, 0, 0}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(12)},
-    {"PLAITS KT", {DK_PLAITS, 64, 64, 64, 64, 100, 0, 0}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(12)},
+    {"PLAITS KIT", {DK_PLAITS, 64, 64, 64, 64, 100, 0, 0}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(12)},
     {"606 ACID", {DK_UL0 + 2, 64, 64, 64, 64, 104, 0, 10}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(12)},
     {"BOOMBAP", {DK_UL0 + 7, 64, 64, 64, 64, 104, 0, 12}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 18), PAT(12)},
     {"LO-FI KIT", {DK_UL0 + 8, 64, 58, 64, 64, 100, 0, 16}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 24), PAT(12)},
     {"HOUSE KIT", {DK_UL0 + 10, 64, 64, 64, 64, 104, 0, 8}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 14), PAT(12)},
     {"SYNTHWAVE", {DK_UL0 + 24, 64, 64, 64, 64, 100, 0, 6}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 32), PAT(12)},
     {"CHIPTUNE", {DK_UL0 + 25, 64, 64, 64, 64, 100, 0, 0}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 8), PAT(12)},
-    {"JUNGLE KT", {DK_UL0 + 17, 64, 64, 60, 68, 108, 0, 14}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(12)},
+    {"JUNGLE KIT", {DK_UL0 + 17, 64, 64, 60, 68, 108, 0, 14}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(12)},
+    {"Festejo Peruano Kit", {DK_AFROPERU, 66, 74, 62, 78, 108, 0, 10}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(12)},
+    {"Lando Criollo Kit",   {DK_AFROPERU, 58, 54, 72, 56, 100, 0, 6},  {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 22), PAT(12)},
+    {"Marinera Afro Kit",   {DK_AFROPERU, 64, 68, 66, 72, 104, 0, 8},  {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 18), PAT(12)},
 #endif
 };
 

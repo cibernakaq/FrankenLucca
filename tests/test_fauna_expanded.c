@@ -244,10 +244,10 @@ static void test_metadata_and_compat(void)
         "SONGBIRD", "CICADA", "CRICKET", "TREEFROG", "BULLFROG", "WOLF HWL", "GROWL", "CETACEAN"
     };
     static const char *const ORIG_PR[16] = {
-        "DAWN WREN", "SYRINX FLT", "SMR CICADA", "SWARM BUZZ",
-        "NGT CRICKT", "CHIRP BELL", "RAIN PEEPR", "REED QUACK",
-        "BAYOU FROG", "GULAR BASS", "TMBR WOLF",  "PACK CHOIR",
-        "BEAST SNRL", "SUB DIPLO",  "OCEAN WHAL", "SONAR LEAD"
+        "DAWN WREN", "SYRINX FLUTE", "SUMMER CICADA", "SWARM BUZZ",
+        "NIGHT CRICKET", "CHIRP BELL", "RAIN PEEPER", "REED QUACK",
+        "BAYOU FROG", "GULAR BASS", "TIMBER WOLF", "PACK CHOIR",
+        "BEAST SNARL", "SUB DIPLODOCUS", "OCEAN WHALE", "SONAR LEAD"
     };
     uint32_t i;
 
@@ -270,8 +270,8 @@ static void test_metadata_and_compat(void)
         check("original preset 0..15 species < 8", FAUNA_PRESETS[i].e[0] >= 0 && FAUNA_PRESETS[i].e[0] < 8);
     }
     for (i = 16u; i < 32u; i++) {
-        check("new preset 16..31 valid name <= 10 chars",
-              FAUNA_PRESETS[i].name != NULL && strlen(FAUNA_PRESETS[i].name) > 0 && strlen(FAUNA_PRESETS[i].name) <= 10);
+        check("new preset 16..31 valid name <= 28 chars",
+              FAUNA_PRESETS[i].name != NULL && strlen(FAUNA_PRESETS[i].name) > 0 && strlen(FAUNA_PRESETS[i].name) <= 28);
         check("new preset 16..31 species in 0..15", FAUNA_PRESETS[i].e[0] >= 0 && FAUNA_PRESETS[i].e[0] < 16);
         check("new preset 16..31 pat in 1..NPATTERNS", FAUNA_PRESETS[i].pat >= 1 && FAUNA_PRESETS[i].pat <= NPATTERNS);
     }

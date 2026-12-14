@@ -422,18 +422,18 @@ static void test_hyper8_calibration_and_presets(void)
 
     check("HYPER8 preset count is 32", ENG_HYPER8.npresets == 32u);
     check("HYPER8 presets 0..23 untouched anchors",
-          strcmp(HYPER8_PRESETS[0].name, "H8 INIT") == 0 &&
-          strcmp(HYPER8_PRESETS[5].name, "NEBULA PD") == 0 &&
-          strcmp(HYPER8_PRESETS[23].name, "SHIMR TX8") == 0);
+          strcmp(HYPER8_PRESETS[0].name, "HYPER8 INIT") == 0 &&
+          strcmp(HYPER8_PRESETS[5].name, "NEBULA PAD") == 0 &&
+          strcmp(HYPER8_PRESETS[23].name, "DX BELLS 8-OP") == 0);
     check("HYPER8 new calibrated presets 24..31 names",
-          strcmp(HYPER8_PRESETS[24].name, "POLY BRAS8") == 0 &&
-          strcmp(HYPER8_PRESETS[25].name, "DX BELLS 8") == 0 &&
-          strcmp(HYPER8_PRESETS[26].name, "ACID FM 8") == 0 &&
-          strcmp(HYPER8_PRESETS[27].name, "GLASS PAD8") == 0 &&
-          strcmp(HYPER8_PRESETS[28].name, "WOOD PERC8") == 0 &&
-          strcmp(HYPER8_PRESETS[29].name, "AIR CHOIR8") == 0 &&
-          strcmp(HYPER8_PRESETS[30].name, "METL IND 8") == 0 &&
-          strcmp(HYPER8_PRESETS[31].name, "WARM KEYS8") == 0);
+          strcmp(HYPER8_PRESETS[24].name, "FLUTE 8-OP") == 0 &&
+          strcmp(HYPER8_PRESETS[25].name, "GLASS PAD 8-OP") == 0 &&
+          strcmp(HYPER8_PRESETS[26].name, "WOOD PERC 8-OP") == 0 &&
+          strcmp(HYPER8_PRESETS[27].name, "AIR CHOIR 8-OP") == 0 &&
+          strcmp(HYPER8_PRESETS[28].name, "METAL INDUST 8-OP") == 0 &&
+          strcmp(HYPER8_PRESETS[29].name, "WARM KEYS 8-OP") == 0 &&
+          strcmp(HYPER8_PRESETS[30].name, "DONK SUB 8-OP") == 0 &&
+          strcmp(HYPER8_PRESETS[31].name, "STEEL DRUM 8-OP") == 0);
 
     for (pi = 0u; pi < ENG_HYPER8.npresets; pi++) {
         double rms = 0.0, pk = 0.0;

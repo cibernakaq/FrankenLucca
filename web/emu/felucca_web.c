@@ -12,7 +12,7 @@
  *     millisecond in between as main.c's wait loop calls it;
  *   - the panel: buttons and encoders by their printed labels (panel.c's table maps them to the matrix),
  *     the keys as fm1_in.notes, the LEDs read back from fm1_led / fm1_led_dim through the key matrix;
- *   - the screen: lcd_fill / lcd_blit into a 480 x 360 RGB565 frame (native Unleashed resolution);
+ *   - the screen: lcd_fill / lcd_blit into an 800 x 600 RGB565 frame (native Unleashed resolution);
  *   - the flash: a 1 MiB NOR image behind storage.c's hooks (settings, projects, user presets, the user
  *     sample slots read through it as XIP); the page keeps its storage sectors and gives them back at boot.
  * Not here: USB (MIDI, audio, the editor, updates), TRS MIDI, the serial console, the battery (full), the
@@ -138,8 +138,8 @@ static void fm1_irq_on(void) {}
 #ifndef FM1CORE_RFM1
 #define FM1CORE_RFM1 1
 #endif
-static uint32_t web_fb_w = 480u, web_fb_h = 360u;
-static uint16_t web_fb[480u * 360u];     /* RGB565 BE framebuffer (native 480x360) */
+static uint32_t web_fb_w = 800u, web_fb_h = 600u;
+static uint16_t web_fb[800u * 600u];     /* RGB565 BE framebuffer (native 800x600) */
 #else
 static const uint32_t web_fb_w = 240u, web_fb_h = 240u;
 static uint16_t web_fb[240 * 240];       /* RGB565 as the panel gets it (high byte first) */
@@ -183,6 +183,9 @@ static void lcd_init(void) {}
 #include "../../firmware/src/ui_menu.c"
 #include "../../firmware/src/ui_input.c"
 #include "../../firmware/src/ui_layer.c"
+#if FELUCCA_UNLEASHED
+_Static_assert(UL_NATIVE_W == 800u && UL_NATIVE_H == 600u, "Web demo requires native 800x600");
+#endif
 
 /* ------------------------------------------------------------ the flash --- */
 static uint32_t web_flash_writes;
@@ -301,6 +304,10 @@ static void web_power_on(void)
         palette_apply();
     }
     p600_boot();
+    ul_lay.host_w = UL_NATIVE_W;
+    ul_lay.host_h = UL_NATIVE_H;
+    web_fb_w = UL_NATIVE_W;
+    web_fb_h = UL_NATIVE_H;
     ul_lay_sync();
 #endif
     usb_serial_apply();
@@ -716,6 +723,8 @@ static uint8_t web_touch_active;
 EXPORT void web_touch(uint32_t x, uint32_t y, uint32_t down)
 {
     int32_t kind;
+    int32_t cx = (int32_t)(x < web_fb_w ? x : (web_fb_w ? web_fb_w - 1u : 0u));
+    int32_t cy = (int32_t)(y < web_fb_h ? y : (web_fb_h ? web_fb_h - 1u : 0u));
     if (down == 3u) {
         kind = UL_TOUCH_CANCEL;
         web_touch_active = 0u;
@@ -728,7 +737,7 @@ EXPORT void web_touch(uint32_t x, uint32_t y, uint32_t down)
         kind = UL_TOUCH_UP;
         web_touch_active = 0u;
     }
-    if (ul_touch_event(kind, (int32_t)x, (int32_t)y, 0))
+    if (ul_touch_event(kind, cx, cy, 0))
         ui.force = 1;
 }
 #else

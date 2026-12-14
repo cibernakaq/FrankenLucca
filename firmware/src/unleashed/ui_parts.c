@@ -202,12 +202,41 @@ static void parts_fmt_mask(uint32_t mask, char *b)
     }
 }
 
-/* Lote UI-3: 4-Track bottom mini-mixer telemetry inside 480x360 pane (graph_h >= 150) */
+/* Lote UI-3: 4/8-Track bottom mini-mixer telemetry inside 480x360 / 800x600 pane */
 static void graph_parts_wide_mixer(uint16_t c)
 {
     uint32_t i;
     int32_t gh = (int32_t)graph_h();
+    int32_t hd = (cv_w >= 640u);
     if (gh < 150) return;
+    if (hd) {
+        cv_line(14, 224, (int32_t)cv_w - 14, 224, T_RAISE);
+        cv_text_on(14, 228, &AF_S, "8-TRACK LIVE MIX & VOICE METERS", c, T_SURF);
+        for (i = 0; i < NTRK; i++) {
+            int32_t x = 14 + (int32_t)i * 97, y = 252, bh_max = gh - y - 28;
+            const track_t *tr = &trk[i];
+            int off = part_off(i);
+            uint32_t vcnt = 0, vi;
+            if (bh_max < 24) bh_max = 24;
+            for (vi = 0; vi < NVOICE; vi++) if (tr->v[vi].active) vcnt++;
+            int32_t pk = clamp((int32_t)ul_envfol_q15[i] * bh_max / 32768, 2, bh_max);
+            int32_t lv = clamp((int32_t)tr->p[P_LEVEL] * bh_max / 127, 2, bh_max);
+            char tg[8] = {'T', (char)('1' + i), ':', (char)('0' + vcnt), 0, 0};
+            cv_rrect(x, y, 92, bh_max + 2, 4, T_BG, T_SURF);
+            cv_frame(x, y, 92, bh_max + 2, (i == (song.sel % NTRK)) ? T_ACCENT : (off ? T_RULE : T_DIM));
+            if (off) {
+                cv_rrect(x + 16, y + 4, 24, bh_max - 6, 2, T_RAISE, T_BG);
+                cv_frame(x + 16, y + 4, 24, bh_max - 6, T_RULE);
+                cv_rrect(x + 52, y + 4, 24, bh_max - 6, 2, T_RAISE, T_BG);
+                cv_frame(x + 52, y + 4, 24, bh_max - 6, T_RULE);
+            } else {
+                cv_rrect(x + 16, y + 1 + bh_max - lv, 24, lv, 2, tr->p[P_MUTE] ? T_RULE : T_RAISE, T_BG);
+                cv_rrect(x + 52, y + 1 + bh_max - pk, 24, pk, 2, tr->p[P_MUTE] ? T_RULE : T_TRK(i), T_BG);
+            }
+            cv_text_in(x, gh - 23, 92, &AF_S, tg, off ? T_DIM : T_TEXT, T_SURF);
+        }
+        return;
+    }
     cv_line(8, 120, 232, 120, T_RAISE);
     cv_text_on(8, 123, &AF_S, "4-TRACK LIVE MIX", c, T_SURF);
     for (i = 0; i < NTRK; i++) {
@@ -219,9 +248,16 @@ static void graph_parts_wide_mixer(uint16_t c)
         int32_t pk = clamp((int32_t)ul_envfol_q15[i] * bh_max / 32768, 2, bh_max);
         int32_t lv = clamp((int32_t)tr->p[P_LEVEL] * bh_max / 127, 2, bh_max);
         char tg[6] = {'T', (char)('1' + i), ':', (char)('0' + vcnt), 0, 0};
-        cv_frame(x, y, 53, bh_max + 2, (i == (song.sel % NTRK)) ? T_ACCENT : T_DIM);
-        cv_rrect(x + 8, y + 1 + bh_max - lv, 14, lv, 1, off ? T_DIM : T_RAISE, T_SURF);
-        cv_rrect(x + 28, y + 1 + bh_max - pk, 14, pk, 1, off ? T_DIM : T_TRK(i), T_SURF);
+        cv_frame(x, y, 53, bh_max + 2, (i == (song.sel % NTRK)) ? T_ACCENT : (off ? T_RULE : T_DIM));
+        if (off) {
+            cv_rrect(x + 8, y + 3, 14, bh_max - 4, 1, T_BG, T_SURF);
+            cv_frame(x + 8, y + 3, 14, bh_max - 4, T_RULE);
+            cv_rrect(x + 28, y + 3, 14, bh_max - 4, 1, T_BG, T_SURF);
+            cv_frame(x + 28, y + 3, 14, bh_max - 4, T_RULE);
+        } else {
+            cv_rrect(x + 8, y + 1 + bh_max - lv, 14, lv, 1, tr->p[P_MUTE] ? T_RULE : T_RAISE, T_SURF);
+            cv_rrect(x + 28, y + 1 + bh_max - pk, 14, pk, 1, tr->p[P_MUTE] ? T_RULE : T_TRK(i), T_SURF);
+        }
         cv_text_in(x, gh - 16, 53, &AF_S, tg, off ? T_DIM : T_TEXT, T_SURF);
     }
 }
@@ -231,6 +267,7 @@ static void graph_parts(uint16_t c)
 {
     uint32_t i, on_mask, lyr, slo, shi, active_m = 0;
     int32_t mode;
+    int32_t hd = (cv_w >= 640u);
     parts_normalize();
     if ((int32_t)graph_h() >= 150)
         graph_parts_wide_mixer(c);
@@ -245,6 +282,116 @@ static void graph_parts(uint16_t c)
         active_m = lyr & on_mask;
     else
         active_m = (slo | shi) & on_mask;
+
+    if (hd) {
+        for (i = 0; i < NTRK; i++) {
+            int32_t x = 14 + (int32_t)i * 97;
+            int off = part_off(i);
+            int act = ((active_m >> i) & 1u) != 0u;
+            int cur = (mode != PT_MONO && i == (parts_ui_part % NTRK));
+            uint16_t bg = off ? T_BG : act ? c : T_RAISE;
+            uint16_t fg = off ? T_DIM : act ? T_INK : T_TEXT;
+            char lbl[12];
+            lbl[0] = 'T'; lbl[1] = (char)('1' + i); lbl[2] = ' ';
+            str_cpy(lbl + 3, off ? "OFF" : eng_abbr(ENGINES[trk[i].eng_req % NENGINES]->name), 8);
+            cv_rrect(x, 8, 92, 30, 5, bg, T_SURF);
+            if (cur) cv_rect(x + 4, 35, 84, 3, T_ACCENT);
+            cv_text_in(x, 8 + CAP_IN(S, 30), 92, &AF_S, lbl, fg, bg);
+        }
+        if (mode == PT_MONO) {
+            uint32_t sel = song.sel % NTRK;
+            int sel_off = part_off(sel);
+            char b[40];
+            cv_rrect(14, 48, 772, 166, 6, T_BG, T_SURF);
+            cv_text_in(14, 62, 772, &AF_M, sel_off ? "TRACK DISABLED" : "MONOTIMBRAL", sel_off ? T_ACCENT : c, T_BG);
+            if (sel_off) {
+                cv_text_in(14, 102, 772, &AF_S, "ENABLE TRACK IN HOME > PARTS 2", T_DIM, T_BG);
+            } else {
+                char sn[UL_PNAME_MAX];
+                trk_short_name(sel, sn);
+                b[0] = 'T'; b[1] = (char)('1' + sel); b[2] = ' ';
+                str_cpy(b + 3, ENGINES[trk[sel].eng_req % NENGINES]->name, sizeof b - 3);
+                cv_text_in(14, 100, 772, &AF_M, b, T_TEXT, T_BG);
+                cv_text_in(14, 134, 772, &AF_S, sn, T_MID, T_BG);
+            }
+            str_cpy(b, "32v POOL   ", sizeof b);
+            fmt_int(b + 11, (int32_t)parts_popN(on_mask));
+            str_cpy(b + str_len(b), "/8 PARTS ON", sizeof b - str_len(b));
+            cv_text_in(14, 174, 772, &AF_S, b, T_DIM, T_BG);
+            return;
+        }
+        if (mode == PT_LAYER || mode == PT_RR || mode == PT_RND) {
+            const char *in_box = mode == PT_RR ? "RR" : mode == PT_RND ? "RND" : "KBD";
+            const char *tag_on = mode == PT_RR ? "RR" : mode == PT_RND ? "RND" : "LAYER";
+            cv_rrect(14, 48, 72, 166, 5, (mode != PT_LAYER) ? T_THEME : T_RAISE, T_SURF);
+            cv_text_in(14, 48 + CAP_IN(M, 166), 72, &AF_M, in_box,
+                       (mode != PT_LAYER) ? T_INK : T_TEXT, (mode != PT_LAYER) ? T_THEME : T_RAISE);
+            for (i = 0; i < NTRK; i++) {
+                int32_t col_i = (int32_t)(i / 4u), row_i = (int32_t)(i % 4u);
+                int32_t rx = 104 + col_i * 348, rw = 334, ry = 48 + row_i * 42;
+                int off = part_off(i);
+                int inl = !off && (((lyr >> i) & 1u) != 0u);
+                int hit = (mode != PT_LAYER) && inl && (i == parts_rr_last_trk);
+                int cur = (i == (parts_ui_part % NTRK));
+                uint16_t tc = T_TRK(i);
+                uint16_t bar = off ? T_BG : inl ? ((hit || cur) ? T_ACCENT : tc) : T_RAISE;
+                uint16_t txt = off ? T_DIM : inl ? T_INK : T_MID;
+                char nm[24];
+                if (col_i == 0)
+                    cv_rect(86, ry + 17, 18, inl ? 3 : 1, inl ? ((hit || cur) ? T_ACCENT : tc) : T_DIM);
+                cv_rrect(rx, ry, rw, 36, 4, bar, T_SURF);
+                nm[0] = 'T'; nm[1] = (char)('1' + i); nm[2] = ' ';
+                str_cpy(nm + 3, off ? "PART OFF" : ENGINES[trk[i].eng_req % NENGINES]->name, sizeof nm - 3);
+                cv_text_on(rx + 10, ry + CAP_IN(S, 36), &AF_S, nm, txt, bar);
+                cv_text_r(rx + rw - 10, ry + CAP_IN(S, 36), &AF_S, off ? "OFF" : hit ? "HIT" : inl ? tag_on : "SEQ", txt, bar);
+            }
+            return;
+        }
+        /* PT_SPLIT HD */
+        {
+            static const uint8_t HAS_BLK[7] = {1, 1, 0, 1, 1, 1, 0};
+            static const uint8_t W_OFF[12] = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6};
+            int32_t sp = parts_split(), sx, kx0 = 38, kw = 25, nw = 29;
+            int32_t sp_rel = clamp(sp - 36, 0, 48);
+            int32_t widx = (sp_rel / 12) * 7 + W_OFF[sp_rel % 12];
+            char snote[8], zlo[24], zhi[24];
+            const char *u;
+            uint16_t lo_bg = slo ? T_BG : T_SURF;
+            uint16_t hi_bg = shi ? T_BG : T_SURF;
+            sx = kx0 + clamp(widx, 0, nw) * kw;
+            if (sp_rel % 12 == 1 || sp_rel % 12 == 3 || sp_rel % 12 == 6 || sp_rel % 12 == 8 || sp_rel % 12 == 10)
+                sx += kw / 2;
+            for (i = 0; i < (uint32_t)nw; i++) {
+                int32_t x = kx0 + (int32_t)i * kw;
+                int is_lo = (x + kw / 2) < sx;
+                uint16_t kf = is_lo ? (slo ? T_MID : T_RAISE) : (shi ? T_TEXT : T_RAISE);
+                cv_rect(x, 48, kw - 2, 68, kf);
+            }
+            for (i = 0; i < (uint32_t)(nw - 1); i++) {
+                if (!HAS_BLK[i % 7u]) continue;
+                cv_rect(kx0 + (int32_t)i * kw + kw - 7, 48, 13, 40, T_BG);
+            }
+            cv_rect(sx - 1, 44, 3, 76, T_ACCENT);
+            param_format(&GP[G_INFO], clamp(song.g[G_INFO], -36, 36), snote, &u);
+            cv_rrect(clamp(sx - 28, 14, 730), 122, 56, 20, 3, T_ACCENT, T_SURF);
+            cv_text_in(clamp(sx - 28, 14, 730), 122 + CAP_IN(S, 20), 56, &AF_S, snote, T_INK, T_ACCENT);
+
+            parts_fmt_mask(slo, zlo);
+            parts_fmt_mask(shi, zhi);
+            cv_rrect(14, 150, 378, 60, 5, lo_bg, T_SURF);
+            cv_text_on(26, 156, &AF_M, "LOW ZONE", slo ? c : T_DIM, lo_bg);
+            cv_text_r(380, 156, &AF_M, zlo, slo ? T_TEXT : T_DIM, lo_bg);
+            cv_text_on(26, 184, &AF_S, "< ", T_DIM, lo_bg);
+            cv_text_on(42, 184, &AF_S, snote, T_DIM, lo_bg);
+
+            cv_rrect(408, 150, 378, 60, 5, hi_bg, T_SURF);
+            cv_text_on(420, 156, &AF_M, "HI ZONE", shi ? c : T_DIM, hi_bg);
+            cv_text_r(774, 156, &AF_M, zhi, shi ? T_TEXT : T_DIM, hi_bg);
+            cv_text_on(420, 184, &AF_S, ">= ", T_DIM, hi_bg);
+            cv_text_on(448, 184, &AF_S, snote, T_DIM, hi_bg);
+        }
+        return;
+    }
 
     /* Top strip: 4 track status pills (T1..T4 + engine abbr or OFF) */
     for (i = 0; i < NTRK; i++) {
@@ -382,7 +529,77 @@ static void graph_parts2(uint16_t c)
     uint32_t i;
     int32_t h = (int32_t)graph_h();
     int32_t tall = (h >= 150);
+    int32_t hd = (cv_w >= 640u);
     parts_normalize();
+
+    if (hd) {
+        uint32_t on_cnt = parts_popN(parts_on_mask());
+        uint32_t tot_v = 0u, vi;
+        char hdr[28];
+        for (i = 0u; i < NTRK; i++)
+            for (vi = 0u; vi < NVOICE; vi++)
+                if (trk[i].v[vi].active) tot_v++;
+        cv_text_on(14, 10, &AF_M, "PARTS 2: TRACK POWER, VOICES & MIX", c, T_SURF);
+        fmt_int(hdr, (int32_t)on_cnt);
+        str_cpy(hdr + str_len(hdr), "/8 ON   VOICES: ", sizeof hdr - str_len(hdr));
+        fmt_int(hdr + str_len(hdr), (int32_t)tot_v);
+        cv_text_r((int32_t)cv_w - 14, 10, &AF_M, hdr, tot_v ? T_ACCENT : T_MID, T_SURF);
+
+        for (i = 0u; i < NTRK; i++) {
+            int32_t x = 14 + (int32_t)i * 97, y0 = 44, ch = h - 56;
+            int off = part_off(i);
+            int sel = (i == (song.sel % NTRK));
+            const track_t *tr = &trk[i];
+            uint16_t tc = T_TRK(i);
+            uint16_t bg = off ? T_BG : T_RAISE;
+            uint16_t pill = off ? T_SURF : tc;
+            char ttag[4] = {'T', (char)('1' + i), 0, 0};
+            char sn[UL_PNAME_MAX], buf[16];
+            trk_short_name(i, sn);
+
+            cv_rrect(x, y0, 92, ch, 6, bg, T_SURF);
+            if (sel) cv_frame(x, y0, 92, ch, T_ACCENT);
+
+            cv_text_in(x, y0 + 10, 92, &AF_M, ttag, off ? T_MID : (sel ? T_ACCENT : T_TEXT), bg);
+            cv_rect(x + 10, y0 + 40, 72, 3, off ? T_LINE : tc);
+            cv_text_in(x, y0 + 50, 92, &AF_S, eng_abbr(ENGINES[tr->eng_req % NENGINES]->name),
+                       off ? T_MID : tc, bg);
+            cv_free_text(x + 6, y0 + 74, &AF_S, sn, off ? T_MID : T_TEXT, bg, 80);
+
+            {
+                int32_t lv_w = clamp((int32_t)tr->p[P_LEVEL] * 76 / 127, 2, 76);
+                int32_t pan = tr->p[P_PAN];
+                cv_rrect(x + 8, y0 + 108, 76, 9, 3, T_BG, bg);
+                if (off) cv_frame(x + 8, y0 + 108, 76, 9, T_RULE);
+                else cv_rrect(x + 8, y0 + 108, lv_w, 9, 3, tc, T_BG);
+                if (!pan) str_cpy(buf, "PAN:C", sizeof buf);
+                else { buf[0] = pan < 0 ? 'L' : 'R'; fmt_int(buf + 1, pan < 0 ? -pan : pan); }
+                cv_text_in(x, y0 + 124, 92, &AF_S, buf, T_MID, bg);
+            }
+            {
+                uint32_t vc = 0u;
+                for (vi = 0u; vi < NVOICE; vi++)
+                    if (tr->v[vi].active) vc++;
+                str_cpy(buf, "V:", sizeof buf);
+                fmt_int(buf + 2, (int32_t)vc);
+                str_cpy(buf + str_len(buf), "/8", sizeof buf - str_len(buf));
+                cv_text_in(x, y0 + 152, 92, &AF_S, buf, vc ? T_ACCENT : T_MID, bg);
+            }
+            cv_rrect(x + 10, y0 + 190, 72, 38, 5, pill, bg);
+            cv_text_in(x + 10, y0 + 190 + CAP_IN(M, 38), 72, &AF_M, off ? "OFF" : "ON",
+                       off ? T_MID : T_INK, pill);
+            {
+                int32_t pk = off ? 0 : clamp((int32_t)ul_envfol_q15[i] * 76 / 32768, 2, 76);
+                cv_rrect(x + 8, y0 + ch - 48, 76, 9, 3, T_BG, bg);
+                if (off) cv_frame(x + 8, y0 + ch - 48, 76, 9, T_RULE);
+                else if (pk > 0) cv_rrect(x + 8, y0 + ch - 48, pk, 9, 3, T_ACCENT, T_BG);
+            }
+            cv_text_in(x, y0 + ch - 30, 92, &AF_S,
+                       off ? "0% CPU" : (tr->p[P_MUTE] ? "MUTE" : "ACTIVE"),
+                       off ? T_MID : (tr->p[P_MUTE] ? T_ACCENT : T_TEXT), bg);
+        }
+        return;
+    }
 
     if (tall) {
         uint32_t on_cnt = parts_popN(parts_on_mask());
@@ -438,7 +655,8 @@ static void graph_parts2(uint16_t c)
             int32_t lv_w = clamp((int32_t)tr->p[P_LEVEL] * 42 / 127, 2, 42);
             int32_t pan = tr->p[P_PAN];
             cv_rrect(x + 6, y0 + 66, 42, 6, 2, T_BG, bg);
-            if (!off) cv_rrect(x + 6, y0 + 66, lv_w, 6, 2, tc, T_BG);
+            if (off) cv_frame(x + 6, y0 + 66, 42, 6, T_RULE);
+            else cv_rrect(x + 6, y0 + 66, lv_w, 6, 2, tc, T_BG);
             if (!pan) str_cpy(buf, "PAN:C", sizeof buf);
             else { buf[0] = pan < 0 ? 'L' : 'R'; fmt_int(buf + 1, pan < 0 ? -pan : pan); }
             cv_text_in(x, y0 + 75, 54, &AF_S, buf, T_MID, bg);
@@ -464,7 +682,8 @@ static void graph_parts2(uint16_t c)
         {
             int32_t pk = off ? 0 : clamp((int32_t)ul_envfol_q15[i] * 42 / 32768, 2, 42);
             cv_rrect(x + 6, y0 + ch - 36, 42, 6, 2, T_BG, bg);
-            if (pk > 0) cv_rrect(x + 6, y0 + ch - 36, pk, 6, 2, T_ACCENT, T_BG);
+            if (off) cv_frame(x + 6, y0 + ch - 36, 42, 6, T_RULE);
+            else if (pk > 0) cv_rrect(x + 6, y0 + ch - 36, pk, 6, 2, T_ACCENT, T_BG);
         }
         cv_text_in(x, y0 + ch - 22, 54, &AF_S,
                    off ? "0% CPU" : (tr->p[P_MUTE] ? "MUTE" : "ACTIVE"),

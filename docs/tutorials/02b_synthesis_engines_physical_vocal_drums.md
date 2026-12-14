@@ -13,7 +13,7 @@ Part 2 completes the consolidated **`69`-engine (`8` families, `NENGINES = 85`)*
 | # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
 | --- | --- | --- | --- |
 | **66** | **`SCANNED`** | 16 | **Scanned Synthesis (`64`-Node 2D Mass-Spring Membrane):** Real-time physical mass-spring surface across 5 topologies (`RING`, `SHEET`, `PIPE`, `BAR`, `DRUM`) with direct touchscreen **touch-to-pluck** excitation & body resonance, 24 presets. |
-| **72 / 74 / 82** | **`WIND-BOW` / `BRASS-LIP` / `PLATE-2D`** | 16 / 16 / 12 | Coupled conical/cylindrical bore winds & bowed strings (`#72`), lip-reed brass flare ODE (`#74`), and bilinear 2D FDTD Kirchhoff plate percussion (`#82`) — see [Tutorial 16](16_west_coast_physical_biomes_engines_guide.md). |
+| **72 / 74 / 82** | **`WIND-BOW` / `BRASS-LIP` / `PLATE-2D`** | 16 / 16 / 12 | Coupled conical/cylindrical bore winds & bowed strings (`#72`), lip-reed brass flare ODE (`#74`), and bilinear 2D FDTD Kirchhoff plate percussion (`#82`, **`10` materials incl. `WOODBX` Cajon & `RATTLE` Quijada**, **`34` presets** incl. `8` Afro-Peruvian patches) — see [Tutorial 16](16_west_coast_physical_biomes_engines_guide.md). |
 | **62 / 73** | **`FAUNA` / `TEXTURA`** | 16 | Bioacoustic Animal Physical Modeling (`#62`: `67` presets incl. `FAUNA + MYTHOS`, Macaws, Sirens, Whales, Insects, Primates) and multi-layer procedural weather/environmental biomes (`#73`, `32` presets). |
 | **58** | **`FRODHES`** | 16 | **Physical Electric Piano & Mallet:** Velocity-dependent Hertzian hammer, asymmetric 4-mode complex-phasor resonator, magnetic/electrostatic pickup bark, ZDF tone filter & suitcase tremolo/autopan across **5 models** (`MK1 TINE`, `DYNO`, `WURLI`, `VIBES`, `MARIMBA`), 24 presets. |
 | **51 / 9** | **`PHYS 2` / `PHYS`** | 8 / 6 | Continuous `STRBOW`, `AIRJET`, `PLUCK+`, `BARBEL`, and Helmholtz **`OCARNA`** vessel flute (w/ edge-tone chiff & dual chamber) + acoustic `BODY` & `SYMP` (`PHYS 2`, **32 presets** incl. 6 Ocarinas); DaisySP/Rings modal & sympathetic strings (`PHYS`). |
@@ -25,6 +25,7 @@ Part 2 completes the consolidated **`69`-engine (`8` families, `NENGINES = 85`)*
 - **`#58 FRODHES`:** Shape **`HARD`** and **`BELL`** on `EDIT 1` for Rhodes tine sparkle vs felt warmth, then dial **`TRM RT` / `TRM DP`** and **`DRIVE`** on `EDIT 2` for classic suitcase stereo movement.
 
 ![Engine #58 FRODHES](../images/fw_frodhes.png)
+![Engine #82 PLATE-2D Afro-Peruvian](../images/fw_plate2d.png)
 
 ---
 
@@ -38,7 +39,7 @@ Part 2 completes the consolidated **`69`-engine (`8` families, `NENGINES = 85`)*
 | **67** | **`NEURAL`** | 16 | **Real-Time Neural DDSP & Timbre Waveshaper (`RTNeural::ModelT` + Hexagon NPU):** Dual harmonic DDSP + `RTNeural` static MLP waveshaper synced with Android's on-device **Hexagon NPU latent morph vector (`L0..L3`)** across 8 models (`CELLO`, `SAX`, `FLUTE`, `TRUMPET`, `VOCAL`, `BASS`, `BELL`, `LEAD`), 24 presets. |
 | **65** | **`PULSAR`** | 16 | **Pulsar / FOF / VOSIM Time-Grain Synthesis:** Formant-modulated pulsar trains (`DUTY`, `FORMANT`, `MASK` burst patterns, jitter, stereo `SPREAD`, `ADAA2` drive) across 5 pulse windows (`SINE`, `GAUSS`, `DUAL-F`, `VOSIM`, `GLOTT`), 24 presets. |
 | **64** | **`NOISE PRO`** | 32 | **Procedural Noise Synthesizer:** **8 algorithms** (`VELVET`, `PERLIN`, `WDF-NZ`, `RESO-3` 3-band Foley bank, `SHPRD`, `CRACKL`, `BITGLCH`, `DUST3D`) across **24 presets**. |
-| **63** | **`USER DSP`** | 32 | **Programmable Micro-DSP:** 8 built-in topologies (`VA-FOLD`..`NOISRES`), ZDF SVF + `tanh` drive, 16 presets, & Faust/Plugdata `.wasm` ABI (`tools/dsp2felucca.py`). |
+| **63** | **`USER DSP`** | 32 | **Programmable Micro-DSP:** 8 built-in topologies (`VA-FOLD`..`NOISRES`), ZDF SVF + `tanh` drive, 16 presets, & embedded **`UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime** (`fl_dsp_*`, Plugdata `hvcc`, Faust `.wasm`) across Core, DAW & Android. |
 | **60** | **`GRIMM`** | 12 | **Dark Ambient, Dungeon Synth & Deathdream** (`ABYSS`, `CRYPT`, `DREAM`, `CHOIR`): twin detuned dark oscillators + sub-octave shadow + thermal drift, **3-band ghost-choir formants** (`OO -> OH -> AH -> AE -> EE`), tape hiss/dust, wow/flutter saturation & **4-line Hadamard FDN tail**, 24 presets. |
 | **50** | **`GRNSM`** | 32 | 8-mode Sampler/Granular/WSOLA (`SAMPLE`, `SCAN`, `CLOUD`, `HIT`, `FREEZE`, `SPLAT`, `STRTCH`, `LIVEIN` `ain1`) across 7 ROM banks, `USR1..USR4` `.wav`, and **clean-room `.sfz` (`SFZ1`) multi-sampling** up to 32 zones (`4 MiB` `.pool`). |
 | **52 / 54 / 5** | **`VOX PRO` / `VOX SING` / `VOICE`** | 12–16 | 5-formant FOF across **11 vocal tracts** (`SOPRAN..SPECTR`, `VOX PRO`), 12-voice bilingual ES/EN `<= 60`-char Text-to-Singing with `14` `data_pack/text/*.txt` presets (`VOX SING`), and 3-formant vocal synth (`VOICE`). |
@@ -51,9 +52,11 @@ Part 2 completes the consolidated **`69`-engine (`8` families, `NENGINES = 85`)*
 
 ## 3. Family 6 — `DRUMS`: Drums & Percussion (`3` engines)
 
+![Engine #10 DRUM AFROPR Kit](../images/fw_drum_afropr.png)
+
 | # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
 | --- | --- | --- | --- |
-| **10** | **`DRUM`** | 8 | 44 8-lane GM kits + `LANES 1..2` + `LANE MIX` + `KIT USR`. |
+| **10** | **`DRUM`** | 8 | **58 8-lane GM kits** incl. **`AFROPR`** (8-lane Afro-Peruvian physical-acoustic kit: `CAJON`, `BORDO`, `QUIJG`, `QUIJR`, `CAJIT`, `CHECO`, `CAMPA`, `ZAPAT` for *Festejo*, *Landó*, and *Marinera*), `LANES 1..2`, `LANE MIX` & `KIT USR`. |
 | **34** | **`DRUM-X`** | 8 | 12 kits continuously morphable between Kit A ↔ Kit B + GW-1 Trap models. |
 | **40** | **`HEX`** | 8 | Erica Synths LXR-02 derived 8-lane digital drum synth (`SNAP`, SVF, drive, bitcrush). |
 

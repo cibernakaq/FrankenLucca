@@ -481,11 +481,11 @@ static void tzfm_lpg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
 /* 24 Curated, Level-Matched West Coast Presets (ZERO "INIT"):
  * {RATIO, DETUNE, FM_IDX, MORPH, FOLD, ASYM, LPG_MOD, VACTROL}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t TZFM_LPG_PRESETS[24] = {
-    { "BUCHLA PLK", {  3,   2,  32,  28,  62,  14, TZFM_LPG_BOTH,  84 }, {  0, 92,  72, 54 }, 28, 0, FX(0, 22, 28, 52), PAT(3)  },
+    { "BUCHLA PLUCK", {  3,   2,  32,  28,  62,  14, TZFM_LPG_BOTH,  84 }, {  0, 92,  72, 54 }, 28, 0, FX(0, 22, 28, 52), PAT(3)  },
     { "TZFM BASS",  {  0,   0,  42,  18,  54, -18, TZFM_LPG_BOTH,  66 }, {  0, 76,  86, 32 }, 34, 1, FX(6, 10, 12, 22), PAT(2)  },
-    { "BONGOS WC",  { 14,   6, -36,  20,  38,  12, TZFM_LPG_PING,  84 }, {  0, 94,  66, 42 }, 30, 0, FX(0, 14, 24, 46), PAT(12) },
-    { "VACTRL BEL", { 15,   0,  48,  10,  28,   8, TZFM_LPG_PING,  94 }, {  0, 96,  60, 76 }, 24, 0, FX(0, 26, 36, 70), PAT(7)  },
-    { "WEST LEAD",  {  6,   8,  38,  56,  68,  22, TZFM_LPG_LPF,   88 }, {  2, 82, 108, 44 }, 26, 1, FX(4, 24, 26, 44), PAT(4)  },
+    { "WEST COAST BONGOS",  { 14,   6, -36,  20,  38,  12, TZFM_LPG_PING,  84 }, {  0, 94,  66, 42 }, 30, 0, FX(0, 14, 24, 46), PAT(12) },
+    { "VACTROL BELL", { 15,   0,  48,  10,  28,   8, TZFM_LPG_PING,  94 }, {  0, 96,  60, 76 }, 24, 0, FX(0, 26, 36, 70), PAT(7)  },
+    { "WEST COAST LEAD",  {  6,   8,  38,  56,  68,  22, TZFM_LPG_LPF,   88 }, {  2, 82, 108, 44 }, 26, 1, FX(4, 24, 26, 44), PAT(4)  },
     { "SOLAR FOLD", {  3,  10,  22,  64,  86, -24, TZFM_LPG_LPF,   72 }, { 38, 94, 118, 82 }, 18, 0, FX(0, 44, 34, 76), PAT(5)  },
     { "METALLIC",   { 13,  14,  56,  42,  78,  32, TZFM_LPG_BOTH,  96 }, {  0, 90,  76, 68 }, 22, 0, FX(4, 28, 38, 68), PAT(7)  },
     { "WOOD LPG",   {  7,  -4,  28,  46,  32, -10, TZFM_LPG_PING,  80 }, {  0, 94,  66, 44 }, 26, 0, FX(0, 12, 22, 48), PAT(3)  },
@@ -495,18 +495,18 @@ static const preset_t TZFM_LPG_PRESETS[24] = {
     { "ACID FOLD",  {  3,  -6, -48,  78,  96, -34, TZFM_LPG_BOTH,  80 }, {  0, 76,  80, 26 }, 42, 1, FX(10,12, 22, 28), PAT(1)  },
     { "DRIFT PAD",  {  6,  12,  18,  48,  44,  16, TZFM_LPG_LPF,   68 }, { 42, 96, 118, 88 }, 14, 0, FX(0, 48, 36, 80), PAT(5)  },
     { "GLASS TINE", { 10,   2,  34,   8,  32,   6, TZFM_LPG_BOTH,  86 }, {  0, 90,  72, 62 }, 20, 0, FX(0, 26, 26, 56), PAT(6)  },
-    { "CALIMBA WC", {  7,   0,  26,  38,  36, -14, TZFM_LPG_PING,  84 }, {  0, 94,  62, 52 }, 24, 0, FX(0, 18, 28, 54), PAT(3)  },
-    { "LIQUID RES", {  5,  -8, -32,  62,  74,  28, TZFM_LPG_LPF,  108 }, {  2, 78,  98, 42 }, 36, 1, FX(4, 26, 30, 50), PAT(1)  },
+    { "WEST COAST KALIMBA", {  7,   0,  26,  38,  36, -14, TZFM_LPG_PING,  84 }, {  0, 94,  62, 52 }, 24, 0, FX(0, 18, 28, 54), PAT(3)  },
+    { "LIQUID RESONATOR", {  5,  -8, -32,  62,  74,  28, TZFM_LPG_LPF,  108 }, {  2, 78,  98, 42 }, 36, 1, FX(4, 26, 30, 50), PAT(1)  },
     { "THRU FM",    {  3,   5,  58,  16,  36,   0, TZFM_LPG_BOTH,  84 }, {  0, 88,  92, 54 }, 24, 0, FX(0, 28, 24, 52), PAT(6)  },
 
-    { "CYBER PLK",  { 11, -10, -52,  84,  88, -28, TZFM_LPG_BOTH,  92 }, {  0, 90,  76, 46 }, 34, 0, FX(6, 22, 34, 48), PAT(13) },
-    { "BRASS WC",   {  3,   4, -34,  72,  76,  20, TZFM_LPG_LPF,   82 }, { 10, 86, 110, 44 }, 30, 0, FX(4, 22, 20, 46), PAT(4)  },
+    { "CYBER PLUCK",  { 11, -10, -52,  84,  88, -28, TZFM_LPG_BOTH,  92 }, {  0, 90,  76, 46 }, 34, 0, FX(6, 22, 34, 48), PAT(13) },
+    { "WEST COAST BRASS",   {  3,   4, -34,  72,  76,  20, TZFM_LPG_LPF,   82 }, { 10, 86, 110, 44 }, 30, 0, FX(4, 22, 20, 46), PAT(4)  },
     { "KICK PING",  {  0,   0, -54,  14,  44,   8, TZFM_LPG_PING,  70 }, {  0, 92,  64, 36 }, 38, 1, FX(8,  0,  8, 18), PAT(12) },
-    { "CHIME VCT",  { 12,   3,  40,  12,  42, -12, TZFM_LPG_PING,  98 }, {  0, 96,  62, 80 }, 22, 0, FX(0, 30, 38, 74), PAT(7)  },
-    { "SHIMM FOLD", {  7,  11,  26,  58,  92,  34, TZFM_LPG_LPF,   78 }, { 36, 94, 118, 84 }, 18, 0, FX(0, 46, 38, 82), PAT(5)  },
-    { "RESO GONG",  { 15, -16, -46,  44,  82, -30, TZFM_LPG_PING, 104 }, {  4, 96,  66, 86 }, 26, 0, FX(4, 32, 42, 82), PAT(8)  },
+    { "VACTROL CHIME",  { 12,   3,  40,  12,  42, -12, TZFM_LPG_PING,  98 }, {  0, 96,  62, 80 }, 22, 0, FX(0, 30, 38, 74), PAT(7)  },
+    { "SHIMMER FOLD", {  7,  11,  26,  58,  92,  34, TZFM_LPG_LPF,   78 }, { 36, 94, 118, 84 }, 18, 0, FX(0, 46, 38, 82), PAT(5)  },
+    { "RESONANT GONG",  { 15, -16, -46,  44,  82, -30, TZFM_LPG_PING, 104 }, {  4, 96,  66, 86 }, 26, 0, FX(4, 32, 42, 82), PAT(8)  },
     { "DARK ORGAN", {  1,   6,  24,  88,  52,  18, TZFM_LPG_LPF,   62 }, {  2, 84, 118, 42 }, 14, 0, FX(0, 34, 20, 52), PAT(6)  },
-    { "TAPE WEST",  {  4,   9,  30,  36,  64, -16, TZFM_LPG_BOTH,  70 }, { 24, 92, 112, 76 }, 16, 0, FX(2, 40, 34, 72), PAT(5)  },
+    { "WEST COAST TAPE",  {  4,   9,  30,  36,  64, -16, TZFM_LPG_BOTH,  70 }, { 24, 92, 112, 76 }, 16, 0, FX(2, 40, 34, 72), PAT(5)  },
 };
 
 static const char *const TZFM_LPG_CAT[24] = {

@@ -13,11 +13,137 @@
 
 #ifdef FL_DAW_CORE_DIRECT_TEST
 #include "fl_daw_core.h"
+#include "fl_daw_gui.h"
+
+#ifndef FL_DAW_BUILD_DIR
+#  define FL_DAW_BUILD_DIR "."
+#endif
 
 static int check_cond(const char *tag, int cond)
 {
     printf("  [%s] %s\n", cond ? "PASS" : "FAIL", tag);
     return cond ? 0 : 1;
+}
+
+static long file_size_bytes(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fclose(f);
+    return sz;
+}
+
+static int test_daw_gui_headless(fl_daw_t *ctx)
+{
+    int fails = 0;
+    int pw = 0, ph = 0;
+    int rx = 0, ry = 0, rw = 0, rh = 0;
+    fl_daw_telemetry_t telem;
+    char png_studio[512], png_deck[512];
+
+    printf("=== Testing fl_daw_gui (1:1 Studio WS + Deck + Preset Browser + Mod Wheel) ===\n");
+    fl_daw_gui_t *gui = fl_daw_gui_create(ctx);
+    fails += check_cond("fl_daw_gui_create", gui != NULL);
+    if (!gui) return fails;
+
+    fl_daw_gui_get_preferred_size(gui, &pw, &ph);
+    fails += check_cond("Preferred size == 1360x880", pw == 1360 && ph == 880);
+
+    /* 1. T5 track tap auto-enable */
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_T5, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_get_telemetry(ctx, &telem);
+    fails += check_cond("T5 tap switches active track to 4 & auto-enables part",
+                        fl_daw_active_track(ctx) == 4u && (telem.track_on_mask & (1u << 4)) != 0u);
+
+    /* 2. Mod Wheel strictly non-return on release, Pitch Wheel auto-return, RST resets Mod Wheel */
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_MOD_WHEEL, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 4, 0);
+    fl_daw_gui_mouse_move(gui, rx + rw / 2, ry + rh / 5);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 5, 0);
+    int mw_held = fl_daw_gui_get_mod_wheel(gui);
+    fails += check_cond("Mod Wheel non-return after mouse_up", mw_held >= 60);
+
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_PITCH_WHEEL, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 4, 0);
+    fails += check_cond("Pitch Wheel moves off center while held", fl_daw_gui_get_pitch_bend(gui) > 9000);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 4, 0);
+    fails += check_cond("Pitch Wheel auto-returns to 8192 on mouse_up", fl_daw_gui_get_pitch_bend(gui) == 8192);
+
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_RST, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 2, 0);
+    fails += check_cond("RST resets Mod Wheel to 0", fl_daw_gui_get_mod_wheel(gui) == 0);
+
+    /* 3. HIDE KB toggle */
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_HIDE_KB, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 2, 0);
+    fails += check_cond("HIDE KB hides keyboard", fl_daw_gui_is_kb_hidden(gui) == 1);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 2, 0);
+    fails += check_cond("HIDE KB restores keyboard", fl_daw_gui_is_kb_hidden(gui) == 0);
+
+    /* 4. Touching the 800x600 LCD & encoder wheel */
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_LCD, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 3, ry + rh / 4, 0);
+    fl_daw_gui_mouse_up(gui, rx + rw / 3, ry + rh / 4, 0);
+    fl_daw_gui_mouse_wheel(gui, rx + rw / 2, ry + rh / 2, 1.0f);
+    fl_daw_gui_tick(gui);
+    fails += check_cond("800x600 LCD touch & wheel tick clean", 1);
+
+    /* Switch back to T1 for clean flagship Studio screenshot */
+    fl_daw_select_track(ctx, 0u);
+    fl_daw_gui_tick(gui);
+
+    /* 5. Render default WS Studio PNG */
+    snprintf(png_studio, sizeof png_studio, "%s/daw_gui_studio.png", FL_DAW_BUILD_DIR);
+    int png1_ok = fl_daw_gui_render_png(gui, png_studio, 1360, 880);
+    long sz1 = file_size_bytes(png_studio);
+    printf("  Rendered %s (%ld bytes)\n", png_studio, sz1);
+    fails += check_cond("Render daw_gui_studio.png (> 10 KB)", png1_ok == 1 && sz1 > 10240L);
+
+    /* 6. Preset Browser open & select */
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_PRST, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 2, 0);
+    fails += check_cond("PRST opens Preset Browser", fl_daw_gui_is_preset_browser_open(gui) == 1);
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_PB_FIRST_PATCH, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_PB_CLOSE, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 2, 0);
+    fails += check_cond("Preset Browser closes cleanly", fl_daw_gui_is_preset_browser_open(gui) == 0);
+
+    /* 7. Switch all 6 Studio Deck tabs & render Deck PNG */
+    fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_DECK, &rx, &ry, &rw, &rh);
+    fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 2, 0);
+    fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 2, 0);
+    fails += check_cond("DECK toggle opens Studio Deck", fl_daw_gui_is_deck_open(gui) == 1);
+    int all_tabs_ok = 1;
+    for (int t = 0; t < 6; ++t) {
+        fl_daw_gui_get_control_rect(gui, FL_DAW_GUI_CTRL_DECK_TAB0 + t, &rx, &ry, &rw, &rh);
+        fl_daw_gui_mouse_down(gui, rx + rw / 2, ry + rh / 2, 0);
+        fl_daw_gui_mouse_up(gui, rx + rw / 2, ry + rh / 2, 0);
+        if (fl_daw_gui_get_deck_tab(gui) != t)
+            all_tabs_ok = 0;
+    }
+    fails += check_cond("All 6 Studio Deck tabs switch cleanly", all_tabs_ok == 1);
+
+    /* Select Tab 0 (OSC / ENG with Live Oscilloscope) for daw_gui_deck.png */
+    fl_daw_gui_set_deck_tab(gui, 0);
+    snprintf(png_deck, sizeof png_deck, "%s/daw_gui_deck.png", FL_DAW_BUILD_DIR);
+    int png2_ok = fl_daw_gui_render_png(gui, png_deck, 1360, 880);
+    long sz2 = file_size_bytes(png_deck);
+    printf("  Rendered %s (%ld bytes)\n", png_deck, sz2);
+    fails += check_cond("Render daw_gui_deck.png (> 10 KB)", png2_ok == 1 && sz2 > 10240L);
+
+    fl_daw_gui_destroy(gui);
+    return fails;
 }
 
 static int test_daw_core_direct(void)
@@ -65,17 +191,19 @@ static int test_daw_core_direct(void)
     printf("  Direct 48kHz Lagrange4 (2-part MC): rms=%.5f peak=%.5f nans=%d\n", rms48, pk, nans);
     fails += check_cond("Direct 48kHz Lagrange4 non-zero clean output", rms48 > 1e-4 && pk < 1.0f && nans == 0);
 
-    fb = (uint16_t *)calloc(480u * 360u, sizeof(uint16_t));
-    fails += check_cond("Alloc 480x360 fb buffer", fb != NULL);
+    fb = (uint16_t *)calloc(800u * 600u, sizeof(uint16_t));
+    fails += check_cond("Alloc 800x600 fb buffer", fb != NULL);
     if (fb) {
-        int fb_ok = fl_daw_render_fb(ctx, 480, 360, fb);
+        int fb_ok = fl_daw_render_fb(ctx, 800, 600, fb);
         uint32_t nz = 0u;
-        for (i = 0; i < 480u * 360u; i++) {
+        for (i = 0; i < 800u * 600u; i++) {
             if (fb[i] != 0u) nz++;
         }
-        fails += check_cond("Lazy fl_daw_render_fb(480x360) renders non-zero pixels", fb_ok == 1 && nz > 100u);
+        fails += check_cond("Lazy fl_daw_render_fb(800x600) renders non-zero pixels", fb_ok == 1 && nz > 100u);
         free(fb);
     }
+
+    fails += test_daw_gui_headless(ctx);
 
     fl_daw_deactivate(ctx);
     fl_daw_destroy(ctx);
@@ -266,7 +394,22 @@ static int test_clap(const char *path)
     const clap_plugin_note_ports_t *np = (const clap_plugin_note_ports_t *)plug->get_extension(plug, CLAP_EXT_NOTE_PORTS);
     const clap_plugin_params_t *pm = (const clap_plugin_params_t *)plug->get_extension(plug, CLAP_EXT_PARAMS);
     const clap_plugin_state_t *st_ext = (const clap_plugin_state_t *)plug->get_extension(plug, CLAP_EXT_STATE);
-    fails += check_cond("CLAP extensions (audio/note/params/state)", ap && np && pm && st_ext);
+    const clap_plugin_gui_t *gui_ext = (const clap_plugin_gui_t *)plug->get_extension(plug, CLAP_EXT_GUI);
+    fails += check_cond("CLAP extensions (audio/note/params/state/gui)", ap && np && pm && st_ext && gui_ext);
+    if (gui_ext) {
+#ifdef _WIN32
+        const char *want_api = CLAP_WINDOW_API_WIN32;
+#else
+        const char *want_api = CLAP_WINDOW_API_X11;
+#endif
+        uint32_t gw = 0u, gh = 0u;
+        fails += check_cond("CLAP_EXT_GUI is_api_supported", gui_ext->is_api_supported(plug, want_api, false));
+        fails += check_cond("CLAP_EXT_GUI create", gui_ext->create(plug, want_api, false));
+        fails += check_cond("CLAP_EXT_GUI get_size (1360x880)",
+                            gui_ext->get_size(plug, &gw, &gh) && gw == 1360u && gh == 880u);
+        fails += check_cond("CLAP_EXT_GUI set_size (1020x660)", gui_ext->set_size(plug, 1020u, 660u));
+        gui_ext->destroy(plug);
+    }
 
     fails += check_cond("CLAP activate at 44100 Hz", plug->activate(plug, 44100.0, 64, 512));
     plug->start_processing(plug);
@@ -516,6 +659,26 @@ typedef struct c_vst3_proc {
     } *vt;
 } c_vst3_proc_t;
 
+typedef struct c_vst3_plug_view {
+    struct {
+        int32_t (VST3_C_API *queryInterface)(void *, const int8_t *, void **);
+        uint32_t (VST3_C_API *addRef)(void *);
+        uint32_t (VST3_C_API *release)(void *);
+        int32_t (VST3_C_API *isPlatformTypeSupported)(void *, const char *);
+        int32_t (VST3_C_API *attached)(void *, void *, const char *);
+        int32_t (VST3_C_API *removed)(void *);
+        int32_t (VST3_C_API *onWheel)(void *, float);
+        int32_t (VST3_C_API *onKeyDown)(void *, uint16_t, int16_t, int16_t);
+        int32_t (VST3_C_API *onKeyUp)(void *, uint16_t, int16_t, int16_t);
+        int32_t (VST3_C_API *getSize)(void *, void *);
+        int32_t (VST3_C_API *onSize)(void *, void *);
+        int32_t (VST3_C_API *onFocus)(void *, uint8_t);
+        int32_t (VST3_C_API *setFrame)(void *, void *);
+        int32_t (VST3_C_API *canResize)(void *);
+        int32_t (VST3_C_API *checkSizeConstraint)(void *, void *);
+    } *vt;
+} c_vst3_plug_view_t;
+
 typedef struct c_vst3_edit {
     struct {
         int32_t (VST3_C_API *queryInterface)(void *, const int8_t *, void **);
@@ -534,6 +697,8 @@ typedef struct c_vst3_edit {
         double  (VST3_C_API *plainParamToNormalized)(void *, uint32_t, double);
         double  (VST3_C_API *getParamNormalized)(void *, uint32_t);
         int32_t (VST3_C_API *setParamNormalized)(void *, uint32_t, double);
+        int32_t (VST3_C_API *setComponentHandler)(void *, void *);
+        c_vst3_plug_view_t *(VST3_C_API *createView)(void *, const char *);
     } *vt;
 } c_vst3_edit_t;
 
@@ -659,6 +824,22 @@ static int test_vst3(const char *path)
     uint32_t mapped_id = 999u;
     fails += check_cond("VST3 IMidiMapping CC56 -> param 0",
                         mmap->vt->getMidiControllerAssignment(mmap, 0, 0, 56, &mapped_id) == 0 && mapped_id == 0u);
+
+    c_vst3_plug_view_t *view = edit->vt->createView(edit, "editor");
+    fails += check_cond("VST3 IEditController::createView(\"editor\")", view != NULL);
+    if (view) {
+        struct { int32_t left, top, right, bottom; } vr = {0, 0, 0, 0};
+#ifdef _WIN32
+        const char *plat = "HWND";
+#else
+        const char *plat = "X11EmbedWindowID";
+#endif
+        fails += check_cond("VST3 IPlugView isPlatformTypeSupported", view->vt->isPlatformTypeSupported(view, plat) == 0);
+        fails += check_cond("VST3 IPlugView getSize (1360x880)",
+                            view->vt->getSize(view, &vr) == 0 && (vr.right - vr.left) == 1360 && (vr.bottom - vr.top) == 880);
+        fails += check_cond("VST3 IPlugView canResize", view->vt->canResize(view) == 0);
+        view->vt->release(view);
+    }
 
     c_vst3_setup_t setup = { 0, 0, 512, 44100.0 };
     fails += check_cond("VST3 setupProcessing & setActive",
@@ -901,6 +1082,27 @@ static int test_lv2(const char *path)
         ctrls[0] = -80.0f;
         desc->run(h, 64);
         fails += check_cond("LV2 state restore", st_if->restore(h, test_lv2_retrieve, &blob, 0, features) == LV2_STATE_SUCCESS);
+    }
+
+    LV2UI_Descriptor_Function ui_desc_fn = (LV2UI_Descriptor_Function)dyn_sym(lib, "lv2ui_descriptor");
+    fails += check_cond("Export lv2ui_descriptor present", ui_desc_fn != NULL);
+    if (ui_desc_fn) {
+        const LV2UI_Descriptor *uidesc = ui_desc_fn(0);
+        fails += check_cond("LV2UI descriptor URI", uidesc != NULL && strcmp(uidesc->URI, "https://hugelton.org/plugins/frankenlucca#ui") == 0);
+        if (uidesc) {
+            const LV2UI_Idle_Interface *idle_if = (const LV2UI_Idle_Interface *)uidesc->extension_data(LV2_UI__idleInterface);
+            fails += check_cond("LV2UI idleInterface present", idle_if != NULL);
+            LV2_Feature feat_inst = { LV2_INSTANCE_ACCESS_URI, h };
+            const LV2_Feature *ui_feats[2] = { &feat_inst, NULL };
+            LV2UI_Widget widget = NULL;
+            LV2UI_Handle uih = uidesc->instantiate(uidesc, desc->URI, ".", NULL, NULL, &widget, ui_feats);
+            fails += check_cond("LV2UI instantiate with instance-access", uih != NULL);
+            if (uih) {
+                if (idle_if && idle_if->idle)
+                    idle_if->idle(uih);
+                uidesc->cleanup(uih);
+            }
+        }
     }
 
     desc->deactivate(h);

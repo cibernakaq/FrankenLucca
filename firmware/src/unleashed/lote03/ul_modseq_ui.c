@@ -220,27 +220,34 @@ static void ul_modseq_draw_mlanes_480(uint32_t ti, int32_t h)
     uint32_t play_pos = ul_mlane_rt[ti].pos[ln] % l_len;
     const ul_spice_t *sp = &ul_spice_cfg[ti];
     int32_t eff_sp = clamp((int32_t)sp->spice + (int32_t)ul_spice_mod_off[ti], 0, 100);
-    int32_t mh = (h >= 180) ? (h - 82) : (h - 30);
-    int32_t top_y = 24, mid_y = top_y + mh / 2;
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t hd_y = (h >= 280), cw_full = gw - 20;
+    int32_t hdr_h = hd_y ? 24 : 16, top_y = hdr_h + 8;
+    int32_t r_pitch = hd_y ? 24 : 13, r_h = hd_y ? 20 : 11;
+    int32_t mh = (h >= 180) ? (h - top_y - (int32_t)UL_MLANES * r_pitch - 12) : (h - top_y - 6);
+    int32_t mid_y;
+    int32_t sw_16 = (cw_full - 12) / 16, x0_16 = 10 + (cw_full - sw_16 * 16) / 2;
     uint32_t i;
     char b[32];
 
     if (mh < 40) mh = 40;
-    /* Header [4..235] x [4..20] */
-    cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
-    cv_text_on(14, 6, &AF_S, "MOD LANES 1024", tc, T_BG);
+    mid_y = top_y + mh / 2;
+    /* Header */
+    cv_rrect(8, 4, gw - 16, hdr_h, 3, T_BG, T_SURF);
+    cv_text_on(14, 4 + CAP_IN(S, hdr_h), &AF_S, "MOD LANES 1024", tc, T_BG);
     str_cpy(b, "L", sizeof b);
     b[1] = (char)('1' + ln); b[2] = ' '; b[3] = 'S';
     fmt_int(b + 4, (int32_t)cur + 1);
-    cv_text_r(226, 6, &AF_S, b, eff_sp ? T_ACCENT : T_TEXT, T_BG);
+    cv_text_r(gw - 14, 4 + CAP_IN(S, hdr_h), &AF_S, b, eff_sp ? T_ACCENT : T_TEXT, T_BG);
 
     /* Main 16-step bipolar canvas + real spice deviation overlay */
-    cv_rrect(10, top_y, 220, mh, 4, T_BG, T_SURF);
-    cv_line(14, mid_y, 226, mid_y, T_RAISE);
+    cv_rrect(10, top_y, cw_full, mh, 4, T_BG, T_SURF);
+    cv_line(14, mid_y, gw - 14, mid_y, T_RAISE);
     for (i = 0u; i < 16u; i++) {
         uint32_t s_i = (base_s + i) % NSTEP;
         int32_t v = (int32_t)ul_mlane_val[ti][ln][s_i];
-        int32_t bx = 16 + (int32_t)i * 13;
+        int32_t bx = x0_16 + (int32_t)i * sw_16 + 1;
+        int32_t bw = sw_16 - 3 > 3 ? sw_16 - 3 : 3;
         int32_t amp_h = mh / 2 - 10;
         int32_t py = mid_y - (v * amp_h) / 100;
         int32_t top = py < mid_y ? py : mid_y;
@@ -249,8 +256,8 @@ static void ul_modseq_draw_mlanes_480(uint32_t ti, int32_t h)
         int is_cur = (s_i == cur);
         if (bh < 2) bh = 2;
         if (is_play)
-            cv_line(bx + 4, top_y + 3, bx + 4, top_y + mh - 4, T_TEXT);
-        cv_rrect(bx, top, 9, bh, 1, is_cur ? T_THEME : (is_play ? T_TEXT : tc), T_BG);
+            cv_line(bx + bw / 2, top_y + 3, bx + bw / 2, top_y + mh - 4, T_TEXT);
+        cv_rrect(bx, top, bw, bh, 1, is_cur ? T_THEME : (is_play ? T_TEXT : tc), T_BG);
         if (eff_sp > 0) {
             uint32_t hv = ul_hash32(sp->dice_seed, (ti << 12) | (ln << 9) | s_i, 0x51A7u);
             int32_t j = (int32_t)(hv % 201u) - 100;
@@ -259,32 +266,33 @@ static void ul_modseq_draw_mlanes_480(uint32_t ti, int32_t h)
             int32_t lo = py < py_sp ? py : py_sp;
             int32_t hi = py > py_sp ? py : py_sp;
             if (hi > lo)
-                cv_line(bx + 4, lo, bx + 4, hi, T_ACCENT);
-            cv_rect(bx, py_sp - 1, 9, 2, T_ACCENT);
+                cv_line(bx + bw / 2, lo, bx + bw / 2, hi, T_ACCENT);
+            cv_rect(bx, py_sp - 1, bw, 2, T_ACCENT);
         }
         if (is_cur)
-            cv_rect(bx, top_y + mh - 5, 9, 2, T_THEME);
+            cv_rect(bx, top_y + mh - 5, bw, 2, T_THEME);
     }
 
     /* Bottom 4-lane live output & playhead summary */
     if (h >= 180) {
-        int32_t ly0 = top_y + mh + 4;
+        int32_t ly0 = top_y + mh + 6;
+        int32_t cx_m = 10 + cw_full / 2, span_hw = cw_full / 2 - 48;
         for (i = 0u; i < UL_MLANES; i++) {
-            int32_t ry = ly0 + (int32_t)i * 13;
+            int32_t ry = ly0 + (int32_t)i * r_pitch;
             int32_t qv = ul_mlane_rt[ti].cur_q15[i];
-            int32_t px = 128 + (qv * 76) / 32767;
-            int32_t lx = px < 128 ? px : 128;
-            int32_t lw = px < 128 ? (128 - px) : (px - 128);
+            int32_t px = cx_m + (qv * span_hw) / 32767;
+            int32_t lx = px < cx_m ? px : cx_m;
+            int32_t lw = px < cx_m ? (cx_m - px) : (px - cx_m);
             uint16_t bg = (i == ln) ? T_RAISE : T_BG;
-            if (ry + 12 > h - 4) break;
+            if (ry + r_h > h - 4) break;
             if (lw < 2) lw = 2;
-            cv_rrect(10, ry, 220, 11, 2, bg, T_SURF);
+            cv_rrect(10, ry, cw_full, r_h, 2, bg, T_SURF);
             b[0] = 'L'; b[1] = (char)('1' + i); b[2] = 0;
-            cv_text_on(14, ry, &AF_S, b, (i == ln) ? T_ACCENT : tc, bg);
-            cv_rect(128, ry + 1, 1, 9, T_MID);
-            cv_rect(lx, ry + 3, lw, 5, (i == ln) ? T_ACCENT : tc);
+            cv_text_on(14, ry + (hd_y ? CAP_IN(S, r_h) : 0), &AF_S, b, (i == ln) ? T_ACCENT : tc, bg);
+            cv_rect(cx_m, ry + 2, 1, r_h - 4, T_MID);
+            cv_rect(lx, ry + (r_h - 6) / 2, lw, 6, (i == ln) ? T_ACCENT : tc);
             fmt_int(b, (int32_t)(ul_mlane_cfg[ti].len[i] ? ul_mlane_cfg[ti].len[i] : slen));
-            cv_text_r(226, ry, &AF_S, b, T_TEXT, bg);
+            cv_text_r(gw - 14, ry + (hd_y ? CAP_IN(S, r_h) : 0), &AF_S, b, T_TEXT, bg);
         }
     }
 }
@@ -296,42 +304,51 @@ static void ul_modseq_draw_spice_480(uint32_t ti, const track_t *t, int32_t h)
     int32_t eff_sp = clamp((int32_t)sp->spice + (int32_t)ul_spice_mod_off[ti], 0, 100);
     uint32_t slen = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
     uint32_t ph = song.playing ? (t->seq_idx % slen) : 0xFFFFu;
-    int32_t ch_y = 50, ch_h = (h >= 180) ? (h - 104) : (h - 56);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t hd_y = (h >= 280), cw_full = gw - 20;
+    int32_t hdr_h = hd_y ? 24 : 16, ban_h = hd_y ? 28 : 22, y_ban = hdr_h + 8;
+    int32_t ch_y = y_ban + ban_h + 6, bot_h = hd_y ? 72 : 48;
+    int32_t ch_h = (h >= 180) ? (h - ch_y - bot_h - 8) : (h - ch_y - 6);
+    int32_t sw_16 = (cw_full - 12) / 16, x0_16 = 10 + (cw_full - sw_16 * 16) / 2;
     uint32_t i;
     char b[32];
 
     if (ch_h < 40) ch_h = 40;
-    /* Header [4..235] x [4..20] */
-    cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
-    cv_text_on(14, 6, &AF_S, "SPICE & DICE", tc, T_BG);
-    cv_text_r(226, 6, &AF_S, sp->locked ? "LOCKED" : "LIVE",
+    /* Header */
+    cv_rrect(8, 4, gw - 16, hdr_h, 3, T_BG, T_SURF);
+    cv_text_on(14, 4 + CAP_IN(S, hdr_h), &AF_S, "SPICE & DICE", tc, T_BG);
+    cv_text_r(gw - 14, 4 + CAP_IN(S, hdr_h), &AF_S, sp->locked ? "LOCKED" : "LIVE",
               sp->locked ? T_ACCENT : T_THEME, T_BG);
 
     /* Top Spice Meter & Seed Card */
-    cv_rrect(10, 24, 220, 22, 3, T_BG, T_SURF);
+    cv_rrect(10, y_ban, cw_full, ban_h, 3, T_BG, T_SURF);
     str_cpy(b, "SPICE ", sizeof b);
     fmt_int(b + 6, eff_sp);
     str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-    cv_text_on(16, 29, &AF_S, b, T_TEXT, T_BG);
-    cv_rrect(82, 31, 86, 8, 2, T_RAISE, T_BG);
-    cv_rrect(82, 31, clamp(eff_sp * 86 / 100, 2, 86), 8, 2, sp->locked ? T_ACCENT : tc, T_RAISE);
+    cv_text_on(16, y_ban + CAP_IN(S, ban_h), &AF_S, b, T_TEXT, T_BG);
+    {
+        int32_t bx = gw >= 340 ? 112 : 82, bw = gw - bx - (gw >= 340 ? 96 : 64);
+        cv_rrect(bx, y_ban + (ban_h - 8) / 2, bw, 8, 2, T_RAISE, T_BG);
+        cv_rrect(bx, y_ban + (ban_h - 8) / 2, clamp(eff_sp * bw / 100, 2, bw), 8, 2, sp->locked ? T_ACCENT : tc, T_RAISE);
+    }
     str_cpy(b, "D:", sizeof b);
     fmt_int(b + 2, (int32_t)(sp->dice_seed % 10000u));
-    cv_text_r(224, 29, &AF_S, b, T_MID, T_BG);
+    cv_text_r(gw - 16, y_ban + CAP_IN(S, ban_h), &AF_S, b, T_MID, T_BG);
 
     /* Middle 16-Step Pitch & Velocity Spice Deviation Overlay */
-    cv_rrect(10, ch_y, 220, ch_h, 4, T_BG, T_SURF);
-    cv_line(14, ch_y + ch_h / 2, 226, ch_y + ch_h / 2, T_RAISE);
+    cv_rrect(10, ch_y, cw_full, ch_h, 4, T_BG, T_SURF);
+    cv_line(14, ch_y + ch_h / 2, gw - 14, ch_y + ch_h / 2, T_RAISE);
     for (i = 0u; i < 16u; i++) {
         uint32_t si = (ui.bank * 16u + i) % NSTEP;
         const step_t *st = &t->step[si];
         int32_t base_n = (st->time == ST_NOTE && st->n) ? (int32_t)st->note[0] : 60;
-        int32_t bx = 16 + (int32_t)i * 13;
+        int32_t bx = x0_16 + (int32_t)i * sw_16 + 1;
+        int32_t bw = sw_16 - 3 > 3 ? sw_16 - 3 : 3;
         int32_t py0 = ch_y + ch_h - 8 - clamp((base_n - 24) * (ch_h - 16) / 72, 0, ch_h - 16);
         int is_play = (si == ph);
         if (is_play)
-            cv_line(bx + 4, ch_y + 3, bx + 4, ch_y + ch_h - 4, T_TEXT);
-        cv_rrect(bx + 1, py0 - 2, 7, 4, 1, (st->time == ST_NOTE) ? tc : T_DIM, T_BG);
+            cv_line(bx + bw / 2, ch_y + 3, bx + bw / 2, ch_y + ch_h - 4, T_TEXT);
+        cv_rrect(bx + 1, py0 - 2, bw - 2 > 2 ? bw - 2 : 3, 4, 1, (st->time == ST_NOTE) ? tc : T_DIM, T_BG);
         if (eff_sp > 0) {
             uint32_t h_sp = ul_hash32(sp->dice_seed, si, ti & 3u);
             int32_t n_sp = base_n;
@@ -344,26 +361,29 @@ static void ul_modseq_draw_spice_480(uint32_t ti, const track_t *t, int32_t h)
                 n_sp = clamp(n_sp + (((h_sp >> 20) & 1u) ? 12 : -12), 24, 96);
             int32_t py1 = ch_y + ch_h - 8 - clamp((n_sp - 24) * (ch_h - 16) / 72, 0, ch_h - 16);
             if (py1 != py0)
-                cv_line(bx + 4, py0, bx + 4, py1, T_ACCENT);
-            cv_rrect(bx, py1 - 2, 9, 4, 1, is_play ? T_TEXT : T_ACCENT, T_BG);
+                cv_line(bx + bw / 2, py0, bx + bw / 2, py1, T_ACCENT);
+            cv_rrect(bx, py1 - 2, bw, 4, 1, is_play ? T_TEXT : T_ACCENT, T_BG);
         }
     }
 
     /* Bottom Mod-Lane Spice Jitter Preview */
     if (h >= 180) {
-        int32_t jy0 = ch_y + ch_h + 4;
-        cv_rrect(10, jy0, 220, h - jy0 - 4, 4, T_BG, T_SURF);
-        cv_text_on(16, jy0 + 3, &AF_S, "MOD LANE JITTER", T_MID, T_BG);
+        int32_t jy0 = ch_y + ch_h + 6, jh = h - jy0 - 6;
+        int32_t j_bw = (cw_full - 24) / 4;
+        cv_rrect(10, jy0, cw_full, jh, 4, T_BG, T_SURF);
+        cv_text_on(16, jy0 + 4, &AF_S, "MOD LANE JITTER", T_MID, T_BG);
         for (i = 0u; i < UL_MLANES; i++) {
-            int32_t bx = 16 + (int32_t)i * 54;
-            int32_t by = jy0 + 18;
+            int32_t bx = 16 + (int32_t)i * (j_bw + 4);
+            int32_t by = jy0 + (hd_y ? 28 : 18), bh_j = jh - (hd_y ? 34 : 22);
             int32_t v = (int32_t)ul_mlane_val[ti][i][ul_mlane_rt[ti].pos[i] % NSTEP];
             uint32_t hv = ul_hash32(sp->dice_seed, (ti << 12) | (i << 9) | ul_mlane_rt[ti].pos[i], 0x51A7u);
             int32_t j = (int32_t)(hv % 201u) - 100;
             int32_t v_sp = eff_sp ? clamp(v + (j * eff_sp) / 100, -100, 100) : v;
-            cv_rrect(bx, by, 46, 18, 2, T_RAISE, T_BG);
-            cv_rect(bx + 23, by + 2, 1, 14, T_MID);
-            cv_rect(bx + 23 + (v_sp * 20) / 100 - 2, by + 4, 4, 10, eff_sp ? T_ACCENT : tc);
+            int32_t mid_x = bx + j_bw / 2;
+            cv_rrect(bx, by, j_bw - 2, bh_j > 12 ? bh_j : 12, 2, T_RAISE, T_BG);
+            cv_rect(mid_x, by + 2, 1, (bh_j > 12 ? bh_j : 12) - 4, T_MID);
+            cv_rect(mid_x + (v_sp * (j_bw / 2 - 4)) / 100 - 2, by + 4, 4, (bh_j > 12 ? bh_j : 12) - 8,
+                    eff_sp ? T_ACCENT : tc);
         }
     }
 }
@@ -375,40 +395,46 @@ static void ul_modseq_draw_events_480(uint32_t ti, const track_t *t, uint16_t c,
     uint32_t ph = song.playing ? (t->seq_idx % slen) : 0xFFFFu;
     const ul_spice_t *sp = &ul_spice_cfg[ti];
     int32_t eff_sp = clamp((int32_t)sp->spice + (int32_t)ul_spice_mod_off[ti], 0, 100);
-    int32_t mh = h >= 180 ? h - 80 : h - 30;
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t hd_y = (h >= 280), cw_full = gw - 20;
+    int32_t hdr_h = hd_y ? 24 : 16, y0 = hdr_h + 8, bot_h = hd_y ? 44 : 32;
+    int32_t mh = h >= 180 ? (h - y0 - bot_h - 10) : (h - y0 - 6);
+    int32_t sw_16 = (cw_full - 12) / 16, x0_16 = 10 + (cw_full - sw_16 * 16) / 2;
     uint32_t i;
     char b[32];
     (void)c;
 
     if (mh < 40) mh = 40;
-    cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
-    cv_text_on(14, 6, &AF_S, "EVENTS + SPICE", tc, T_BG);
+    cv_rrect(8, 4, gw - 16, hdr_h, 3, T_BG, T_SURF);
+    cv_text_on(14, 4 + CAP_IN(S, hdr_h), &AF_S, "EVENTS + SPICE", tc, T_BG);
     str_cpy(b, "EV:", sizeof b);
     fmt_int(b + 3, (int32_t)motion_count(t));
-    cv_text_r(226, 6, &AF_S, b, T_ACCENT, T_BG);
+    cv_text_r(gw - 14, 4 + CAP_IN(S, hdr_h), &AF_S, b, T_ACCENT, T_BG);
 
-    cv_rrect(10, 24, 220, mh, 4, T_BG, T_SURF);
+    cv_rrect(10, y0, cw_full, mh, 4, T_BG, T_SURF);
     for (i = 0u; i < 16u; i++) {
         uint32_t si = (ui.bank * 16u + i) % NSTEP;
-        int32_t bx = 16 + (int32_t)i * 13;
+        int32_t bx = x0_16 + (int32_t)i * sw_16 + 1;
+        int32_t bw = sw_16 - 3 > 3 ? sw_16 - 3 : 3;
         int locked = motion_step_locked(ti, si);
         int is_play = (si == ph);
         int32_t v = (int32_t)ul_mlane_val[ti][0][si];
         int32_t bh = clamp(((v + 100) * (mh - 16)) / 200, 4, mh - 16);
         if (is_play)
-            cv_line(bx + 4, 26, bx + 4, 24 + mh - 4, T_TEXT);
-        cv_rrect(bx, 24 + mh - 6 - bh, 9, bh, 1,
+            cv_line(bx + bw / 2, y0 + 2, bx + bw / 2, y0 + mh - 4, T_TEXT);
+        cv_rrect(bx, y0 + mh - 6 - bh, bw, bh, 1,
                  locked ? T_ACCENT : (is_play ? T_TEXT : tc), T_BG);
         if (eff_sp > 0) {
             uint32_t hv = ul_hash32(sp->dice_seed, si, ti & 3u);
             int32_t dv = ((int32_t)((hv >> 21) & 63u) - 32) * eff_sp / 100;
-            int32_t py_sp = clamp(24 + mh - 6 - bh - dv / 2, 28, 24 + mh - 8);
-            cv_rect(bx, py_sp, 9, 2, T_THEME);
+            int32_t py_sp = clamp(y0 + mh - 6 - bh - dv / 2, y0 + 4, y0 + mh - 8);
+            cv_rect(bx, py_sp, bw, 2, T_THEME);
         }
     }
     if (h >= 180) {
-        cv_rrect(10, 28 + mh, 220, h - mh - 32, 4, T_BG, T_SURF);
-        cv_text_on(16, 34 + mh, &AF_S, motion_enabled(t) ? "AUTO PLAY: ON" : "AUTO PLAY: OFF",
+        int32_t by = y0 + mh + 4, bh = h - by - 6;
+        cv_rrect(10, by, cw_full, bh, 4, T_BG, T_SURF);
+        cv_text_on(16, by + CAP_IN(S, bh), &AF_S, motion_enabled(t) ? "AUTO PLAY: ON" : "AUTO PLAY: OFF",
                    motion_enabled(t) ? T_THEME : T_DIM, T_BG);
     }
 }
@@ -417,25 +443,27 @@ static void ul_modseq_ui_graph(uint32_t g, uint32_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
     uint16_t tc = T_TRK(ti);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h(), mid = h / 2;
+    int32_t pw = gw - 32, y_top = (h >= 280) ? 28 : 18;
     (void)c;
 
     if (g == GR_SHAPER) {
         uint32_t tgt = ul_ui_shp_tgt[ti] & 1u;
         uint32_t nd = ul_ui_shp_node[ti] % UL_SHP_NODES;
         cv_text_on(8, 4, &AF_S, tgt ? "SHAPER LFO2" : "SHAPER LFO1", tc, T_SURF);
-        cv_line(16, mid, 224, mid, T_DIM);
+        cv_line(16, mid, 16 + pw, mid, T_DIM);
         int32_t px = 16, py = mid;
         for (i = 0; i <= 52u; i++) {
             uint32_t ph = (uint32_t)(((uint64_t)i * 0xFFFFFFFFu) / 52u);
             int32_t yv = ul_shaper_eval(ti, tgt, ph);
-            int32_t x = 16 + (int32_t)(i * 208u / 52u);
-            int32_t y = clamp(mid - (yv * (h / 2 - 16)) / 32767, 18, h - 8);
+            int32_t x = 16 + (int32_t)(i * (uint32_t)pw / 52u);
+            int32_t y = clamp(mid - (yv * (h / 2 - y_top)) / 32767, y_top, h - 8);
             if (i > 0u) cv_line(px, py, x, y, tc);
             px = x; py = y;
         }
-        int32_t nx = 16 + (int32_t)(nd * 208u / UL_SHP_NODES);
-        cv_frame(nx - 2, 18, 5, h - 26, T_ACCENT);
+        int32_t nx = 16 + (int32_t)(nd * (uint32_t)pw / UL_SHP_NODES);
+        cv_frame(nx - 2, y_top, 5, h - y_top - 8, T_ACCENT);
         return;
     }
 
@@ -443,11 +471,11 @@ static void ul_modseq_ui_graph(uint32_t g, uint32_t c)
         const ul_mseg_t *cfg = &ul_mseg_cfg[ti];
         uint32_t pt = ul_ui_mseg_pt[ti] % UL_MSEG_PTS;
         cv_text_on(8, 4, &AF_S, "MSEG 8-PT", tc, T_SURF);
-        cv_line(16, mid, 224, mid, T_DIM);
+        cv_line(16, mid, 16 + pw, mid, T_DIM);
         int32_t px = 16, py = mid;
         for (i = 0; i < UL_MSEG_PTS; i++) {
-            int32_t x = 16 + (int32_t)(i * 208u / (UL_MSEG_PTS - 1u));
-            int32_t y = clamp(mid - ((int32_t)cfg->lvl[i] * (h / 2 - 16)) / 100, 18, h - 8);
+            int32_t x = 16 + (int32_t)(i * (uint32_t)pw / (UL_MSEG_PTS - 1u));
+            int32_t y = clamp(mid - ((int32_t)cfg->lvl[i] * (h / 2 - y_top)) / 100, y_top, h - 8);
             if (i > 0u) cv_line(px, py, x, y, tc);
             cv_rrect(x - 3, y - 3, 6, 6, 1, i == pt ? T_ACCENT : tc, T_SURF);
             px = x; py = y;

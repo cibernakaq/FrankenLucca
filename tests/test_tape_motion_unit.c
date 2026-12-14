@@ -595,6 +595,8 @@ static void test_ui_render_touch_and_lint(void)
     check("ul_is_full_480_graph(GR_TAPE_MOT) == 1", ul_is_full_480_graph(GR_TAPE_MOT) == 1);
 
     reset_all();
+    ul_lay.host_w = 480u;
+    ul_lay.host_h = 360u;
     ui.home = 0u;
     ui.page = (uint8_t)pg_idx;
     ul_lay_sync();
@@ -654,6 +656,39 @@ static void test_ui_render_touch_and_lint(void)
                 ui.force = 1;
                 draw_columns();
                 draw_graph();
+            }
+        }
+    }
+
+    /* 800x600 HD touch + lint pass */
+    ul_lay.host_w = 800u;
+    ul_lay.host_h = 600u;
+    ul_lay_sync();
+    lint_max_w = 800;
+    lint_max_h = 600;
+    {
+        int32_t hw = (int32_t)ul_half_w();
+        int32_t gw8 = (int32_t)ul_lay.graph_w, gh8 = (int32_t)ul_lay.graph_h;
+        check("Touch stroke DOWN on 800x600 right panel Lane 0 writes step",
+              ul_tape_touch(GR_TAPE_MOT, UL_TOUCH_DOWN, hw + 50, 80, gw8, gh8) == 1 &&
+              ul_tape_cfg[0].sel_lane == UL_TAPE_LANE_FILT);
+        check("Touch stroke MOVE interpolates steps on 800x600 right panel",
+              ul_tape_touch(GR_TAPE_MOT, UL_TOUCH_MOVE, hw + 180, 90, gw8, gh8) == 1 &&
+              (ul_tape_cfg[0].written[UL_TAPE_LANE_FILT] & 0x0FF0u) != 0u);
+        ul_tape_touch(GR_TAPE_MOT, UL_TOUCH_UP, hw + 180, 90, gw8, gh8);
+        for (p = 0u; p < NPALETTES; p++) {
+            settings.palette = p;
+            palette_set(p);
+            for (m = 0u; m < UL_TAPE_MODE_N; m++) {
+                ul_tape_cfg[0].mode = (uint8_t)m;
+                for (lm = 0u; lm < UL_TAPE_LEN_N; lm++) {
+                    ul_tape_cfg[0].len_mode = (uint8_t)lm;
+                    song.playing = (uint8_t)(m != 0u);
+                    ul_tape_rt[0].phase_q15 = (uint16_t)(lm * 8192u + m * 2048u);
+                    ui.force = 1;
+                    draw_columns();
+                    draw_graph();
+                }
             }
         }
     }

@@ -6,19 +6,22 @@ Craft punchy analog/digital kits, A↔B morphing percussion, LXR-inspired metall
 
 | Engine | Poly | Signature Architecture | `EDIT 1` / `EDIT 2` & Deep Pages |
 | --- | --- | --- | --- |
-| **`#10 DRUM`** | 8 | 44 8-lane GM kits (`STD`, `X909`, `X808`, `KAWA`, `PLAITS`, `USR`) | `KIT`, `TUNE`, `TONE`, `DECY` / `SNAP`, `ACC`, `KICK`, `DRV` + `LANES 1..2` / `LANE MIX` |
+| **`#10 DRUM`** | 8 | **58 8-lane GM kits** (`STD`, `X909`, `X808`, `KAWA`, `PLAITS`, **`AFROPR`**, `USR`) | `KIT`, `TUNE`, `TONE`, `DECY` / `SNAP`, `ACC`, `KICK`, `DRV` + `LANES 1..2` / `LANE MIX` |
 | **`#34 DRUM-X`** | 8 | Quantum Microtonic A↔B morphing + GW-1 Trap models | `MRPH`, `TUNE`, `TONE`, `DECY` / `NOIS`, `FM`, `FOLD`, `DRV` |
 | **`#40 HEX`** | 8 | Erica Synths LXR-02 derived 8-lane digital drums (`5` kits) | `KIT`, `TUNE`, `DECY`, `CUT` / `RES`, `DRV`, `CRSH`, `SNAP` |
 
 ---
 
-## 1. `#10 DRUM` — 44-Kit 8-Lane Drum Synthesizer (`8` Voices)
+## 1. `#10 DRUM` — 58-Kit 8-Lane Drum Synthesizer (`8` Voices, incl. `AFROPR`)
+
+![Engine #10 DRUM AFROPR Kit](../../images/fw_drum_afropr.png)
+
 - **🌱 Simple (Classic X0X & Tight Kits):**
   Load `X0X 909`, `X0X 808`, or `TIGHT KIT` (`KIT` on `EDIT 1`). Toggle `KICK = PUNCH` vs `ROUND`, nudge `DECY` (`56`) for tighter club rooms, and add `DRV` (`16`) for warm analog punch.
-- **🎛️ Moderate & Expressive (Per-Lane Mixing & Swing):**
-  Step into `EDIT > LANES` / `LANES 2` (`KICK`, `SNARE`, `CLAP`, `HATCL`, `HATOP`, `TOM`, `RIM`, `BELL`) and `LANE MIX` to balance hats against the kick, then dial `SEQ > FEEL` (`SWG` `58%` + `NUDGE`) for pocketed groove.
-- **🚀 Complex & Fascinating (Hybrid `PLAITS` / `KAWA` Kits & Parallel Grit):**
-  Select `KIT = PLAITS` or `KAWA` (`X9 TECH`, `X8 TRAP`), add `ENG B = FM2` (`FLTFM` on `TWIN FLT = K35` for resonant snare snaps), and chain `INSERT 1 = COMP` → `INSERT 2 = EXCIT` → `INSERT 3 = TAPE+`.
+- **🎛️ Moderate & Expressive (`AFROPR` Afro-Peruvian *Festejo* / *Landó* / *Marinera*):**
+  Set `KIT = AFROPR` for 8 dedicated physical-acoustic Afro-Peruvian lanes (`CAJON`, `BORDO`, `QUIJG`, `QUIJR`, `CAJIT`, `CHECO`, `CAMPA`, `ZAPAT`). Balance `CAJON` bass resonance (`TUNE`, `DECY`) against `BORDO` snare-wire buzz and `QUIJG`/`QUIJR` PhISEM jawbone rattle using `SNAP`, then dial `SEQ > FEEL` (`SWG` `58%` + `NUDGE`) for authentic *Landó* 6/8 or *Festejo* pocket.
+- **🚀 Complex & Fascinating (Hybrid `PLAITS` / `KAWA` / `AFROPR` & Parallel Grit):**
+  Select `KIT = PLAITS`, `KAWA` (`X9 TECH`, `X8 TRAP`), or `AFROPR`, add `ENG B = FM2` (`FLTFM` on `TWIN FLT = K35` for crisp transient snaps), and chain `INSERT 1 = COMP` → `INSERT 2 = EXCIT` → `INSERT 3 = TAPE+` (or `CONVL = WOOD ROOM` on `AFROPR`).
 
 ---
 

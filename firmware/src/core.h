@@ -15,10 +15,12 @@
 #define NVOICE 32                /* voices per part, and the budget shared by all parts */
 #define NSTEP 1024u              /* 64 pages x 16 steps per track (Fantasy CFW expanded limit) */
 #define PROJ_SLOTS 8u            /* quick flash/RAM project slots A..H (+ unlimited /data/ via fs1) */
+#define UL_PNAME_MAX 32u         /* long preset name buffer size (31 chars + NUL) */
 #else
 #define NVOICE 8                 /* voices per part, and the budget shared by all parts */
 #define NSTEP 64
 #define PROJ_SLOTS 4u
+#define UL_PNAME_MAX 16u         /* legacy preset name buffer size (15 chars + NUL) */
 #endif
 #define UNISON_MAX 8u            /* UNISON voice cap: preserves Felucca's 8-voice detune spread and gain */
 #if !defined(__PI32V2__)

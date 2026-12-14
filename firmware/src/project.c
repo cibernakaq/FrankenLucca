@@ -3175,6 +3175,23 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
         ul_tlv_put_bytes(&w, sgen_l2d_grid, sizeof sgen_l2d_grid);
         ul_tlv_end(&w, h_sub);
     }
+    {
+        uint32_t n_upnm = 0u;
+        for (k = 0u; k < UP_SLOTS; k++)
+            if (up_used(k) && up_long_name[k][0])
+                n_upnm++;
+        if (n_upnm > 0u) {
+            h_sub = ul_tlv_begin(&w, "UPNM");
+            ul_tlv_put_u8(&w, (uint8_t)n_upnm);
+            for (k = 0u; k < UP_SLOTS; k++) {
+                if (up_used(k) && up_long_name[k][0]) {
+                    ul_tlv_put_u8(&w, (uint8_t)k);
+                    ul_tlv_put_bytes(&w, up_long_name[k], 28u);
+                }
+            }
+            ul_tlv_end(&w, h_sub);
+        }
+    }
     ul_tlv_end(&w, h_top);
 
     motion_unguard(f);
@@ -3670,6 +3687,16 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
                         memcpy(sgen_l2d_grid, sd + off, sizeof sgen_l2d_grid);
                     }
                     sgen_ensure_defaults();
+                } else if (memcmp(stag, "UPNM", 4u) == 0 && slen >= 1u) {
+                    uint8_t un = sd[0];
+                    uint32_t off = 1u;
+                    for (i = 0u; i < un && off + 29u <= slen; i++, off += 29u) {
+                        uint8_t slot = sd[off];
+                        if (slot < UP_SLOTS) {
+                            memcpy(up_long_name[slot], sd + off + 1u, 28u);
+                            up_long_name[slot][27] = 0;
+                        }
+                    }
                 }
             }
         }

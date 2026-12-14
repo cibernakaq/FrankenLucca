@@ -604,6 +604,11 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
     const step_t *eff_s = (sgen_prev_valid[ti] && (ti == (song.sel % NTRK) || (sgen_prev_all && ti < NTRK)))
                           ? sgen_prev_steps[ti] : t->step;
     int is_prev = (eff_s != t->step);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t hd_w = (gw >= 340), hd_y = (h >= 280);
+    int32_t cw_full = gw - 20;
+    int32_t hdr_h = hd_y ? 24 : 16, y_top = hdr_h + 8, lbl_h = hd_y ? 24 : 18;
+    int32_t pr_w = hd_w ? 102 : 88, pr_x = gw - pr_w - 10;
     char b[32];
     (void)c;
 
@@ -617,21 +622,21 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
     }
 
     uint32_t draw_mode = (g == GR_GEN3) ? sgenu_page3_mode(sgen.mode) : ((g == GR_GEN4) ? sgenu_page4_mode(sgen.mode) : sgen.mode);
-    /* Header bar [4..235] x [4..20] + clickable PRINT TO STEP pill [142..230] */
-    cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
+    /* Header bar + clickable PRINT->STEP pill */
+    cv_rrect(8, 4, gw - 16, hdr_h, 3, T_BG, T_SURF);
     str_cpy(b, g == GR_GEN4 ? "GEN4 " : (g == GR_GEN3 ? "GEN3 " : (g == GR_GEN2 ? "GEN2 " : "GEN ")), sizeof b);
     str_cpy(b + str_len(b), N_SGEN[draw_mode % SGEN_N], sizeof b - str_len(b));
-    cv_text_on(12, 6, &AF_S, b, tc, T_BG);
+    cv_text_on(12, 4 + CAP_IN(S, hdr_h), &AF_S, b, tc, T_BG);
     str_cpy(b, is_prev ? "PRV:" : "ACT:", sizeof b);
     fmt_int(b + 4, (int32_t)active_n);
-    cv_text_r(138, 6, &AF_S, b, is_prev ? T_ACCENT : T_MID, T_BG);
-    cv_rrect(142, 5, 88, 14, 3, is_prev ? T_ACCENT : T_RAISE, T_BG);
-    cv_text_in(142, 6, 88, &AF_S, "PRINT->STEP", is_prev ? T_INK : T_TEXT, is_prev ? T_ACCENT : T_RAISE);
+    cv_text_r(pr_x - 6, 4 + CAP_IN(S, hdr_h), &AF_S, b, is_prev ? T_ACCENT : T_MID, T_BG);
+    cv_rrect(pr_x, 5, pr_w, hdr_h - 2, 3, is_prev ? T_ACCENT : T_RAISE, T_BG);
+    cv_text_in(pr_x, 5 + CAP_IN(S, hdr_h - 2), pr_w, &AF_S, "PRINT->STEP", is_prev ? T_INK : T_TEXT, is_prev ? T_ACCENT : T_RAISE);
 
     if (g == GR_GEN || g == GR_GEN3 || g == GR_GEN4) {
         if (draw_mode == SGEN_GRIDS) {
             /* 5x5 Topographic map (left) + 3-lane BD/SD/HH density bars (right) */
-            int32_t mx = 10, my = 24, ms = h >= 190 ? 104 : 76;
+            int32_t mx = 10, my = y_top, ms = (hd_w && hd_y) ? 186 : (h >= 190 ? 104 : 76);
             uint32_t gx, gy;
             cv_rrect(mx, my, ms, ms, 4, T_BG, T_SURF);
             cv_frame(mx, my, ms, ms, T_RAISE);
@@ -655,319 +660,356 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
             cv_text_on(mx + 4, my + 3, &AF_S, "MAP", T_MID, T_BG);
 
             /* Right panel: live interpolated BD/SD/HH probability bars */
-            int32_t rx = mx + ms + 6, rw = 232 - rx;
+            int32_t rx = mx + ms + 6, rw = gw - 8 - rx;
+            int32_t d_lbl_w = hd_w ? 34 : 26;
             static const char *const DNM[3] = {"BD", "SD", "HH"};
             cv_rrect(rx, my, rw, ms, 4, T_BG, T_SURF);
             cv_text_on(rx + 6, my + 4, &AF_S, "TOPOLOGY", T_TEXT, T_BG);
             for (i = 0u; i < 3u; i++) {
                 uint32_t dval = grids_read_map(i, (song.playing ? t->seq_idx * 2u : 0u) & 31u,
                                                (uint32_t)sgen.g_x * 2u, (uint32_t)sgen.g_y * 2u);
-                int32_t ry = my + 22 + (int32_t)i * ((ms - 26) / 3);
-                int32_t bw = clamp((int32_t)dval * (rw - 32) / 255, 2, rw - 32);
-                cv_text_on(rx + 6, ry + 2, &AF_S, DNM[i], T_MID, T_BG);
-                cv_rrect(rx + 26, ry + 3, rw - 32, 10, 2, T_RAISE, T_BG);
-                cv_rrect(rx + 26, ry + 3, bw, 10, 2, i == 0u ? tc : (i == 1u ? T_THEME : T_ACCENT), T_RAISE);
+                int32_t row_s = (ms - lbl_h - 6) / 3;
+                int32_t ry = my + lbl_h + 2 + (int32_t)i * row_s;
+                int32_t bh = hd_y ? 16 : 10, bar_max = rw - d_lbl_w - 8;
+                int32_t bw = clamp((int32_t)dval * bar_max / 255, 2, bar_max);
+                cv_text_on(rx + 6, ry + CAP_IN(S, bh), &AF_S, DNM[i], T_MID, T_BG);
+                cv_rrect(rx + d_lbl_w, ry, bar_max, bh, 2, T_RAISE, T_BG);
+                cv_rrect(rx + d_lbl_w, ry, bw, bh, 2, i == 0u ? tc : (i == 1u ? T_THEME : T_ACCENT), T_RAISE);
             }
 
             if (h >= 190) {
                 int32_t sy = my + ms + 6, sh = h - sy - 6;
-                cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
                 cv_text_on(16, sy + 4, &AF_S, "16-STEP RHYTHM OUTPUT", T_MID, T_BG);
-                sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+                sgenu_draw_step_strip(t, 14, sy + lbl_h, cw_full - 8, sh - lbl_h - 4, ui.bank * 16u, tc, T_BG);
             }
             return;
         }
 
         if (draw_mode == SGEN_MARBL) {
-            int32_t y_top = 24, card_h = h >= 190 ? 74 : 56;
+            int32_t card_h = hd_y ? 126 : (h >= 190 ? 74 : 56);
             uint32_t loop_n = (sgen.m_deja >= 64u) ? 8u : 16u;
-            cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
+            int32_t ring_step = (cw_full - 24) / 15;
+            cv_rrect(10, y_top, cw_full, card_h, 4, T_BG, T_SURF);
             str_cpy(b, "DEJA LOCK: ", sizeof b);
             fmt_int(b + str_len(b), ((int32_t)sgen.m_deja * 100 + 63) / 127);
             str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
             cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "RING:", sizeof b);
             fmt_int(b + 5, (int32_t)loop_n);
-            cv_text_r(224, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
+            cv_text_r(gw - 16, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
 
             for (i = 0u; i < 16u; i++) {
                 int in_ring = i < loop_n;
-                int32_t cx = 20 + (int32_t)i * 13, cy = y_top + 32;
+                int32_t cx = 22 + (int32_t)i * ring_step, cy = y_top + (hd_y ? 56 : 32);
                 int cur = song.playing && ((t->seq_idx % loop_n) == i);
-                sgenu_draw_disc(cx, cy, cur ? 4 : 3, cur ? T_ACCENT : (in_ring ? tc : T_DIM), T_BG);
+                sgenu_draw_disc(cx, cy, cur ? (hd_y ? 6 : 4) : (hd_y ? 4 : 3),
+                                cur ? T_ACCENT : (in_ring ? tc : T_DIM), T_BG);
             }
             /* Bias & Steps meters */
-            cv_text_on(16, y_top + 44, &AF_S, "BIAS", T_MID, T_BG);
-            cv_rrect(48, y_top + 46, 64, 7, 2, T_RAISE, T_BG);
-            cv_rrect(48, y_top + 46, clamp((int32_t)sgen.m_bias * 64 / 127, 2, 64), 7, 2, T_THEME, T_RAISE);
-            cv_text_on(120, y_top + 44, &AF_S, "STPS", T_MID, T_BG);
-            cv_rrect(154, y_top + 46, 64, 7, 2, T_RAISE, T_BG);
-            cv_rrect(154, y_top + 46, clamp((int32_t)sgen.m_steps * 64 / 127, 2, 64), 7, 2, T_ACCENT, T_RAISE);
+            {
+                int32_t my = y_top + (hd_y ? 90 : 44), bw_m = (cw_full - 110) / 2;
+                int32_t x_b = hd_w ? 64 : 48, x_s = 10 + cw_full / 2, x_sb = x_s + (hd_w ? 48 : 34);
+                int32_t sb_w = gw - 16 - x_sb;
+                if (bw_m < 32) bw_m = 32;
+                if (sb_w < 32) sb_w = 32;
+                cv_text_on(16, my, &AF_S, "BIAS", T_MID, T_BG);
+                cv_rrect(x_b, my + 2, bw_m, hd_y ? 10 : 7, 2, T_RAISE, T_BG);
+                cv_rrect(x_b, my + 2, clamp((int32_t)sgen.m_bias * bw_m / 127, 2, bw_m), hd_y ? 10 : 7, 2, T_THEME, T_RAISE);
+                cv_text_on(x_s, my, &AF_S, "STPS", T_MID, T_BG);
+                cv_rrect(x_sb, my + 2, sb_w, hd_y ? 10 : 7, 2, T_RAISE, T_BG);
+                cv_rrect(x_sb, my + 2, clamp((int32_t)sgen.m_steps * sb_w / 127, 2, sb_w), hd_y ? 10 : 7, 2, T_ACCENT, T_RAISE);
+            }
 
             if (h >= 190) {
                 int32_t sy = y_top + card_h + 6, sh = h - sy - 6;
-                cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
                 cv_text_on(16, sy + 4, &AF_S, "STOCHASTIC PITCH CONTOUR", T_MID, T_BG);
-                sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+                sgenu_draw_step_strip(t, 14, sy + lbl_h, cw_full - 8, sh - lbl_h - 4, ui.bank * 16u, tc, T_BG);
             }
             return;
         }
 
         if (draw_mode == SGEN_TB3PO) {
-            int32_t y_top = 24, card_h = h >= 190 ? 54 : 44;
-            cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
+            int32_t card_h = hd_y ? 76 : (h >= 190 ? 54 : 44);
+            cv_rrect(10, y_top, cw_full, card_h, 4, T_BG, T_SURF);
             str_cpy(b, "DENS:", sizeof b); fmt_int(b + 5, sgen.t_dens);
             str_cpy(b + str_len(b), "%  ACC:", sizeof b - str_len(b)); fmt_int(b + str_len(b), sgen.t_acc);
             str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-            cv_text_on(16, y_top + 6, &AF_S, b, T_TEXT, T_BG);
+            cv_text_on(16, y_top + 8, &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "OCT:", sizeof b); fmt_int(b + 4, sgen.t_oct);
-            cv_text_r(224, y_top + 6, &AF_S, b, T_ACCENT, T_BG);
+            cv_text_r(gw - 16, y_top + 8, &AF_S, b, T_ACCENT, T_BG);
 
             str_cpy(b, "SLIDE:", sizeof b); fmt_int(b + 6, sgen.t_slide);
             str_cpy(b + str_len(b), "%  SD:", sizeof b - str_len(b)); fmt_int(b + str_len(b), sgen.t_seed);
-            cv_text_on(16, y_top + 24, &AF_S, b, T_MID, T_BG);
+            cv_text_on(16, y_top + (hd_y ? 42 : 26), &AF_S, b, T_MID, T_BG);
             str_cpy(b, "SLD:", sizeof b); fmt_int(b + 4, (int32_t)sld_n);
-            cv_text_r(224, y_top + 24, &AF_S, b, sld_n ? T_THEME : T_DIM, T_BG);
+            cv_text_r(gw - 16, y_top + (hd_y ? 42 : 26), &AF_S, b, sld_n ? T_THEME : T_DIM, T_BG);
 
             int32_t sy = y_top + card_h + 6, sh = h - sy - 6;
-            cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+            cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
             cv_text_on(16, sy + 4, &AF_S, "303 ACID LINE (ACC / SLIDE)", T_MID, T_BG);
-            sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+            sgenu_draw_step_strip(t, 14, sy + lbl_h, cw_full - 8, sh - lbl_h - 4, ui.bank * 16u, tc, T_BG);
             return;
         }
 
         if (draw_mode == SGEN_HARM) {
             uint32_t prog = (uint32_t)(sgen.h_prog % 6u);
             uint32_t nch = HARM_PN[prog];
-            int32_t y_top = 24, bw = (220 - (int32_t)(nch - 1u) * 4) / (int32_t)nch;
+            int32_t bw = (cw_full - (int32_t)(nch - 1u) * 4) / (int32_t)nch;
+            int32_t pill_h = hd_y ? 46 : 34;
             static const char *const ROM[7] = {"i", "ii", "III", "iv", "v", "bVI", "bVII"};
             for (i = 0u; i < nch; i++) {
                 uint32_t deg = HARM_PROG[prog][i] % 7u;
                 int32_t bx = 10 + (int32_t)i * (bw + 4);
                 int cur = song.playing && ((t->seq_idx * nch / slen) == i);
                 uint16_t bg = cur ? tc : T_BG;
-                cv_rrect(bx, y_top, bw, 34, 3, bg, T_SURF);
-                cv_text_in(bx, y_top + 10, bw, &AF_S, ROM[deg], cur ? T_INK : T_TEXT, bg);
+                cv_rrect(bx, y_top, bw, pill_h, 3, bg, T_SURF);
+                cv_text_in(bx, y_top + CAP_IN(S, pill_h), bw, &AF_S, ROM[deg], cur ? T_INK : T_TEXT, bg);
             }
             /* 4-track Bass/Chord/Lead/Counter summary */
             static const char *const RN[4] = {"T1 BAS", "T2 CHD", "T3 LED", "T4 CTR"};
-            int32_t ly0 = y_top + 40;
+            int32_t ly0 = y_top + pill_h + 8, r_pitch = hd_y ? 26 : 18, r_h = hd_y ? 22 : 15;
+            int32_t bar_x = hd_w ? 92 : 72, bar_w = cw_full - (bar_x + 26);
             for (i = 0u; i < NTRK; i++) {
-                int32_t ry = ly0 + (int32_t)i * 18;
+                int32_t ry = ly0 + (int32_t)i * r_pitch;
                 uint32_t j, cnt = 0u;
                 const step_t *ts_p = (sgen_prev_valid[i] && sgen_prev_all) ? sgen_prev_steps[i] : trk[i].step;
-                if (ry + 16 > h - 38) break;
+                if (ry + r_h > h - 38) break;
                 for (j = 0u; j < 16u; j++)
                     if (ts_p[j].time == ST_NOTE) cnt++;
-                cv_rrect(10, ry, 220, 15, 3, T_BG, T_SURF);
-                cv_text_on(16, ry + 2, &AF_S, RN[i], T_TRK(i), T_BG);
-                cv_rrect(72, ry + 4, 114, 7, 2, T_RAISE, T_BG);
-                cv_rrect(72, ry + 4, clamp((int32_t)cnt * 114 / 16, 2, 114), 7, 2, T_TRK(i), T_RAISE);
+                cv_rrect(10, ry, cw_full, r_h, 3, T_BG, T_SURF);
+                cv_text_on(16, ry + CAP_IN(S, r_h), &AF_S, RN[i], T_TRK(i), T_BG);
+                cv_rrect(bar_x, ry + (r_h - 8) / 2, bar_w, 8, 2, T_RAISE, T_BG);
+                cv_rrect(bar_x, ry + (r_h - 8) / 2, clamp((int32_t)cnt * bar_w / 16, 2, bar_w), 8, 2, T_TRK(i), T_RAISE);
                 fmt_int(b, (int32_t)cnt);
-                cv_text_r(224, ry + 2, &AF_S, b, T_TEXT, T_BG);
+                cv_text_r(gw - 16, ry + CAP_IN(S, r_h), &AF_S, b, T_TEXT, T_BG);
             }
             if (h >= 190) {
-                int32_t sy = ly0 + 76, sh = h - sy - 6;
-                cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
-                sgenu_draw_step_strip(t, 14, sy + 4, 212, sh - 8, ui.bank * 16u, tc, T_BG);
+                int32_t sy = ly0 + (int32_t)NTRK * r_pitch + 6, sh = h - sy - 6;
+                if (sh >= 28) {
+                    cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
+                    sgenu_draw_step_strip(t, 14, sy + 4, cw_full - 8, sh - 8, ui.bank * 16u, tc, T_BG);
+                }
             }
             return;
         }
 
         if (draw_mode == SGEN_CA1D) {
             /* Wolfram 1D Cellular Automaton Space-Time Lattice (16 cols x 8 rows) */
-            int32_t y_top = 24, lat_h = h >= 190 ? 84 : 60;
-            int32_t cw = 208 / 16, rh = (lat_h - 20) / 8;
+            int32_t lat_h = hd_y ? 172 : (h >= 190 ? 84 : 60);
+            int32_t cw = (cw_full - 12) / 16, x0 = 10 + (cw_full - cw * 16) / 2, rh = (lat_h - lbl_h - 4) / 8;
             uint32_t row_i, col_i;
-            cv_rrect(10, y_top, 220, lat_h, 4, T_BG, T_SURF);
+            cv_rrect(10, y_top, cw_full, lat_h, 4, T_BG, T_SURF);
             str_cpy(b, "WOLFRAM ", sizeof b);
             str_cpy(b + 8, N_CA_RULE[sgen.ca_rule & 3u], sizeof b - 8);
             cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "D:", sizeof b); fmt_int(b + 2, sgen.ca_dens); str_cpy(b + str_len(b), "%", 2);
-            cv_text_r(224, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
+            cv_text_r(gw - 16, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
             for (row_i = 0u; row_i < 8u; row_i++) {
                 uint16_t rw = sgen_ca_hist[row_i];
                 for (col_i = 0u; col_i < 16u; col_i++) {
                     int on = (rw >> col_i) & 1u;
                     int play_c = song.playing && ((t->seq_idx & 15u) == col_i);
-                    int32_t px = 16 + (int32_t)col_i * cw;
-                    int32_t py = y_top + 18 + (int32_t)row_i * rh;
+                    int32_t px = x0 + (int32_t)col_i * cw;
+                    int32_t py = y_top + lbl_h + (int32_t)row_i * rh;
                     cv_rect(px, py, cw - 1, rh - 1, on ? (play_c ? T_TEXT : tc) : T_RAISE);
                 }
             }
             if (h >= 190) {
                 int32_t sy = y_top + lat_h + 6, sh = h - sy - 6;
-                cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
                 cv_text_on(16, sy + 4, &AF_S, "1D CA QUANTIZED OUTPUT", T_MID, T_BG);
-                sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+                sgenu_draw_step_strip(t, 14, sy + lbl_h, cw_full - 8, sh - lbl_h - 4, ui.bank * 16u, tc, T_BG);
             }
             return;
         }
 
         if (draw_mode == SGEN_EUCMKV) {
             /* Dual Polyrhythmic Euclidean + Markov Leap Arcs */
-            int32_t y_top = 24, card_h = h >= 190 ? 84 : 60;
-            cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
+            int32_t card_h = hd_y ? 156 : (h >= 190 ? 84 : 60);
+            int32_t sw_c = (cw_full - 12) / 16, x0 = 10 + (cw_full - sw_c * 16) / 2;
+            cv_rrect(10, y_top, cw_full, card_h, 4, T_BG, T_SURF);
             str_cpy(b, "EUC ", sizeof b);
             fmt_int(b + 4, sgen.em_pulses);
             str_cpy(b + str_len(b), "/", sizeof b - str_len(b));
             fmt_int(b + str_len(b), sgen.em_steps);
             cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "LEAP:", sizeof b); fmt_int(b + 5, sgen.em_leap); str_cpy(b + str_len(b), "%", 2);
-            cv_text_r(224, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
+            cv_text_r(gw - 16, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
             for (i = 0u; i < 16u; i++) {
-                int32_t px = 16 + (int32_t)i * 13;
+                int32_t px = x0 + (int32_t)i * sw_c;
                 int h1 = (sgen_em_pri >> i) & 1u;
                 int h2 = (sgen_em_sec >> i) & 1u;
                 int cur = song.playing && ((t->seq_idx & 15u) == i);
-                cv_rrect(px, y_top + 22, 10, 12, 2, cur ? T_TEXT : (h1 ? tc : T_RAISE), T_BG);
-                cv_rrect(px, y_top + 38, 10, 10, 2, h2 ? T_ACCENT : T_DIM, T_BG);
+                int32_t y1 = y_top + lbl_h + 4, h1_r = hd_y ? 20 : 12;
+                int32_t y2 = y1 + h1_r + 4, h2_r = hd_y ? 16 : 10;
+                cv_rrect(px + 1, y1, sw_c - 3, h1_r, 2, cur ? T_TEXT : (h1 ? tc : T_RAISE), T_BG);
+                cv_rrect(px + 1, y2, sw_c - 3, h2_r, 2, h2 ? T_ACCENT : T_DIM, T_BG);
                 if (h1) {
-                    int32_t dh = clamp((int32_t)sgen_em_deg[i] * 20 / 13, 3, 20);
-                    cv_rrect(px + 2, y_top + card_h - 4 - dh, 6, dh, 1, T_THEME, T_BG);
+                    int32_t max_dh = card_h - (y2 + h2_r - y_top) - 10;
+                    int32_t dh = clamp((int32_t)sgen_em_deg[i] * max_dh / 13, 3, max_dh > 4 ? max_dh : 4);
+                    cv_rrect(px + 3, y_top + card_h - 4 - dh, sw_c - 7 > 2 ? sw_c - 7 : 3, dh, 1, T_THEME, T_BG);
                 }
             }
             if (h >= 190) {
                 int32_t sy = y_top + card_h + 6, sh = h - sy - 6;
-                cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
                 cv_text_on(16, sy + 4, &AF_S, "EUCLID-MARKOV CONTOUR", T_MID, T_BG);
-                sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+                sgenu_draw_step_strip(t, 14, sy + lbl_h, cw_full - 8, sh - lbl_h - 4, ui.bank * 16u, tc, T_BG);
             }
             return;
         }
 
         if (draw_mode == SGEN_CNTRPT) {
-            int32_t y_top = 24, card_h = h >= 190 ? 84 : 60;
-            cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
+            int32_t card_h = hd_y ? 156 : (h >= 190 ? 84 : 60);
+            int32_t sw_c = (cw_full - 16) / 15;
+            cv_rrect(10, y_top, cw_full, card_h, 4, T_BG, T_SURF);
             str_cpy(b, "CNTRPT: ", sizeof b);
             str_cpy(b + 8, N_CP_MOT[sgen.cp_motion & 3u], sizeof b - 8);
             cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
             if (!sgen.cp_ref) str_cpy(b, "MOTIF", 7);
             else { str_cpy(b, "REF:T", 6); fmt_int(b + 5, sgen.cp_ref); }
-            cv_text_r(224, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
+            cv_text_r(gw - 16, y_top + 4, &AF_S, b, T_ACCENT, T_BG);
             for (i = 0u; i < 16u; i++) {
-                int32_t px = 20 + (int32_t)i * 13;
+                int32_t px = 18 + (int32_t)i * sw_c;
                 if (sgen_cp_v1[i]) {
-                    int32_t y1 = y_top + card_h - 8 - clamp(((int32_t)sgen_cp_v1[i] - 36) * (card_h - 28) / 48, 0, card_h - 28);
-                    sgenu_draw_disc(px, y1, 2, T_THEME, T_BG);
+                    int32_t y1 = y_top + card_h - 8 - clamp(((int32_t)sgen_cp_v1[i] - 36) * (card_h - lbl_h - 10) / 48, 0, card_h - lbl_h - 10);
+                    sgenu_draw_disc(px, y1, hd_y ? 3 : 2, T_THEME, T_BG);
                 }
                 if (sgen_cp_v2[i]) {
-                    int32_t y2 = y_top + card_h - 8 - clamp(((int32_t)sgen_cp_v2[i] - 36) * (card_h - 28) / 48, 0, card_h - 28);
-                    sgenu_draw_disc(px, y2, 3, tc, T_BG);
+                    int32_t y2 = y_top + card_h - 8 - clamp(((int32_t)sgen_cp_v2[i] - 36) * (card_h - lbl_h - 10) / 48, 0, card_h - lbl_h - 10);
+                    sgenu_draw_disc(px, y2, hd_y ? 4 : 3, tc, T_BG);
                 }
             }
             if (h >= 190) {
                 int32_t sy = y_top + card_h + 6, sh = h - sy - 6;
-                cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
                 cv_text_on(16, sy + 4, &AF_S, "2-VOICE COUNTERPOINT", T_MID, T_BG);
-                sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+                sgenu_draw_step_strip(t, 14, sy + lbl_h, cw_full - 8, sh - lbl_h - 4, ui.bank * 16u, tc, T_BG);
             }
             return;
         }
 
         /* Visualizers for Lote 3 (TONNETZ..VOICELDR) & Lote 4 (LIFE2D..GENETIC) */
         {
-            int32_t y_top = 24, card_h = h >= 190 ? (draw_mode == SGEN_LIFE2D ? 116 : 86) : 62;
-            cv_rrect(10, y_top, 220, card_h, 4, T_BG, T_SURF);
+            int32_t card_h = hd_y ? (draw_mode == SGEN_LIFE2D ? 210 : 156) : (h >= 190 ? (draw_mode == SGEN_LIFE2D ? 116 : 86) : 62);
+            int32_t sw_16 = (cw_full - 12) / 16, x0_16 = 10 + (cw_full - sw_16 * 16) / 2;
+            cv_rrect(10, y_top, cw_full, card_h, 4, T_BG, T_SURF);
             if (draw_mode == SGEN_TONNETZ) {
                 static const char *const NTN[12] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+                int32_t step_x = (cw_full - 24) / 7, y_hi = y_top + lbl_h + 12, y_lo = y_top + card_h - 24;
                 cv_text_on(16, y_top + 4, &AF_S, "TONNETZ P/L/R LATTICE", T_TEXT, T_BG);
-                cv_text_r(224, y_top + 4, &AF_S, NTN[sgen_th.tn_root % 12u], T_ACCENT, T_BG);
+                cv_text_r(gw - 16, y_top + 4, &AF_S, NTN[sgen_th.tn_root % 12u], T_ACCENT, T_BG);
                 for (i = 0u; i < 8u; i++) {
-                    int32_t bx = 18 + (int32_t)i * 25;
-                    int32_t by = y_top + 26 + ((i & 1u) ? 26 : 0);
-                    sgenu_draw_disc(bx, by, (sgen_tn_ops[i] == SGEN_TN_OP_INIT) ? 5 : 4, i == 0u ? T_ACCENT : tc, T_BG);
-                    if (i < 7u) cv_line(bx, by, bx + 25, y_top + 26 + (((i + 1u) & 1u) ? 26 : 0), T_THEME);
+                    int32_t bx = 22 + (int32_t)i * step_x;
+                    int32_t by = (i & 1u) ? y_lo : y_hi;
+                    sgenu_draw_disc(bx, by, (sgen_tn_ops[i] == SGEN_TN_OP_INIT) ? (hd_y ? 7 : 5) : (hd_y ? 5 : 4),
+                                    i == 0u ? T_ACCENT : tc, T_BG);
+                    if (i < 7u) cv_line(bx, by, bx + step_x, ((i + 1u) & 1u) ? y_lo : y_hi, T_THEME);
                 }
             } else if (draw_mode == SGEN_LSYS) {
                 cv_text_on(16, y_top + 4, &AF_S, "L-SYSTEM TURTLE GRAMMAR", T_TEXT, T_BG);
                 for (i = 0u; i < 16u; i++) {
-                    int32_t bh = 8 + ((sgen_ls_syms[i] * 9) % (card_h - 30));
-                    cv_rrect(16 + (int32_t)i * 13, y_top + card_h - 6 - bh, 9, bh, 1, sgen_ls_syms[i] ? tc : T_DIM, T_BG);
+                    int32_t max_b = card_h - lbl_h - 10;
+                    int32_t bh = 8 + ((sgen_ls_syms[i] * 9) % (max_b > 12 ? max_b : 12));
+                    cv_rrect(x0_16 + (int32_t)i * sw_16 + 1, y_top + card_h - 6 - bh, sw_16 - 3, bh, 1, sgen_ls_syms[i] ? tc : T_DIM, T_BG);
                 }
             } else if (draw_mode == SGEN_TINTIN) {
+                int32_t span = card_h - lbl_h - 10;
                 cv_text_on(16, y_top + 4, &AF_S, "TINTINNABULI M+T VOICES", T_TEXT, T_BG);
                 for (i = 0u; i < 16u; i++) {
-                    int32_t px = 18 + (int32_t)i * 13;
-                    int32_t ym = y_top + card_h - 8 - clamp((int32_t)(sgen_tt_m[i] % 36u) * (card_h - 28) / 36, 0, card_h - 28);
-                    int32_t yt = y_top + card_h - 8 - clamp((int32_t)(sgen_tt_t[i] % 36u) * (card_h - 28) / 36, 0, card_h - 28);
-                    sgenu_draw_disc(px, ym, 2, T_THEME, T_BG);
-                    sgenu_draw_disc(px, yt, 3, tc, T_BG);
+                    int32_t px = x0_16 + (int32_t)i * sw_16 + sw_16 / 2;
+                    int32_t ym = y_top + card_h - 8 - clamp((int32_t)(sgen_tt_m[i] % 36u) * span / 36, 0, span);
+                    int32_t yt = y_top + card_h - 8 - clamp((int32_t)(sgen_tt_t[i] % 36u) * span / 36, 0, span);
+                    sgenu_draw_disc(px, ym, hd_y ? 3 : 2, T_THEME, T_BG);
+                    sgenu_draw_disc(px, yt, hd_y ? 4 : 3, tc, T_BG);
                 }
             } else if (draw_mode == SGEN_SIEVES) {
                 cv_text_on(16, y_top + 4, &AF_S, "XENAKIS RESIDUAL SIEVE", T_TEXT, T_BG);
                 for (i = 0u; i < 16u; i++) {
-                    cv_rrect(16 + (int32_t)i * 13, y_top + 24, 10, card_h - 32, 2, sgen_sv_mask[i] ? tc : T_RAISE, T_BG);
+                    cv_rrect(x0_16 + (int32_t)i * sw_16 + 1, y_top + lbl_h + 4, sw_16 - 3, card_h - lbl_h - 10, 2,
+                             sgen_sv_mask[i] ? tc : T_RAISE, T_BG);
                 }
             } else if (draw_mode == SGEN_MESSIAEN) {
+                int32_t sw_12 = (cw_full - 12) / 12, x0_12 = 10 + (cw_full - sw_12 * 12) / 2;
+                int32_t r1_h = hd_y ? 44 : 18, r2_y = y_top + lbl_h + r1_h + (hd_y ? 14 : 8);
+                int32_t r2_h = card_h - (r2_y - y_top) - 8;
                 cv_text_on(16, y_top + 4, &AF_S, N_MS_MODE[sgen_ma.ms_mode % 7u], T_TEXT, T_BG);
                 for (i = 0u; i < 12u; i++) {
                     int on = (SGEN_MESSIAEN_MASK[sgen_ma.ms_mode % 7u] >> ((i + 12u - (sgen_ma.ms_transp % 12u)) % 12u)) & 1u;
-                    cv_rrect(16 + (int32_t)i * 17, y_top + 24, 14, 18, 2, on ? tc : T_RAISE, T_BG);
+                    cv_rrect(x0_12 + (int32_t)i * sw_12 + 1, y_top + lbl_h + 4, sw_12 - 3, r1_h, 2, on ? tc : T_RAISE, T_BG);
                 }
                 for (i = 0u; i < 16u; i++) {
-                    cv_rrect(16 + (int32_t)i * 13, y_top + 50, 9, 14, 1, sgen_ms_palin_mask[i] ? T_ACCENT : T_DIM, T_BG);
+                    cv_rrect(x0_16 + (int32_t)i * sw_16 + 1, r2_y, sw_16 - 3, r2_h > 6 ? r2_h : 6, 1,
+                             sgen_ms_palin_mask[i] ? T_ACCENT : T_DIM, T_BG);
                 }
             } else if (draw_mode == SGEN_VOICELDR) {
+                int32_t sw_8 = (cw_full - 24) / 8, span = card_h - lbl_h - 10;
                 cv_text_on(16, y_top + 4, &AF_S, "SATB 4-VOICE LEADER", T_TEXT, T_BG);
                 for (i = 0u; i < 8u && i < sgen_vl_chord_count; i++) {
                     uint32_t v;
                     for (v = 0u; v < 4u; v++) {
-                        int32_t vy = y_top + card_h - 8 - clamp(((int32_t)sgen_vl_chords[i][v] - 36) * (card_h - 28) / 48, 0, card_h - 28);
-                        sgenu_draw_disc(24 + (int32_t)i * 25, vy, 3, v == 3u ? T_ACCENT : tc, T_BG);
+                        int32_t vy = y_top + card_h - 8 - clamp(((int32_t)sgen_vl_chords[i][v] - 36) * span / 48, 0, span);
+                        sgenu_draw_disc(22 + (int32_t)i * sw_8 + sw_8 / 2, vy, hd_y ? 4 : 3, v == 3u ? T_ACCENT : tc, T_BG);
                     }
                 }
             } else if (draw_mode == SGEN_LIFE2D) {
-                int32_t ch = (card_h - 20) / 16;
+                int32_t ch = (card_h - lbl_h - 4) / 16;
                 uint32_t gy, gx;
                 if (ch < 2) ch = 2;
                 cv_text_on(16, y_top + 4, &AF_S, "LIFE 2D (TAP CELLS)", T_TEXT, T_BG);
-                cv_text_r(224, y_top + 4, &AF_S, N_L2_RULE[sgen_sp.l2_rule % SGEN_L2_RULE_N], T_ACCENT, T_BG);
+                cv_text_r(gw - 16, y_top + 4, &AF_S, N_L2_RULE[sgen_sp.l2_rule % SGEN_L2_RULE_N], T_ACCENT, T_BG);
                 for (gy = 0u; gy < 16u; gy++) {
                     for (gx = 0u; gx < 16u; gx++) {
                         int on = (sgen_l2d_grid[gy] >> gx) & 1u;
-                        cv_rect(16 + (int32_t)gx * 13, y_top + 18 + (int32_t)gy * ch, 11, ch > 2 ? ch - 1 : 2,
+                        cv_rect(x0_16 + (int32_t)gx * sw_16 + 1, y_top + lbl_h + (int32_t)gy * ch, sw_16 - 2, ch > 2 ? ch - 1 : 2,
                                 on ? ((song.playing && ((t->seq_idx & 15u) == gx)) ? T_TEXT : tc) : T_RAISE);
                     }
                 }
             } else if (draw_mode == SGEN_PENDULUM) {
+                int32_t sw_8 = (cw_full - 24) / 8, y_piv = y_top + lbl_h + 6, y_mid = y_top + lbl_h + (card_h - lbl_h) / 2;
                 cv_text_on(16, y_top + 4, &AF_S, "COUPLED PENDULUM WAVE", T_TEXT, T_BG);
                 for (i = 0u; i < sgen_sp.pd_count && i < 8u; i++) {
-                    int32_t bx = 24 + (int32_t)i * 25;
-                    int32_t y_p = y_top + 46 + ((int32_t)sgen_pd_angles[i] * 18) / 100;
-                    cv_line(bx, y_top + 22, bx, y_p, T_MID);
-                    sgenu_draw_disc(bx, y_p, 4, tc, T_BG);
+                    int32_t bx = 22 + (int32_t)i * sw_8 + sw_8 / 2;
+                    int32_t y_p = y_mid + ((int32_t)sgen_pd_angles[i] * ((card_h - lbl_h) / 3)) / 100;
+                    cv_line(bx, y_piv, bx, y_p, T_MID);
+                    sgenu_draw_disc(bx, y_p, hd_y ? 6 : 4, tc, T_BG);
                 }
             } else if (draw_mode == SGEN_BOIDS) {
+                int32_t bw_p = cw_full - 16, bh_p = card_h - lbl_h - 10;
                 cv_text_on(16, y_top + 4, &AF_S, "BOIDS 3D FLOCK + XYZ", T_TEXT, T_BG);
-                sgenu_draw_disc(16 + (int32_t)sgen_sp.bd_attr_x * 204 / 127,
-                                y_top + 18 + (int32_t)sgen_sp.bd_attr_y * (card_h - 24) / 127, 4, T_ACCENT, T_BG);
+                sgenu_draw_disc(18 + (int32_t)sgen_sp.bd_attr_x * bw_p / 127,
+                                y_top + lbl_h + 2 + (int32_t)sgen_sp.bd_attr_y * bh_p / 127, hd_y ? 6 : 4, T_ACCENT, T_BG);
                 for (i = 0u; i < 8u; i++) {
-                    int32_t bx = 16 + (int32_t)sgen_bd_xy[i][0] * 204 / 127;
-                    int32_t by = y_top + 18 + (int32_t)sgen_bd_xy[i][1] * (card_h - 24) / 127;
-                    sgenu_draw_disc(bx, by, 3, tc, T_BG);
+                    int32_t bx = 18 + (int32_t)sgen_bd_xy[i][0] * bw_p / 127;
+                    int32_t by = y_top + lbl_h + 2 + (int32_t)sgen_bd_xy[i][1] * bh_p / 127;
+                    sgenu_draw_disc(bx, by, hd_y ? 4 : 3, tc, T_BG);
                 }
             } else if (draw_mode == SGEN_RUNGLER) {
+                int32_t span = card_h - lbl_h - 10;
                 cv_text_on(16, y_top + 4, &AF_S, "BENJOLIN RUNGLER SR-DAC", T_TEXT, T_BG);
                 for (i = 0u; i < 16u; i++) {
-                    int32_t dh = 6 + ((int32_t)sgen_rg_dac[i] * (card_h - 28)) / 7;
-                    cv_rrect(16 + (int32_t)i * 13, y_top + card_h - 6 - dh, 9, dh, 1, sgen_rg_dac[i] >= 5u ? T_ACCENT : tc, T_BG);
+                    int32_t dh = 6 + ((int32_t)sgen_rg_dac[i] * span) / 7;
+                    cv_rrect(x0_16 + (int32_t)i * sw_16 + 1, y_top + card_h - 6 - dh, sw_16 - 3, dh, 1,
+                             sgen_rg_dac[i] >= 5u ? T_ACCENT : tc, T_BG);
                 }
             } else {
+                int32_t sw_p = (cw_full - 24) / SGEN_GN_POP, span = card_h - lbl_h - 10;
                 str_cpy(b, "GENETIC GEN:", sizeof b); fmt_int(b + 12, sgen_ch.gn_gen);
                 cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
                 for (i = 0u; i < SGEN_GN_POP; i++) {
-                    int32_t fh = clamp((int32_t)sgen_gn_fitness[i] * (card_h - 26) / 120, 4, card_h - 26);
-                    cv_rrect(18 + (int32_t)i * 25, y_top + card_h - 6 - fh, 18, fh, 2, i == 0u ? T_ACCENT : tc, T_BG);
+                    int32_t fh = clamp((int32_t)sgen_gn_fitness[i] * span / 120, 4, span);
+                    cv_rrect(22 + (int32_t)i * sw_p + 2, y_top + card_h - 6 - fh, sw_p - 6, fh, 2, i == 0u ? T_ACCENT : tc, T_BG);
                 }
             }
 
             if (h >= 190) {
                 int32_t sy = y_top + card_h + 6, sh = h - sy - 6;
                 if (sh >= 34) {
-                    cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+                    cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
                     cv_text_on(16, sy + 4, &AF_S, N_SGEN[draw_mode % SGEN_N], T_MID, T_BG);
-                    sgenu_draw_step_strip(t, 14, sy + 18, 212, sh - 22, ui.bank * 16u, tc, T_BG);
+                    sgenu_draw_step_strip(t, 14, sy + lbl_h, cw_full - 8, sh - lbl_h - 4, ui.bank * 16u, tc, T_BG);
                 }
             }
             return;
@@ -975,104 +1017,122 @@ static void sgenu_draw_gen(uint32_t g, const track_t *t, uint16_t c, int32_t h)
     }
 
     /* GR_GEN2: 2-bank 32-step overview + stats */
-    cv_rrect(10, 24, 220, 22, 3, T_BG, T_SURF);
-    str_cpy(b, "ACC:", sizeof b); fmt_int(b + 4, (int32_t)acc_n);
-    str_cpy(b + str_len(b), "  SLD:", sizeof b - str_len(b)); fmt_int(b + str_len(b), (int32_t)sld_n);
-    cv_text_on(16, 29, &AF_S, b, T_TEXT, T_BG);
-    cv_text_r(224, 29, &AF_S, is_prev ? "PREVIEW LIVE" : "STEP SYNCED", is_prev ? T_ACCENT : T_MID, T_BG);
-
     {
-        int32_t y1 = 50, sh = (h - 74) / 2;
+        int32_t ban_h = hd_y ? 28 : 22, y1 = y_top + ban_h + 6, foot_h = hd_y ? 26 : 18;
+        int32_t sh = (h - y1 - foot_h - 8) / 2;
         if (sh < 36) sh = 36;
-        cv_rrect(10, y1, 220, sh, 4, T_BG, T_SURF);
-        cv_text_on(16, y1 + 3, &AF_S, "BAR 1 (ST 01-16)", T_MID, T_BG);
-        sgenu_draw_step_strip(t, 14, y1 + 16, 212, sh - 18, 0u, tc, T_BG);
+        cv_rrect(10, y_top, cw_full, ban_h, 3, T_BG, T_SURF);
+        str_cpy(b, "ACC:", sizeof b); fmt_int(b + 4, (int32_t)acc_n);
+        str_cpy(b + str_len(b), "  SLD:", sizeof b - str_len(b)); fmt_int(b + str_len(b), (int32_t)sld_n);
+        cv_text_on(16, y_top + CAP_IN(S, ban_h), &AF_S, b, T_TEXT, T_BG);
+        cv_text_r(gw - 16, y_top + CAP_IN(S, ban_h), &AF_S, is_prev ? "PREVIEW LIVE" : "STEP SYNCED",
+                  is_prev ? T_ACCENT : T_MID, T_BG);
 
-        if (y1 + sh + 4 + sh <= h - 18) {
+        cv_rrect(10, y1, cw_full, sh, 4, T_BG, T_SURF);
+        cv_text_on(16, y1 + 4, &AF_S, "BAR 1 (ST 01-16)", T_MID, T_BG);
+        sgenu_draw_step_strip(t, 14, y1 + lbl_h, cw_full - 8, sh - lbl_h - 2, 0u, tc, T_BG);
+
+        if (y1 + sh + 4 + sh <= h - foot_h) {
             int32_t y2 = y1 + sh + 4;
-            cv_rrect(10, y2, 220, sh, 4, T_BG, T_SURF);
-            cv_text_on(16, y2 + 3, &AF_S, "BAR 2 (ST 17-32)", T_MID, T_BG);
-            sgenu_draw_step_strip(t, 14, y2 + 16, 212, sh - 18, 16u, tc, T_BG);
+            cv_rrect(10, y2, cw_full, sh, 4, T_BG, T_SURF);
+            cv_text_on(16, y2 + 4, &AF_S, "BAR 2 (ST 17-32)", T_MID, T_BG);
+            sgenu_draw_step_strip(t, 14, y2 + lbl_h, cw_full - 8, sh - lbl_h - 2, 16u, tc, T_BG);
         }
+        cv_text_on(12, h - (hd_y ? 24 : 16), &AF_S, is_prev ? "TAP PRINT->STEP TO COMMIT" : "TURN KNOBS TO PREVIEW PATTERN",
+                   is_prev ? T_ACCENT : T_MID, T_SURF);
     }
-    cv_text_on(12, h - 16, &AF_S, is_prev ? "TAP PRINT->STEP TO COMMIT" : "TURN KNOBS TO PREVIEW PATTERN",
-               is_prev ? T_ACCENT : T_MID, T_SURF);
 }
 
 static void sgenu_draw_cap(const track_t *t, int32_t h)
 {
     uint32_t ti = trk_index(t) % NTRK, i;
     uint16_t tc = T_TRK(ti);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t hd_w = (gw >= 340), hd_y = (h >= 280);
+    int32_t cw_full = gw - 20, hdr_h = hd_y ? 24 : 16, y_top = hdr_h + 8;
+    int32_t card_h = hd_y ? 56 : 38;
     char b[32];
 
     cap_ensure_defaults();
-    cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
-    cv_text_on(14, 6, &AF_S, "RETRO CAPTURE", tc, T_BG);
-    cv_text_r(226, 6, &AF_S, N_CAP_ST[cap.state[ti] % 3u],
+    cv_rrect(8, 4, gw - 16, hdr_h, 3, T_BG, T_SURF);
+    cv_text_on(14, 4 + CAP_IN(S, hdr_h), &AF_S, "RETRO CAPTURE", tc, T_BG);
+    cv_text_r(gw - 14, 4 + CAP_IN(S, hdr_h), &AF_S, N_CAP_ST[cap.state[ti] % 3u],
               cap.state[ti] == 1u ? T_ACCENT : (cap.state[ti] == 2u ? T_THEME : T_DIM), T_BG);
 
     /* Top telemetry card: LEN, QUANT, RING fill */
-    cv_rrect(10, 24, 220, 38, 4, T_BG, T_SURF);
+    cv_rrect(10, y_top, cw_full, card_h, 4, T_BG, T_SURF);
     str_cpy(b, "LEN:", sizeof b);
     fmt_int(b + 4, CAP_BARS[cap.len_idx[ti] % 6u]);
     str_cpy(b + str_len(b), "b  Q:", sizeof b - str_len(b));
     str_cpy(b + str_len(b), N_CAP_Q[cap.quant[ti] % 6u], sizeof b - str_len(b));
-    cv_text_on(16, 28, &AF_S, b, T_TEXT, T_BG);
+    cv_text_on(16, y_top + 4, &AF_S, b, T_TEXT, T_BG);
     str_cpy(b, "EV:", sizeof b);
     fmt_int(b + 3, (int32_t)cap.ln[ti]);
-    cv_text_r(224, 28, &AF_S, b, cap.ln[ti] ? T_ACCENT : T_DIM, T_BG);
+    cv_text_r(gw - 16, y_top + 4, &AF_S, b, cap.ln[ti] ? T_ACCENT : T_DIM, T_BG);
 
-    cv_text_on(16, 44, &AF_S, "RING", T_MID, T_BG);
-    cv_rrect(50, 46, 128, 8, 2, T_RAISE, T_BG);
-    cv_rrect(50, 46, clamp((int32_t)cap.rn[ti] * 128 / (int32_t)CAP_N, 2, 128), 8, 2, tc, T_RAISE);
-    str_cpy(b, "", sizeof b);
-    fmt_int(b, (int32_t)cap.rn[ti]);
-    str_cpy(b + str_len(b), "/128", sizeof b - str_len(b));
-    cv_text_r(224, 44, &AF_S, b, T_MID, T_BG);
+    {
+        int32_t ry = y_top + (hd_y ? 30 : 20);
+        int32_t rx = hd_w ? 64 : 50, rw = cw_full - (hd_w ? 124 : 92);
+        cv_text_on(16, ry, &AF_S, "RING", T_MID, T_BG);
+        cv_rrect(rx, ry + (hd_y ? 4 : 2), rw, hd_y ? 10 : 8, 2, T_RAISE, T_BG);
+        cv_rrect(rx, ry + (hd_y ? 4 : 2), clamp((int32_t)cap.rn[ti] * rw / (int32_t)CAP_N, 2, rw),
+                 hd_y ? 10 : 8, 2, tc, T_RAISE);
+        fmt_int(b, (int32_t)cap.rn[ti]);
+        str_cpy(b + str_len(b), "/128", sizeof b - str_len(b));
+        cv_text_r(gw - 16, ry, &AF_S, b, T_MID, T_BG);
+    }
 
     /* Loop Timeline / Piano Roll */
     {
-        int32_t ty = 66, th = h >= 190 ? (h - 116) : (h - 74);
+        int32_t ty = y_top + card_h + 6;
+        int32_t bot_h = hd_y ? 58 : 46;
+        int32_t th = (h >= 190) ? (h - ty - bot_h - 6) : (h - ty - 8);
         uint32_t len_u = cap.len_u[ti] ? cap.len_u[ti] : ((uint32_t)CAP_BARS[cap.len_idx[ti] % 6u] * CAP_BAR_U);
         const cap_ev_t *evs = (cap.quant[ti] && cap.ln[ti]) ? cap.qloop[ti] : cap.loop[ti];
         uint32_t n_ev = cap.ln[ti];
-        cv_rrect(10, ty, 220, th, 4, T_BG, T_SURF);
+        cv_rrect(10, ty, cw_full, th, 4, T_BG, T_SURF);
         for (i = 1u; i < 4u; i++) {
-            int32_t gx = 10 + (int32_t)i * 55;
+            int32_t gx = 10 + (int32_t)i * (cw_full / 4);
             cv_line(gx, ty + 2, gx, ty + th - 3, T_RAISE);
         }
         if (n_ev > 0u) {
             for (i = 0u; i < n_ev && i < CAP_N; i++) {
                 if (evs[i].vel == 0u) continue;
-                int32_t ex = 14 + (int32_t)(((uint64_t)(evs[i].t % len_u) * 210u) / len_u);
+                int32_t ex = 14 + (int32_t)(((uint64_t)(evs[i].t % len_u) * (uint32_t)(cw_full - 10)) / len_u);
                 int32_t ey = ty + th - 6 - clamp(((int32_t)evs[i].note - 24) * (th - 14) / 72, 0, th - 14);
-                cv_rrect(ex, ey, 6, 4, 1, evs[i].vel > 105u ? T_ACCENT : tc, T_BG);
+                cv_rrect(ex, ey, hd_y ? 8 : 6, hd_y ? 6 : 4, 1, evs[i].vel > 105u ? T_ACCENT : tc, T_BG);
             }
         } else {
-            cv_text_in(10, ty + th / 2 - 6, 220, &AF_S, "PLAY NOTES THEN TURN K3 REC", T_DIM, T_BG);
+            cv_text_in(10, ty + th / 2 - (hd_y ? 10 : 6), cw_full, &AF_S, "PLAY NOTES THEN TURN K3 REC", T_DIM, T_BG);
         }
         if (cap.state[ti] == 1u && len_u > 0u) {
             uint32_t ph = (cap.clock_u - cap.origin_u[ti]) % len_u;
-            int32_t px = 14 + (int32_t)(((uint64_t)ph * 210u) / len_u);
+            int32_t px = 14 + (int32_t)(((uint64_t)ph * (uint32_t)(cw_full - 10)) / len_u);
             cv_line(px, ty + 2, px, ty + th - 3, T_TEXT);
         }
     }
 
-    /* Bottom 4-track Capture + TX Routing Strip */
+    /* Bottom 4/8-track Capture + TX Routing Strip */
     if (h >= 190) {
-        int32_t by = h - 46;
-        for (i = 0u; i < NTRK; i++) {
-            int32_t bx = 10 + (int32_t)i * 56;
-            uint16_t bg = (i == ti) ? T_RAISE : T_BG;
-            uint8_t tx = ul_opq[i].tx_ch ? ul_opq[i].tx_ch : (uint8_t)(mch_get(i) + 1u);
-            cv_rrect(bx, by, 52, 40, 3, bg, T_SURF);
-            b[0] = 'T'; b[1] = (char)('1' + i); b[2] = ':';
-            b[3] = cap.state[i] == 1u ? 'P' : (cap.state[i] == 2u ? 'H' : '-');
+        int32_t hd_w = (gw >= 340);
+        int32_t nshow = (NTRK > 4u && !hd_w) ? 4 : (int32_t)NTRK;
+        int32_t ch_b = hd_y ? 52 : 40, by = h - (ch_b + 6);
+        int32_t gap = hd_w ? 3 : 4;
+        int32_t bw = (cw_full - (nshow - 1) * gap) / nshow;
+        int32_t k;
+        for (k = 0; k < nshow; k++) {
+            uint32_t trk_i = (NTRK > 4u && !hd_w) ? ui_bank_trk((uint32_t)k) : (uint32_t)k;
+            int32_t bx = 10 + k * (bw + gap);
+            uint16_t bg = (trk_i == ti) ? T_RAISE : T_BG;
+            uint8_t tx = ul_opq[trk_i].tx_ch ? ul_opq[trk_i].tx_ch : (uint8_t)(mch_get(trk_i) + 1u);
+            cv_rrect(bx, by, bw, ch_b, 3, bg, T_SURF);
+            b[0] = 'T'; b[1] = (char)('1' + trk_i); b[2] = ':';
+            b[3] = cap.state[trk_i] == 1u ? 'P' : (cap.state[trk_i] == 2u ? 'H' : '-');
             b[4] = 0;
-            cv_text_in(bx, by + 4, 52, &AF_S, b, T_TRK(i), bg);
+            cv_text_in(bx, by + (hd_y ? 6 : 4), bw, &AF_S, b, T_TRK(trk_i), bg);
             str_cpy(b, "TX", sizeof b);
             fmt_int(b + 2, tx);
-            cv_text_in(bx, by + 20, 52, &AF_S, b, cap.ln[i] ? T_TEXT : T_DIM, bg);
+            cv_text_in(bx, by + (hd_y ? 28 : 20), bw, &AF_S, b, cap.ln[trk_i] ? T_TEXT : T_DIM, bg);
         }
     }
 }
@@ -1082,64 +1142,78 @@ static void sgenu_draw_opq(const track_t *t, int32_t h)
     uint32_t ti = trk_index(t) % NTRK, i;
     uint16_t tc = T_TRK(ti);
     const ul_opq_trk_t *oq = &ul_opq[ti];
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t hd_w = (gw >= 340), hd_y = (h >= 280);
+    int32_t nshow = (NTRK > 4u && !hd_w) ? 4 : (int32_t)NTRK;
+    int32_t gap = hd_w ? 3 : 4;
+    int32_t cw_full = gw - 20, hdr_h = hd_y ? 24 : 16, y_top = hdr_h + 8;
+    int32_t tx_h = hd_y ? 50 : 34, bw = (cw_full - (nshow - 1) * gap) / nshow;
     char b[32];
 
     ul_mpe_ensure_defaults();
-    cv_rrect(8, 4, 224, 16, 3, T_BG, T_SURF);
-    cv_text_on(14, 6, &AF_S, "OPQ CHANCE + TX", tc, T_BG);
-    cv_text_r(226, 6, &AF_S, song.g[G_ROUTE] == ROUTE_MPE ? "MPE ON" : "TX ROUTE",
+    cv_rrect(8, 4, gw - 16, hdr_h, 3, T_BG, T_SURF);
+    cv_text_on(14, 4 + CAP_IN(S, hdr_h), &AF_S, "OPQ CHANCE + TX", tc, T_BG);
+    cv_text_r(gw - 14, 4 + CAP_IN(S, hdr_h), &AF_S, song.g[G_ROUTE] == ROUTE_MPE ? "MPE ON" : "TX ROUTE",
               song.g[G_ROUTE] == ROUTE_MPE ? T_ACCENT : T_MID, T_BG);
 
-    /* 4-Track TX Channel Matrix */
-    for (i = 0u; i < NTRK; i++) {
-        int32_t bx = 10 + (int32_t)i * 56;
-        uint16_t bg = (i == ti) ? T_RAISE : T_BG;
-        cv_rrect(bx, 24, 52, 34, 3, bg, T_SURF);
-        b[0] = 'T'; b[1] = (char)('1' + i); b[2] = 0;
-        cv_text_in(bx, 27, 52, &AF_S, b, T_TRK(i), bg);
-        if (!ul_opq[i].tx_ch) str_cpy(b, "AUTO", 5);
-        else { b[0] = 'C'; b[1] = 'H'; fmt_int(b + 2, ul_opq[i].tx_ch); }
-        cv_text_in(bx, 42, 52, &AF_S, b, ul_opq[i].tx_ch ? T_TEXT : T_MID, bg);
+    /* 4/8-Track TX Channel Matrix */
+    for (int32_t k = 0; k < nshow; k++) {
+        uint32_t trk_i = (NTRK > 4u && !hd_w) ? ui_bank_trk((uint32_t)k) : (uint32_t)k;
+        int32_t bx = 10 + k * (bw + gap);
+        uint16_t bg = (trk_i == ti) ? T_RAISE : T_BG;
+        cv_rrect(bx, y_top, bw, tx_h, 3, bg, T_SURF);
+        b[0] = 'T'; b[1] = (char)('1' + trk_i); b[2] = 0;
+        cv_text_in(bx, y_top + (hd_y ? 5 : 3), bw, &AF_S, b, T_TRK(trk_i), bg);
+        if (!ul_opq[trk_i].tx_ch) str_cpy(b, "AUTO", 5);
+        else { b[0] = 'C'; b[1] = 'H'; fmt_int(b + 2, ul_opq[trk_i].tx_ch); }
+        cv_text_in(bx, y_top + (hd_y ? 27 : 18), bw, &AF_S, b, ul_opq[trk_i].tx_ch ? T_TEXT : T_MID, bg);
     }
 
     /* CV Pitch Scatter Histogram */
     {
-        int32_t hy = 62, hh = h >= 190 ? (h - 118) : (h - 70);
+        int32_t hy = y_top + tx_h + 6;
+        int32_t sy_h = hd_y ? 64 : 44;
+        int32_t hh = (h >= 190) ? (h - hy - sy_h - 12) : (h - hy - 8);
         int32_t rng = (int32_t)clamp(oq->cv_range, 0, 12);
-        cv_rrect(10, hy, 220, hh, 4, T_BG, T_SURF);
+        int32_t cx_m = 10 + cw_full / 2, col_s = (cw_full - 24) / 25, lbl_h = hd_y ? 24 : 18;
+        if (col_s < 8) col_s = 8;
+        cv_rrect(10, hy, cw_full, hh, 4, T_BG, T_SURF);
         str_cpy(b, "CV PROB:", sizeof b); fmt_int(b + 8, oq->cv_prob);
         str_cpy(b + str_len(b), "%  RNG:+/-", sizeof b - str_len(b)); fmt_int(b + str_len(b), rng);
         cv_text_on(16, hy + 4, &AF_S, b, T_TEXT, T_BG);
-        cv_line(120, hy + 18, 120, hy + hh - 6, T_RAISE);
+        cv_line(cx_m, hy + lbl_h, cx_m, hy + hh - 6, T_RAISE);
         for (i = 0u; i < 25u; i++) {
             int32_t st = (int32_t)i - 12;
             int32_t dist = st < 0 ? -st : st;
-            int32_t bx = 120 + st * 8;
+            int32_t bx = cx_m + st * col_s;
             int32_t bh = 3;
+            int32_t span = hh - lbl_h - 8;
             if (dist == 0) {
-                bh = clamp((100 - (int32_t)oq->cv_prob / 2) * (hh - 26) / 100, 4, hh - 26);
+                bh = clamp((100 - (int32_t)oq->cv_prob / 2) * span / 100, 4, span);
             } else if (dist <= rng && oq->cv_prob > 0u) {
                 int32_t w = ((int32_t)oq->cv_prob * (rng + 1 - dist)) / (rng + 1);
-                bh = clamp(w * (hh - 26) / 100, 3, hh - 26);
+                bh = clamp(w * span / 100, 3, span);
             }
-            cv_rrect(bx - 2, hy + hh - 6 - bh, 5, bh, 1,
+            cv_rrect(bx - (col_s > 10 ? 4 : 2), hy + hh - 6 - bh, col_s > 10 ? 9 : 5, bh, 1,
                      dist == 0 ? T_ACCENT : (dist <= rng && oq->cv_prob ? tc : T_DIM), T_BG);
         }
     }
 
     /* Bottom 16-Step Probability & Condition Gate Map */
     if (h >= 190) {
-        int32_t sy = h - 50;
-        cv_rrect(10, sy, 220, 44, 4, T_BG, T_SURF);
-        cv_text_on(16, sy + 3, &AF_S, "STEP CHANCE / COND MAP", T_MID, T_BG);
+        int32_t sh_m = hd_y ? 64 : 44, sy = h - (sh_m + 6);
+        int32_t sw_16 = (cw_full - 12) / 16, x0_16 = 10 + (cw_full - sw_16 * 16) / 2;
+        int32_t max_bh = sh_m - (hd_y ? 28 : 22);
+        cv_rrect(10, sy, cw_full, sh_m, 4, T_BG, T_SURF);
+        cv_text_on(16, sy + 4, &AF_S, "STEP CHANCE / COND MAP", T_MID, T_BG);
         for (i = 0u; i < 16u; i++) {
             uint32_t si = (ui.bank * 16u + i) % NSTEP;
             const step_t *st = &t->step[si];
             uint32_t ch = step_chance(st);
             uint32_t cd = step_cond(st);
-            int32_t bh = clamp((int32_t)ch * 22 / 100, 2, 22);
-            int32_t bx = 16 + (int32_t)i * 13;
-            cv_rrect(bx, sy + 39 - bh, 9, bh, 1,
+            int32_t bh = clamp((int32_t)ch * max_bh / 100, 2, max_bh);
+            int32_t bx = x0_16 + (int32_t)i * sw_16 + 1;
+            cv_rrect(bx, sy + sh_m - 5 - bh, sw_16 - 3, bh, 1,
                      cd ? T_THEME : (ch < 100u ? T_ACCENT : (st->time == ST_NOTE ? tc : T_DIM)), T_BG);
         }
     }
@@ -1148,13 +1222,27 @@ static void sgenu_draw_opq(const track_t *t, int32_t h)
 static int sgenu_touch_left_480(uint32_t g, int32_t rx, int32_t ry, int32_t h)
 {
     uint32_t draw_mode = (g == GR_GEN3) ? sgenu_page3_mode(sgen.mode) : ((g == GR_GEN4) ? sgenu_page4_mode(sgen.mode) : sgen.mode);
+    int32_t gw = (int32_t)(ul_view_wide() ? ul_half_w() : (ul_lay.graph_w ? ul_lay.graph_w : 240u));
+    int32_t hd_w = (gw >= 340), hd_y = (h >= 280);
+    int32_t cw_full = gw - 20, hdr_h = hd_y ? 24 : 16, y_top = hdr_h + 8, lbl_h = hd_y ? 24 : 18;
+    if ((g == GR_GEN || g == GR_GEN3 || g == GR_GEN4) && draw_mode == SGEN_GRIDS) {
+        int32_t mx = 10, my = y_top, ms = (hd_w && hd_y) ? 186 : (h >= 190 ? 104 : 76);
+        if (rx >= mx && rx < mx + ms && ry >= my && ry < my + ms) {
+            sgen.g_x = (uint8_t)clamp(((rx - mx) * 127) / (ms > 1 ? ms : 1), 0, 127);
+            sgen.g_y = (uint8_t)clamp(((ry - my) * 127) / (ms > 1 ? ms : 1), 0, 127);
+            sgenu_build_preview(TSEL);
+            ui.force = 1;
+            return 1;
+        }
+    }
     if ((g == GR_GEN || g == GR_GEN3 || g == GR_GEN4) && draw_mode == SGEN_LIFE2D) {
-        int32_t y_top = 24, card_h = h >= 190 ? 116 : 62;
-        int32_t ch = (card_h - 20) / 16;
+        int32_t card_h = hd_y ? 210 : (h >= 190 ? 116 : 62);
+        int32_t sw_16 = (cw_full - 12) / 16, x0_16 = 10 + (cw_full - sw_16 * 16) / 2;
+        int32_t ch = (card_h - lbl_h - 4) / 16;
         if (ch < 2) ch = 2;
-        if (rx >= 16 && rx < 16 + 16 * 13 && ry >= y_top + 18 && ry < y_top + 18 + 16 * ch) {
-            uint32_t gx = (uint32_t)((rx - 16) / 13);
-            uint32_t gy = (uint32_t)((ry - (y_top + 18)) / ch);
+        if (rx >= x0_16 && rx < x0_16 + 16 * sw_16 && ry >= y_top + lbl_h && ry < y_top + lbl_h + 16 * ch) {
+            uint32_t gx = (uint32_t)((rx - x0_16) / sw_16);
+            uint32_t gy = (uint32_t)((ry - (y_top + lbl_h)) / ch);
             sgen.mode = SGEN_LIFE2D;
             sgen_life2d_toggle_cell(gx, gy);
             sgenu_build_preview(TSEL);

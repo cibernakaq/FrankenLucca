@@ -2,15 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 """Pre-rasterise TTF fonts into anti-aliased 4-bit alpha glyph tables for the UI (run by
-tools/build.py generate() with --preset inter-tight).
+tools/build.py generate() with --preset inter-tight and --preset inter-tight-hd).
 
-  gen_aa_font.py OUT.h --preset standin|inter-tight [--tracking EM] [--gamma G] [--kern-min N]
+  gen_aa_font.py OUT.h --preset standin|inter-tight|inter-tight-hd [--hd] [--tracking EM] [--gamma G] [--kern-min N]
   gen_aa_font.py OUT.h --face NAME=FONT[#index]:PX:FIRST-LAST[+0xNN,...] ...   (explicit faces)
 
 Faces of the presets (S labels, M values/headers, L big numerals / titles):
-  standin     an installed Inter (~/Library/Fonts/Inter.ttc, else Inter in fonts/ next to tools/) with
-              -2.5 % tracking: a stand-in for Inter Tight, for previews only.
-  inter-tight assets/fonts/InterTight[wght].ttf (SIL OFL 1.1, Google Fonts) at weights 400 / 500 / 600.
+  standin         an installed Inter (~/Library/Fonts/Inter.ttc, else Inter in fonts/ next to tools/) with
+                  -2.5 % tracking: a stand-in for Inter Tight, for previews only.
+  inter-tight     assets/fonts/InterTight[wght].ttf (SIL OFL 1.1, Google Fonts) at weights 400 / 500 / 600 (12/15/28 px).
+  inter-tight-hd  assets/fonts/InterTight[wght].ttf at weights 400 / 500 / 600 (16/21/38 px) for 800x600 HD UI.
 
 Output (a C header; the glyph / font types live in the renderer, firmware/src/gfx.c):
   AF_<N>_DATA   4-bit alpha, trimmed to the ink box, rows back to back, each glyph a byte-aligned bit stream
@@ -56,6 +57,11 @@ def preset(name):
         return [("S", v + "@400", 12, (32, 126), EXTRAS, 0.0, PHASES),
                 ("M", v + "@500", 15, (32, 126), EXTRAS, 0.0, PHASES),
                 ("L", v + "@600", 28, (32, 32), [ord(c) for c in L_CHARS[1:]], 0.0, PHASES_L)]
+    if name == "inter-tight-hd":
+        v = str(FONTS.parent / "assets" / "fonts" / "InterTight[wght].ttf")   # SIL OFL 1.1, Google Fonts
+        return [("S", v + "@400", 16, (32, 126), EXTRAS, 0.0, PHASES),
+                ("M", v + "@500", 21, (32, 126), EXTRAS, 0.0, PHASES),
+                ("L", v + "@600", 38, (32, 32), [ord(c) for c in L_CHARS[1:]], 0.0, PHASES_L)]
     if name == "standin":
         if os.path.exists(LOCAL_INTER):
             reg, med, semi = LOCAL_INTER + "#0", LOCAL_INTER + "#10", LOCAL_INTER + "#12"
@@ -161,7 +167,7 @@ def huff_unpack(hc, data, n):
     return out
 
 
-def emit(face, tracking, gamma, kern_min):
+def emit(face, tracking, gamma, kern_min, hd=False):
     name, font, px, (first, last), extras, ftrack, phases = face
     chars = [chr(c) for c in range(first, last + 1)] + [chr(c) for c in extras]
     r = ar.raster_font(font, px, chars, tracking if ftrack is None else ftrack, gamma, True, kern_min, phases)
@@ -192,7 +198,10 @@ def emit(face, tracking, gamma, kern_min):
             data += b
         table = [(newoff.get(off, 0),) + t[1:] for t in table for off in (t[0],)]
         data += bytes(2)                               # gfx.c cv_alpha_hc reads up to 2 bytes ahead
-    assert len(data) < 65536, "glyph data over 64 KiB: split the face"
+    if not hd:
+        assert len(data) < 65536, "glyph data over 64 KiB: split the face"
+    else:
+        assert len(data) < (1 << 32), "glyph data over 4 GiB"
     kern = sorted(r["kern"].items())
     keys = [(ord(a) << 8) | ord(b) for (a, b), _ in kern if ord(a) < 256 and ord(b) < 256]
     deltas = [d for (a, b), d in kern if ord(a) < 256 and ord(b) < 256]
@@ -221,7 +230,8 @@ def emit(face, tracking, gamma, kern_min):
         cap = table[chars.index("H") * phases]
         lines.append(f"#define AF_{name}_CAP_Y {cap[3]}   /* the ink of H: rows {cap[3]} .. {cap[3] + cap[5] - 1} of the line */")
         lines.append(f"#define AF_{name}_CAP_H {cap[5]}")
-    cost = {"data": len(data) + len(hc), "glyph_table": 8 * len(table), "kern": 3 * len(keys), "extras": len(extras),
+    glyph_entry_bytes = 12 if hd else 8
+    cost = {"data": len(data) + len(hc), "glyph_table": glyph_entry_bytes * len(table), "kern": 3 * len(keys), "extras": len(extras),
             "glyphs": len(chars), "phases": phases, "pairs": len(keys), "h": r["h"], "asc": r["asc"], "px": px,
             "font": os.path.basename(font.split("#")[0]), "adv_digit": r["glyphs"]["0"][0] / 16}
     cost["total"] = cost["data"] + cost["glyph_table"] + cost["kern"] + cost["extras"]
@@ -231,7 +241,8 @@ def emit(face, tracking, gamma, kern_min):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out")
-    ap.add_argument("--preset", choices=["standin", "inter-tight"])
+    ap.add_argument("--preset", choices=["standin", "inter-tight", "inter-tight-hd"])
+    ap.add_argument("--hd", action="store_true", help="allow glyph data >= 64 KiB (uint32_t aag_t.off)")
     ap.add_argument("--face", action="append", default=[])
     ap.add_argument("--tracking", type=float, default=0.0, help="extra advance per glyph in em")
     ap.add_argument("--gamma", type=float, default=1.0, help="coverage curve; <1 thickens light-on-dark text")
@@ -246,8 +257,9 @@ def main():
            "Copyright 2022 The Inter Project Authors; see assets/fonts/OFL.txt) */",
            "#pragma once", "#include <stdint.h>", ""]
     total = 0
+    hd = bool(a.hd or a.preset == "inter-tight-hd")
     for f in faces:
-        text, c = emit(f, a.tracking, a.gamma, a.kern_min)
+        text, c = emit(f, a.tracking, a.gamma, a.kern_min, hd=hd)
         out.append(text)
         total += c["total"]
         print(f"face {f[0]}: {c['font']} {c['px']}px h{c['h']} base{c['asc']}  {c['glyphs']} glyphs x {c['phases']}  "

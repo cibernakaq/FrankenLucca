@@ -274,11 +274,11 @@ int main(void)
            (unsigned)(ENG_MEM_PART - sizeof(wg_mem_t)));
 
     static const char *const LEGACY_26[26] = {
-        "INIT", "SOLO CELO", "VIOLN BOW", "ERHU SILK", "SHAKUHACH", "CONCRT FL",
-        "BAMBOO PP", "NYLON GTR", "12-STRING", "SITAR SYM", "KOTO PLK2", "HARPSCHRD",
-        "BOWD BASS", "GAMELAN 2", "MARIMBA W", "JAZZ VIBE", "TIBET BWL", "TUBL BELL",
-        "KALIMBA 2", "HURDY DRN", "GLASS FL", "PEDAL STL", "BOTTLE BW", "ICE CELST",
-        "UL HELMHZ", "UL SHKCLD"
+        "INIT", "SOLO CELLO", "VIOLIN BOWED", "ERHU SILK", "SHAKUHACHI FLUTE", "CONCERT FLUTE",
+        "BAMBOO PANPIPE", "NYLON GUITAR", "12-STRING", "SITAR SYMPATHETIC", "KOTO PLUCK", "HARPSICHORD",
+        "BOWED BASS", "GAMELAN 2", "MARIMBA WOOD", "JAZZ VIBE", "TIBETAN BOWL", "TUBULAR BELL",
+        "KALIMBA 2", "HURDY GURDY DRONE", "GLASS FLUTE", "PEDAL STEEL", "BOTTLE BLOW", "ICE CELESTA",
+        "HELMHOLTZ RESO", "SHAKUHACHI CLOUD"
     };
     for (i = 0u; i < 26u; i++) {
         char msg[64];
@@ -287,7 +287,7 @@ int main(void)
     }
 
     static const char *const OCA_NAMES[6] = {
-        "ALTO C OC", "SOPRNO OC", "BASS C OC", "PRECOLUMB", "DBL OCARN", "FAIRYWIND"
+        "ALTO C OCARINA", "SOPRANO OCARINA", "BASS C OCARINA", "PRE-COLUMBIAN OCARINA", "DOUBLE OCARINA", "FAIRY WIND OCARINA"
     };
     for (i = 0u; i < 6u; i++) {
         char msg[64];

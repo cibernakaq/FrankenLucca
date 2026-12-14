@@ -311,26 +311,50 @@ static void ul_zdf_fmt_hz(char *b, uint32_t cap, float hz)
     }
 }
 
+static int32_t ul_zdf_pane_w(void)
+{
+#ifdef UL_VIEW_H
+    return (cv_w > 0u) ? (int32_t)cv_w : (ul_is_hd() ? (int32_t)ul_half_w() : 240);
+#else
+    return 240;
+#endif
+}
+
 static void ul_digi_frm_graph(uint32_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
     uint16_t tc = T_TRK(ti);
-    int32_t h = (int32_t)graph_h();
+    int32_t W = ul_zdf_pane_w();
+    int32_t h = (int32_t)(cv_h ? cv_h : graph_h());
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 8;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
     int32_t tall = (h >= 150);
-    int32_t top = 22, bot = tall ? (h - 76) : (h - 10), mid = (top + bot) / 2;
+    int32_t foot_h = hd_f ? 26 : 20;
+    int32_t top = hdr_div + 4;
+    int32_t bot = tall ? (top + ((h - top - foot_h - 10) * 56) / 100) : (h - 10);
+    int32_t mid = (top + bot) / 2;
     const ul_ar_trk_t *ar = &ul_ar_cfg[ti];
-    int32_t px = 14, py = mid;
+    int32_t px = pad + 6, py = mid;
     float drv = 1.0f + (float)ar->fold_amt * 0.055f;
     float mix = ul_clampf((float)ar->fold_amt * 0.02f, 0.0f, 1.0f);
     (void)c;
 
-    cv_text_on(8, 3, &AF_S, "DIGI FORMER", tc, T_SURF);
-    cv_text_r(232, 3, &AF_S, AR_SHP_NAMES[ar->fold_type % AR_SHP_N], T_ACCENT, T_SURF);
+#ifdef UL_VIEW_H
+    cv_text_on(pad, hd ? 6 : 3, hd ? &AF_M : &AF_S, "DIGI FORMER", tc, T_SURF);
+    cv_text_r(W - pad, hd ? 6 : 3, hd ? &AF_M : &AF_S, AR_SHP_NAMES[ar->fold_type % AR_SHP_N], T_ACCENT, T_SURF);
+#else
+    cv_text_on(pad, 3, &AF_S, "DIGI FORMER", tc, T_SURF);
+    cv_text_r(W - pad, 3, &AF_S, AR_SHP_NAMES[ar->fold_type % AR_SHP_N], T_ACCENT, T_SURF);
+#endif
+    if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
-    cv_rrect(8, top - 2, 224, bot - top + 4, 4, T_BG, T_SURF);
-    cv_frame(8, top - 2, 224, bot - top + 4, T_LINE);
-    cv_line(14, mid, 226, mid, T_LINE);
-    cv_line(120, top + 2, 120, bot - 2, T_GRID);
+    cv_rrect(pad, top - 2, inner_w, bot - top + 4, 4, T_BG, T_SURF);
+    cv_frame(pad, top - 2, inner_w, bot - top + 4, T_LINE);
+    cv_line(pad + 6, mid, pad + inner_w - 6, mid, T_LINE);
+    cv_line(pad + inner_w / 2, top + 2, pad + inner_w / 2, bot - 2, T_GRID);
 
     for (i = 0u; i <= 56u; i++) {
         float dry = -1.0f + 2.0f * ((float)i / 56.0f);
@@ -338,7 +362,7 @@ static void ul_digi_frm_graph(uint32_t c)
         ul_ws_eval(ar->fold_type, dry * drv, &f, &ad);
         float y = ul_bitcrush_quant(dry + mix * (f - dry), ar->bit_crush);
         y = ul_clampf(y, -1.0f, 1.0f);
-        int32_t x = 14 + (int32_t)(i * 212u / 56u);
+        int32_t x = pad + 6 + (int32_t)(i * (uint32_t)(inner_w - 12) / 56u);
         int32_t yy = clamp(mid - (int32_t)(y * (float)((bot - top) / 2 - 4)), top + 2, bot - 2);
         if (i > 0u) cv_line_t(px, py, x, yy, (ar->fold_amt || ar->bit_crush) ? T_ACCENT : tc, 2);
         px = x; py = yy;
@@ -346,10 +370,14 @@ static void ul_digi_frm_graph(uint32_t c)
 
     if (tall) {
         /* ADAA Harmonic Distortion Spectrum (H1..H8 via 16-pt real DFT of shaped sine) */
-        int32_t sy = bot + 8, sh = h - sy - 20;
-        cv_rrect(8, sy, 224, sh, 4, T_BG, T_SURF);
-        cv_frame(8, sy, 224, sh, T_LINE);
-        cv_text_on(12, sy + 2, &AF_S, "HARMONICS H1-H8", T_MID, T_BG);
+        int32_t sy = bot + 8, sh = h - sy - foot_h;
+        int32_t bstep = (inner_w - 16) / 8;
+        int32_t bw = bstep > 8 ? (bstep - (hd ? 10 : 8)) : 14;
+        int32_t bx0 = pad + (inner_w - (8 * bstep - (hd ? 10 : 8))) / 2;
+        int32_t top_pad = hd_f ? 28 : 22;
+        cv_rrect(pad, sy, inner_w, sh, 4, T_BG, T_SURF);
+        cv_frame(pad, sy, inner_w, sh, T_LINE);
+        cv_text_on(pad + 5, sy + (hd_f ? 4 : 2), &AF_S, "HARMONICS H1-H8", T_MID, T_BG);
         {
             uint32_t harm, npt = 16u;
             float max_a = 0.05f;
@@ -370,20 +398,21 @@ static void ul_digi_frm_graph(uint32_t c)
                 if (amps[harm] > max_a) max_a = amps[harm];
             }
             for (harm = 0u; harm < 8u; harm++) {
-                int32_t bx = 16 + (int32_t)harm * 26;
-                int32_t bh = clamp((int32_t)((amps[harm] / max_a) * (float)(sh - 22)), 2, sh - 22);
-                cv_rrect(bx, sy + sh - 4 - bh, 18, bh, 2, harm == 0u ? tc : T_ACCENT, T_BG);
+                int32_t bx = bx0 + (int32_t)harm * bstep;
+                int32_t bh = clamp((int32_t)((amps[harm] / max_a) * (float)(sh - top_pad)), 2, sh - top_pad);
+                cv_rrect(bx, sy + sh - 5 - bh, bw, bh, 2, harm == 0u ? tc : T_ACCENT, T_BG);
             }
         }
         {
             char info[24];
+            int32_t fy = h - (hd_f ? 22 : 17);
             str_cpy(info, "FOLD:", sizeof info);
             fmt_int(info + 5, ar->fold_amt);
             str_cpy(info + str_len(info), "%", sizeof info - str_len(info));
-            cv_text_on(8, h - 17, &AF_S, info, ar->fold_amt ? T_TEXT : T_MID, T_SURF);
+            cv_text_on(pad, fy, &AF_S, info, ar->fold_amt ? T_TEXT : T_MID, T_SURF);
             str_cpy(info, "CR:", sizeof info);
             fmt_int(info + 3, ar->bit_crush);
-            cv_text_r(232, h - 17, &AF_S, info, ar->bit_crush ? T_ACCENT : T_DIM, T_SURF);
+            cv_text_r(W - pad, fy, &AF_S, info, ar->bit_crush ? T_ACCENT : T_DIM, T_SURF);
         }
     }
 }
@@ -392,7 +421,13 @@ static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
     uint16_t tc = T_TRK(ti);
-    int32_t h = (int32_t)graph_h(), mid = h / 2;
+    int32_t W = ul_zdf_pane_w();
+    int32_t h = (int32_t)(cv_h ? cv_h : graph_h()), mid = h / 2;
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 8;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
     const ul_ar_trk_t *ar = &ul_ar_cfg[ti];
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
     (void)c;
@@ -412,17 +447,28 @@ static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
         float res01 = ul_clampf((float)res_i * (1.0f / 127.0f), 0.0f, 1.0f);
         float drv01 = ul_clampf(((float)drv_i + (float)ar->fold_amt) * (1.0f / 200.0f), 0.0f, 1.0f);
         int is_nr2 = (ty == F2_OBXD12 || ty == F2_OBXD24 || ty == F2_K35 || ty == F2_DIODE || ty == F2_OFF);
-        int32_t z_top = 20, z_h = tall ? 104 : (h - 38);
-        int32_t gx0 = 12, gw = 216, gy0 = z_top + 16, bot = z_top + z_h - (tall ? 15 : 4);
+        int32_t foot_h = hd_f ? 26 : 20;
+        int32_t z_top = hdr_div + 4;
+        int32_t z_h = tall ? (hd ? 176 : 104) : (h - z_top - foot_h);
+        int32_t gx0 = pad + 4, gw = inner_w - 8;
+        int32_t gy0 = z_top + (hd_f ? 24 : 16);
+        int32_t bot = z_top + z_h - (tall ? (hd_f ? 22 : 15) : 4);
         int32_t gh = bot - gy0;
         char buf[24];
 
-        cv_text_on(8, 3, &AF_S, "ZDF + AUDIO FM", tc, T_SURF);
-        cv_text_r(232, 3, &AF_S, ty ? N_F2_TYPE[ty] : "ZDF 24", T_ACCENT, T_SURF);
+        if (gh < 16) gh = 16;
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 3, hd ? &AF_M : &AF_S, "ZDF + AUDIO FM", tc, T_SURF);
+        cv_text_r(W - pad, hd ? 6 : 3, hd ? &AF_M : &AF_S, ty ? N_F2_TYPE[ty] : "ZDF 24", T_ACCENT, T_SURF);
+#else
+        cv_text_on(pad, 3, &AF_S, "ZDF + AUDIO FM", tc, T_SURF);
+        cv_text_r(W - pad, 3, &AF_S, ty ? N_F2_TYPE[ty] : "ZDF 24", T_ACCENT, T_SURF);
+#endif
+        if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
         /* 1. Analytical ZDF Analog Filter Frequency Response (20 Hz .. 20 kHz Log Grid) */
-        cv_rrect(8, z_top, 224, z_h, 4, T_BG, T_SURF);
-        cv_frame(8, z_top, 224, z_h, T_LINE);
+        cv_rrect(pad, z_top, inner_w, z_h, 4, T_BG, T_SURF);
+        cv_frame(pad, z_top, inner_w, z_h, T_LINE);
         {
             static const float TICKS[4] = {50.0f, 200.0f, 1000.0f, 5000.0f};
             for (i = 0u; i < 4u; i++) {
@@ -460,42 +506,53 @@ static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
                 float db_norm = (fm_log2f(mag > 0.03f ? mag : 0.03f) + 5.0f) * (1.0f / 7.2f);
                 int32_t xx = gx0 + (int32_t)(i * (uint32_t)(gw - 1) / 72u);
                 int32_t yy = clamp(bot - (int32_t)(db_norm * (float)(gh - 4)), gy0 + 2, bot - 1);
-                if (yy < bot - 1) cv_rect(xx, yy, 3, bot - yy, glow);
+                if (yy < bot - 1) cv_rect(xx, yy, hd ? 5 : 3, bot - yy, glow);
                 if (i > 0u) cv_line_t(px, py, xx, yy, (res01 > 0.72f && yy < gy0 + gh / 3) ? T_ACCENT : tc, 2);
                 px = xx; py = yy;
             }
         }
 
         ul_zdf_fmt_hz(buf, sizeof buf, fc_hz);
-        cv_text_on(12, z_top + 2, &AF_S, buf, T_TEXT, T_BG);
-        if (is_nr2) cv_text_in(84, z_top + 2, 68, &AF_S, "NR2", T_ACCENT, T_BG);
+        cv_text_on(pad + 6, z_top + (hd_f ? 4 : 2), &AF_S, buf, T_TEXT, T_BG);
+        if (is_nr2) cv_text_in(pad + inner_w / 2 - 34, z_top + (hd_f ? 4 : 2), 68, &AF_S, "NR2", T_ACCENT, T_BG);
         str_cpy(buf, "Q:", sizeof buf);
         fmt_int(buf + 2, res_i * 100 / 127);
         str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
-        cv_text_r(228, z_top + 2, &AF_S, buf, res01 > 0.7f ? T_ACCENT : T_MID, T_BG);
+        cv_text_r(pad + inner_w - 6, z_top + (hd_f ? 4 : 2), &AF_S, buf, res01 > 0.7f ? T_ACCENT : T_MID, T_BG);
 
         if (tall) {
-            int32_t ly = z_top + z_h - 13;
-            cv_text_on(12, ly, &AF_S, "20", T_DIM, T_BG);
-            cv_text_on(62, ly, &AF_S, "200", T_DIM, T_BG);
-            cv_text_on(122, ly, &AF_S, "1k", T_DIM, T_BG);
-            cv_text_on(174, ly, &AF_S, "5k", T_DIM, T_BG);
-            cv_text_r(228, ly, &AF_S, "20k", T_DIM, T_BG);
+            int32_t ly = z_top + z_h - (hd_f ? 20 : 13);
+            int32_t by = z_top + z_h + (hd ? 8 : 4);
+            int32_t bh = h - by - foot_h;
+            int32_t gap = hd ? 8 : 4;
+            int32_t op_w = (inner_w - gap) / 2;
+            int32_t sb_x = pad + op_w + gap;
+            int32_t sb_w = inner_w - op_w - gap;
+            int32_t chip_h = hd_f ? 24 : 14;
+            int32_t chip_step = hd_f ? 28 : 18;
+            int32_t chip_y0 = by + (hd_f ? 26 : 18);
+
+            cv_text_on(pad + 4, ly, &AF_S, "20", T_DIM, T_BG);
+            cv_text_on(gx0 + (gw * 25) / 100, ly, &AF_S, "200", T_DIM, T_BG);
+            cv_text_on(gx0 + (gw * 50) / 100, ly, &AF_S, "1k", T_DIM, T_BG);
+            cv_text_on(gx0 + (gw * 75) / 100, ly, &AF_S, "5k", T_DIM, T_BG);
+            cv_text_r(pad + inner_w - 4, ly, &AF_S, "20k", T_DIM, T_BG);
 
             /* 2. Lower Half: Operator Topology (Left) + Analytical PM/FM Bessel Spectrum (Right) */
-            int32_t by = z_top + z_h + 4, bh = h - by - 20;
-            cv_rrect(8, by, 108, bh, 4, T_BG, T_SURF);
-            cv_frame(8, by, 108, bh, T_LINE);
-            cv_text_on(13, by + 2, &AF_S, "OPERATOR FLOW", T_MID, T_BG);
+            cv_rrect(pad, by, op_w, bh, 4, T_BG, T_SURF);
+            cv_frame(pad, by, op_w, bh, T_LINE);
+            cv_text_on(pad + 6, by + (hd_f ? 4 : 2), &AF_S, "OPERATOR FLOW", T_MID, T_BG);
 
             /* Topology chips: FM SRC -> FOLD -> RING/CRUSH */
             {
+                int32_t cw_in = op_w - 12;
+                int32_t ty_off = (chip_h - (hd_f ? 16 : 10)) / 2;
                 uint16_t sbg = ar->fm_src ? T_ACCENT : T_RAISE;
                 uint16_t sfg = ar->fm_src ? T_INK : T_TEXT;
                 str_cpy(buf, "FM:", sizeof buf);
                 str_cpy(buf + 3, AR_FMS_NAMES[ar->fm_src % AR_FMS_N], sizeof buf - 3);
-                cv_rrect(13, by + 18, 98, 14, 3, sbg, T_BG);
-                cv_text_in(13, by + 18, 98, &AF_S, buf, sfg, sbg);
+                cv_rrect(pad + 6, chip_y0, cw_in, chip_h, 3, sbg, T_BG);
+                cv_text_in(pad + 6, chip_y0 + ty_off, cw_in, &AF_S, buf, sfg, sbg);
 
                 uint16_t fbg = ar->fold_amt ? tc : T_RAISE;
                 uint16_t ffg = ar->fold_amt ? T_INK : T_TEXT;
@@ -503,8 +560,8 @@ static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
                 str_cpy(buf + str_len(buf), " ", sizeof buf - str_len(buf));
                 fmt_int(buf + str_len(buf), ar->fold_amt);
                 str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
-                cv_rrect(13, by + 36, 98, 14, 3, fbg, T_BG);
-                cv_text_in(13, by + 36, 98, &AF_S, buf, ffg, fbg);
+                cv_rrect(pad + 6, chip_y0 + chip_step, cw_in, chip_h, 3, fbg, T_BG);
+                cv_text_in(pad + 6, chip_y0 + chip_step + ty_off, cw_in, &AF_S, buf, ffg, fbg);
 
                 uint16_t rbg = (ar->ring_amt || ar->bit_crush) ? T_THEME : T_RAISE;
                 uint16_t rfg = (ar->ring_amt || ar->bit_crush) ? T_INK : T_TEXT;
@@ -516,73 +573,90 @@ static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
                     fmt_int(buf + 5, ar->ring_amt);
                     str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
                 }
-                cv_rrect(13, by + 54, 98, 14, 3, rbg, T_BG);
-                cv_text_in(13, by + 54, 98, &AF_S, buf, rfg, rbg);
+                cv_rrect(pad + 6, chip_y0 + 2 * chip_step, cw_in, chip_h, 3, rbg, T_BG);
+                cv_text_in(pad + 6, chip_y0 + 2 * chip_step + ty_off, cw_in, &AF_S, buf, rfg, rbg);
+
+                /* NR2 Saturation / Drive Bar inside topology box */
+                cv_rrect(pad + 6, by + bh - 10, cw_in, 5, 2, T_RAISE, T_BG);
+                cv_rrect(pad + 6, by + bh - 10, clamp((int32_t)(drv01 * (float)cw_in), 4, cw_in), 5, 2,
+                         drv01 > 0.35f ? T_ACCENT : tc, T_RAISE);
             }
 
-            /* NR2 Saturation / Drive Bar inside topology box */
-            cv_rrect(13, by + bh - 10, 98, 5, 2, T_RAISE, T_BG);
-            cv_rrect(13, by + bh - 10, clamp((int32_t)(drv01 * 98.0f), 4, 98), 5, 2,
-                     drv01 > 0.35f ? T_ACCENT : tc, T_RAISE);
-
             /* Right Box: Real Bessel Jn(beta) Sideband Spectrum */
-            cv_rrect(120, by, 112, bh, 4, T_BG, T_SURF);
-            cv_frame(120, by, 112, bh, T_LINE);
-            cv_text_on(125, by + 2, &AF_S, "FM SIDEBANDS", T_MID, T_BG);
+            cv_rrect(sb_x, by, sb_w, bh, 4, T_BG, T_SURF);
+            cv_frame(sb_x, by, sb_w, bh, T_LINE);
+            cv_text_on(sb_x + 6, by + (hd_f ? 4 : 2), &AF_S, "FM SIDEBANDS", T_MID, T_BG);
             {
                 float beta = (float)(ar->fm_amt < 0 ? -ar->fm_amt : ar->fm_amt) * 0.045f;
-                int32_t spec_bot = by + bh - 16, spec_h = bh - 34;
+                int32_t spec_bot = by + bh - (hd_f ? 24 : 16);
+                int32_t spec_h = bh - (hd_f ? 50 : 34);
+                int32_t bstep = (sb_w - 14) / 11;
+                int32_t bw = bstep > 4 ? (bstep - 3) : 6;
+                int32_t sb_mid = sb_x + sb_w / 2;
                 int32_t k;
+                if (spec_h < 14) spec_h = 14;
                 if (!ar->fm_src) beta = 0.0f;
-                cv_line(126, spec_bot, 226, spec_bot, T_LINE);
+                cv_line(sb_x + 6, spec_bot, sb_x + sb_w - 6, spec_bot, T_LINE);
                 for (k = -5; k <= 5; k++) {
-                    int32_t bx = 173 + k * 9;
+                    int32_t bx = sb_mid + k * bstep - bw / 2;
                     float jn = ul_zdf_ui_bessel_j(k, beta);
                     if (ar->ring_amt && (k == -1 || k == 1))
                         jn = ul_clampf(jn + (float)ar->ring_amt * 0.004f, 0.0f, 1.0f);
                     int32_t sh = clamp((int32_t)(jn * (float)spec_h), 2, spec_h);
                     uint16_t bcol = (k == 0) ? tc : (jn > 0.12f ? T_ACCENT : T_DIM);
-                    cv_rrect(bx, spec_bot - sh, 6, sh, 1, bcol, T_BG);
+                    cv_rrect(bx, spec_bot - sh, bw, sh, 1, bcol, T_BG);
                 }
                 str_cpy(buf, "FM:", sizeof buf);
                 duell_fmt_signed(buf + 3, ar->fm_amt);
                 str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
-                cv_text_on(125, by + bh - 14, &AF_S, buf, ar->fm_amt ? T_TEXT : T_DIM, T_BG);
+                cv_text_on(sb_x + 6, by + bh - (hd_f ? 21 : 14), &AF_S, buf, ar->fm_amt ? T_TEXT : T_DIM, T_BG);
             }
 
             /* Footer */
-            str_cpy(buf, "DRV:", sizeof buf);
-            fmt_int(buf + 4, (int32_t)(drv01 * 100.0f));
-            str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
-            cv_text_on(8, h - 17, &AF_S, buf, drv01 > 0.25f ? T_ACCENT : T_MID, T_SURF);
-            cv_text_r(232, h - 17, &AF_S, "[GLO+K4] CRUSH", T_DIM, T_SURF);
+            {
+                int32_t fy = h - (hd_f ? 22 : 17);
+                str_cpy(buf, "DRV:", sizeof buf);
+                fmt_int(buf + 4, (int32_t)(drv01 * 100.0f));
+                str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
+                cv_text_on(pad, fy, &AF_S, buf, drv01 > 0.25f ? T_ACCENT : T_MID, T_SURF);
+                cv_text_r(W - pad, fy, &AF_S, "[GLO+K4] CRUSH", T_DIM, T_SURF);
+            }
         } else {
+            int32_t fy = h - (hd_f ? 21 : 16);
             str_cpy(buf, "FM:", sizeof buf);
             duell_fmt_signed(buf + 3, ar->fm_amt);
             str_cpy(buf + str_len(buf), "%", sizeof buf - str_len(buf));
-            cv_text_on(8, h - 16, &AF_S, buf, ar->fm_src ? T_ACCENT : T_DIM, T_SURF);
-            cv_text_r(232, h - 16, &AF_S, AR_FMS_NAMES[ar->fm_src % AR_FMS_N], T_MID, T_SURF);
+            cv_text_on(pad, fy, &AF_S, buf, ar->fm_src ? T_ACCENT : T_DIM, T_SURF);
+            cv_text_r(W - pad, fy, &AF_S, AR_FMS_NAMES[ar->fm_src % AR_FMS_N], T_MID, T_SURF);
         }
         return;
     }
 
     if (g == GR_TIDES) {
         int32_t tall = (h >= 150);
-        int32_t top = 22, bot = tall ? (h - 46) : (h - 10), gmid = (top + bot) / 2;
+        int32_t card_h = hd_f ? 32 : 24;
+        int32_t top = hdr_div + 4, bot = tall ? (h - card_h - 14) : (h - 10), gmid = (top + bot) / 2;
         float pw = ul_clampf((float)(ar->t2_slope ? ar->t2_slope : 50u) * 0.01f, 0.02f, 0.98f);
         float fold01 = ar->t2_smooth > 50u ? ((float)(ar->t2_smooth - 50u) * 0.02f) : 0.0f;
         float lp01 = ar->t2_smooth < 50u ? ((float)(50u - ar->t2_smooth) * 0.016f) : 0.0f;
-        int32_t px = 14, py = gmid;
+        int32_t px = pad + 6, py = gmid;
         float lp_y = 0.0f;
         uint16_t fill = ux_mix(T_BG, tc, 22);
 
-        cv_text_on(8, 3, &AF_S, "TIDES 2 SLOPE", tc, T_SURF);
-        cv_text_r(232, 3, &AF_S, T2M_NAMES[ar->t2_mode % T2M_N], T_ACCENT, T_SURF);
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 3, hd ? &AF_M : &AF_S, "TIDES 2 SLOPE", tc, T_SURF);
+        cv_text_r(W - pad, hd ? 6 : 3, hd ? &AF_M : &AF_S, T2M_NAMES[ar->t2_mode % T2M_N], T_ACCENT, T_SURF);
+#else
+        cv_text_on(pad, 3, &AF_S, "TIDES 2 SLOPE", tc, T_SURF);
+        cv_text_r(W - pad, 3, &AF_S, T2M_NAMES[ar->t2_mode % T2M_N], T_ACCENT, T_SURF);
+#endif
+        if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
-        cv_rrect(8, top - 2, 224, bot - top + 4, 4, T_BG, T_SURF);
-        cv_frame(8, top - 2, 224, bot - top + 4, T_LINE);
-        cv_line(14, gmid, 226, gmid, T_LINE);
-        cv_line(14 + (int32_t)(pw * 212.0f), top + 2, 14 + (int32_t)(pw * 212.0f), bot - 2, T_GRID);
+        cv_rrect(pad, top - 2, inner_w, bot - top + 4, 4, T_BG, T_SURF);
+        cv_frame(pad, top - 2, inner_w, bot - top + 4, T_LINE);
+        cv_line(pad + 6, gmid, pad + inner_w - 6, gmid, T_LINE);
+        cv_line(pad + 6 + (int32_t)(pw * (float)(inner_w - 12)), top + 2,
+                pad + 6 + (int32_t)(pw * (float)(inner_w - 12)), bot - 2, T_GRID);
 
         for (i = 0u; i <= 56u; i++) {
             float ph = (float)i / 56.0f;
@@ -590,10 +664,10 @@ static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
             float b = u * 2.0f - 1.0f;
             if (fold01 > 0.0f) b = t2_fold_wave(b, fold01);
             if (lp01 > 0.0f) { lp_y += (b - lp_y) * (1.0f - lp01 * 0.8f); b = lp_y; }
-            int32_t x = 14 + (int32_t)(i * 212u / 56u);
+            int32_t x = pad + 6 + (int32_t)(i * (uint32_t)(inner_w - 12) / 56u);
             int32_t yy = clamp(gmid - (int32_t)(ul_clampf(b, -1.0f, 1.0f) * (float)((bot - top) / 2 - 4)), top + 2, bot - 2);
-            if (yy < gmid) cv_rect(x, yy, 3, gmid - yy, fill);
-            else if (yy > gmid) cv_rect(x, gmid, 3, yy - gmid, fill);
+            if (yy < gmid) cv_rect(x, yy, hd ? 5 : 3, gmid - yy, fill);
+            else if (yy > gmid) cv_rect(x, gmid, hd ? 5 : 3, yy - gmid, fill);
             if (i > 0u) cv_line_t(px, py, x, yy, tc, 2);
             px = x; py = yy;
         }
@@ -601,16 +675,18 @@ static void ul_zdf_ui_graph(uint32_t g, uint32_t c)
         if (tall) {
             char st[24];
             int32_t ry = bot + 8;
-            cv_rrect(8, ry, 224, h - ry - 6, 4, T_BG, T_SURF);
+            int32_t rh = h - ry - 6;
+            int32_t ty = ry + (rh - (hd_f ? 16 : 10)) / 2;
+            cv_rrect(pad, ry, inner_w, rh, 4, T_BG, T_SURF);
             str_cpy(st, "SHP:", sizeof st); fmt_int(st + 4, ar->t2_shape);
             str_cpy(st + str_len(st), "%", sizeof st - str_len(st));
-            cv_text_on(14, ry + 4, &AF_S, st, T_TEXT, T_BG);
+            cv_text_on(pad + 6, ty, &AF_S, st, T_TEXT, T_BG);
             str_cpy(st, "SMTH:", sizeof st); fmt_int(st + 5, ar->t2_smooth);
             str_cpy(st + str_len(st), "%", sizeof st - str_len(st));
-            cv_text_on(88, ry + 4, &AF_S, st, T_MID, T_BG);
+            cv_text_in(pad, ty, inner_w, &AF_S, st, T_MID, T_BG);
             str_cpy(st, "KTK:", sizeof st); fmt_int(st + 4, ar->t2_ktrk);
             str_cpy(st + str_len(st), "%", sizeof st - str_len(st));
-            cv_text_r(226, ry + 4, &AF_S, st, ar->t2_ktrk ? T_ACCENT : T_DIM, T_BG);
+            cv_text_r(pad + inner_w - 6, ty, &AF_S, st, ar->t2_ktrk ? T_ACCENT : T_DIM, T_BG);
         }
         (void)mid;
     }

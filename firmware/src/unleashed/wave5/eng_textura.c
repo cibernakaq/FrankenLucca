@@ -842,14 +842,14 @@ static void textura_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 static const preset_t TEXTURA_PRESETS[N_TEXTURA_PRESETS] = {
     /* RAIN (0..3) */
     { "GENTLE MIST",   { TX_BIOME_RAIN,   34,   0,  76,  62,  30,  44,  78 }, { 18, 92, 114, 72 },  0, 0, FX(0, 18, 22, 64), PAT(5) },
-    { "TROPIC DOWNPR", { TX_BIOME_RAIN,  114,   0,  90,  84,  38,  58,  92 }, {  6, 94, 118, 56 },  0, 0, FX(0, 12, 14, 52), PAT(5) },
+    { "TROPIC DOWNPOUR", { TX_BIOME_RAIN,  114,   0,  90,  84,  38,  58,  92 }, {  6, 94, 118, 56 },  0, 0, FX(0, 12, 14, 52), PAT(5) },
     { "HARMONIC RAIN", { TX_BIOME_RAIN,   78, 108,  72,  74,  68,  46,  88 }, { 24, 96, 118, 78 }, 10, 0, FX(0, 32, 34, 76), PAT(5) },
-    { "TIN ROOF DRIZ", { TX_BIOME_RAIN,   72,  14,  62,  92,  74,  38,  74 }, {  2, 88, 110, 48 },  0, 0, FX(0, 16, 26, 62), PAT(4) },
+    { "TIN ROOF DRIZZLE", { TX_BIOME_RAIN,   72,  14,  62,  92,  74,  38,  74 }, {  2, 88, 110, 48 },  0, 0, FX(0, 16, 26, 62), PAT(4) },
 
     /* STORM (4..7) */
-    { "MONSOON THNDR", { TX_BIOME_STORM,  92,   0,  96,  56,  48,  86,  96 }, {  8, 94, 118, 68 },  0, 0, FX(2, 16, 24, 68), PAT(5) },
-    { "DISTNT SQUALL", { TX_BIOME_STORM,  54,  22,  86,  48,  52,  74,  84 }, { 22, 96, 116, 76 },  6, 0, FX(0, 24, 30, 74), PAT(5) },
-    { "VOLCANIC RMBL", { TX_BIOME_STORM,  36,  18, 108,  34,  62,  68,  64 }, { 14, 94, 118, 66 },  0, 1, FX(6, 12, 18, 58), PAT(2) },
+    { "MONSOON THUNDER", { TX_BIOME_STORM,  92,   0,  96,  56,  48,  86,  96 }, {  8, 94, 118, 68 },  0, 0, FX(2, 16, 24, 68), PAT(5) },
+    { "DISTANT SQUALL", { TX_BIOME_STORM,  54,  22,  86,  48,  52,  74,  84 }, { 22, 96, 116, 76 },  6, 0, FX(0, 24, 30, 74), PAT(5) },
+    { "VOLCANIC RUMBLE", { TX_BIOME_STORM,  36,  18, 108,  34,  62,  68,  64 }, { 14, 94, 118, 66 },  0, 1, FX(6, 12, 18, 58), PAT(2) },
     { "TEMPEST CHOIR", { TX_BIOME_STORM,  64, 116,  88,  68,  78,  76,  98 }, { 28, 96, 120, 84 }, 12, 0, FX(0, 38, 36, 82), PAT(5) },
 
     /* WIND (8..11) */
@@ -860,12 +860,12 @@ static const preset_t TEXTURA_PRESETS[N_TEXTURA_PRESETS] = {
 
     /* FIRE (12..15) */
     { "COZY HEARTH",   { TX_BIOME_FIRE,   66,   0,  72,  54,  34,  44,  68 }, {  8, 90, 114, 54 },  0, 0, FX(0, 10, 14, 46), PAT(4) },
-    { "RAGING WILDFR", { TX_BIOME_FIRE,  118,   0,  96,  82,  44,  92,  88 }, {  4, 92, 118, 52 },  0, 0, FX(4, 14, 18, 54), PAT(1) },
+    { "RAGING WILDFIRE", { TX_BIOME_FIRE,  118,   0,  96,  82,  44,  92,  88 }, {  4, 92, 118, 52 },  0, 0, FX(4, 14, 18, 54), PAT(1) },
     { "EMBER DRONE",   { TX_BIOME_FIRE,   58,  94,  74,  52,  64,  52,  78 }, { 20, 96, 118, 76 },  8, 0, FX(0, 30, 32, 72), PAT(5) },
     { "SPARKS & ASH",  { TX_BIOME_FIRE,   98,  36,  58,  96,  58,  66,  92 }, {  0, 86,  98, 44 }, 14, 0, FX(0, 22, 30, 60), PAT(7) },
 
     /* STREAM (16..19) */
-    { "MOUNTAIN BROK", { TX_BIOME_STREAM, 96,   0,  74,  76,  46,  62,  84 }, {  6, 92, 114, 56 },  0, 0, FX(0, 18, 20, 58), PAT(4) },
+    { "MOUNTAIN BROOK", { TX_BIOME_STREAM, 96,   0,  74,  76,  46,  62,  84 }, {  6, 92, 114, 56 },  0, 0, FX(0, 18, 20, 58), PAT(4) },
     { "CAVE DROPS",    { TX_BIOME_STREAM, 58,  22,  66,  64,  96,  34,  94 }, {  0, 92, 106, 68 },  0, 0, FX(0, 24, 42, 86), PAT(7) },
     { "CRYSTAL CREEK", { TX_BIOME_STREAM, 82,  88,  66,  84,  76,  54,  88 }, {  4, 92, 108, 66 }, 12, 0, FX(0, 30, 36, 74), PAT(6) },
     { "GLACIAL MELT",  { TX_BIOME_STREAM, 56,  64,  70,  88,  84,  48,  90 }, { 16, 94, 114, 74 }, 10, 0, FX(0, 34, 34, 78), PAT(5) },
@@ -880,11 +880,11 @@ static const preset_t TEXTURA_PRESETS[N_TEXTURA_PRESETS] = {
     { "NIGHT JUNGLE",  { TX_BIOME_FOREST, 88,   0,  76,  72,  52,  56,  94 }, { 12, 94, 114, 66 },  0, 0, FX(0, 22, 28, 72), PAT(5) },
     { "BAMBOO CHIME",  { TX_BIOME_FOREST, 66, 102,  56,  78,  92,  48,  90 }, {  2, 90, 100, 68 }, 12, 0, FX(0, 28, 38, 78), PAT(7) },
     { "LEAFY CANOPY",  { TX_BIOME_FOREST, 76,  28,  78,  68,  62,  64,  86 }, { 18, 94, 114, 70 },  6, 0, FX(0, 24, 28, 68), PAT(5) },
-    { "MOSS SANCTURY", { TX_BIOME_FOREST, 44, 118,  82,  58,  80,  40,  94 }, { 30, 98, 120, 84 }, 10, 0, FX(0, 36, 34, 80), PAT(5) },
+    { "MOSS SANCTUARY", { TX_BIOME_FOREST, 44, 118,  82,  58,  80,  40,  94 }, { 30, 98, 120, 84 }, 10, 0, FX(0, 36, 34, 80), PAT(5) },
 
     /* URBAN (28..31) */
-    { "SUBWAY DRIZZL", { TX_BIOME_URBAN,  68,   0,  84,  56,  72,  46,  80 }, { 10, 92, 114, 62 },  0, 0, FX(0, 16, 28, 74), PAT(4) },
-    { "VENTILATN HUM", { TX_BIOME_URBAN,  24,  76,  90,  44,  86,  32,  68 }, { 14, 96, 118, 60 },  6, 1, FX(4, 20, 18, 62), PAT(2) },
+    { "SUBWAY DRIZZLE", { TX_BIOME_URBAN,  68,   0,  84,  56,  72,  46,  80 }, { 10, 92, 114, 62 },  0, 0, FX(0, 16, 28, 74), PAT(4) },
+    { "VENTILATION HUM", { TX_BIOME_URBAN,  24,  76,  90,  44,  86,  32,  68 }, { 14, 96, 118, 60 },  6, 1, FX(4, 20, 18, 62), PAT(2) },
     { "NEON RAINPAD",  { TX_BIOME_URBAN,  62, 120,  78,  78,  74,  54,  94 }, { 24, 96, 118, 80 }, 14, 0, FX(0, 36, 36, 82), PAT(5) },
     { "FROSTED GLASS", { TX_BIOME_URBAN,  54,  92,  68,  92,  88,  58,  96 }, {  6, 92, 108, 72 }, 16, 0, FX(0, 30, 38, 80), PAT(6) }
 };

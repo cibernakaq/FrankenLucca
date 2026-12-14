@@ -11,7 +11,7 @@ Progressive three-level recipes across `#71 TZFM-LPG`, `#72 WIND-BOW`, `#73 TEXT
 | **`#73 TEXTURA`** | 16 | Multi-layer procedural nature & weather biome engine | `BIOME`, `DENS`, `TONETRK`, `ATMOS` / `BODY`, `RESO`, `MOTION`, `SPREAD` |
 | **`#74 BRASS-LIP`** | 16 | Bidirectional lip-reed pressure ODE + bell flare | `PRESSURE`, `LIP TENS`, `BORE SHP`, `BELL FLR` / `MUTE`, `BREATH`, `OVERBLOW`, `HALL W` |
 | **`#77 CHEBYSHEV`** | 32 | Le Brun Chebyshev $T_n(x)$ polynomial shaper | `BANK`, `MORPH`, `DRIVE`, `ODD/EVEN` / `TILT`, `ENV->DRV`, `DETUNE`, `STEREO W` |
-| **`#82 PLATE-2D`** | 12 | Bilinear 2D FDTD Kirchhoff plate resonator | `MATERIAL`, `STIFFNESS`, `DAMPING`, `STRIKE POS` / `MALLET HRD`, `INHARMON`, `PICKUP`, `STEREO W` |
+| **`#82 PLATE-2D`** | 12 | Bilinear 2D FDTD Kirchhoff plate resonator (`10` materials incl. **`WOODBX` Cajon** & **`RATTLE` Quijada**) | `MATERIAL`, `STIFFNESS`, `DAMPING`, `STRIKE POS` / `MALLET HRD`, `INHARMON`, `PICKUP`, `STEREO W` |
 
 ---
 
@@ -40,10 +40,13 @@ Progressive three-level recipes across `#71 TZFM-LPG`, `#72 WIND-BOW`, `#73 TEXT
 - **🎛️ Moderate & Expressive (`VOWEL MORPH`):** Start on `VOWEL MORPH`. Automate `ODD/EVEN` (`-40 → +40`) via `MSEG` and push `ENV->DRV` (`42`) for formant-like vocal lead swells.
 - **🚀 Complex & Fascinating (`WEST SHAPER`):** Pair `WEST SHAPER` with `TWIN FLT = DIODE` (`K1` audio-rate `FLTFM` from `ENG B = FM2`), add `INSERT 1 = FOLD` + `INSERT 2 = JUNO (I+II)`, and sequence with `AI SEQ` `MPC`.
 
-## 6. `#82 PLATE-2D` — Bilinear 2D FDTD Kirchhoff Plate Percussion (`26` Presets)
-- **🌱 Simple (`HANG HANDPN`):** Load `HANG HANDPN` or `STEELPAN`. Adjust `STRIKE POS` (`center vs edge`) and `DAMPING` (`32`) to sculpt pure bell-like fundamental vs edge shimmer.
-- **🎛️ Moderate & Expressive (`INDN TABLA`):** Load `INDN TABLA` or `JAPN TAIKO`. Map `VEL` → `E5` (`MALLET HRD`) and `E7` (`PICKUP`) in `MOD 40` so soft ghost notes stay mellow while accents snap.
-- **🚀 Complex & Fascinating (`BURMESE GNG` + `XYZ 3D`):** Pick `BURMESE GNG`, switch Studio's performance deck to **`XYZ` → `PLATE-2D`**, sweep `STRIKE POS` (`X`), `MALLET HRD` (`Y`), and `DAMPING` (`Z`) live while feeding `SHIMR` + `AFTERBURNER`.
+## 6. `#82 PLATE-2D` — Bilinear 2D FDTD Kirchhoff Plate & Afro-Peruvian Percussion (`34` Presets)
+
+![Engine #82 PLATE-2D Afro-Peruvian](../../images/fw_plate2d.png)
+
+- **🌱 Simple (`HANG HANDPN` & `Peruvian Cajon Dry`):** Load `HANG HANDPN` (`BRONZE`), `STEELPAN`, or **`Peruvian Cajon Dry`** (`MATERIAL = WOODBX`). Adjust `STRIKE POS` (center Helmholtz thump vs upper-edge *tapa* slap) and `DAMPING` (`32–42`) to sculpt pure resonant body vs crisp wooden snap.
+- **🎛️ Moderate & Expressive (`Peruvian Cajon Bordon` & `Quijada de Mula`):** Load **`Peruvian Cajon Bordon`** (`WOODBX` w/ nonlinear *bordón* wire buzz) or **`Quijada de Mula Golpe` / `Quijada de Mula Scrape`** (`MATERIAL = RATTLE` w/ PhISEM jawbone rattle). Map `VEL` → `E5` (`MALLET HRD`) and `E7` (`PICKUP`) in `MOD 40` so soft ghost strokes stay warm while accents trigger metallic/jawbone buzz.
+- **🚀 Complex & Fascinating (`BURMESE GONG` / `Cajita` + `XYZ 3D`):** Pick `BURMESE GONG` or **`Cajita Afroperuana`** (`WOODBX`), switch Studio's performance deck to **`XYZ` → `PLATE-2D`**, sweep `STRIKE POS` (`X`), `MALLET HRD` (`Y`), and `DAMPING` (`Z`) live while feeding `CONVL` (`WOOD ROOM`) or `SHIMR` + `AFTERBURNER`.
 
 ---
 

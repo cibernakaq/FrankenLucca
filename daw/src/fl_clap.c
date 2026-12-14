@@ -8,6 +8,7 @@
 
 #include "clap_abi.h"
 #include "fl_daw_core.h"
+#include "fl_daw_gui.h"
 
 #define FL_CLAP_ID "org.hugelton.frankenlucca"
 
@@ -15,6 +16,7 @@ typedef struct {
     clap_plugin_t     plugin;
     const clap_host_t *host;
     fl_daw_t          *core;
+    fl_daw_gui_t      *gui;
     double            sample_rate;
 } fl_clap_t;
 
@@ -272,6 +274,171 @@ static const clap_plugin_state_t g_clap_state = {
     fl_clap_state_load
 };
 
+/* ---------- GUI Extension (clap.gui) ---------- */
+static bool CLAP_ABI fl_clap_gui_is_api_supported(const clap_plugin_t *plugin, const char *api, bool is_floating)
+{
+    (void)plugin;
+    if (!api) return false;
+#if defined(_WIN32)
+    if (strcmp(api, CLAP_WINDOW_API_WIN32) == 0)
+        return true;
+#elif defined(__linux__)
+    if (!is_floating && strcmp(api, CLAP_WINDOW_API_X11) == 0)
+        return true;
+#endif
+    (void)is_floating;
+    return false;
+}
+
+static bool CLAP_ABI fl_clap_gui_get_preferred_api(const clap_plugin_t *plugin, const char **api, bool *is_floating)
+{
+    (void)plugin;
+    if (!api || !is_floating) return false;
+#if defined(_WIN32)
+    *api = CLAP_WINDOW_API_WIN32;
+#else
+    *api = CLAP_WINDOW_API_X11;
+#endif
+    *is_floating = false;
+    return true;
+}
+
+static bool CLAP_ABI fl_clap_gui_create(const clap_plugin_t *plugin, const char *api, bool is_floating)
+{
+    fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
+    if (!inst || !inst->core || !fl_clap_gui_is_api_supported(plugin, api, is_floating))
+        return false;
+    if (!inst->gui)
+        inst->gui = fl_daw_gui_create(inst->core);
+    return inst->gui != NULL;
+}
+
+static void CLAP_ABI fl_clap_gui_destroy(const clap_plugin_t *plugin)
+{
+    fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
+    if (!inst || !inst->gui) return;
+    fl_daw_gui_destroy(inst->gui);
+    inst->gui = NULL;
+}
+
+static bool CLAP_ABI fl_clap_gui_set_scale(const clap_plugin_t *plugin, double scale)
+{
+    fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
+    if (!inst || !inst->gui) return false;
+    fl_daw_gui_set_scale(inst->gui, scale);
+    return true;
+}
+
+static bool CLAP_ABI fl_clap_gui_get_size(const clap_plugin_t *plugin, uint32_t *width, uint32_t *height)
+{
+    fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
+    int w = FL_DAW_GUI_CANONICAL_W, h = FL_DAW_GUI_CANONICAL_H;
+    if (!inst || !inst->gui || !width || !height) return false;
+    fl_daw_gui_get_preferred_size(inst->gui, &w, &h);
+    *width = (uint32_t)w;
+    *height = (uint32_t)h;
+    return true;
+}
+
+static bool CLAP_ABI fl_clap_gui_can_resize(const clap_plugin_t *plugin)
+{
+    (void)plugin;
+    return true;
+}
+
+static bool CLAP_ABI fl_clap_gui_get_resize_hints(const clap_plugin_t *plugin, clap_gui_resize_hints_t *hints)
+{
+    (void)plugin;
+    if (!hints) return false;
+    hints->can_resize_horizontally = true;
+    hints->can_resize_vertically = true;
+    hints->preserve_aspect_ratio = true;
+    hints->aspect_ratio_width = FL_DAW_GUI_CANONICAL_W;
+    hints->aspect_ratio_height = FL_DAW_GUI_CANONICAL_H;
+    return true;
+}
+
+static bool CLAP_ABI fl_clap_gui_adjust_size(const clap_plugin_t *plugin, uint32_t *width, uint32_t *height)
+{
+    (void)plugin;
+    if (!width || !height) return false;
+    uint32_t w = *width;
+    if (w < 680u) w = 680u;
+    if (w > 3840u) w = 3840u;
+    *width = w;
+    *height = (uint32_t)llround((double)w * (double)FL_DAW_GUI_CANONICAL_H / (double)FL_DAW_GUI_CANONICAL_W);
+    return true;
+}
+
+static bool CLAP_ABI fl_clap_gui_set_size(const clap_plugin_t *plugin, uint32_t width, uint32_t height)
+{
+    fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
+    if (!inst || !inst->gui) return false;
+    fl_daw_gui_set_size(inst->gui, (int)width, (int)height);
+    return true;
+}
+
+static bool CLAP_ABI fl_clap_gui_set_parent(const clap_plugin_t *plugin, const clap_window_t *window)
+{
+    fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
+    if (!inst || !inst->gui || !window || !window->api) return false;
+#if defined(_WIN32)
+    if (strcmp(window->api, CLAP_WINDOW_API_WIN32) == 0)
+        return fl_daw_gui_attach_win32(inst->gui, window->win32) != 0;
+#elif defined(__linux__)
+    if (strcmp(window->api, CLAP_WINDOW_API_X11) == 0)
+        return fl_daw_gui_attach_x11(inst->gui, (uintptr_t)window->x11) != 0;
+#endif
+    return false;
+}
+
+static bool CLAP_ABI fl_clap_gui_set_transient(const clap_plugin_t *plugin, const clap_window_t *window)
+{
+    (void)plugin;
+    (void)window;
+    return true;
+}
+
+static void CLAP_ABI fl_clap_gui_suggest_title(const clap_plugin_t *plugin, const char *title)
+{
+    (void)plugin;
+    (void)title;
+}
+
+static bool CLAP_ABI fl_clap_gui_show(const clap_plugin_t *plugin)
+{
+    fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
+    if (!inst || !inst->gui) return false;
+    fl_daw_gui_set_visible(inst->gui, 1);
+    return true;
+}
+
+static bool CLAP_ABI fl_clap_gui_hide(const clap_plugin_t *plugin)
+{
+    fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
+    if (!inst || !inst->gui) return false;
+    fl_daw_gui_set_visible(inst->gui, 0);
+    return true;
+}
+
+static const clap_plugin_gui_t g_clap_gui = {
+    fl_clap_gui_is_api_supported,
+    fl_clap_gui_get_preferred_api,
+    fl_clap_gui_create,
+    fl_clap_gui_destroy,
+    fl_clap_gui_set_scale,
+    fl_clap_gui_get_size,
+    fl_clap_gui_can_resize,
+    fl_clap_gui_get_resize_hints,
+    fl_clap_gui_adjust_size,
+    fl_clap_gui_set_size,
+    fl_clap_gui_set_parent,
+    fl_clap_gui_set_transient,
+    fl_clap_gui_suggest_title,
+    fl_clap_gui_show,
+    fl_clap_gui_hide
+};
+
 /* ---------- Plugin Methods ---------- */
 static bool CLAP_ABI fl_clap_init(const clap_plugin_t *plugin)
 {
@@ -287,6 +454,10 @@ static void CLAP_ABI fl_clap_destroy(const clap_plugin_t *plugin)
     fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
     if (!inst)
         return;
+    if (inst->gui) {
+        fl_daw_gui_destroy(inst->gui);
+        inst->gui = NULL;
+    }
     if (inst->core)
         fl_daw_destroy(inst->core);
     free(inst);
@@ -381,6 +552,7 @@ static const void *CLAP_ABI fl_clap_get_extension(const clap_plugin_t *plugin, c
     if (strcmp(id, CLAP_EXT_NOTE_PORTS) == 0)  return &g_clap_note_ports;
     if (strcmp(id, CLAP_EXT_PARAMS) == 0)      return &g_clap_params;
     if (strcmp(id, CLAP_EXT_STATE) == 0)       return &g_clap_state;
+    if (strcmp(id, CLAP_EXT_GUI) == 0)         return &g_clap_gui;
     return NULL;
 }
 

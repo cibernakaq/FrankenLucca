@@ -564,45 +564,52 @@ static void graph_duell_vocod(uint16_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
     const ul_voc_trk_t *vc = &ul_voc_cfg[ti];
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
-    int tall = (h >= 165);
+    int tall = (h >= 165), hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 20;
     int active = (vc->src != VOC_OFF);
     int muted = ((vc->flags & VOC_F_MUTE_MOD) != 0u);
-    int32_t well_y = (tall && vc->src == VOC_FILE) ? 43 : 22;
-    int32_t well_bot = tall ? (h - 42) : (h - 22);
+    int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 84 : 62;
+    int32_t fb_y = hd_y ? 28 : 22, fb_h = hd_y ? 24 : 18;
+    int32_t well_y = (tall && vc->src == VOC_FILE) ? (fb_y + fb_h + 4) : fb_y;
+    int32_t well_bot = tall ? (h - (hd_y ? 62 : 42)) : (h - (hd_y ? 28 : 22));
     int32_t well_h = well_bot - well_y;
+    int32_t b_stride = (cw_full - 8) / 20, b_x0 = 10 + (cw_full - b_stride * 20) / 2;
+    int32_t bar_w = (b_stride >= 16) ? 6 : 4;
     uint16_t car_col = c ? c : T_THEME;
     char b[28];
     if (well_h < 28) well_h = 28;
 
-    cv_text_on(10, 4, &AF_S, "20-BAND VOCODER", T_THEME, T_SURF);
-    cv_rrect(168, 3, 62, 15, 3, active ? T_ACCENT : T_RAISE, T_SURF);
-    cv_text_in(168, 4, 62, &AF_S, ul_voc_src_names[vc->src % VOC_SRC_N], active ? T_INK : T_TEXT,
+    cv_text_on(10, hd_y ? 6 : 4, &AF_S, "20-BAND VOCODER", T_THEME, T_SURF);
+    cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, active ? T_ACCENT : T_RAISE, T_SURF);
+    cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, ul_voc_src_names[vc->src % VOC_SRC_N], active ? T_INK : T_TEXT,
                active ? T_ACCENT : T_RAISE);
 
     if (tall && vc->src == VOC_FILE) {
-        cv_rrect(10, 22, 220, 18, 3, T_BG, T_SURF);
+        int32_t pb_w = hd_w ? 130 : 74, pb_x = gw - 14 - pb_w;
+        cv_rrect(10, fb_y, cw_full, fb_h, 3, T_BG, T_SURF);
         if (ul_voc_file.loaded) {
             str_cpy(b, ul_voc_file.fmt_tag[0] ? ul_voc_file.fmt_tag : "AUD", 5);
             str_cpy(b + str_len(b), " ", 2);
             str_cpy(b + str_len(b), ul_voc_file.name, sizeof b - str_len(b));
-            cv_text_fit(14, 24, &AF_S, b, ul_voc_file.playing ? T_ACCENT : T_TEXT, T_BG, 134);
+            cv_text_fit(14, fb_y + CAP_IN(S, fb_h), &AF_S, b, ul_voc_file.playing ? T_ACCENT : T_TEXT, T_BG, pb_x - 20);
         } else {
-            cv_text_fit(14, 24, &AF_S, "NO FILE (FILES>WAV)", T_DIM, T_BG, 134);
+            cv_text_fit(14, fb_y + CAP_IN(S, fb_h), &AF_S, "NO FILE (FILES>WAV)", T_DIM, T_BG, pb_x - 20);
         }
-        cv_rrect(152, 26, 74, 8, 2, T_RAISE, T_BG);
+        cv_rrect(pb_x, fb_y + (fb_h - 8) / 2, pb_w, 8, 2, T_RAISE, T_BG);
         if (ul_voc_file.loaded && ul_voc_file.len > 0u) {
-            int32_t pw = clamp((int32_t)(((uint64_t)ul_voc_file.pos * 74u) / ul_voc_file.len), 2, 74);
-            cv_rrect(152, 26, pw, 8, 2, ul_voc_file.playing ? T_ACCENT : T_THEME, T_RAISE);
+            int32_t pw = clamp((int32_t)(((uint64_t)ul_voc_file.pos * (uint32_t)pb_w) / ul_voc_file.len), 2, pb_w);
+            cv_rrect(pb_x, fb_y + (fb_h - 8) / 2, pw, 8, 2, ul_voc_file.playing ? T_ACCENT : T_THEME, T_RAISE);
         }
     }
 
-    cv_rrect(10, well_y, 220, well_h, 4, T_BG, T_SURF);
+    cv_rrect(10, well_y, cw_full, well_h, 4, T_BG, T_SURF);
     {
         int32_t py0 = well_y + 4, bot = well_y + well_h - 4, ph = bot - py0;
         int32_t f_shift = ((int32_t)vc->formant * 4) / 25;
         int32_t f_ctr = clamp(10 + f_shift, 0, 19);
-        int32_t f_x = 18 + f_ctr * 10 + 4;
+        int32_t f_x = b_x0 + f_ctr * b_stride + bar_w;
         int32_t pk = clamp((int32_t)ul_voc_telem[ti], 0, 32767);
         int has_bands = 0;
         uint32_t fr = ui.frame / 2u;
@@ -610,10 +617,10 @@ static void graph_duell_vocod(uint16_t c)
         for (i = 0u; i < 20u; i++) {
             if (ul_voc_mod_bands[ti][i] || ul_voc_car_bands[ti][i]) { has_bands = 1; break; }
         }
-        cv_rect(14, py0 + ph / 2, 212, 1, T_RAISE);
+        cv_rect(14, py0 + ph / 2, cw_full - 8, 1, T_RAISE);
         cv_rect(f_x, py0, 1, ph, T_DIM);
         for (i = 0u; i < 20u; i++) {
-            int32_t bx = 18 + (int32_t)i * 10;
+            int32_t bx = b_x0 + (int32_t)i * b_stride;
             int32_t mod_e = 0, car_e = 0;
             int is_scan = (i == scan_b);
             if (active && has_bands) {
@@ -629,14 +636,14 @@ static void graph_duell_vocod(uint16_t c)
             }
             int32_t mh = mod_e ? clamp(mod_e * ph / 127, 2, ph) : 2;
             int32_t ch = car_e ? clamp(car_e * ph / 127, 2, ph) : 2;
-            cv_rect(bx, bot - mh, 4, mh, (active && mod_e) ? (is_scan ? T_TEXT : (muted ? T_MID : T_ACCENT)) : T_DIM);
-            cv_rect(bx + 4, bot - ch, 4, ch, (active && car_e) ? (is_scan ? T_ACCENT : car_col) : T_RAISE);
+            cv_rect(bx, bot - mh, bar_w, mh, (active && mod_e) ? (is_scan ? T_TEXT : (muted ? T_MID : T_ACCENT)) : T_DIM);
+            cv_rect(bx + bar_w, bot - ch, bar_w, ch, (active && car_e) ? (is_scan ? T_ACCENT : car_col) : T_RAISE);
         }
     }
 
     if (tall) {
-        int32_t ty = h - 38;
-        int32_t py = h - 22;
+        int32_t ty = h - (hd_y ? 56 : 38);
+        int32_t py = h - (hd_y ? 30 : 22), ph_c = hd_y ? 24 : 18;
         int is_mic = (vc->src == VOC_EXT);
         int is_file = (vc->src == VOC_FILE);
         int is_loop = (ul_voc_file.loop != 0u);
@@ -649,29 +656,34 @@ static void graph_duell_vocod(uint16_t c)
 
         str_cpy(b, "FRM ", sizeof b);
         duell_fmt_signed(b + 4, (int32_t)vc->formant);
-        cv_text_on(84, ty, &AF_S, b, vc->formant ? T_ACCENT : T_MID, T_SURF);
+        cv_text_in(10, ty, cw_full, &AF_S, b, vc->formant ? T_ACCENT : T_MID, T_SURF);
 
         str_cpy(b, "GN ", sizeof b);
         duell_fmt_signed(b + 3, (int32_t)vc->mod_gain);
-        cv_text_r(230, ty, &AF_S, b, vc->mod_gain ? T_TEXT : T_MID, T_SURF);
+        cv_text_r(gw - 10, ty, &AF_S, b, vc->mod_gain ? T_TEXT : T_MID, T_SURF);
 
-        cv_rrect(10, py, 36, 18, 3, is_mic ? T_ACCENT : T_RAISE, T_SURF);
-        cv_text_in(10, py + 3, 36, &AF_S, "MIC", is_mic ? T_INK : T_TEXT, is_mic ? T_ACCENT : T_RAISE);
+        {
+            int32_t u_w = (cw_full - 18) / 6;
+            int32_t x0 = 10, s = u_w + 3;
+            int32_t gw_g = (gw - 10 - (x0 + 4 * s) - 3) / 2;
+            cv_rrect(x0, py, u_w, ph_c, 3, is_mic ? T_ACCENT : T_RAISE, T_SURF);
+            cv_text_in(x0, py + CAP_IN(S, ph_c), u_w, &AF_S, "MIC", is_mic ? T_INK : T_TEXT, is_mic ? T_ACCENT : T_RAISE);
 
-        cv_rrect(49, py, 38, 18, 3, file_bg, T_SURF);
-        cv_text_in(49, py + 3, 38, &AF_S, "FILE", is_file ? T_INK : T_TEXT, file_bg);
+            cv_rrect(x0 + s, py, u_w, ph_c, 3, file_bg, T_SURF);
+            cv_text_in(x0 + s, py + CAP_IN(S, ph_c), u_w, &AF_S, "FILE", is_file ? T_INK : T_TEXT, file_bg);
 
-        cv_rrect(90, py, 40, 18, 3, is_loop ? T_THEME : T_RAISE, T_SURF);
-        cv_text_in(90, py + 3, 40, &AF_S, "LOOP", is_loop ? T_INK : T_TEXT, is_loop ? T_THEME : T_RAISE);
+            cv_rrect(x0 + 2 * s, py, u_w, ph_c, 3, is_loop ? T_THEME : T_RAISE, T_SURF);
+            cv_text_in(x0 + 2 * s, py + CAP_IN(S, ph_c), u_w, &AF_S, "LOOP", is_loop ? T_INK : T_TEXT, is_loop ? T_THEME : T_RAISE);
 
-        cv_rrect(133, py, 40, 18, 3, muted ? T_WARN : T_RAISE, T_SURF);
-        cv_text_in(133, py + 3, 40, &AF_S, "MUTE", muted ? T_INK : T_TEXT, muted ? T_WARN : T_RAISE);
+            cv_rrect(x0 + 3 * s, py, u_w, ph_c, 3, muted ? T_WARN : T_RAISE, T_SURF);
+            cv_text_in(x0 + 3 * s, py + CAP_IN(S, ph_c), u_w, &AF_S, "MUTE", muted ? T_INK : T_TEXT, muted ? T_WARN : T_RAISE);
 
-        cv_rrect(176, py, 26, 18, 3, T_RAISE, T_SURF);
-        cv_text_in(176, py + 3, 26, &AF_S, "G-", T_TEXT, T_RAISE);
+            cv_rrect(x0 + 4 * s, py, gw_g, ph_c, 3, T_RAISE, T_SURF);
+            cv_text_in(x0 + 4 * s, py + CAP_IN(S, ph_c), gw_g, &AF_S, "G-", T_TEXT, T_RAISE);
 
-        cv_rrect(204, py, 26, 18, 3, T_RAISE, T_SURF);
-        cv_text_in(204, py + 3, 26, &AF_S, "G+", T_TEXT, T_RAISE);
+            cv_rrect(x0 + 4 * s + gw_g + 3, py, gw_g, ph_c, 3, T_RAISE, T_SURF);
+            cv_text_in(x0 + 4 * s + gw_g + 3, py + CAP_IN(S, ph_c), gw_g, &AF_S, "G+", T_TEXT, T_RAISE);
+        }
     } else {
         str_cpy(b, "MIX ", sizeof b);
         fmt_int(b + 4, (int32_t)vc->mix);
@@ -680,18 +692,20 @@ static void graph_duell_vocod(uint16_t c)
 
         str_cpy(b, "FRM ", sizeof b);
         duell_fmt_signed(b + 4, (int32_t)vc->formant);
-        cv_text_on(88, h - 18, &AF_S, b, vc->formant ? T_ACCENT : T_MID, T_SURF);
+        cv_text_in(10, h - 18, cw_full, &AF_S, b, vc->formant ? T_ACCENT : T_MID, T_SURF);
 
         str_cpy(b, "REL ", sizeof b);
         fmt_int(b + 4, (int32_t)vc->release);
-        cv_text_r(230, h - 18, &AF_S, b, T_MID, T_SURF);
+        cv_text_r(gw - 10, h - 18, &AF_S, b, T_MID, T_SURF);
     }
 }
 
 static void graph_duell_dly3(uint16_t c)
 {
     static const char *const N_EV[3] = {"EV:OFF", "EV:RND", "EV:OCT"};
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
+    int32_t hd_y = (h >= 280), hd_w = (gw >= 340), cw_full = gw - 20;
     int32_t ev = clamp(ul_ext.dly_ev, 0, 2);
     int32_t mix = clamp(song.g[G_DMIX], 0, 127);
 #ifdef UNLEASHED_UL_GURU_B3_EXT_H
@@ -705,21 +719,23 @@ static void graph_duell_dly3(uint16_t c)
 #endif
     int active = (rm != 0u && mix > 0);
     int32_t tall = (h >= 165);
-    int32_t reel_h = tall ? 88 : (h - 50);
-    int32_t cy = 22 + reel_h / 2 - 2;
-    int32_t rad = tall ? 26 : 16;
+    int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 76 : 54, y_reel = hd_y ? 30 : 22;
+    int32_t reel_h = hd_y ? 156 : (tall ? 88 : (h - 50));
+    int32_t cy = y_reel + reel_h / 2 - 2;
+    int32_t rad = hd_y ? 46 : (tall ? 26 : 16);
+    int32_t cx_l = 10 + cw_full * 27 / 100, cx_r = 10 + cw_full * 73 / 100;
     uint32_t fr = ui.frame / 2u;
     uint32_t rate_spd = 0x04000000u + (uint32_t)(12 - clamp(song.g[G_DTIME], 0, 11)) * 0x00A00000u;
     uint32_t rot = (active && song.playing) ? (fr * rate_spd) : 0u;
     int32_t r_idx, k;
 
-    cv_text_on(10, 4, &AF_S, "TAPE ECHO 3H", T_THEME, T_SURF);
-    cv_rrect(176, 3, 54, 15, 3, active ? T_ACCENT : T_RAISE, T_SURF);
-    cv_text_in(176, 4, 54, &AF_S, mn, active ? T_INK : T_TEXT, active ? T_ACCENT : T_RAISE);
+    cv_text_on(10, hd_y ? 6 : 4, &AF_S, "TAPE ECHO 3H", T_THEME, T_SURF);
+    cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, active ? T_ACCENT : T_RAISE, T_SURF);
+    cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, mn, active ? T_INK : T_TEXT, active ? T_ACCENT : T_RAISE);
 
-    cv_rrect(10, 22, 220, reel_h, 4, T_BG, T_SURF);
+    cv_rrect(10, y_reel, cw_full, reel_h, 4, T_BG, T_SURF);
     for (r_idx = 0; r_idx < 2; r_idx++) {
-        int32_t cx = r_idx == 0 ? 64 : 176;
+        int32_t cx = r_idx == 0 ? cx_l : cx_r;
         int32_t px0 = cx + rad, py0 = cy;
         for (k = 1; k <= 24; k++) {
             uint32_t th = (uint32_t)k * (0xFFFFFFFFu / 24u);
@@ -737,48 +753,55 @@ static void graph_duell_dly3(uint16_t c)
         }
         cv_rrect(cx - 4, cy - 4, 8, 8, 4, T_RAISE, T_BG);
     }
-    cv_rect(64, cy + rad, 112, 2, active ? T_TEXT : T_DIM);
+    cv_rect(cx_l, cy + rad, cx_r - cx_l, 2, active ? T_TEXT : T_DIM);
 
     if (tall) {
         static const char *const HL[3] = {"H1 1.00", "H2 1.94", "H3 2.91"};
+        int32_t hy = y_reel + reel_h + (hd_y ? 10 : 6), hh = hd_y ? 56 : 38;
+        int32_t hw = (cw_full - 10) / 3;
         for (k = 0; k < 3; k++) {
-            int32_t hx = 10 + k * 75;
+            int32_t hx = 10 + k * (hw + 5);
             int on = active && (((mask >> k) & 1u) != 0u);
             uint16_t hbg = on ? T_THEME : T_BG;
             uint16_t hfg = on ? T_INK : T_MID;
-            cv_rrect(hx, 116, 70, 38, 3, hbg, T_SURF);
-            cv_text_in(hx, 121, 70, &AF_S, HL[k], hfg, hbg);
-            cv_text_in(hx, 136, 70, &AF_S, on ? "ACTIVE" : "IDLE", on ? T_INK : T_DIM, hbg);
+            cv_rrect(hx, hy, hw, hh, 3, hbg, T_SURF);
+            cv_text_in(hx, hy + (hd_y ? 8 : 5), hw, &AF_S, HL[k], hfg, hbg);
+            cv_text_in(hx, hy + (hd_y ? 32 : 20), hw, &AF_S, on ? "ACTIVE" : "IDLE", on ? T_INK : T_DIM, hbg);
         }
         {
+            int32_t sy = hy + hh + (hd_y ? 10 : 8), sh = h - (hd_y ? 28 : 22) - sy;
             int sp_on = active && ((mask & 0x08u) != 0u);
-            int32_t amp = (sp_on && song.playing) ? clamp((mix * 6) / 127, 2, 6) : 0;
-            cv_rrect(10, 162, 220, 44, 4, T_BG, T_SURF);
-            cv_text_on(16, 166, &AF_S, "SPRING TANK", sp_on ? T_ACCENT : T_MID, T_BG);
-            cv_text_r(224, 166, &AF_S, sp_on ? "ON" : "OFF", sp_on ? T_ACCENT : T_DIM, T_BG);
-            for (k = 0; k < 20; k++) {
-                int32_t sx = 18 + k * 10;
-                int32_t sy = 191 + (amp ? ((sine_i(((uint32_t)k * 28u + (fr * 4u)) << 24) * amp) >> 15) : ((k & 1) ? -2 : 2));
-                cv_rect(sx, sy, 6, 3, sp_on ? T_ACCENT : T_DIM);
+            int32_t amp = (sp_on && song.playing) ? clamp((mix * (hd_y ? 12 : 6)) / 127, 2, hd_y ? 12 : 6) : 0;
+            int32_t k_cnt = 20, ks = (cw_full - 16) / k_cnt;
+            cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
+            cv_text_on(16, sy + 6, &AF_S, "SPRING TANK", sp_on ? T_ACCENT : T_MID, T_BG);
+            cv_text_r(gw - 16, sy + 6, &AF_S, sp_on ? "ON" : "OFF", sp_on ? T_ACCENT : T_DIM, T_BG);
+            for (k = 0; k < k_cnt; k++) {
+                int32_t sx = 18 + k * ks;
+                int32_t py_s = sy + (hd_y ? 28 : 20) + (sh - (hd_y ? 32 : 24)) / 2;
+                int32_t sy_pt = py_s + (amp ? ((sine_i(((uint32_t)k * 28u + (fr * 4u)) << 24) * amp) >> 15) : ((k & 1) ? -2 : 2));
+                cv_rect(sx, sy_pt, ks - 4 > 4 ? ks - 4 : 6, 3, sp_on ? T_ACCENT : T_DIM);
             }
         }
     } else {
         for (k = 0; k < 3; k++) {
             int32_t hx = 34 + k * 66;
             int on = active && (((mask >> k) & 1u) != 0u);
-            cv_rrect(hx, 22 + reel_h + 3, 40, 10, 2, on ? T_ACCENT : T_RAISE, T_SURF);
+            cv_rrect(hx, y_reel + reel_h + 3, 40, 10, 2, on ? T_ACCENT : T_RAISE, T_SURF);
         }
     }
 
-    cv_text_on(10, h - 18, &AF_S, N_EV[ev], ev ? T_ACCENT : T_MID, T_SURF);
-    cv_text_r(230, h - 18, &AF_S, active ? "TAPE LOOP" : "BYPASS", active ? T_TEXT : T_DIM, T_SURF);
+    cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, N_EV[ev], ev ? T_ACCENT : T_MID, T_SURF);
+    cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, active ? "TAPE LOOP" : "BYPASS", active ? T_TEXT : T_DIM, T_SURF);
 }
 
 static void graph_duell_master(const track_t *t, uint16_t c, int is_mas2)
 {
     static uint8_t pk_l, pk_r;
     static const char *const N_DSRC[4] = {"INT", "MIDI", "ALL", "PUMP"};
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
+    int32_t hd_y = (h >= 280), hd_w = (gw >= 340), cw_full = gw - 20;
     int32_t comp_mode = clamp(song.g[G_DRLVL], 0, 5);
     int32_t duck_amt = clamp(song.g[G_DRREV], 0, 127);
     int32_t tall = (h >= 165);
@@ -804,55 +827,58 @@ static void graph_duell_master(const track_t *t, uint16_t c, int is_mas2)
     if (lvr >= (int32_t)pk_r) pk_r = (uint8_t)lvr;
     else if (pk_r > 1u) pk_r -= 2u;
 
-    cv_text_on(10, 4, &AF_S, is_mas2 ? "SIDECHAIN DUCK" : "MASTER DYNAMICS", T_THEME, T_SURF);
+    cv_text_on(10, hd_y ? 6 : 4, &AF_S, is_mas2 ? "SIDECHAIN DUCK" : "MASTER DYNAMICS", T_THEME, T_SURF);
     {
         const char *badge = is_mas2 ? N_DSRC[ul_ext.duck_src & 3u] : N_MCOMP[comp_mode];
         int hot = is_mas2 ? (ul_ext.duck_src != 0) : (comp_mode != 0);
-        cv_rrect(172, 3, 58, 15, 3, hot ? T_ACCENT : T_RAISE, T_SURF);
-        cv_text_in(172, 4, 58, &AF_S, badge, hot ? T_INK : T_TEXT, hot ? T_ACCENT : T_RAISE);
+        int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 76 : 58;
+        cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, hot ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, badge, hot ? T_INK : T_TEXT, hot ? T_ACCENT : T_RAISE);
     }
 
+    int32_t vy = hd_y ? 30 : 24, vh = hd_y ? 64 : (tall ? 44 : 32);
     {
-        int32_t vy = 24, vh = tall ? 44 : 32;
-        int32_t mw = 186, mx = 28, db2_x = mx + (mw * 88) / 100;
+        int32_t mx = 28, mw = cw_full - 24, db2_x = mx + (mw * 88) / 100;
         int32_t lw = (lvl * mw) / 100, rw = (lvr * mw) / 100;
         int32_t plx = mx + ((int32_t)pk_l * mw) / 100, prx = mx + ((int32_t)pk_r * mw) / 100;
-        cv_rrect(10, vy, 220, vh, 4, T_BG, T_SURF);
-        cv_text_on(15, vy + 5, &AF_S, "L", T_MID, T_BG);
-        cv_text_on(15, vy + (tall ? 24 : 18), &AF_S, "R", T_MID, T_BG);
-        cv_rect(mx, vy + 7, mw, 7, T_RAISE);
-        if (lw > 0) cv_rect(mx, vy + 7, lw, 7, c);
-        cv_rect(mx, vy + (tall ? 26 : 20), mw, 7, T_RAISE);
-        if (rw > 0) cv_rect(mx, vy + (tall ? 26 : 20), rw, 7, T_THEME);
+        int32_t y_l = hd_y ? (vy + 10) : (vy + 5), y_r = hd_y ? (vy + 36) : (vy + (tall ? 24 : 18));
+        cv_rrect(10, vy, cw_full, vh, 4, T_BG, T_SURF);
+        cv_text_on(15, y_l, &AF_S, "L", T_MID, T_BG);
+        cv_text_on(15, y_r, &AF_S, "R", T_MID, T_BG);
+        cv_rect(mx, y_l + 3, mw, hd_y ? 10 : 7, T_RAISE);
+        if (lw > 0) cv_rect(mx, y_l + 3, lw, hd_y ? 10 : 7, c);
+        cv_rect(mx, y_r + 3, mw, hd_y ? 10 : 7, T_RAISE);
+        if (rw > 0) cv_rect(mx, y_r + 3, rw, hd_y ? 10 : 7, T_THEME);
         cv_rect(db2_x, vy + 3, 1, vh - 6, T_ACCENT);
-        if (pk_l > 2u) cv_rect(clamp(plx, mx, mx + mw - 2), vy + 6, 2, 9, T_TEXT);
-        if (pk_r > 2u) cv_rect(clamp(prx, mx, mx + mw - 2), vy + (tall ? 25 : 19), 2, 9, T_TEXT);
+        if (pk_l > 2u) cv_rect(clamp(plx, mx, mx + mw - 2), y_l + 2, 2, hd_y ? 12 : 9, T_TEXT);
+        if (pk_r > 2u) cv_rect(clamp(prx, mx, mx + mw - 2), y_r + 2, 2, hd_y ? 12 : 9, T_TEXT);
         if (tall)
-            cv_text_r(226, vy + 15, &AF_S, "-2dB", T_ACCENT, T_BG);
+            cv_text_r(gw - 14, vy + (hd_y ? 22 : 15), &AF_S, "-2dB", T_ACCENT, T_BG);
     }
 
+    int32_t gy = vy + vh + (hd_y ? 10 : 6), gh_c = hd_y ? 30 : 22;
     {
-        int32_t gy = tall ? 74 : 60;
-        gr_w = clamp((ul_mc.gr16 >> 6) + (ul_mlim.s8 * 4), 0, 148);
-        cv_rrect(10, gy, 220, 22, 3, T_BG, T_SURF);
-        cv_text_on(15, gy + 4, &AF_S, "COMP GR", T_MID, T_BG);
-        cv_rect(72, gy + 8, 148, 6, T_RAISE);
+        int32_t g_x = hd_w ? 96 : 72, g_span = cw_full - (g_x - 10) - 8;
+        gr_w = clamp((ul_mc.gr16 >> 6) + (ul_mlim.s8 * 4), 0, g_span);
+        cv_rrect(10, gy, cw_full, gh_c, 3, T_BG, T_SURF);
+        cv_text_on(15, gy + CAP_IN(S, gh_c), &AF_S, "COMP GR", T_MID, T_BG);
+        cv_rect(g_x, gy + (gh_c - 6) / 2, g_span, 6, T_RAISE);
         if (gr_w > 0)
-            cv_rect(220 - gr_w, gy + 8, gr_w, 6, lim_on ? T_ACCENT : T_THEME);
+            cv_rect(g_x + g_span - gr_w, gy + (gh_c - 6) / 2, gr_w, 6, lim_on ? T_ACCENT : T_THEME);
     }
 
     if (tall) {
-        int32_t dy0 = 102, dh = h - 24 - dy0;
-        int32_t py = dy0 + 18, ph = dh - 24;
-        int32_t px0 = 16, pw = 208, prev_x = px0, prev_y = py + 2;
+        int32_t dy0 = gy + gh_c + (hd_y ? 10 : 6), dh = h - (hd_y ? 28 : 24) - dy0;
+        int32_t py = dy0 + (hd_y ? 26 : 18), ph = dh - (hd_y ? 32 : 24);
+        int32_t px0 = 16, pw = cw_full - 12, prev_x = px0, prev_y = py + 2;
         int32_t duck_pct = (duck_amt * 100 + 63) / 127;
         int32_t live_dip = clamp((32768 - ul_duck_gain) * 31 / 32768, 0, 31);
-        cv_rrect(10, dy0, 220, dh, 4, T_BG, T_SURF);
+        cv_rrect(10, dy0, cw_full, dh, 4, T_BG, T_SURF);
         cv_text_on(16, dy0 + 4, &AF_S, "SIDECHAIN DUCK TRACE", T_MID, T_BG);
         str_cpy(b, "DK ", sizeof b);
         fmt_int(b + 3, duck_pct);
         str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-        cv_text_r(224, dy0 + 4, &AF_S, b, duck_amt ? T_ACCENT : T_DIM, T_BG);
+        cv_text_r(gw - 16, dy0 + 4, &AF_S, b, duck_amt ? T_ACCENT : T_DIM, T_BG);
         for (i = 0; i <= 26; i++) {
             int32_t beat_u = (int32_t)(((uint32_t)i * 2u) % 26u);
             int32_t dip = (duck_amt > 0) ? ((25 - beat_u) * 31 / 25 * duck_amt / 127) : 0;
@@ -874,48 +900,50 @@ static void graph_duell_master(const track_t *t, uint16_t c, int is_mas2)
         str_cpy(b, "CH:", sizeof b);
         if (!ul_ext.duck_ch) str_cpy(b + 3, "OMNI", sizeof b - 3);
         else fmt_int(b + 3, ul_ext.duck_ch);
-        cv_text_on(10, h - 18, &AF_S, b, T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, b, T_MID, T_SURF);
         str_cpy(b, "NOTE:", sizeof b);
         if (!ul_ext.duck_note) str_cpy(b + 5, "ANY", sizeof b - 5);
         else note_name(b + 5, (uint32_t)(ul_ext.duck_note - 1u));
-        cv_text_r(230, h - 18, &AF_S, b, T_TEXT, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, b, T_TEXT, T_SURF);
     } else {
         str_cpy(b, "WARM ", sizeof b);
         fmt_int(b + 5, (int32_t)ul_ext.warm_amt);
         str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-        cv_text_on(10, h - 18, &AF_S, b, ul_ext.warm_amt ? T_ACCENT : T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, b, ul_ext.warm_amt ? T_ACCENT : T_MID, T_SURF);
         str_cpy(b, "BMONO ", sizeof b);
         fmt_int(b + 6, (int32_t)ul_ext.bass_mono);
         str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-        cv_text_r(230, h - 18, &AF_S, b, ul_ext.bass_mono ? T_THEME : T_MID, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, b, ul_ext.bass_mono ? T_THEME : T_MID, T_SURF);
     }
 }
 
 static void graph_duell_sub(uint32_t ti, uint16_t c)
 {
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
-    int32_t wide = (h >= 150);
+    int32_t wide = (h >= 150), hd_y = (h >= 280), hd_w = (gw >= 340), cw_full = gw - 20;
     int32_t lvl = clamp((int32_t)d->sub_lvl, 0, 127);
     int32_t harm = clamp((int32_t)d->sub_harm, 0, 127);
     uint32_t sw = d->sub_wave & 3u;
     uint32_t so = (uint32_t)clamp((int32_t)d->sub_oct, 0, 2);
-    int32_t wtop = wide ? 22 : 4;
-    int32_t wh = wide ? (h >= 210 ? 90 : (h - 60)) : (h - 10);
+    int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 76 : 54;
+    int32_t wtop = wide ? (hd_y ? 30 : 22) : 4;
+    int32_t wh = wide ? (hd_y ? 168 : (h >= 210 ? 90 : (h - 60))) : (h - 10);
     int32_t wcy = wtop + wh / 2, wamp = wh / 2 - 6;
-    int32_t x, py = wcy;
+    int32_t x, py = wcy, w_span = cw_full - 8;
     char b[24];
 
     if (wide) {
-        cv_text_on(10, 4, &AF_S, "SUB OSCILLATOR", T_THEME, T_SURF);
-        cv_rrect(176, 3, 54, 15, 3, lvl ? T_ACCENT : T_RAISE, T_SURF);
-        cv_text_in(176, 4, 54, &AF_S, lvl ? N_SUB_WAVE[sw] : "OFF", lvl ? T_INK : T_TEXT, lvl ? T_ACCENT : T_RAISE);
-        cv_rrect(10, wtop, 220, wh, 4, T_BG, T_SURF);
+        cv_text_on(10, hd_y ? 6 : 4, &AF_S, "SUB OSCILLATOR", T_THEME, T_SURF);
+        cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, lvl ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, lvl ? N_SUB_WAVE[sw] : "OFF", lvl ? T_INK : T_TEXT, lvl ? T_ACCENT : T_RAISE);
+        cv_rrect(10, wtop, cw_full, wh, 4, T_BG, T_SURF);
     }
-    cv_rect(14, wcy, 212, 1, T_RAISE);
-    for (x = 0; x < 212; x += 2) {
+    cv_rect(14, wcy, w_span, 1, T_RAISE);
+    for (x = 0; x < w_span; x += 2) {
         uint32_t cyc = 1u + so;
-        uint32_t ph = (uint32_t)x * (0xFFFFFFFFu / (212u / cyc));
+        uint32_t ph = (uint32_t)x * (0xFFFFFFFFu / ((uint32_t)w_span / cyc));
         int32_t w = 0;
         if (sw == 0u) w = sine_i(ph);
         else if (sw == 1u) { int32_t t = (int32_t)(ph >> 16); w = (t < 32768 ? t * 2 - 32768 : 98304 - t * 2); }
@@ -932,36 +960,42 @@ static void graph_duell_sub(uint32_t ti, uint16_t c)
     }
 
     if (wide && h >= 210) {
-        int32_t sy = wtop + wh + 8, sh = h - 24 - sy;
-        cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
-        cv_text_on(16, sy + 4, &AF_S, "OCTAVE MIXER FLOW", T_MID, T_BG);
-        cv_rrect(16, sy + 20, 44, 18, 2, T_RAISE, T_BG);
-        cv_text_in(16, sy + 23, 44, &AF_S, "MAIN", T_TEXT, T_RAISE);
-        cv_rrect(16, sy + 44, 44, 18, 2, lvl ? T_ACCENT : T_RAISE, T_BG);
-        cv_text_in(16, sy + 47, 44, &AF_S, N_SUB_OCT[so], lvl ? T_INK : T_DIM, lvl ? T_ACCENT : T_RAISE);
-        cv_line(60, sy + 29, 98, sy + 40, T_MID);
-        cv_line(60, sy + 53, 98, sy + 40, lvl ? T_ACCENT : T_DIM);
-        cv_rrect(98, sy + 30, 50, 22, 3, lvl ? c : T_RAISE, T_BG);
-        cv_text_in(98, sy + 35, 50, &AF_S, "SUM", lvl ? ((c == T_DIM) ? T_TEXT : T_INK) : T_DIM, lvl ? c : T_RAISE);
-        cv_line(148, sy + 41, 174, sy + 41, T_MID);
-        cv_rrect(174, sy + 30, 48, 22, 3, T_RAISE, T_BG);
-        cv_text_in(174, sy + 35, 48, &AF_S, "FLT", T_TEXT, T_RAISE);
+        int32_t sy = wtop + wh + (hd_y ? 12 : 8), sh = h - (hd_y ? 28 : 24) - sy;
+        int32_t nd_w = hd_w ? 72 : 44, sum_w = hd_w ? 82 : 50;
+        int32_t nd_h = hd_y ? 28 : 18, sum_h = hd_y ? 34 : 22;
+        int32_t sum_x = 16 + nd_w + (hd_w ? 64 : 38), flt_x = gw - 18 - nd_w;
+        int32_t y_m = sy + (hd_y ? 32 : 20), y_o = y_m + nd_h + (hd_y ? 10 : 6);
+        int32_t y_s = (y_m + y_o + nd_h - sum_h) / 2;
+        cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
+        cv_text_on(16, sy + 6, &AF_S, "OCTAVE MIXER FLOW", T_MID, T_BG);
+        cv_rrect(16, y_m, nd_w, nd_h, 2, T_RAISE, T_BG);
+        cv_text_in(16, y_m + CAP_IN(S, nd_h), nd_w, &AF_S, "MAIN", T_TEXT, T_RAISE);
+        cv_rrect(16, y_o, nd_w, nd_h, 2, lvl ? T_ACCENT : T_RAISE, T_BG);
+        cv_text_in(16, y_o + CAP_IN(S, nd_h), nd_w, &AF_S, N_SUB_OCT[so], lvl ? T_INK : T_DIM, lvl ? T_ACCENT : T_RAISE);
+        cv_line(16 + nd_w, y_m + nd_h / 2, sum_x, y_s + sum_h / 2, T_MID);
+        cv_line(16 + nd_w, y_o + nd_h / 2, sum_x, y_s + sum_h / 2, lvl ? T_ACCENT : T_DIM);
+        cv_rrect(sum_x, y_s, sum_w, sum_h, 3, lvl ? c : T_RAISE, T_BG);
+        cv_text_in(sum_x, y_s + CAP_IN(S, sum_h), sum_w, &AF_S, "SUM", lvl ? ((c == T_DIM) ? T_TEXT : T_INK) : T_DIM, lvl ? c : T_RAISE);
+        cv_line(sum_x + sum_w, y_s + sum_h / 2, flt_x, y_s + sum_h / 2, T_MID);
+        cv_rrect(flt_x, y_s, nd_w, sum_h, 3, T_RAISE, T_BG);
+        cv_text_in(flt_x, y_s + CAP_IN(S, sum_h), nd_w, &AF_S, "FLT", T_TEXT, T_RAISE);
         {
-            int32_t bw = clamp(lvl * 120 / 127, 2, 120);
-            cv_rect(16, sy + sh - 10, 120, 5, T_RAISE);
-            if (lvl > 0) cv_rect(16, sy + sh - 10, bw, 5, T_ACCENT);
+            int32_t bar_w = cw_full - (hd_w ? 96 : 64);
+            int32_t bw = clamp(lvl * bar_w / 127, 2, bar_w);
+            cv_rect(16, sy + sh - (hd_y ? 14 : 10), bar_w, hd_y ? 8 : 5, T_RAISE);
+            if (lvl > 0) cv_rect(16, sy + sh - (hd_y ? 14 : 10), bw, hd_y ? 8 : 5, T_ACCENT);
             fmt_int(b, (lvl * 100 + 63) / 127);
             str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-            cv_text_r(224, sy + sh - 12, &AF_S, b, lvl ? T_ACCENT : T_DIM, T_BG);
+            cv_text_r(gw - 16, sy + sh - (hd_y ? 20 : 12), &AF_S, b, lvl ? T_ACCENT : T_DIM, T_BG);
         }
     }
     if (wide) {
         str_cpy(b, "OCT ", sizeof b);
         str_cpy(b + 4, N_SUB_OCT[so], sizeof b - 4);
-        cv_text_on(10, h - 18, &AF_S, b, T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, b, T_MID, T_SURF);
         str_cpy(b, "HARM ", sizeof b);
         fmt_int(b + 5, harm);
-        cv_text_r(230, h - 18, &AF_S, b, harm ? T_ACCENT : T_MID, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, b, harm ? T_ACCENT : T_MID, T_SURF);
     }
 }
 
@@ -969,7 +1003,9 @@ static void graph_duell_voice4(uint32_t ti, uint16_t c)
 {
     const track_t *t = &trk[ti];
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
-    int32_t h = (int32_t)graph_h(), wide = (h >= 150);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t h = (int32_t)graph_h(), wide = (h >= 150), hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 20;
     int32_t vmode = clamp(t->p[P_VOICE], 0, 3);
     static const char *const VM[4] = {"POLY", "MONO", "LEG", "UNIS"};
     uint32_t i, vc = 0u;
@@ -979,51 +1015,54 @@ static void graph_duell_voice4(uint32_t ti, uint16_t c)
         if (t->v[i].active) vc++;
 
     if (wide) {
-        cv_text_on(10, 4, &AF_S, "VOICE ALLOCATION", T_THEME, T_SURF);
-        cv_rrect(176, 3, 54, 15, 3, vc ? T_ACCENT : T_RAISE, T_SURF);
-        cv_text_in(176, 4, 54, &AF_S, VM[vmode], vc ? T_INK : T_TEXT, vc ? T_ACCENT : T_RAISE);
+        int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 76 : 54;
+        cv_text_on(10, hd_y ? 6 : 4, &AF_S, "VOICE ALLOCATION", T_THEME, T_SURF);
+        cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, vc ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, VM[vmode], vc ? T_INK : T_TEXT, vc ? T_ACCENT : T_RAISE);
     }
 
     /* 8x4 (32-voice) polyphony allocation grid */
+    int32_t gy = wide ? (hd_y ? 30 : 22) : 6, gh_box = hd_y ? 148 : (wide ? 78 : (h - 14));
     {
-        int32_t gy = wide ? 22 : 6, gh_box = wide ? 78 : (h - 14);
-        int32_t ch = clamp((gh_box - 12) / 4, 10, 16);
-        cv_rrect(10, gy, 220, gh_box, 4, T_BG, T_SURF);
+        int32_t ch = clamp((gh_box - 14) / 4, 10, hd_y ? 32 : 16);
+        int32_t cs = (cw_full - 12) / 8, x0 = 10 + (cw_full - cs * 8) / 2;
+        cv_rrect(10, gy, cw_full, gh_box, 4, T_BG, T_SURF);
         for (i = 0u; i < NVOICE && i < 32u; i++) {
             int32_t col_i = (int32_t)(i & 7u), row_i = (int32_t)(i >> 3);
-            int32_t vx = 16 + col_i * 26, vy = gy + 6 + row_i * (ch + 2);
+            int32_t vx = x0 + col_i * cs + 2, vy = gy + 6 + row_i * (ch + 2);
             int act = t->v[i].active != 0u;
             uint16_t vc_col = act ? (i == t->m_vi ? T_ACCENT : c) : T_RAISE;
-            cv_rrect(vx, vy, 22, ch, 2, vc_col, T_BG);
+            cv_rrect(vx, vy, cs - 4, ch, 2, vc_col, T_BG);
         }
     }
 
     if (wide) {
-        int32_t dy = 106, dh = h - 24 - dy;
+        int32_t dy = gy + gh_box + (hd_y ? 10 : 6), dh = h - (hd_y ? 28 : 24) - dy;
         int32_t drift = clamp((int32_t)d->drift, 0, 127);
         int32_t detune = clamp((int32_t)t->p[P_DETUNE], 0, 127);
-        int32_t mid_y = dy + 22 + (dh - 28) / 2;
-        cv_rrect(10, dy, 220, dh, 4, T_BG, T_SURF);
+        int32_t mid_y = dy + (hd_y ? 28 : 22) + (dh - (hd_y ? 34 : 28)) / 2;
+        int32_t cs_b = (cw_full - 16) / 8, x0_b = 10 + (cw_full - cs_b * 8) / 2;
+        cv_rrect(10, dy, cw_full, dh, 4, T_BG, T_SURF);
         cv_text_on(16, dy + 4, &AF_S, "ANALOG DRIFT & DETUNE", T_MID, T_BG);
         str_cpy(b, "V:", sizeof b);
         fmt_int(b + 2, (int32_t)vc);
         str_cpy(b + str_len(b), "/32", sizeof b - str_len(b));
-        cv_text_r(224, dy + 4, &AF_S, b, vc ? T_ACCENT : T_DIM, T_BG);
-        cv_rect(16, mid_y, 208, 1, T_RAISE);
+        cv_text_r(gw - 16, dy + 4, &AF_S, b, vc ? T_ACCENT : T_DIM, T_BG);
+        cv_rect(16, mid_y, cw_full - 12, 1, T_RAISE);
         for (i = 0u; i < 8u; i++) {
-            int32_t bx = 22 + (int32_t)i * 25;
+            int32_t bx = x0_b + (int32_t)i * cs_b + 4;
             int32_t sp = ((int32_t)i - 3) * (8 + detune * 24 / 127 + drift * 12 / 127) / 4;
-            int32_t bh = clamp(sp < 0 ? -sp : sp, 3, (dh - 32) / 2);
+            int32_t bh = clamp(sp < 0 ? -sp : sp, 3, (dh - (hd_y ? 40 : 32)) / 2);
             int32_t top = sp >= 0 ? mid_y - bh : mid_y;
-            cv_rrect(bx, top, 14, bh, 2, (t->v[i].active) ? T_ACCENT : c, T_BG);
+            cv_rrect(bx, top, cs_b - 8, bh, 2, (t->v[i].active) ? T_ACCENT : c, T_BG);
         }
 
         str_cpy(b, "DRF ", sizeof b); fmt_int(b + 4, drift);
-        cv_text_on(10, h - 18, &AF_S, b, drift ? T_TEXT : T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, b, drift ? T_TEXT : T_MID, T_SURF);
         str_cpy(b, "TRM ", sizeof b); duell_fmt_signed(b + 4, duell_trim_get(d) - 64);
-        cv_text_on(90, h - 18, &AF_S, b, T_MID, T_SURF);
+        cv_text_in(10, h - (hd_y ? 22 : 18), cw_full, &AF_S, b, T_MID, T_SURF);
         str_cpy(b, "DTN ", sizeof b); fmt_int(b + 4, detune);
-        cv_text_r(230, h - 18, &AF_S, b, detune ? T_ACCENT : T_MID, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, b, detune ? T_ACCENT : T_MID, T_SURF);
     }
 }
 
@@ -1031,60 +1070,69 @@ static void graph_duell_voice5(uint32_t ti, uint16_t c)
 {
     const ul_lv_cfg_t *lv = &ul_lv_cfg[ti];
     const ul_lv_rt_t *rt = &ul_lv_rt[ti];
-    int32_t h = (int32_t)graph_h(), wide = (h >= 150);
-    int32_t top_y = wide ? 22 : 4, top_h = wide ? 76 : (h - 8), top_mid = top_y + top_h / 2;
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t h = (int32_t)graph_h(), wide = (h >= 150), hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 20;
+    int32_t top_y = wide ? (hd_y ? 30 : 22) : 4, top_h = hd_y ? 148 : (wide ? 76 : (h - 8)), top_mid = top_y + top_h / 2;
+    int32_t cs_16 = (cw_full - 12) / 16, x0_16 = 10 + (cw_full - cs_16 * 16) / 2;
     uint32_t i;
     char b[24];
     (void)c;
 
     if (wide) {
-        cv_text_on(10, 4, &AF_S, rt->sost_on ? "VOICE PRO [SOST]" : "VOICE PRO MATRIX", T_THEME, T_SURF);
-        cv_rrect(168, 3, 62, 15, 3, lv->snap_mode ? T_ACCENT : T_RAISE, T_SURF);
-        cv_text_in(168, 4, 62, &AF_S, lv->snap_mode ? "SNAP DCA" : "VCA ENV",
+        int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 84 : 62;
+        cv_text_on(10, hd_y ? 6 : 4, &AF_S, rt->sost_on ? "VOICE PRO [SOST]" : "VOICE PRO MATRIX", T_THEME, T_SURF);
+        cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, lv->snap_mode ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, lv->snap_mode ? "SNAP DCA" : "VCA ENV",
                    lv->snap_mode ? T_INK : T_TEXT, lv->snap_mode ? T_ACCENT : T_RAISE);
-        cv_rrect(10, top_y, 220, top_h, 4, T_BG, T_SURF);
+        cv_rrect(10, top_y, cw_full, top_h, 4, T_BG, T_SURF);
     }
-    cv_line(14, top_mid, 226, top_mid, T_DIM);
+    cv_line(14, top_mid, gw - 14, top_mid, T_DIM);
     for (i = 0u; i < 16u; i++) {
-        int32_t x = 16 + (int32_t)i * 13;
+        int32_t x = x0_16 + (int32_t)i * cs_16 + (cs_16 - 7) / 2;
         int32_t py = top_mid - ((int32_t)rt->v_pan[i] * (top_h / 2 - 8)) / 64;
         int live = trk[ti].v[i].active != 0u;
         cv_line(x + 3, top_mid, x + 3, py, live ? T_THEME : T_DIM);
-        cv_rrect(x, py - 3, 7, 6, 2, live ? T_ACCENT : T_RAISE, wide ? T_BG : T_SURF);
+        cv_rrect(x, py - 3, hd_w ? 9 : 7, 6, 2, live ? T_ACCENT : T_RAISE, wide ? T_BG : T_SURF);
     }
     if (wide) {
-        int32_t my = 104, mh = h - 24 - my, ymid = my + 18 + (mh - 22) / 2;
-        cv_rrect(10, my, 220, mh, 4, T_BG, T_SURF);
+        int32_t my = top_y + top_h + (hd_y ? 10 : 6), mh = h - (hd_y ? 28 : 24) - my;
+        int32_t ymid = my + (hd_y ? 26 : 18) + (mh - (hd_y ? 30 : 22)) / 2;
+        cv_rrect(10, my, cw_full, mh, 4, T_BG, T_SURF);
         cv_text_on(16, my + 4, &AF_S, "VOICEMOD 1..16", T_MID, T_BG);
-        cv_text_r(224, my + 4, &AF_S, N_VMOD[lv->vmod_mode % VMOD_N], lv->vmod_mode ? T_ACCENT : T_DIM, T_BG);
-        cv_line(14, ymid, 226, ymid, T_RAISE);
+        cv_text_r(gw - 16, my + 4, &AF_S, N_VMOD[lv->vmod_mode % VMOD_N], lv->vmod_mode ? T_ACCENT : T_DIM, T_BG);
+        cv_line(14, ymid, gw - 14, ymid, T_RAISE);
         for (i = 0u; i < 16u; i++) {
-            int32_t x = 16 + (int32_t)i * 13;
+            int32_t x = x0_16 + (int32_t)i * cs_16 + 1;
+            int32_t bw = cs_16 - 4 > 4 ? cs_16 - 4 : 6;
             int32_t vv = ((int32_t)lv->vmod_val[i] * (int32_t)lv->vmod_amt) / 100;
-            int32_t max_b = (mh - 26) / 2;
+            int32_t max_b = (mh - (hd_y ? 36 : 26)) / 2;
             int32_t bh = clamp(vv * max_b / 64, -max_b, max_b);
-            if (bh >= 0) cv_rrect(x, ymid - bh, 8, bh + 2, 1, T_THEME, T_BG);
-            else         cv_rrect(x, ymid, 8, (-bh) + 2, 1, T_ACCENT, T_BG);
+            if (bh >= 0) cv_rrect(x, ymid - bh, bw, bh + 2, 1, T_THEME, T_BG);
+            else         cv_rrect(x, ymid, bw, (-bh) + 2, 1, T_ACCENT, T_BG);
         }
         str_cpy(b, "PAN ", sizeof b);
         str_cpy(b + 4, N_PMAP[lv->pan_map % PMAP_N], sizeof b - 4);
-        cv_text_on(10, h - 18, &AF_S, b, lv->pan_map ? T_TEXT : T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, b, lv->pan_map ? T_TEXT : T_MID, T_SURF);
         str_cpy(b, "AMT ", sizeof b);
         fmt_int(b + 4, lv->vmod_amt);
         str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-        cv_text_r(230, h - 18, &AF_S, b, lv->vmod_amt ? T_ACCENT : T_MID, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, b, lv->vmod_amt ? T_ACCENT : T_MID, T_SURF);
     }
 }
 
 static void graph_duell_sk_env2(uint32_t ti, uint16_t c)
 {
     const ul_skiff_trk_t *sk = &ul_ext.sk[ti];
-    int32_t h = (int32_t)graph_h(), wide = (h >= 150);
-    int32_t top = wide ? 26 : 24, bot = wide ? (h - 24) : 88;
-    int32_t a = 6 + sk->eg2_atk * 46 / 127, d = 8 + sk->eg2_dec * 46 / 127;
-    int32_t r = 8 + sk->eg2_rel * 54 / 127;
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t h = (int32_t)graph_h(), wide = (h >= 150), hd_y = (h >= 280), cw_full = gw - 20;
+    int32_t span_w = cw_full - 10;
+    int32_t top = wide ? (hd_y ? 34 : 26) : 24, bot = wide ? (h - (hd_y ? 30 : 24)) : 88;
+    int32_t a = 6 + sk->eg2_atk * (span_w * 22 / 100) / 127;
+    int32_t d = 8 + sk->eg2_dec * (span_w * 22 / 100) / 127;
+    int32_t r = 8 + sk->eg2_rel * (span_w * 26 / 100) / 127;
     int32_t sy = bot - sk->eg2_sus * (bot - top) / 127;
-    int32_t x0 = 14, x1 = x0 + a, x2 = x1 + d, x3 = 224 - r;
+    int32_t x0 = 14, x3 = x0 + span_w - r, x1 = x0 + a, x2 = x1 + d;
     uint16_t fill = ux_mix(wide ? T_BG : T_SURF, c, 24);
     uint32_t vi, act_vi = 0u;
     int found = 0;
@@ -1092,12 +1140,12 @@ static void graph_duell_sk_env2(uint32_t ti, uint16_t c)
     if (x2 > x3) x2 = x3;
 
     if (wide) {
-        cv_text_on(10, 4, &AF_S, "ENV 2 -> MOD MATRIX", T_THEME, T_SURF);
-        cv_rrect(10, 22, 220, h - 46, 4, T_BG, T_SURF);
+        cv_text_on(10, hd_y ? 6 : 4, &AF_S, "ENV 2 -> MOD MATRIX", T_THEME, T_SURF);
+        cv_rrect(10, hd_y ? 28 : 22, cw_full, h - (hd_y ? 56 : 46), 4, T_BG, T_SURF);
     } else {
         cv_text(8, 4, &AF_S, "ENV 2 -> MOD MATRIX", c);
     }
-    cv_rect(14, bot + 2, 210, 1, T_RAISE);
+    cv_rect(x0, bot + 2, span_w, 1, T_RAISE);
     if (x1 > x0) {
         int32_t ix;
         for (ix = 1; ix <= a; ix++) {
@@ -1108,7 +1156,7 @@ static void graph_duell_sk_env2(uint32_t ti, uint16_t c)
     cv_line_t(x0, bot, x1, top, c, 2);
     cv_line_t(x1, top, x2, sy, c, 2);
     cv_line_t(x2, sy, x3, sy, c, 2);
-    cv_line_t(x3, sy, 224, bot, c, 2);
+    cv_line_t(x3, sy, x0 + span_w, bot, c, 2);
 
     /* Live ENV 2 stage/level playhead dot */
     for (vi = 0u; vi < NVOICE; vi++) {
@@ -1133,45 +1181,48 @@ static void graph_duell_sk_env2(uint32_t ti, uint16_t c)
         cv_rrect(dx - 3, dy - 3, 7, 7, 3, T_ACCENT, wide ? T_BG : T_SURF);
     }
     if (wide) {
-        cv_text_r(230, 4, &AF_S, found ? (sk_v_stage2[ti][act_vi] == 1u ? "ATK" : sk_v_stage2[ti][act_vi] == 2u ? "DEC" : "REL") : "IDLE",
+        cv_text_r(gw - 10, hd_y ? 6 : 4, &AF_S, found ? (sk_v_stage2[ti][act_vi] == 1u ? "ATK" : sk_v_stage2[ti][act_vi] == 2u ? "DEC" : "REL") : "IDLE",
                   found ? T_ACCENT : T_DIM, T_SURF);
         str_cpy(b, "A:", sizeof b); fmt_int(b + 2, sk->eg2_atk);
         str_cpy(b + str_len(b), " D:", sizeof b - str_len(b)); fmt_int(b + str_len(b), sk->eg2_dec);
-        cv_text_on(10, h - 18, &AF_S, b, T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, b, T_MID, T_SURF);
         str_cpy(b, "S:", sizeof b); fmt_int(b + 2, sk->eg2_sus);
         str_cpy(b + str_len(b), " R:", sizeof b - str_len(b)); fmt_int(b + str_len(b), sk->eg2_rel);
-        cv_text_r(230, h - 18, &AF_S, b, T_TEXT, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, b, T_TEXT, T_SURF);
     }
 }
 
 static void graph_duell_tides(uint32_t ti, uint16_t c)
 {
     const ul_ar_trk_t *ar = &ul_ar_cfg[ti];
-    int32_t h = (int32_t)graph_h(), wide = (h >= 150);
-    int32_t top = wide ? 26 : 18, bot = wide ? (h - 24) : (h - 8), mid = (top + bot) / 2;
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t h = (int32_t)graph_h(), wide = (h >= 150), hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 20, pw = cw_full - 12;
+    int32_t top = wide ? (hd_y ? 34 : 26) : 18, bot = wide ? (h - (hd_y ? 30 : 24)) : (h - 8), mid = (top + bot) / 2;
     int32_t amp = (bot - top) / 2 - 4;
-    float pw = ul_clampf((float)(ar->t2_slope ? ar->t2_slope : 50u) * 0.01f, 0.02f, 0.98f);
+    float pw_f = ul_clampf((float)(ar->t2_slope ? ar->t2_slope : 50u) * 0.01f, 0.02f, 0.98f);
     float fold01 = ar->t2_smooth > 50u ? ((float)(ar->t2_smooth - 50u) * 0.02f) : 0.0f;
     int32_t px = 16, py = mid;
     uint32_t i, vi, act_vi = 0u;
     int found = 0;
 
     if (wide) {
-        cv_text_on(10, 4, &AF_S, "TIDES 2 SLOPE GEN", T_THEME, T_SURF);
-        cv_rrect(168, 3, 62, 15, 3, T_ACCENT, T_SURF);
-        cv_text_in(168, 4, 62, &AF_S, T2M_NAMES[ar->t2_mode % T2M_N], T_INK, T_ACCENT);
-        cv_rrect(10, 22, 220, h - 46, 4, T_BG, T_SURF);
+        int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 84 : 62;
+        cv_text_on(10, hd_y ? 6 : 4, &AF_S, "TIDES 2 SLOPE GEN", T_THEME, T_SURF);
+        cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, T_ACCENT, T_SURF);
+        cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, T2M_NAMES[ar->t2_mode % T2M_N], T_INK, T_ACCENT);
+        cv_rrect(10, hd_y ? 28 : 22, cw_full, h - (hd_y ? 56 : 46), 4, T_BG, T_SURF);
     } else {
         cv_text(8, 4, &AF_S, "TIDES 2 SLOPE", c);
-        cv_text(168, 4, &AF_S, T2M_NAMES[ar->t2_mode % T2M_N], T_ACCENT);
+        cv_text_r(gw - 10, 4, &AF_S, T2M_NAMES[ar->t2_mode % T2M_N], T_ACCENT, T_SURF);
     }
-    cv_line(16, mid, 224, mid, T_DIM);
+    cv_line(16, mid, 16 + pw, mid, T_DIM);
     for (i = 0u; i <= 52u; i++) {
         float ph = (float)i / 52.0f;
-        float u = t2_shape_ramp(t2_skewed_ramp(ph, pw), ar->t2_shape);
+        float u = t2_shape_ramp(t2_skewed_ramp(ph, pw_f), ar->t2_shape);
         float b = u * 2.0f - 1.0f;
         if (fold01 > 0.0f) b = t2_fold_wave(b, fold01);
-        int32_t x = 16 + (int32_t)(i * 208u / 52u);
+        int32_t x = 16 + (int32_t)(i * (uint32_t)pw / 52u);
         int32_t yy = clamp(mid - (int32_t)(ul_clampf(b, -1.0f, 1.0f) * (float)amp), top + 2, bot - 2);
         if (i > 0u) cv_line_t(px, py, x, yy, c, 2);
         px = x; py = yy;
@@ -1182,10 +1233,10 @@ static void graph_duell_tides(uint32_t ti, uint16_t c)
     }
     if (found) {
         float ph = ul_clampf(ul_zdf_v[ti][act_vi].phase, 0.0f, 1.0f);
-        float u = t2_shape_ramp(t2_skewed_ramp(ph, pw), ar->t2_shape);
+        float u = t2_shape_ramp(t2_skewed_ramp(ph, pw_f), ar->t2_shape);
         float b = u * 2.0f - 1.0f;
         if (fold01 > 0.0f) b = t2_fold_wave(b, fold01);
-        int32_t cx = clamp(16 + (int32_t)(ph * 208.0f), 16, 224);
+        int32_t cx = clamp(16 + (int32_t)(ph * (float)pw), 16, 16 + pw);
         int32_t cy = clamp(mid - (int32_t)(ul_clampf(b, -1.0f, 1.0f) * (float)amp), top + 2, bot - 2);
         cv_rect(cx, top + 2, 1, bot - top - 4, T_ACCENT);
         cv_rrect(cx - 3, cy - 3, 7, 7, 3, T_ACCENT, wide ? T_BG : T_SURF);
@@ -1194,9 +1245,9 @@ static void graph_duell_tides(uint32_t ti, uint16_t c)
         char ft[24];
         str_cpy(ft, "SLP ", sizeof ft); fmt_int(ft + 4, ar->t2_slope);
         str_cpy(ft + str_len(ft), "%", sizeof ft - str_len(ft));
-        cv_text_on(10, h - 18, &AF_S, ft, T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, ft, T_MID, T_SURF);
         str_cpy(ft, "SHP ", sizeof ft); fmt_int(ft + 4, ar->t2_shape);
-        cv_text_r(230, h - 18, &AF_S, ft, T_TEXT, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, ft, T_TEXT, T_SURF);
     }
 }
 
@@ -1205,38 +1256,41 @@ static void graph_duell_shaper(uint32_t ti, uint16_t c)
     uint32_t tgt = ul_ui_shp_tgt[ti] & 1u;
     uint32_t nd = ul_ui_shp_node[ti] % UL_SHP_NODES;
     const ul_shaper_t *sp = &ul_lfo_shp[ti][tgt];
-    int32_t h = (int32_t)graph_h(), wide = (h >= 150);
-    int32_t top = wide ? 26 : 18, bot = wide ? (h - 24) : (h - 8), mid = (top + bot) / 2;
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t h = (int32_t)graph_h(), wide = (h >= 150), hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 20, pw = cw_full - 12;
+    int32_t top = wide ? (hd_y ? 34 : 26) : 18, bot = wide ? (h - (hd_y ? 30 : 24)) : (h - 8), mid = (top + bot) / 2;
     int32_t amp = (bot - top) / 2 - 4;
     int32_t px = 16, py = mid;
     uint32_t i;
 
     if (wide) {
-        cv_text_on(10, 4, &AF_S, tgt ? "SHAPER LFO 2" : "SHAPER LFO 1", T_THEME, T_SURF);
-        cv_rrect(176, 3, 54, 15, 3, T_ACCENT, T_SURF);
-        cv_text_in(176, 4, 54, &AF_S, SHP_MODE_NAMES[sp->mode % SHP_MODE_N], T_INK, T_ACCENT);
-        cv_rrect(10, 22, 220, h - 46, 4, T_BG, T_SURF);
+        int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 76 : 54;
+        cv_text_on(10, hd_y ? 6 : 4, &AF_S, tgt ? "SHAPER LFO 2" : "SHAPER LFO 1", T_THEME, T_SURF);
+        cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, T_ACCENT, T_SURF);
+        cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, SHP_MODE_NAMES[sp->mode % SHP_MODE_N], T_INK, T_ACCENT);
+        cv_rrect(10, hd_y ? 28 : 22, cw_full, h - (hd_y ? 56 : 46), 4, T_BG, T_SURF);
     } else {
         cv_text(8, 4, &AF_S, tgt ? "SHAPER LFO2" : "SHAPER LFO1", c);
     }
-    cv_line(16, mid, 224, mid, T_DIM);
+    cv_line(16, mid, 16 + pw, mid, T_DIM);
     for (i = 0u; i <= 52u; i++) {
         uint32_t ph = (uint32_t)(((uint64_t)i * 0xFFFFFFFFu) / 52u);
         int32_t yv = ul_shaper_eval(ti, tgt, ph);
-        int32_t x = 16 + (int32_t)(i * 208u / 52u);
+        int32_t x = 16 + (int32_t)(i * (uint32_t)pw / 52u);
         int32_t y = clamp(mid - (yv * amp) / 32767, top + 2, bot - 2);
         if (i > 0u) cv_line_t(px, py, x, y, c, 2);
         px = x; py = y;
     }
     for (i = 0u; i < UL_SHP_NODES; i++) {
-        int32_t nx = 16 + (int32_t)(i * 208u / UL_SHP_NODES);
+        int32_t nx = 16 + (int32_t)(i * (uint32_t)pw / UL_SHP_NODES);
         int32_t ny = clamp(mid - ((int32_t)sp->val[i] * amp) / 100, top + 2, bot - 2);
         cv_rrect(nx - 2, ny - 2, 5, 5, 1, i == nd ? T_ACCENT : T_TEXT, wide ? T_BG : T_SURF);
     }
     {
         uint32_t cur_ph = tgt ? lfo2_st[ti].ph : trk[ti].lfo_ph;
         int32_t cur_v = ul_shaper_eval(ti, tgt, cur_ph);
-        int32_t cx = clamp(16 + (int32_t)(((uint64_t)cur_ph * 208u) >> 32), 16, 224);
+        int32_t cx = clamp(16 + (int32_t)(((uint64_t)cur_ph * (uint32_t)pw) >> 32), 16, 16 + pw);
         int32_t cy = clamp(mid - (cur_v * amp) / 32767, top + 2, bot - 2);
         cv_rect(cx, top + 2, 1, bot - top - 4, T_ACCENT);
         cv_rrect(cx - 3, cy - 3, 7, 7, 3, T_ACCENT, wide ? T_BG : T_SURF);
@@ -1244,9 +1298,9 @@ static void graph_duell_shaper(uint32_t ti, uint16_t c)
     if (wide) {
         char ft[24];
         str_cpy(ft, "NODE ", sizeof ft); fmt_int(ft + 5, (int32_t)nd + 1);
-        cv_text_on(10, h - 18, &AF_S, ft, T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, ft, T_MID, T_SURF);
         str_cpy(ft, "VAL ", sizeof ft); duell_fmt_signed(ft + 4, sp->val[nd]);
-        cv_text_r(230, h - 18, &AF_S, ft, T_ACCENT, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, ft, T_ACCENT, T_SURF);
     }
 }
 
@@ -1255,8 +1309,10 @@ static void graph_duell_mseg(uint32_t ti, uint16_t c)
     const ul_mseg_t *cfg = &ul_mseg_cfg[ti];
     uint32_t pt = ul_ui_mseg_pt[ti] % UL_MSEG_PTS;
     uint32_t pts = (cfg->pts >= 2u && cfg->pts <= UL_MSEG_PTS) ? cfg->pts : UL_MSEG_PTS;
-    int32_t h = (int32_t)graph_h(), wide = (h >= 150);
-    int32_t top = wide ? 26 : 18, bot = wide ? (h - 24) : (h - 8), mid = (top + bot) / 2;
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t h = (int32_t)graph_h(), wide = (h >= 150), hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 20, pw = cw_full - 12;
+    int32_t top = wide ? (hd_y ? 34 : 26) : 18, bot = wide ? (h - (hd_y ? 30 : 24)) : (h - 8), mid = (top + bot) / 2;
     int32_t amp = (bot - top) / 2 - 4;
     int32_t nx[UL_MSEG_PTS], ny[UL_MSEG_PTS];
     uint32_t total_dur = 0u, acc = 0u, i, s;
@@ -1271,18 +1327,19 @@ static void graph_duell_mseg(uint32_t ti, uint16_t c)
     }
 
     if (wide) {
-        cv_text_on(10, 4, &AF_S, "MSEG ENVELOPE", T_THEME, T_SURF);
-        cv_rrect(176, 3, 54, 15, 3, cfg->mode ? T_ACCENT : T_RAISE, T_SURF);
-        cv_text_in(176, 4, 54, &AF_S, MSEG_MODE_NAMES[cfg->mode % MSEG_MODE_N],
+        int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 76 : 54;
+        cv_text_on(10, hd_y ? 6 : 4, &AF_S, "MSEG ENVELOPE", T_THEME, T_SURF);
+        cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, cfg->mode ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, MSEG_MODE_NAMES[cfg->mode % MSEG_MODE_N],
                    cfg->mode ? T_INK : T_TEXT, cfg->mode ? T_ACCENT : T_RAISE);
-        cv_rrect(10, 22, 220, h - 46, 4, T_BG, T_SURF);
+        cv_rrect(10, hd_y ? 28 : 22, cw_full, h - (hd_y ? 56 : 46), 4, T_BG, T_SURF);
     } else {
         cv_text(8, 4, &AF_S, "MSEG 8-PT", c);
     }
-    cv_line(16, mid, 224, mid, T_DIM);
+    cv_line(16, mid, 16 + pw, mid, T_DIM);
 
     for (i = 0u; i < pts; i++) {
-        nx[i] = 16 + (int32_t)((acc * 208u) / total_dur);
+        nx[i] = 16 + (int32_t)((acc * (uint32_t)pw) / total_dur);
         ny[i] = clamp(mid - ((int32_t)cfg->lvl[i] * amp) / 100, top + 4, bot - 4);
         if (i + 1u < pts)
             acc += cfg->dur[i] ? (uint32_t)cfg->dur[i] : 32u;
@@ -1319,8 +1376,8 @@ static void graph_duell_mseg(uint32_t ti, uint16_t c)
         uint32_t sg = act_rt->seg;
         int32_t px = nx[sg] + (int32_t)(((int64_t)(nx[sg + 1u] - nx[sg]) * (int32_t)act_rt->seg_pos) >> 16);
         int32_t py = clamp(mid - ((int32_t)act_rt->val_q15 * amp) / 32767, top + 2, bot - 2);
-        cv_rect(clamp(px, 16, 224), top + 2, 1, bot - top - 4, T_ACCENT);
-        cv_rrect(clamp(px, 16, 224) - 3, py - 3, 7, 7, 3, T_ACCENT, wide ? T_BG : T_SURF);
+        cv_rect(clamp(px, 16, 16 + pw), top + 2, 1, bot - top - 4, T_ACCENT);
+        cv_rrect(clamp(px, 16, 16 + pw) - 3, py - 3, 7, 7, 3, T_ACCENT, wide ? T_BG : T_SURF);
     }
 
     if (wide) {
@@ -1328,9 +1385,9 @@ static void graph_duell_mseg(uint32_t ti, uint16_t c)
         str_cpy(ft, "PT ", sizeof ft); fmt_int(ft + 3, (int32_t)pt + 1);
         str_cpy(ft + str_len(ft), " DUR:", sizeof ft - str_len(ft));
         fmt_int(ft + str_len(ft), cfg->dur[pt] ? cfg->dur[pt] : 32);
-        cv_text_on(10, h - 18, &AF_S, ft, T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, ft, T_MID, T_SURF);
         str_cpy(ft, "CRV ", sizeof ft); duell_fmt_signed(ft + 4, cfg->crv[pt]);
-        cv_text_r(230, h - 18, &AF_S, ft, cfg->crv[pt] ? T_ACCENT : T_TEXT, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, ft, cfg->crv[pt] ? T_ACCENT : T_TEXT, T_SURF);
     }
 }
 
@@ -1339,8 +1396,10 @@ static void graph_duell_lfo_step(uint32_t ti, uint16_t c)
     const ul_lv_cfg_t *lv = &ul_lv_cfg[ti];
     const ul_lv_rt_t *rt = &ul_lv_rt[ti];
     uint32_t ln = clamp(lv->step_lfo_len ? (int32_t)lv->step_lfo_len : 16, 2, (int32_t)UL_LFO_STEP_N);
-    int32_t h = (int32_t)graph_h(), wide = (h >= 150);
-    int32_t top_y = wide ? 22 : 16, top_h = wide ? 86 : (h - 24);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
+    int32_t h = (int32_t)graph_h(), wide = (h >= 150), hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 20, span_w = cw_full - 8;
+    int32_t top_y = wide ? (hd_y ? 28 : 22) : 16, top_h = hd_y ? 168 : (wide ? 86 : (h - 24));
     int32_t top_mid = top_y + top_h / 2, max_b = top_h / 2 - 6;
     uint32_t cur_pos = rt->step_pos % ln;
     uint32_t i;
@@ -1349,19 +1408,20 @@ static void graph_duell_lfo_step(uint32_t ti, uint16_t c)
     (void)c;
 
     if (wide) {
-        cv_text_on(10, 4, &AF_S, lv->step_lfo_mode == 2u ? "STEP LFO [SEMI]" : "STEP LFO 64P", T_THEME, T_SURF);
+        int32_t hdr_h = hd_y ? 22 : 15, bdg_w = hd_w ? 76 : 54;
+        cv_text_on(10, hd_y ? 6 : 4, &AF_S, lv->step_lfo_mode == 2u ? "STEP LFO [SEMI]" : "STEP LFO 64P", T_THEME, T_SURF);
         str_cpy(b, "LEN ", sizeof b); fmt_int(b + 4, (int32_t)ln);
-        cv_rrect(176, 3, 54, 15, 3, lv->step_lfo_mode ? T_ACCENT : T_RAISE, T_SURF);
-        cv_text_in(176, 4, 54, &AF_S, b, lv->step_lfo_mode ? T_INK : T_TEXT, lv->step_lfo_mode ? T_ACCENT : T_RAISE);
-        cv_rrect(10, top_y, 220, top_h, 4, T_BG, T_SURF);
+        cv_rrect(gw - 10 - bdg_w, 3, bdg_w, hdr_h, 3, lv->step_lfo_mode ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(gw - 10 - bdg_w, 3 + CAP_IN(S, hdr_h), bdg_w, &AF_S, b, lv->step_lfo_mode ? T_INK : T_TEXT, lv->step_lfo_mode ? T_ACCENT : T_RAISE);
+        cv_rrect(10, top_y, cw_full, top_h, 4, T_BG, T_SURF);
     } else {
         cv_text(8, 2, &AF_S, lv->step_lfo_mode == 2u ? "STEP LFO [SEMI]" : "STEP LFO", T_TRK(ti));
     }
-    cv_line(14, top_mid, 226, top_mid, T_DIM);
+    cv_line(14, top_mid, 14 + span_w, top_mid, T_DIM);
 
     for (i = 0u; i < ln; i++) {
-        int32_t bx0 = 14 + (int32_t)(i * 212u / ln);
-        int32_t bx1 = 14 + (int32_t)((i + 1u) * 212u / ln);
+        int32_t bx0 = 14 + (int32_t)(i * (uint32_t)span_w / ln);
+        int32_t bx1 = 14 + (int32_t)((i + 1u) * (uint32_t)span_w / ln);
         int32_t bw = (bx1 - bx0) > 2 ? (bx1 - bx0 - 1) : (bx1 - bx0);
         int32_t val = lv->step_lfo_val[i];
         int32_t yv = clamp((val * max_b) / 64, -max_b, max_b);
@@ -1384,22 +1444,23 @@ static void graph_duell_lfo_step(uint32_t ti, uint16_t c)
     }
 
     if (wide) {
-        int32_t sy = top_y + top_h + 6, sh = h - 24 - sy;
-        cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
+        int32_t sy = top_y + top_h + (hd_y ? 10 : 6), sh = h - (hd_y ? 28 : 24) - sy;
+        int32_t cs_8 = (cw_full - 12) / 8, x0_8 = 10 + (cw_full - cs_8 * 8) / 2;
+        cv_rrect(10, sy, cw_full, sh, 4, T_BG, T_SURF);
         cv_text_on(16, sy + 4, &AF_S, "STAGGER V1-8", T_MID, T_BG);
         str_cpy(b, "GLD:", sizeof b); fmt_int(b + 4, lv->step_lfo_slew);
         str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-        cv_text_r(224, sy + 4, &AF_S, b, lv->step_lfo_slew ? T_ACCENT : T_DIM, T_BG);
+        cv_text_r(gw - 16, sy + 4, &AF_S, b, lv->step_lfo_slew ? T_ACCENT : T_DIM, T_BG);
         for (i = 0u; i < 8u; i++) {
-            int32_t x = 16 + (int32_t)i * 26;
-            int32_t box_h = sh - 26;
+            int32_t x = x0_8 + (int32_t)i * cs_8 + 2;
+            int32_t box_h = sh - (hd_y ? 34 : 26);
             int32_t ph = ((int32_t)i * (int32_t)lv->lfo_stagger * (box_h - 6)) / 800;
-            cv_frame(x, sy + 20, 20, box_h, T_RAISE);
-            cv_rrect(x + 2, sy + 20 + box_h - 4 - clamp(ph, 4, box_h - 6), 16, 4, 1, T_ACCENT, T_BG);
+            cv_frame(x, sy + (hd_y ? 26 : 20), cs_8 - 4, box_h, T_RAISE);
+            cv_rrect(x + 2, sy + (hd_y ? 26 : 20) + box_h - 4 - clamp(ph, 4, box_h - 6), cs_8 - 8, 4, 1, T_ACCENT, T_BG);
         }
-        cv_text_on(10, h - 18, &AF_S, lv->env_loop ? "ELOOP:ON" : "ELOOP:OFF", lv->env_loop ? T_ACCENT : T_MID, T_SURF);
+        cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, lv->env_loop ? "ELOOP:ON" : "ELOOP:OFF", lv->env_loop ? T_ACCENT : T_MID, T_SURF);
         str_cpy(b, "ENVQ ", sizeof b); fmt_int(b + 5, lv->env_quant);
-        cv_text_r(230, h - 18, &AF_S, b, lv->env_quant ? T_TEXT : T_MID, T_SURF);
+        cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, b, lv->env_quant ? T_TEXT : T_MID, T_SURF);
     }
 }
 
@@ -1515,28 +1576,33 @@ static void graph_duell(uint32_t g, uint32_t c)
         return;
     }
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h(), mid = h / 2, x;
+    int32_t hd_w = (gw >= 340), hd_y = (h >= 280), cw_full = gw - 20;
     if (g == GR_MAC1 || g == GR_MAC2 || g == GR_MAC3) {
         static const char *const MN[8] = {"TIMB", "ENV", "FILT", "CHAR", "MOTN", "SPAC", "DRIV", "PTCH"};
         uint32_t i;
         int32_t wide = (h >= 150);
         if (wide) {
-            int32_t box_h = h - 46, wmid = 22 + box_h / 2;
-            cv_text_on(10, 4, &AF_S, "8 HARDWARE MACROS (CC56-63)", T_THEME, T_SURF);
-            cv_rrect(10, 22, 220, box_h, 4, T_BG, T_SURF);
-            cv_line(14, wmid, 226, wmid, T_RAISE);
+            int32_t hdr_h = hd_y ? 28 : 22;
+            int32_t foot_h = hd_y ? 26 : 24;
+            int32_t box_h = h - hdr_h - foot_h, wmid = hdr_h + box_h / 2;
+            int32_t label_w = cw_full / 8 - 2;
+            cv_text_on(10, hd_y ? 6 : 4, &AF_S, "8 HARDWARE MACROS (CC56-63)", T_THEME, T_SURF);
+            cv_rrect(10, hdr_h, cw_full, box_h, 4, T_BG, T_SURF);
+            cv_line(14, wmid, gw - 14, wmid, T_RAISE);
             for (i = 0; i < 8u; i++) {
-                int32_t bx = 22 + (int32_t)i * 27;
+                int32_t bx = 10 + ((2 * (int32_t)i + 1) * cw_full) / 16;
                 int32_t mv = ul_mac_v[ti][i];
                 int32_t py = wmid - (mv * (box_h / 2 - 12)) / 100;
                 uint16_t col = mv ? T_THEME : T_DIM;
                 cv_line(bx, wmid, bx, py, col);
-                cv_rrect(bx - 7, py - 3, 14, 6, 2, col, T_BG);
-                cv_text_in(bx - 13, h - 18, 26, &AF_S, MN[i], mv ? T_TEXT : T_DIM, T_SURF);
+                cv_rrect(bx - (hd_w ? 9 : 7), py - 3, hd_w ? 18 : 14, 6, 2, col, T_BG);
+                cv_text_in(bx - label_w / 2, h - (hd_y ? 22 : 18), label_w, &AF_S, MN[i], mv ? T_TEXT : T_DIM, T_SURF);
             }
         } else {
             for (i = 0; i < 8u; i++) {
-                int32_t bx = 18 + (int32_t)i * 28;
+                int32_t bx = 10 + ((2 * (int32_t)i + 1) * cw_full) / 16;
                 int32_t mv = ul_mac_v[ti][i];
                 int32_t py = mid - (mv * (h / 2 - 8)) / 100;
                 cv_line(bx, mid, bx, py, mv ? T_THEME : T_DIM);
@@ -1548,24 +1614,27 @@ static void graph_duell(uint32_t g, uint32_t c)
     }
     if (g == GR_CYC1 || g == GR_CYC2) {
         int32_t wide = (h >= 150);
-        int32_t top = wide ? 26 : 8, bot = wide ? (h - 24) : (h - 8);
+        int32_t hdr_h = hd_y ? 28 : 22, foot_h = hd_y ? 26 : 24;
+        int32_t top = wide ? (hdr_h + 4) : 8, bot = wide ? (h - foot_h - 4) : (h - 8);
+        int32_t x0 = 20, x1 = gw - 24, span = x1 - x0;
         int32_t r = duell_cyc_rise_get(d), f = duell_cyc_fall_get(d), cv = d->cyc_curve;
-        int32_t split = 20 + (r * 190) / (r + f + 1);
+        int32_t split = x0 + (r * (span - 6)) / (r + f + 1);
         int32_t prev_y = bot;
         uint16_t fill = ux_mix(wide ? T_BG : T_SURF, T_THEME, 24);
         uint32_t vi, act_vi = 0u;
         int found = 0;
         if (wide) {
-            cv_text_on(10, 4, &AF_S, "CYCLE ENVELOPE", T_THEME, T_SURF);
-            cv_rrect(176, 3, 54, 15, 3, d->cyc_mode ? T_RAISE : T_ACCENT, T_SURF);
-            cv_text_in(176, 4, 54, &AF_S, N_CYC_MODE[d->cyc_mode & 1u],
+            int32_t pill_w = hd_w ? 72 : 54, pill_h = hd_y ? 21 : 15;
+            cv_text_on(10, hd_y ? 6 : 4, &AF_S, "CYCLE ENVELOPE", T_THEME, T_SURF);
+            cv_rrect(gw - 10 - pill_w, 3, pill_w, pill_h, 3, d->cyc_mode ? T_RAISE : T_ACCENT, T_SURF);
+            cv_text_in(gw - 10 - pill_w, 4, pill_w, &AF_S, N_CYC_MODE[d->cyc_mode & 1u],
                        d->cyc_mode ? T_TEXT : T_INK, d->cyc_mode ? T_RAISE : T_ACCENT);
-            cv_rrect(10, 22, 220, h - 46, 4, T_BG, T_SURF);
+            cv_rrect(10, hdr_h, cw_full, h - hdr_h - foot_h, 4, T_BG, T_SURF);
         }
-        cv_rect(14, bot + 1, 212, 1, T_RAISE);
-        for (x = 21; x <= 216; x += 2) {
-            int32_t p = x <= split ? ((x - 20) * 32768) / (split - 20 > 0 ? split - 20 : 1)
-                                   : ((216 - x) * 32768) / (216 - split > 0 ? 216 - split : 1);
+        cv_rect(14, bot + 1, gw - 28, 1, T_RAISE);
+        for (x = x0 + 1; x <= x1; x += 2) {
+            int32_t p = x <= split ? ((x - x0) * 32768) / (split - x0 > 0 ? split - x0 : 1)
+                                   : ((x1 - x) * 32768) / (x1 - split > 0 ? x1 - split : 1);
             int32_t yv = clamp(cy_curve(p, cv * 256), 0, 32768);
             int32_t yy = bot - ((yv * (bot - top)) >> 15);
             if (yy < bot) cv_rect(x, yy, 2, bot - yy, fill);
@@ -1577,8 +1646,8 @@ static void graph_duell(uint32_t g, uint32_t c)
         }
         if (found) {
             int32_t lin_x = clamp(cy_lin[ti][act_vi] >> 9, 0, 32768);
-            int32_t dx = (cy_st[ti][act_vi] == 1u) ? (20 + (lin_x * (split - 20)) / 32768)
-                                                   : (216 - (lin_x * (216 - split)) / 32768);
+            int32_t dx = (cy_st[ti][act_vi] == 1u) ? (x0 + (lin_x * (split - x0)) / 32768)
+                                                   : (x1 - (lin_x * (x1 - split)) / 32768);
             int32_t dy = clamp(bot - (((int32_t)cy_y[ti][act_vi] * (bot - top)) >> 15), top, bot);
             cv_rect(dx, top, 1, bot - top, T_ACCENT);
             cv_rrect(dx - 3, dy - 3, 7, 7, 3, T_ACCENT, wide ? T_BG : T_SURF);
@@ -1587,8 +1656,8 @@ static void graph_duell(uint32_t g, uint32_t c)
             char ft[24];
             str_cpy(ft, "R:", sizeof ft); fmt_int(ft + 2, r);
             str_cpy(ft + str_len(ft), " F:", sizeof ft - str_len(ft)); fmt_int(ft + str_len(ft), f);
-            cv_text_on(10, h - 18, &AF_S, ft, T_MID, T_SURF);
-            cv_text_r(230, h - 18, &AF_S, d->cyc_sync ? "SYNC ON" : "FREE", d->cyc_sync ? T_ACCENT : T_MID, T_SURF);
+            cv_text_on(10, h - (hd_y ? 22 : 18), &AF_S, ft, T_MID, T_SURF);
+            cv_text_r(gw - 10, h - (hd_y ? 22 : 18), &AF_S, d->cyc_sync ? "SYNC ON" : "FREE", d->cyc_sync ? T_ACCENT : T_MID, T_SURF);
         }
         return;
     }
@@ -1602,25 +1671,27 @@ static void graph_duell(uint32_t g, uint32_t c)
                        ? clamp(TSEL->p[P_E0 + ENG_RES_SLOT[TSEL->engine]], 0, 127) : 0;
         int32_t f1_ty = (TSEL->engine == 0u) ? clamp(TSEL->p[P_FTYPE], 0, 2) : 0;
         int32_t tall = (h >= 150);
-        int32_t x0 = 14, w = 212;
-        int32_t top = tall ? 24 : 8, bot = tall ? (h - 24) : (h - 8), hgt = bot - top;
+        int32_t x0 = 14, w = gw - 28;
+        int32_t top = tall ? (hd_y ? 30 : 24) : 8, bot = tall ? (h - (hd_y ? 26 : 24)) : (h - 8), hgt = bot - top;
         int32_t i, px1 = x0, py1 = bot, px2 = x0, py2 = bot;
         if (lm == F2L_TWIN) eff_cut = clamp(raw_cut + (f1_cut - 64) / 2, 0, 127);
         else if (lm == F2L_ESC || lm == F2L_OPP) eff_cut = clamp(raw_cut - (f1_cut - 64), 0, 127);
         else if (lm == F2L_BST) { eff_cut = clamp(raw_cut + (f1_cut - 64) / 2 + 7, 0, 127); res = clamp(res + 18, 0, 127); }
 
         if (tall) {
-            cv_text_on(10, 4, &AF_S, "TWIN FILTER", T_THEME, T_SURF);
+            cv_text_on(10, hd_y ? 6 : 4, &AF_S, "TWIN FILTER", T_THEME, T_SURF);
 #ifdef UNLEASHED_UL_V100_SERUM2_H
             {
                 uint32_t ti = trk_index(TSEL) % NTRK;
                 const ul_draw_flt_t *df = &ul_draw_flt[ti];
-                cv_rrect(94, 2, 48, 13, 2, df->on ? T_ACCENT : T_BG, T_SURF);
-                cv_text_in(94, 4, 48, &AF_S, df->on ? "DRAW*" : "DRAW",
+                int32_t dw = hd_w ? 60 : 48, dh = hd_y ? 20 : 13;
+                int32_t dx = hd_w ? ((gw - dw) / 2) : 94;
+                cv_rrect(dx, 2, dw, dh, 2, df->on ? T_ACCENT : T_BG, T_SURF);
+                cv_text_in(dx, hd_y ? 3 : 4, dw, &AF_S, df->on ? "DRAW*" : "DRAW",
                            df->on ? T_INK : T_MID, df->on ? T_ACCENT : T_BG);
             }
 #endif
-            cv_text_r(228, 4, &AF_S, N_F2_LINK_LONG[lm], lm ? T_ACCENT : T_DIM, T_SURF);
+            cv_text_r(gw - 12, hd_y ? 6 : 4, &AF_S, N_F2_LINK_LONG[lm], lm ? T_ACCENT : T_DIM, T_SURF);
         }
         cv_rect(x0, bot + 1, w, 1, T_RAISE);
         ul_fft_draw_overlay(x0, top, w, hgt, (uint16_t)c);
@@ -1682,8 +1753,8 @@ static void graph_duell(uint32_t g, uint32_t c)
             char foot[24];
             str_cpy(foot, d->f2_route ? "PARA  BLD:" : "SERI  BLD:", sizeof foot);
             duell_fmt_signed(foot + str_len(foot), bld);
-            cv_text_on(10, h - 16, &AF_S, foot, T_MID, T_SURF);
-            cv_text_r(228, h - 16, &AF_S, N_F2_TYPE[clamp(d->f2_type, 0, F2_N - 1)], d->f2_type ? T_ACCENT : T_DIM, T_SURF);
+            cv_text_on(10, h - (hd_y ? 22 : 16), &AF_S, foot, T_MID, T_SURF);
+            cv_text_r(gw - 12, h - (hd_y ? 22 : 16), &AF_S, N_F2_TYPE[clamp(d->f2_type, 0, F2_N - 1)], d->f2_type ? T_ACCENT : T_DIM, T_SURF);
         }
         return;
     }
@@ -1695,16 +1766,17 @@ static void graph_duell(uint32_t g, uint32_t c)
     for (x = 0; x < 4; x++) {
         const char *lb, *u;
         char val[8];
-        int32_t r = 0, bx = 30 + x * 52, bh;
+        int32_t bw = hd_w ? 36 : 22;
+        int32_t r = 0, bx = 10 + ((2 * x + 1) * cw_full) / 8 - bw / 2, bh;
         if (!duell_ui_card(g, (uint32_t)x, &lb, val, &u, &r))
             continue;
         if (r < 0) r = 0;
         bh = (r * (h - 14)) / 1000;
-        cv_rrect(bx, (h - 7) - bh, 22, bh + 1, 2, (uint32_t)x == c ? T_THEME : T_DIM, T_SURF);
+        cv_rrect(bx, (h - 7) - bh, bw, bh + 1, 2, (uint32_t)x == c ? T_THEME : T_DIM, T_SURF);
     }
 }
 
-/* 480x360 right-pane visualizer for TWIN FLT / TWIN 2/2 / AUDIO FM / DIGI FORMER:
+/* 480x360 / 800x600 right-pane visualizer for TWIN FLT / TWIN 2/2 / AUDIO FM / DIGI FORMER:
  *   1. Routing diagram (OSC -> F1 -> F2 Series vs Parallel + Blend + Link vectors)
  *   2. Combined F1+F2 magnitude curves + optional live FFT overlay
  *   3. 6-curve Digital Former transfer plot (with active curve + bitcrush staircasing) */
@@ -1714,7 +1786,9 @@ static void duell_ui_graph_right(uint32_t g, uint32_t c)
     const track_t *t = &trk[ti];
     const ul_duell_trk_t *d = &ul_ext.duell[ti];
     const ul_ar_trk_t *ar = &ul_ar_cfg[ti];
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
+    int32_t hd_w = (gw >= 340), hd_y = (h >= 280), cw_full = gw - 20;
     uint32_t lm = d->f2_link < F2L_N ? d->f2_link : (uint32_t)F2L_TWIN;
     int32_t f1_cut = duell_f1_cut_get(t);
     int32_t f1_res = (t->engine < NELEM(ENG_RES_SLOT) && ENG_RES_SLOT[t->engine] < 8u)
@@ -1725,9 +1799,10 @@ static void duell_ui_graph_right(uint32_t g, uint32_t c)
     int32_t f2_res = d->f2_res;
     int32_t blend = clamp(63 + (int32_t)d->f2_blend, -64, 63);
     int32_t wt = clamp((blend + 64) * 1000 / 127, 0, 1000);
-    int32_t filt_h = (h >= 210) ? 76 : 58;
-    int32_t df_hdr_y = 60 + filt_h + 4;
-    int32_t df_y = df_hdr_y + 14;
+    int32_t filt_y = hd_y ? 74 : 58;
+    int32_t filt_h = hd_y ? 148 : ((h >= 210) ? 76 : 58);
+    int32_t df_hdr_y = filt_y + filt_h + (hd_y ? 8 : 6);
+    int32_t df_y = df_hdr_y + (hd_y ? 22 : 14);
     int32_t df_h = (h - 6) - df_y;
     uint16_t prev_bg = cv_bg;
     char bld_str[16];
@@ -1741,63 +1816,103 @@ static void duell_ui_graph_right(uint32_t g, uint32_t c)
 
     /* 1. Header & Routing Diagram */
     cv_text_on(10, 5, &AF_S, d->f2_route ? "PARA ROUTING" : "SERI ROUTING", T_THEME, T_SURF);
-    cv_text_r(228, 5, &AF_S, N_F2_LINK_LONG[lm], lm ? T_ACCENT : T_DIM, T_SURF);
-    cv_rect(10, 20, 220, 1, T_RAISE);
+    cv_text_r(gw - 12, 5, &AF_S, N_F2_LINK_LONG[lm], lm ? T_ACCENT : T_DIM, T_SURF);
+    cv_rect(10, hd_y ? 25 : 20, cw_full, 1, T_RAISE);
 
     str_cpy(bld_str, "BLD ", sizeof bld_str);
     fmt_int(bld_str + 4, wt / 10);
     str_cpy(bld_str + str_len(bld_str), "%", sizeof bld_str - str_len(bld_str));
 
     if (!d->f2_route) {
-        int32_t bw = clamp(wt * 81 / 1000, 2, 81);
-        cv_rrect(10, 24, 34, 16, 3, T_RAISE, T_SURF);
-        cv_text_in(10, 26, 34, &AF_S, "OSC", T_TEXT, T_RAISE);
-        cv_line(45, 32, 54, 32, T_MID);
-        cv_rrect(56, 24, 28, 16, 3, (uint16_t)c, T_SURF);
-        cv_text_in(56, 26, 28, &AF_S, "F1", T_INK, (uint16_t)c);
-        cv_line(85, 32, 94, 32, T_MID);
-        cv_rrect(96, 24, 28, 16, 3, d->f2_type ? T_ACCENT : T_BG, T_SURF);
-        cv_text_in(96, 26, 28, &AF_S, "F2", d->f2_type ? T_INK : T_DIM, d->f2_type ? T_ACCENT : T_BG);
-        cv_line(125, 32, 134, 32, T_MID);
-        cv_rrect(136, 24, 92, 16, 3, T_BG, T_SURF);
-        cv_text_in(136, 25, 92, &AF_S, bld_str, T_TEXT, T_BG);
-        cv_rect(140, 38, bw, 2, T_ACCENT);
+        if (hd_w) {
+            int32_t bld_x = 206, bld_w = gw - 12 - bld_x;
+            int32_t bw = clamp(wt * (bld_w - 10) / 1000, 2, bld_w - 10);
+            int32_t ry = hd_y ? 29 : 24, rh = hd_y ? 22 : 16;
+            int32_t ly = ry + rh / 2;
+            cv_rrect(10, ry, 54, rh, 3, T_RAISE, T_SURF);
+            cv_text_in(10, ry + 2, 54, &AF_S, "OSC", T_TEXT, T_RAISE);
+            cv_line(66, ly, 80, ly, T_MID);
+            cv_rrect(82, ry, 44, rh, 3, (uint16_t)c, T_SURF);
+            cv_text_in(82, ry + 2, 44, &AF_S, "F1", T_INK, (uint16_t)c);
+            cv_line(128, ly, 142, ly, T_MID);
+            cv_rrect(144, ry, 44, rh, 3, d->f2_type ? T_ACCENT : T_BG, T_SURF);
+            cv_text_in(144, ry + 2, 44, &AF_S, "F2", d->f2_type ? T_INK : T_DIM, d->f2_type ? T_ACCENT : T_BG);
+            cv_line(190, ly, 204, ly, T_MID);
+            cv_rrect(bld_x, ry, bld_w, rh, 3, T_BG, T_SURF);
+            cv_text_in(bld_x, ry + 1, bld_w, &AF_S, bld_str, T_TEXT, T_BG);
+            cv_rect(bld_x + 5, ry + rh - 3, bw, 2, T_ACCENT);
+        } else {
+            int32_t bw = clamp(wt * 81 / 1000, 2, 81);
+            cv_rrect(10, 24, 34, 16, 3, T_RAISE, T_SURF);
+            cv_text_in(10, 26, 34, &AF_S, "OSC", T_TEXT, T_RAISE);
+            cv_line(45, 32, 54, 32, T_MID);
+            cv_rrect(56, 24, 28, 16, 3, (uint16_t)c, T_SURF);
+            cv_text_in(56, 26, 28, &AF_S, "F1", T_INK, (uint16_t)c);
+            cv_line(85, 32, 94, 32, T_MID);
+            cv_rrect(96, 24, 28, 16, 3, d->f2_type ? T_ACCENT : T_BG, T_SURF);
+            cv_text_in(96, 26, 28, &AF_S, "F2", d->f2_type ? T_INK : T_DIM, d->f2_type ? T_ACCENT : T_BG);
+            cv_line(125, 32, 134, 32, T_MID);
+            cv_rrect(136, 24, 92, 16, 3, T_BG, T_SURF);
+            cv_text_in(136, 25, 92, &AF_S, bld_str, T_TEXT, T_BG);
+            cv_rect(140, 38, bw, 2, T_ACCENT);
+        }
     } else {
-        int32_t bw = clamp(wt * 104 / 1000, 2, 104);
-        cv_rrect(10, 30, 34, 16, 3, T_RAISE, T_SURF);
-        cv_text_in(10, 32, 34, &AF_S, "OSC", T_TEXT, T_RAISE);
-        cv_line(45, 38, 56, 29, T_MID);
-        cv_line(45, 38, 56, 46, T_MID);
-        cv_rrect(58, 22, 32, 14, 3, (uint16_t)c, T_SURF);
-        cv_text_in(58, 23, 32, &AF_S, "F1", T_INK, (uint16_t)c);
-        cv_rrect(58, 40, 32, 14, 3, d->f2_type ? T_ACCENT : T_BG, T_SURF);
-        cv_text_in(58, 41, 32, &AF_S, "F2", d->f2_type ? T_INK : T_DIM, d->f2_type ? T_ACCENT : T_BG);
-        cv_line(91, 29, 106, 38, T_MID);
-        cv_line(91, 46, 106, 38, T_MID);
-        cv_rrect(108, 30, 120, 16, 3, T_BG, T_SURF);
-        cv_text_in(108, 31, 120, &AF_S, bld_str, T_TEXT, T_BG);
-        cv_rect(114, 44, bw, 2, T_ACCENT);
+        if (hd_w) {
+            int32_t bld_x = 186, bld_w = gw - 12 - bld_x;
+            int32_t bw = clamp(wt * (bld_w - 12) / 1000, 2, bld_w - 12);
+            int32_t cy = hd_y ? 49 : 38;
+            cv_rrect(10, cy - 10, 54, 20, 3, T_RAISE, T_SURF);
+            cv_text_in(10, cy - 8, 54, &AF_S, "OSC", T_TEXT, T_RAISE);
+            cv_line(66, cy, 92, cy - 12, T_MID);
+            cv_line(66, cy, 92, cy + 12, T_MID);
+            cv_rrect(94, cy - 21, 52, 18, 3, (uint16_t)c, T_SURF);
+            cv_text_in(94, cy - 20, 52, &AF_S, "F1", T_INK, (uint16_t)c);
+            cv_rrect(94, cy + 3, 52, 18, 3, d->f2_type ? T_ACCENT : T_BG, T_SURF);
+            cv_text_in(94, cy + 4, 52, &AF_S, "F2", d->f2_type ? T_INK : T_DIM, d->f2_type ? T_ACCENT : T_BG);
+            cv_line(148, cy - 12, 184, cy, T_MID);
+            cv_line(148, cy + 12, 184, cy, T_MID);
+            cv_rrect(bld_x, cy - 10, bld_w, 20, 3, T_BG, T_SURF);
+            cv_text_in(bld_x, cy - 9, bld_w, &AF_S, bld_str, T_TEXT, T_BG);
+            cv_rect(bld_x + 6, cy + 6, bw, 2, T_ACCENT);
+        } else {
+            int32_t bw = clamp(wt * 104 / 1000, 2, 104);
+            cv_rrect(10, 30, 34, 16, 3, T_RAISE, T_SURF);
+            cv_text_in(10, 32, 34, &AF_S, "OSC", T_TEXT, T_RAISE);
+            cv_line(45, 38, 56, 29, T_MID);
+            cv_line(45, 38, 56, 46, T_MID);
+            cv_rrect(58, 22, 32, 14, 3, (uint16_t)c, T_SURF);
+            cv_text_in(58, 23, 32, &AF_S, "F1", T_INK, (uint16_t)c);
+            cv_rrect(58, 40, 32, 14, 3, d->f2_type ? T_ACCENT : T_BG, T_SURF);
+            cv_text_in(58, 41, 32, &AF_S, "F2", d->f2_type ? T_INK : T_DIM, d->f2_type ? T_ACCENT : T_BG);
+            cv_line(91, 29, 106, 38, T_MID);
+            cv_line(91, 46, 106, 38, T_MID);
+            cv_rrect(108, 30, 120, 16, 3, T_BG, T_SURF);
+            cv_text_in(108, 31, 120, &AF_S, bld_str, T_TEXT, T_BG);
+            cv_rect(114, 44, bw, 2, T_ACCENT);
+        }
     }
 
     /* Link vector arrows between F1 and F2 */
     if (!d->f2_route) {
         uint16_t lcol = lm ? T_ACCENT : T_DIM;
-        cv_line(70, 46, 110, 46, lcol);
+        int32_t lx0 = hd_w ? 104 : 70, lx1 = hd_w ? 166 : 110;
+        int32_t ly = hd_y ? 60 : 46;
+        cv_line(lx0, ly, lx1, ly, lcol);
         if (lm == F2L_TWIN || lm == F2L_BST) {
-            cv_line(106, 43, 110, 46, lcol); cv_line(106, 49, 110, 46, lcol);
-            cv_line(66, 43, 70, 46, lcol);  cv_line(66, 49, 70, 46, lcol);
+            cv_line(lx1 - 4, ly - 3, lx1, ly, lcol); cv_line(lx1 - 4, ly + 3, lx1, ly, lcol);
+            cv_line(lx0 - 4, ly - 3, lx0, ly, lcol); cv_line(lx0 - 4, ly + 3, lx0, ly, lcol);
         } else if (lm == F2L_ESC || lm == F2L_OPP) {
-            cv_line(74, 43, 70, 46, lcol);  cv_line(74, 49, 70, 46, lcol);
-            cv_line(106, 43, 110, 46, lcol); cv_line(106, 49, 110, 46, lcol);
+            cv_line(lx0 + 4, ly - 3, lx0, ly, lcol); cv_line(lx0 + 4, ly + 3, lx0, ly, lcol);
+            cv_line(lx1 - 4, ly - 3, lx1, ly, lcol); cv_line(lx1 - 4, ly + 3, lx1, ly, lcol);
         }
-        cv_text_on(120, 43, &AF_S, lm ? N_F2_LINK[lm] : "UNLNK", lcol, T_SURF);
+        cv_text_on(hd_w ? 178 : 120, hd_y ? 52 : 43, &AF_S, lm ? N_F2_LINK[lm] : "UNLNK", lcol, T_SURF);
     }
 
     /* 2. Combined F1+F2 Magnitude Plot + Live FFT Overlay */
-    cv_rrect(10, 58, 220, filt_h, 4, T_BG, T_SURF);
+    cv_rrect(10, filt_y, cw_full, filt_h, 4, T_BG, T_SURF);
     cv_bg = T_BG;
     {
-        int32_t x0 = 14, w = 212, top = 62, bot = 58 + filt_h - 4, hgt = bot - top;
+        int32_t x0 = 14, w = cw_full - 8, top = filt_y + 4, bot = filt_y + filt_h - 4, hgt = bot - top;
         int32_t fx1 = x0 + f1_cut * (w - 1) / 127;
         int32_t fx2 = x0 + f2_eff * (w - 1) / 127;
         int32_t i, px1 = x0, py1 = bot, px2 = x0, py2 = bot, pxc = x0, pyc = bot;
@@ -1851,12 +1966,12 @@ static void duell_ui_graph_right(uint32_t g, uint32_t c)
         cv_text_on(10, df_hdr_y, &AF_S, hdr, T_THEME, T_SURF);
         str_cpy(cr_b, "CR:", sizeof cr_b);
         fmt_int(cr_b + 3, ar->bit_crush);
-        cv_text_r(228, df_hdr_y, &AF_S, cr_b, ar->bit_crush ? T_ACCENT : T_DIM, T_SURF);
+        cv_text_r(gw - 12, df_hdr_y, &AF_S, cr_b, ar->bit_crush ? T_ACCENT : T_DIM, T_SURF);
 
-        cv_rrect(10, df_y, 220, df_h, 4, T_BG, T_SURF);
+        cv_rrect(10, df_y, cw_full, df_h, 4, T_BG, T_SURF);
         cv_bg = T_BG;
         {
-            int32_t x0 = 16, w = 208, top = df_y + 4, bot = df_y + df_h - 4, mid = (top + bot) / 2;
+            int32_t x0 = 16, w = cw_full - 12, top = df_y + 4, bot = df_y + df_h - 4, mid = (top + bot) / 2;
             float drv = 1.0f + (float)(ar->fold_amt ? ar->fold_amt : 45u) * 0.055f;
             float mix = ul_clampf((float)(ar->fold_amt ? ar->fold_amt : 50u) * 0.02f, 0.0f, 1.0f);
             cv_rect(x0, mid, w, 1, T_GRID);

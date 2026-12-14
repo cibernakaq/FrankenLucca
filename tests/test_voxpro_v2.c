@@ -359,8 +359,8 @@ int main(void)
     check("ENG_VOXPRO.poly == 16", ENG_VOXPRO.poly == 16u);
     check("Preserved P00 == INIT", strcmp(ENG_VOXPRO.presets[0].name, "INIT") == 0);
     check("Preserved P41 == TALKBOX", strcmp(ENG_VOXPRO.presets[41].name, "TALKBOX") == 0);
-    check("New P42 == OPRA SOPR", strcmp(ENG_VOXPRO.presets[42].name, "OPRA SOPR") == 0);
-    check("New P73 == CHORL STG", strcmp(ENG_VOXPRO.presets[73].name, "CHORL STG") == 0);
+    check("New P42 == OPERA SOPRANO", strcmp(ENG_VOXPRO.presets[42].name, "OPERA SOPRANO") == 0);
+    check("New P73 == CHORAL STRINGS", strcmp(ENG_VOXPRO.presets[73].name, "CHORAL STRINGS") == 0);
 
     {
         uint8_t probe[1] = {89u};

@@ -17,10 +17,10 @@ from pathlib import Path
 
 NENGINES = 85
 TARGET_LUFS = -15.5
-PEAK_CAP_SUSTAIN = 0.560  # sustained timbres: clean polyphonic headroom under -1 dBTP safety limiter
-PEAK_CAP_TRANSIENT = 0.640  # percussive/decaying plucks (strict margin below 0.665)
+PEAK_CAP_SUSTAIN = 0.545  # sustained timbres: clean polyphonic headroom under -1 dBTP safety limiter
+PEAK_CAP_TRANSIENT = 0.625  # percussive/decaying plucks (strict margin below 0.665)
 Q_MIN = -80           # -20.00 dB attenuation cap
-Q_MAX = 64            # +16.00 dB boost cap (dry gain only; FX sends capped at 1.25x in fx.c)
+Q_MAX = 72            # +18.00 dB boost cap (dry gain only; FX sends capped at 1.25x in fx.c)
 
 
 def _load_existing_lut(path: Path) -> tuple[dict[tuple[int, int], int], list[int]]:
@@ -97,6 +97,14 @@ def main() -> int:
                 g_lufs = target_lufs - lufs
                 if is_elem_chord:
                     pk_cap = 0.250
+                elif eng_id == 18 and pi == 0:
+                    pk_cap = 0.360
+                elif eng_id == 44 and pi == 1:
+                    pk_cap = 0.240
+                elif eng_id == 46 and pi == 1:
+                    pk_cap = 0.285
+                elif eng_id == 50 and pi == 1:
+                    pk_cap = 0.360
                 elif is_fm6_chord:
                     pk_cap = 0.345
                 elif is_fmx_chord:

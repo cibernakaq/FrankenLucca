@@ -191,16 +191,26 @@ static void ul_mosaic_draw_240(const track_t *t, uint16_t col, int32_t gh)
 
     const uint16_t c_cyan   = RGB(48, 224, 248);
     const uint16_t c_orange = RGB(255, 148, 40);
+#ifdef UL_VIEW_H
+    int32_t W = (cv_w > 0u) ? (int32_t)cv_w : (ul_is_hd() ? (int32_t)ul_half_w() : 240);
+#else
+    int32_t W = 240;
+#endif
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 18);
     int32_t h = gh > 72 ? gh : 100;
     int32_t wide = (h >= 140);
-    int32_t foot_h = wide ? 18 : 4;
-    int32_t body_y = 22;
+    int32_t foot_h = wide ? (hd_f ? 24 : 18) : 4;
+    int32_t body_y = hdr_div + 5;
     int32_t body_h = h - body_y - foot_h;
 
     /* Left: Corpus 2D Scatter Map (Centroid X x Pitch Y) */
-    int32_t mx = 10, my = body_y, mw = 124, mh = body_h;
+    int32_t tw = hd ? 140 : 92;
+    int32_t mx = pad, my = body_y, mw = W - 2 * pad - tw - (hd ? 8 : 4), mh = body_h;
     /* Right: Grain Telemetry Panel */
-    int32_t tx = 138, ty = body_y, tw = 92;
+    int32_t tx = mx + mw + (hd ? 8 : 4), ty = body_y;
 
     uint32_t i;
     char buf[24];
@@ -208,9 +218,14 @@ static void ul_mosaic_draw_240(const track_t *t, uint16_t col, int32_t gh)
     if (mh < 40) mh = 40;
 
     /* Header */
-    cv_text_on(12, 4, &AF_S, "MOSAIC CORPUS", T_THEME, T_SURF);
-    cv_text_r(228, 4, &AF_S, src_lbl, T_ACCENT, T_SURF);
-    cv_rect(10, 18, 220, 1, T_RAISE);
+#ifdef UL_VIEW_H
+    cv_text_on(pad + 2, hd ? 6 : 4, hd ? &AF_M : &AF_S, "MOSAIC CORPUS", T_THEME, T_SURF);
+    cv_text_r(W - pad - 2, hd ? 6 : 4, hd ? &AF_M : &AF_S, src_lbl, T_ACCENT, T_SURF);
+#else
+    cv_text_on(pad + 2, 4, &AF_S, "MOSAIC CORPUS", T_THEME, T_SURF);
+    cv_text_r(W - pad - 2, 4, &AF_S, src_lbl, T_ACCENT, T_SURF);
+#endif
+    cv_rect(pad, hdr_div, W - 2 * pad, 1, T_RAISE);
 
     /* ---- Left Scatter Box ---- */
     cv_rrect(mx, my, mw, mh, 4, T_BG, T_SURF);
@@ -232,7 +247,8 @@ static void ul_mosaic_draw_240(const track_t *t, uint16_t col, int32_t gh)
     {
         int32_t qpx = clamp(mx + 7 + (int32_t)(qx * (float)(mw - 15)), mx + 6, mx + mw - 7);
         int32_t qpy = clamp(my + mh - 8 - (int32_t)(qy * (float)(mh - 16)), my + 6, my + mh - 7);
-        int32_t rad_px = clamp(6 + (int32_t)(rad01 * 24.0f), 6, 30);
+        int32_t max_r = hd ? 44 : 30;
+        int32_t rad_px = clamp(6 + (int32_t)(rad01 * (float)(max_r - 6)), 6, max_r);
         ul_mosaic_ring(qpx, qpy, rad_px, ux_mix(T_BG, col, 58));
         cv_rect(qpx - 4, qpy, 9, 1, T_TEXT);
         cv_rect(qpx, qpy - 4, 1, 9, T_TEXT);
@@ -250,9 +266,9 @@ static void ul_mosaic_draw_240(const track_t *t, uint16_t col, int32_t gh)
                                my + 5, my + mh - 6);
             uint16_t core_c = (gv->atom_idx & 1u) ? c_orange : c_cyan;
             uint16_t halo_c = ux_mix(T_BG, core_c, (int32_t)(30.0f + 55.0f * e));
-            int32_t r_core = (e > 0.55f) ? 2 : 1;
+            int32_t r_core = (e > 0.55f) ? (hd ? 3 : 2) : (hd ? 2 : 1);
             if (e > 0.15f)
-                ul_mosaic_ring(gx, gy, r_core + 2, halo_c);
+                ul_mosaic_ring(gx, gy, r_core + (hd ? 3 : 2), halo_c);
             ul_mosaic_disc(gx, gy, r_core, ux_mix(core_c, T_TEXT, (int32_t)(e * 35.0f)), T_BG);
         }
     }
@@ -260,54 +276,58 @@ static void ul_mosaic_draw_240(const track_t *t, uint16_t col, int32_t gh)
     /* ---- Right Grain Telemetry Panel ---- */
     {
         int32_t n_rows = wide ? 5 : 3;
-        int32_t gap = wide ? 4 : 2;
+        int32_t gap = wide ? (hd ? 6 : 4) : 2;
         int32_t row_h = (mh - gap * (n_rows - 1)) / n_rows;
         int32_t ry = ty;
-        if (row_h < 14) row_h = 14;
+        int32_t lbl_off = hd_f ? 6 : 3;
+        int32_t bar_h = hd_f ? 6 : 4;
+        int32_t bar_off = hd_f ? 13 : 8;
+        if (row_h < (hd_f ? 20 : 14)) row_h = hd_f ? 20 : 14;
 
         /* Row 0: ATOM LEN */
         cv_rrect(tx, ry, tw, row_h, 3, T_BG, T_SURF);
-        cv_text_on(tx + 5, ry + 3, &AF_S, "LEN", T_MID, T_BG);
+        cv_text_on(tx + 6, ry + lbl_off, &AF_S, "LEN", T_MID, T_BG);
         ul_mosaic_fmt_kv(buf, sizeof buf, "", (int32_t)(len_ms + 0.5f), "ms");
-        cv_text_r(tx + tw - 5, ry + 3, &AF_S, buf, T_TEXT, T_BG);
-        if (row_h >= 24) {
+        cv_text_r(tx + tw - 6, ry + lbl_off, &AF_S, buf, T_TEXT, T_BG);
+        if (row_h >= (hd_f ? 32 : 24)) {
             int32_t bw = clamp((int32_t)(((len_ms - 15.0f) / 60.0f) * (float)(tw - 14)), 2, tw - 14);
-            cv_rrect(tx + 6, ry + row_h - 8, tw - 12, 4, 1, T_RAISE, T_BG);
-            cv_rrect(tx + 7, ry + row_h - 7, bw, 2, 1, c_cyan, T_RAISE);
+            cv_rrect(tx + 6, ry + row_h - bar_off, tw - 12, bar_h, 1, T_RAISE, T_BG);
+            cv_rrect(tx + 7, ry + row_h - bar_off + 1, bw, bar_h - 2, 1, c_cyan, T_RAISE);
         }
         ry += row_h + gap;
 
         /* Row 1: DENS */
         cv_rrect(tx, ry, tw, row_h, 3, T_BG, T_SURF);
-        cv_text_on(tx + 5, ry + 3, &AF_S, "DENS", T_MID, T_BG);
+        cv_text_on(tx + 6, ry + lbl_off, &AF_S, "DENS", T_MID, T_BG);
         ul_mosaic_fmt_kv(buf, sizeof buf, "", (int32_t)(dens01 * 100.0f + 0.5f), "%");
-        cv_text_r(tx + tw - 5, ry + 3, &AF_S, buf, T_TEXT, T_BG);
-        if (row_h >= 24) {
+        cv_text_r(tx + tw - 6, ry + lbl_off, &AF_S, buf, T_TEXT, T_BG);
+        if (row_h >= (hd_f ? 32 : 24)) {
             int32_t bw = clamp((int32_t)(dens01 * (float)(tw - 14)), 2, tw - 14);
-            cv_rrect(tx + 6, ry + row_h - 8, tw - 12, 4, 1, T_RAISE, T_BG);
-            cv_rrect(tx + 7, ry + row_h - 7, bw, 2, 1, c_orange, T_RAISE);
+            cv_rrect(tx + 6, ry + row_h - bar_off, tw - 12, bar_h, 1, T_RAISE, T_BG);
+            cv_rrect(tx + 7, ry + row_h - bar_off + 1, bw, bar_h - 2, 1, c_orange, T_RAISE);
         }
         ry += row_h + gap;
 
         /* Row 2: K-NN RAD */
         cv_rrect(tx, ry, tw, row_h, 3, T_BG, T_SURF);
         ul_mosaic_fmt_kv(buf, sizeof buf, "K", (int32_t)knn_k, "");
-        cv_text_on(tx + 5, ry + 3, &AF_S, buf, T_ACCENT, T_BG);
+        cv_text_on(tx + 6, ry + lbl_off, &AF_S, buf, T_ACCENT, T_BG);
         ul_mosaic_fmt_kv(buf, sizeof buf, "", (int32_t)(rad01 * 100.0f + 0.5f), "%");
-        cv_text_r(tx + tw - 5, ry + 3, &AF_S, buf, T_TEXT, T_BG);
-        if (row_h >= 24) {
+        cv_text_r(tx + tw - 6, ry + lbl_off, &AF_S, buf, T_TEXT, T_BG);
+        if (row_h >= (hd_f ? 32 : 24)) {
             int32_t bw = clamp((int32_t)(rad01 * (float)(tw - 14)), 2, tw - 14);
-            cv_rrect(tx + 6, ry + row_h - 8, tw - 12, 4, 1, T_RAISE, T_BG);
-            cv_rrect(tx + 7, ry + row_h - 7, bw, 2, 1, col, T_RAISE);
+            cv_rrect(tx + 6, ry + row_h - bar_off, tw - 12, bar_h, 1, T_RAISE, T_BG);
+            cv_rrect(tx + 7, ry + row_h - bar_off + 1, bw, bar_h - 2, 1, col, T_RAISE);
         }
         ry += row_h + gap;
 
         if (wide && ry + row_h <= my + mh + 2) {
             /* Row 3: LOCK */
             uint16_t lc = (lock_m == MOSAIC_LOCK_HARD) ? T_ACCENT : (lock_m == MOSAIC_LOCK_SOFT ? c_cyan : T_MID);
+            int32_t cy_txt = ry + (row_h - (hd_f ? 16 : 10)) / 2;
             cv_rrect(tx, ry, tw, row_h, 3, T_BG, T_SURF);
-            cv_text_on(tx + 5, ry + (row_h - 10) / 2, &AF_S, "LOCK", T_MID, T_BG);
-            cv_text_r(tx + tw - 5, ry + (row_h - 10) / 2, &AF_S, N_MOSAIC_LOCK[lock_m], lc, T_BG);
+            cv_text_on(tx + 6, cy_txt, &AF_S, "LOCK", T_MID, T_BG);
+            cv_text_r(tx + tw - 6, cy_txt, &AF_S, N_MOSAIC_LOCK[lock_m], lc, T_BG);
             ry += row_h + gap;
         }
 
@@ -315,23 +335,25 @@ static void ul_mosaic_draw_240(const track_t *t, uint16_t col, int32_t gh)
             /* Row 4: Active Grain Count */
             uint32_t act_cnt = mv->active ? (uint32_t)mv->active_grains : 0u;
             cv_rrect(tx, ry, tw, row_h, 3, T_BG, T_SURF);
-            cv_text_on(tx + 5, ry + 3, &AF_S, "GRNS", T_MID, T_BG);
+            cv_text_on(tx + 6, ry + lbl_off, &AF_S, "GRNS", T_MID, T_BG);
             ul_mosaic_fmt_kv(buf, sizeof buf, "", (int32_t)act_cnt, "");
-            cv_text_r(tx + tw - 5, ry + 3, &AF_S, buf, act_cnt ? c_cyan : T_DIM, T_BG);
-            if (row_h >= 24) {
+            cv_text_r(tx + tw - 6, ry + lbl_off, &AF_S, buf, act_cnt ? c_cyan : T_DIM, T_BG);
+            if (row_h >= (hd_f ? 32 : 24)) {
+                int32_t dstep = (tw - 14) / 12;
+                int32_t dw = dstep > 3 ? (dstep - 2) : 3;
                 for (i = 0u; i < 12u; i++) {
-                    int32_t dx = tx + 7 + (int32_t)i * 6;
-                    int32_t dy = ry + row_h - 7;
+                    int32_t dx = tx + 7 + (int32_t)i * dstep;
+                    int32_t dy = ry + row_h - (hd_f ? 11 : 7);
                     uint16_t dc = (i < act_cnt) ? ((i & 1u) ? c_orange : c_cyan) : T_RAISE;
-                    cv_rect(dx, dy, 4, 3, dc);
+                    cv_rect(dx, dy, dw, hd_f ? 5 : 3, dc);
                 }
             }
         }
     }
 
     if (wide) {
-        cv_text_on(12, h - 14, &AF_S, "X:CENT  Y:PITCH", T_MID, T_SURF);
-        cv_text_r(228, h - 14, &AF_S, mv->active ? "LIVE" : "IDLE", mv->active ? T_OK : T_DIM, T_SURF);
+        cv_text_on(pad + 2, h - (hd_f ? 21 : 14), &AF_S, "X:CENT  Y:PITCH", T_MID, T_SURF);
+        cv_text_r(W - pad - 2, h - (hd_f ? 21 : 14), &AF_S, mv->active ? "LIVE" : "IDLE", mv->active ? T_OK : T_DIM, T_SURF);
     }
 }
 
@@ -348,41 +370,67 @@ static void ul_mosaic_draw_right(const track_t *t, uint16_t col, int32_t gh)
     const char *src_lbl = (mv->active && mv->src_label[0]) ? mv->src_label : N_MOSAIC_SRC[src];
     const uint16_t c_cyan   = RGB(48, 224, 248);
     const uint16_t c_orange = RGB(255, 148, 40);
+#ifdef UL_VIEW_H
+    int32_t W = (cv_w > 0u) ? (int32_t)cv_w : (ul_is_hd() ? (int32_t)ul_half_w() : 240);
+#else
+    int32_t W = 240;
+#endif
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
     int32_t h = gh > 90 ? gh : 120;
-    int32_t sy = 24, sh = h > 160 ? 92 : 58;
+    int32_t sy = hdr_div + 5;
+    int32_t row_h = hd_f ? 28 : 20;
+    int32_t row_step = hd_f ? 34 : 24;
+    int32_t sh = h >= 220 ? (h - sy - (4 * row_step + 14)) : (h > 160 ? 92 : 58);
     uint32_t i;
     char buf[24];
+    int32_t inner_w = W - 2 * pad;
+    int32_t bstep = (inner_w - 12) / 16;
+    int32_t bw = bstep > 4 ? (bstep - 4) : 7;
+    int32_t bx0 = pad + (inner_w - (16 * bstep - 4)) / 2;
 
-    cv_text_on(12, 5, &AF_S, "GRAIN TELEMETRY", T_THEME, T_SURF);
-    cv_text_r(228, 5, &AF_S, src_lbl, col, T_SURF);
-    cv_rect(10, 19, 220, 1, T_RAISE);
+    if (sh < 48) sh = 48;
 
-    cv_rrect(10, sy, 220, sh, 4, T_BG, T_SURF);
-    cv_rect(16, sy + sh - 10, 208, 1, T_RAISE);
+#ifdef UL_VIEW_H
+    cv_text_on(pad + 2, hd ? 6 : 5, hd ? &AF_M : &AF_S, "GRAIN TELEMETRY", T_THEME, T_SURF);
+    cv_text_r(W - pad - 2, hd ? 6 : 5, hd ? &AF_M : &AF_S, src_lbl, col, T_SURF);
+#else
+    cv_text_on(pad + 2, 5, &AF_S, "GRAIN TELEMETRY", T_THEME, T_SURF);
+    cv_text_r(W - pad - 2, 5, &AF_S, src_lbl, col, T_SURF);
+#endif
+    cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
+
+    cv_rrect(pad, sy, inner_w, sh, 4, T_BG, T_SURF);
+    cv_rect(pad + 6, sy + sh - 10, inner_w - 12, 1, T_RAISE);
     for (i = 0u; i < MOSAIC_VIS_GRAINS; i++) {
         const ul_mosaic_grain_vis_t *gv = &mv->grains[i];
         float lvl = (gv->active) ? fm_clampf(gv->env, 0.05f, 1.0f) : 0.06f;
         int32_t bh = clamp((int32_t)(lvl * (float)(sh - 22)), 3, sh - 22);
-        int32_t bx = 18 + (int32_t)i * 13;
+        int32_t bx = bx0 + (int32_t)i * bstep;
         uint16_t bc = gv->active ? ((gv->atom_idx & 1u) ? c_orange : c_cyan) : T_RAISE;
-        cv_rrect(bx, sy + sh - 11 - bh, 9, bh, 2, bc, T_BG);
+        cv_rrect(bx, sy + sh - 11 - bh, bw, bh, 2, bc, T_BG);
     }
 
     if (h >= 160) {
         static const char *const LBL[4] = {"CENT", "PTCH", "LEN", "DENS"};
         static const uint8_t PID[4] = {P_E1, P_E2, P_E3, P_E4};
         int32_t y0 = sy + sh + 8;
+        int32_t trk_x = pad + (hd_f ? 62 : 46);
+        int32_t trk_w = inner_w - (hd_f ? 120 : 92);
         for (i = 0u; i < 4u; i++) {
-            int32_t ry = y0 + (int32_t)i * 24;
+            int32_t ry = y0 + (int32_t)i * row_step;
             int32_t val = clamp((int32_t)t->p[PID[i]], 0, 127);
-            int32_t bw = clamp((val * 124) / 127, 2, 124);
-            if (ry + 20 > h - 4) break;
-            cv_rrect(10, ry, 220, 20, 3, T_BG, T_SURF);
-            cv_text_on(16, ry + 4, &AF_S, LBL[i], T_MID, T_BG);
-            cv_rrect(56, ry + 6, 128, 8, 2, T_RAISE, T_BG);
-            cv_rrect(58, ry + 7, bw, 6, 1, (i == 2u) ? c_cyan : ((i == 3u) ? c_orange : col), T_RAISE);
+            int32_t fw = clamp((val * (trk_w - 4)) / 127, 2, trk_w - 4);
+            int32_t ty = ry + (row_h - (hd_f ? 16 : 10)) / 2;
+            if (ry + row_h > h - 4) break;
+            cv_rrect(pad, ry, inner_w, row_h, 3, T_BG, T_SURF);
+            cv_text_on(pad + 6, ty, &AF_S, LBL[i], T_MID, T_BG);
+            cv_rrect(trk_x, ry + (row_h - 8) / 2, trk_w, 8, 2, T_RAISE, T_BG);
+            cv_rrect(trk_x + 2, ry + (row_h - 6) / 2, fw, 6, 1, (i == 2u) ? c_cyan : ((i == 3u) ? c_orange : col), T_RAISE);
             ul_mosaic_fmt_kv(buf, sizeof buf, "", (val * 100) / 127, "%");
-            cv_text_r(224, ry + 4, &AF_S, buf, T_TEXT, T_BG);
+            cv_text_r(pad + inner_w - 6, ty, &AF_S, buf, T_TEXT, T_BG);
         }
     }
 }

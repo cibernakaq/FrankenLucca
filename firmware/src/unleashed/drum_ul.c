@@ -26,16 +26,18 @@ volatile uint32_t fm1_aloop;
 #undef sd_reset
 #undef SR
 #undef CHUNK
+#include "drum_afroperu.c"
 
 /* Kit offsets relative to DK_UL0 (eng_drum.c) */
-#define DUL_NSYNTH  32u                                  /* 0..31: DS_KITS[0..31] */
-#define DUL_KAWA    32u                                  /* 32: DS_XKITS[0] */
-#define DUL_PLAITS  33u                                  /* 33: DS_XKITS[1] */
-#define DUL_X909    34u                                  /* 34: X0X TR-909 */
-#define DUL_X808    35u                                  /* 35: X0X TR-808 */
-#define DUL_XSTYLE0 36u                                  /* 36..43: X0X style kits */
-#define DUL_NXSTYLE 8u
-#define DUL_NKITS   (DUL_XSTYLE0 + DUL_NXSTYLE)          /* 44 kits */
+#define DUL_NSYNTH   32u                                 /* 0..31: DS_KITS[0..31] */
+#define DUL_KAWA     32u                                 /* 32: DS_XKITS[0] */
+#define DUL_PLAITS   33u                                 /* 33: DS_XKITS[1] */
+#define DUL_X909     34u                                 /* 34: X0X TR-909 */
+#define DUL_X808     35u                                 /* 35: X0X TR-808 */
+#define DUL_XSTYLE0  36u                                 /* 36..43: X0X style kits */
+#define DUL_NXSTYLE  8u
+#define DUL_AFROPERU (DUL_XSTYLE0 + DUL_NXSTYLE)         /* 44: AFRO-PERU physical acoustic kit */
+#define DUL_NKITS    (DUL_AFROPERU + 1u)                 /* 45 kits */
 
 #define DUL_XN_NONE 0xFFu
 #define DUL_XN(snd, var) ((uint8_t)((snd) | ((var) << 5)))
@@ -139,7 +141,8 @@ static uint32_t dul_gm_inst(uint32_t note)
 
 typedef struct {
     dsv_t dsv;
-    uint8_t mode;    /* 0 = stock Felucca, 1 = synth/KAWA/PLAITS, 2 = X0X */
+    drum_afro_lane_t afro;
+    uint8_t mode;    /* 0 = stock Felucca, 1 = synth/KAWA/PLAITS, 2 = X0X, 3 = AFRO-PERU */
     uint8_t xch;     /* X0X channel 0..23 when mode == 2 */
     uint8_t alive;   /* nonzero while ringing */
     uint8_t pad;
@@ -173,9 +176,15 @@ static void drum_ul_choke(drum_ul_lane_t *u)
 }
 
 /* Trigger an Unleashed kit (uk = kit - DK_UL0, 0..DUL_NKITS-1) on lane state u */
-static void drum_ul_note_on(drum_ul_lane_t *u, uint32_t uk, uint32_t note, uint32_t vel, const int16_t *p,
-                            int32_t lane_tune_st, int32_t lane_dec)
+static void drum_ul_note_on(drum_ul_lane_t *u, uint32_t uk, uint32_t lane, uint32_t note, uint32_t vel,
+                            const int16_t *p, int32_t lane_tune_st, int32_t lane_dec)
 {
+    if (uk == DUL_AFROPERU) {
+        drum_afro_note_on(&u->afro, lane, note, vel, p, lane_tune_st, lane_dec);
+        u->mode = 3;
+        u->alive = 1;
+        return;
+    }
     int32_t tune_semi = ((int32_t)p[P_E1] - 64) * 12 / 64 + lane_tune_st;
     int32_t tone_d = ((int32_t)p[P_E2] - 64) / 2;
     int32_t dec_d = ((int32_t)p[P_E3] - 64) / 2 + (lane_dec / 2);
@@ -249,7 +258,15 @@ static void drum_ul_render(drum_ul_lane_t *u, int32_t *y, uint32_t n)
 {
     if (u->mode == 1) {
         if (!u->alive) {
+            if (u->mode == 3) {
+        if (!u->alive) {
             memset(y, 0, n * sizeof(int32_t));
+            return;
+        }
+        u->alive = (uint8_t)(drum_afro_render(&u->afro, y, n) != 0);
+        return;
+    }
+    memset(y, 0, n * sizeof(int32_t));
             return;
         }
         u->alive = (uint8_t)(ds_render(&u->dsv, y, n) != 0);
@@ -262,13 +279,37 @@ static void drum_ul_render(drum_ul_lane_t *u, int32_t *y, uint32_t n)
                 x0x_render(u->xch, y, n, 32767, 0);
                 dul_x0x_done |= 1u << u->xch;
             } else {
-                memset(y, 0, n * sizeof(int32_t));
+                if (u->mode == 3) {
+        if (!u->alive) {
+            memset(y, 0, n * sizeof(int32_t));
+            return;
+        }
+        u->alive = (uint8_t)(drum_afro_render(&u->afro, y, n) != 0);
+        return;
+    }
+    memset(y, 0, n * sizeof(int32_t));
             }
             u->alive = 1;
         } else {
             u->alive = 0;
+            if (u->mode == 3) {
+        if (!u->alive) {
             memset(y, 0, n * sizeof(int32_t));
+            return;
         }
+        u->alive = (uint8_t)(drum_afro_render(&u->afro, y, n) != 0);
+        return;
+    }
+    memset(y, 0, n * sizeof(int32_t));
+        }
+        return;
+    }
+    if (u->mode == 3) {
+        if (!u->alive) {
+            memset(y, 0, n * sizeof(int32_t));
+            return;
+        }
+        u->alive = (uint8_t)(drum_afro_render(&u->afro, y, n) != 0);
         return;
     }
     memset(y, 0, n * sizeof(int32_t));

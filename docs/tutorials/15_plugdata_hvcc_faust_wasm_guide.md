@@ -2,7 +2,7 @@
 
 Prev: [14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA`](14_mosaic_attractor_spectra_engines_guide.md) | [Manual Hub](../MANUAL.md) | Next: [16 — West Coast, Physical, Biome & LPC](16_west_coast_physical_biomes_engines_guide.md)
 
-> **Zero On-Device Compiler:** **FrankenLucca Studio** does **not** compile `.pd`, `.dsp`, or C++ patches on your Android tablet. Instead, you compile patches once on your PC/Web to optimized **WebAssembly (`.wasm`)**, import them into **Sound Lab › `DSP/AI`**, and play them live inside the real-time `wasm3` sandbox with full MIDI, MPE, Velocity, Pitch Bend, Ribbon, and Macro support.
+> **Zero On-Device Compiler:** **FrankenLucca Unleashed (`v5.00`)** and **FrankenLucca Studio (`5.0.0`)** embed a unified **`UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime** across Core (`#63 USER DSP`), native DAW plugins (`VST3`/`CLAP`/`LV2`), and Android. Rather than compiling `.pd`, `.dsp`, or C++ patches on your tablet, you compile patches once on your PC/Web to optimized **WebAssembly (`.wasm`)**, import them into **`DECK` › `DSP/AI`**, and play them live inside the real-time `wasm3` sandbox with full MIDI, MPE, Velocity, Pitch Bend, Ribbon, and Macro support.
 
 ---
 

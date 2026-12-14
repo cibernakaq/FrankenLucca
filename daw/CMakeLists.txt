@@ -104,10 +104,37 @@ else()
     target_compile_options(mi_dsp PRIVATE -O2 -w)
 endif()
 
+# ---------- wasm3 v0.5.0 + UserDSP 3-ABI sandbox ----------
+set(FELUCCA_W3_DIR "${FELUCCA_ROOT}/third_party/wasm3/source")
+add_library(wasm3 STATIC
+    "${FELUCCA_W3_DIR}/m3_bind.c"
+    "${FELUCCA_W3_DIR}/m3_code.c"
+    "${FELUCCA_W3_DIR}/m3_compile.c"
+    "${FELUCCA_W3_DIR}/m3_core.c"
+    "${FELUCCA_W3_DIR}/m3_emit.c"
+    "${FELUCCA_W3_DIR}/m3_env.c"
+    "${FELUCCA_W3_DIR}/m3_exec.c"
+    "${FELUCCA_W3_DIR}/m3_function.c"
+    "${FELUCCA_W3_DIR}/m3_info.c"
+    "${FELUCCA_W3_DIR}/m3_module.c"
+    "${FELUCCA_W3_DIR}/m3_optimize.c"
+    "${FELUCCA_W3_DIR}/m3_parse.c"
+)
+target_include_directories(wasm3 PUBLIC "${FELUCCA_W3_DIR}")
+target_compile_definitions(wasm3 PRIVATE NASSERTS)
+if(MSVC)
+    target_compile_options(wasm3 PRIVATE /O2 /w)
+else()
+    target_compile_options(wasm3 PRIVATE -std=gnu11 -O3 -ffast-math -fno-math-errno -UDEBUG -fomit-frame-pointer -fno-stack-check -fno-stack-protector -w)
+endif()
+
 # ---------- Shared Felucca Unleashed native C core ----------
 option(FELUCCA_SBC_PI5 "Enable Raspberry Pi 5 (Cortex-A76) tuning flags on ARM64 Linux" OFF)
 
-add_library(fl_daw_core STATIC "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_daw_core.c")
+add_library(fl_daw_core STATIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_daw_core.c"
+    "${FELUCCA_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp"
+)
 target_include_directories(fl_daw_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(fl_daw_core PRIVATE
     "${FELUCCA_GEN_DIR}"
@@ -118,7 +145,9 @@ target_include_directories(fl_daw_core PRIVATE
     "${FELUCCA_ROOT}/firmware/bsp/boards/fm1"
     "${FELUCCA_ROOT}/third_party"
     "${FELUCCA_ROOT}/third_party/audio_decoders"
+    "${FELUCCA_W3_DIR}"
 )
+target_compile_definitions(fl_daw_core PRIVATE FL_USERDSP_WASM=1)
 if(MSVC)
     target_compile_options(fl_daw_core PRIVATE /O2 /w)
 else()
@@ -127,7 +156,7 @@ else()
         target_compile_options(fl_daw_core PRIVATE -mcpu=cortex-a76)
     endif()
 endif()
-target_link_libraries(fl_daw_core PUBLIC mi_dsp)
+target_link_libraries(fl_daw_core PUBLIC mi_dsp wasm3)
 if(UNIX AND NOT ANDROID)
     find_package(Threads REQUIRED)
     target_link_libraries(fl_daw_core PUBLIC Threads::Threads)
@@ -138,9 +167,33 @@ elseif(ANDROID)
     target_link_libraries(fl_daw_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
+# ---------- Shared Native C++ DAW GUI (Win32 Direct2D / Linux X11+Cairo) ----------
+if(WIN32)
+    set(FL_GUI_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/gui/fl_daw_gui_win32.cpp")
+    set(FL_LV2_UI_TYPE "ui:WindowsUI")
+elseif(UNIX AND NOT APPLE)
+    set(FL_GUI_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/gui/fl_daw_gui_x11.cpp")
+    set(FL_LV2_UI_TYPE "ui:X11UI")
+endif()
+
+add_library(fl_daw_gui STATIC ${FL_GUI_SOURCES})
+target_include_directories(fl_daw_gui PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/gui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+target_link_libraries(fl_daw_gui PUBLIC fl_daw_core)
+if(WIN32)
+    target_link_libraries(fl_daw_gui PUBLIC d2d1 dwrite windowscodecs ole32 user32 gdi32)
+elseif(UNIX AND NOT APPLE)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(FL_X11_CAIRO REQUIRED x11 cairo)
+    target_include_directories(fl_daw_gui PRIVATE ${FL_X11_CAIRO_INCLUDE_DIRS})
+    target_link_libraries(fl_daw_gui PUBLIC ${FL_X11_CAIRO_LIBRARIES})
+endif()
+
 # ---------- 1. CLAP Plugin (MIT ABI + GPLv3 Core -> FrankenLucca.clap) ----------
 add_library(fl_clap SHARED "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_clap.c")
-target_link_libraries(fl_clap PRIVATE fl_daw_core)
+target_link_libraries(fl_clap PRIVATE fl_daw_gui)
 set_target_properties(fl_clap PROPERTIES
     OUTPUT_NAME "FrankenLucca"
     PREFIX ""
@@ -159,7 +212,7 @@ else()
 endif()
 
 add_library(fl_lv2 SHARED "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_lv2.c")
-target_link_libraries(fl_lv2 PRIVATE fl_daw_core)
+target_link_libraries(fl_lv2 PRIVATE fl_daw_gui)
 set_target_properties(fl_lv2 PROPERTIES
     OUTPUT_NAME "frankenlucca"
     PREFIX ""
@@ -194,7 +247,7 @@ set(FL_VST3_BUNDLE "${CMAKE_BINARY_DIR}/FrankenLucca.vst3")
 set(FL_VST3_BIN_DIR "${FL_VST3_BUNDLE}/Contents/${FL_VST3_ARCH_DIR}")
 
 add_library(fl_vst3 SHARED "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_vst3.cpp")
-target_link_libraries(fl_vst3 PRIVATE fl_daw_core)
+target_link_libraries(fl_vst3 PRIVATE fl_daw_gui)
 set_target_properties(fl_vst3 PROPERTIES
     OUTPUT_NAME "FrankenLucca"
     PREFIX ""
@@ -228,12 +281,31 @@ add_test(
 )
 
 add_executable(test_daw_core_mc "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_daw_plugins.c")
-target_compile_definitions(test_daw_core_mc PRIVATE FL_DAW_CORE_DIRECT_TEST=1)
-target_link_libraries(test_daw_core_mc PRIVATE fl_daw_core)
+target_compile_definitions(test_daw_core_mc PRIVATE
+    FL_DAW_CORE_DIRECT_TEST=1
+    FL_DAW_BUILD_DIR="${CMAKE_BINARY_DIR}"
+)
+target_link_libraries(test_daw_core_mc PRIVATE fl_daw_gui)
 if(UNIX AND NOT APPLE)
     target_link_libraries(test_daw_core_mc PRIVATE m)
 endif()
 add_test(
     NAME test_daw_core_mc
     COMMAND test_daw_core_mc
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+
+add_executable(test_userdsp_3abi "${FELUCCA_ROOT}/tests/test_userdsp_3abi.cpp")
+target_include_directories(test_userdsp_3abi PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${FELUCCA_ROOT}/firmware/src"
+)
+target_compile_definitions(test_userdsp_3abi PRIVATE FL_USERDSP_WASM=1)
+target_link_libraries(test_userdsp_3abi PRIVATE fl_daw_core)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_userdsp_3abi PRIVATE m)
+endif()
+add_test(
+    NAME test_userdsp_3abi
+    COMMAND test_userdsp_3abi
 )

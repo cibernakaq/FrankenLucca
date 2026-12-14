@@ -1078,32 +1078,65 @@ static void ul_wp_eng_tag4(uint8_t eng, char out[5])
     out[o] = 0;
 }
 
-static void ul_fav_pad_rect(uint32_t pad, int32_t gh, int32_t *px, int32_t *py, int32_t *pw, int32_t *ph)
+static int32_t ul_wpts_pane_w(void)
+{
+#ifdef UL_VIEW_H
+    return (cv_w > 0u) ? (int32_t)cv_w : (ul_is_hd() ? (int32_t)ul_half_w() : 240);
+#else
+    return 240;
+#endif
+}
+
+static int32_t ul_wpts_hd_font(void)
+{
+#ifdef UL_VIEW_H
+    return ul_is_hd() ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
+static void ul_fav_pad_rect(uint32_t pad, int32_t W, int32_t gh, int32_t *px, int32_t *py, int32_t *pw, int32_t *ph)
 {
     uint32_t col = pad & 3u;
     uint32_t row = (pad >> 2) & 1u;
-    *px = 10 + (int32_t)col * 56;
-    *pw = 52;
+    int32_t hd = (W >= 340), hd_f = (ul_wpts_hd_font());
+    int32_t m_pad = hd ? 12 : 10;
+    int32_t inner_w = W - 2 * m_pad;
+    int32_t step_x = (inner_w + 4) / 4;
+    *px = m_pad + (int32_t)col * step_x;
+    *pw = step_x - 4;
     if (gh >= 190) {
-        *py = 26 + (int32_t)row * 66;
-        *ph = 60;
+        int32_t py0 = hd ? 38 : (hd_f ? 30 : 26);
+        int32_t foot = hd_f ? 28 : 22;
+        int32_t ph_hd = (gh - py0 - foot - 10) / 2;
+        *ph = hd ? clamp(ph_hd, 60, 160) : 60;
+        *py = py0 + (int32_t)row * (*ph + (hd ? 10 : 6));
     } else {
         int32_t ph0 = clamp((gh - 32) / 2, 24, 54);
-        *py = 24 + (int32_t)row * (ph0 + 4);
+        *py = (hd ? 34 : 24) + (int32_t)row * (ph0 + 4);
         *ph = ph0;
     }
 }
 
-static void ul_wp_draw_mode_pills(uint8_t fav_mode)
+static void ul_wp_draw_mode_pills(int32_t W, uint8_t fav_mode)
 {
+    int32_t hd = (W >= 340), hd_f = (ul_wpts_hd_font());
+    int32_t m_pad = hd ? 12 : 10;
+    int32_t pw_xy = hd ? 48 : 34, pw_fv = hd ? 62 : 44;
+    int32_t ph = hd_f ? 22 : 15;
+    int32_t py = hd ? 5 : 3;
+    int32_t px_fv = W - m_pad - pw_fv;
+    int32_t px_xy = px_fv - 6 - pw_xy;
+    int32_t ty = py + (ph - (hd_f ? 16 : 10)) / 2;
     uint16_t xy_bg  = !fav_mode ? T_ACCENT : T_RAISE;
     uint16_t xy_fg  = !fav_mode ? T_INK    : T_MID;
     uint16_t fv_bg  = fav_mode  ? T_ACCENT : T_RAISE;
     uint16_t fv_fg  = fav_mode  ? T_INK    : T_MID;
-    cv_rrect(148, 3, 34, 15, 3, xy_bg, T_SURF);
-    cv_text_in(148, 5, 34, &AF_S, "XY", xy_fg, xy_bg);
-    cv_rrect(186, 3, 44, 15, 3, fv_bg, T_SURF);
-    cv_text_in(186, 5, 44, &AF_S, "FAVS", fv_fg, fv_bg);
+    cv_rrect(px_xy, py, pw_xy, ph, 3, xy_bg, T_SURF);
+    cv_text_in(px_xy, ty, pw_xy, &AF_S, "XY", xy_fg, xy_bg);
+    cv_rrect(px_fv, py, pw_fv, ph, 3, fv_bg, T_SURF);
+    cv_text_in(px_fv, ty, pw_fv, &AF_S, "FAVS", fv_fg, fv_bg);
 }
 
 static int ul_wp_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const char **unit, int32_t *ratio)
@@ -1320,7 +1353,12 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
     uint32_t ti = song.sel % NTRK, i;
     const ul_wp_trk_t *w;
     uint16_t tc = T_TRK(ti);
+    int32_t W = ul_wpts_pane_w();
     int32_t h = (int32_t)graph_h();
+    int32_t hd = (W >= 340), hd_f = (ul_wpts_hd_font());
+    int32_t pad = hd ? 12 : 8;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 20);
     int32_t wx, wy, ix, iy, wA, wB, wC, wD;
     char b[32], num[8];
     (void)g;
@@ -1331,6 +1369,11 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
     cv_oy = 0;
 
     if (ul_wp_fav_mode) {
+        int32_t pill_h = hd_f ? 22 : 15;
+        int32_t pw_sav = hd ? 96 : 74, pw_xy = hd ? 92 : 68;
+        int32_t px_sav = W - (hd ? 12 : 8) - pw_sav;
+        int32_t px_xy  = px_sav - 6 - pw_xy;
+        int32_t pty    = (hd ? 5 : 3) + (pill_h - (hd_f ? 16 : 10)) / 2;
         if (ul_fav_down_pad_p1 > 0u && ul_fav_down_pad_p1 <= UL_FAV_N && !ul_fav_hold_done &&
             (uint32_t)(fm1_ms - ul_fav_down_ms) >= 500u) {
             ul_fav_save(ti, (uint32_t)(ul_fav_down_pad_p1 - 1u), 0);
@@ -1340,12 +1383,17 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
             ui_message("FAV SAVED");
             ui.force = 1;
         }
-        cv_text_on(8, 4, &AF_S, "FAVS 1-8", T_THEME, T_SURF);
-        cv_rrect(86, 3, 68, 15, 3, T_RAISE, T_SURF);
-        cv_text_in(86, 5, 68, &AF_S, "XY MORPH", T_TEXT, T_RAISE);
-        cv_rrect(158, 3, 74, 15, 3, ul_fav_save_arm ? T_ACCENT : T_THEME, T_SURF);
-        cv_text_in(158, 5, 74, &AF_S, ul_fav_save_arm ? "ARM:TAP" : "SAVE FAV",
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, "FAVS 1-8", T_THEME, T_SURF);
+#else
+        cv_text_on(pad, 4, &AF_S, "FAVS 1-8", T_THEME, T_SURF);
+#endif
+        cv_rrect(px_xy, hd ? 5 : 3, pw_xy, pill_h, 3, T_RAISE, T_SURF);
+        cv_text_in(px_xy, pty, pw_xy, &AF_S, "XY MORPH", T_TEXT, T_RAISE);
+        cv_rrect(px_sav, hd ? 5 : 3, pw_sav, pill_h, 3, ul_fav_save_arm ? T_ACCENT : T_THEME, T_SURF);
+        cv_text_in(px_sav, pty, pw_sav, &AF_S, ul_fav_save_arm ? "ARM:TAP" : "SAVE FAV",
                    T_INK, ul_fav_save_arm ? T_ACCENT : T_THEME);
+        if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
         for (i = 0u; i < UL_FAV_N; i++) {
             const ul_fav_slot_t *f = &ul_fav_slots[i];
@@ -1357,7 +1405,7 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
             uint16_t glow = ul_fav_save_arm ? T_THEME : (is_act ? T_ACCENT : (pop ? tc : T_DIM));
             uint16_t frm = (is_act || is_sel) ? T_ACCENT : (pop ? tc : T_DIM);
             char eng4[5];
-            ul_fav_pad_rect(i, h, &px, &py, &pw, &ph);
+            ul_fav_pad_rect(i, W, h, &px, &py, &pw, &ph);
 
             cv_rrect(px, py, pw, ph, 4, bg, T_SURF);
             cv_rrect(px + 2, py + 2, pw - 4, 4, 1, glow, bg);
@@ -1372,21 +1420,21 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
             } else {
                 str_cpy(b + 2, "---", sizeof b - 2);
             }
-            cv_text_in(px + 2, py + 9, pw - 4, &AF_S, b, pop ? (is_act ? T_ACCENT : T_TEXT) : T_DIM, bg);
+            cv_text_in(px + 2, py + (hd_f ? 11 : 9), pw - 4, &AF_S, b, pop ? (is_act ? T_ACCENT : T_TEXT) : T_DIM, bg);
 
-            if (ph >= 42) {
-                cv_text_in(px + 2, py + 24, pw - 4, &AF_S,
+            if (ph >= (hd_f ? 56 : 42)) {
+                cv_text_in(px + 2, py + (hd_f ? 34 : 24), pw - 4, &AF_S,
                            f->label[0] ? f->label : UL_FAV_DEF_TAGS[i],
                            pop ? T_TEXT : T_DIM, bg);
             }
-            if (ph >= 56) {
-                cv_text_in(px + 2, py + 41, pw - 4, &AF_S,
+            if (ph >= (hd_f ? 84 : 56)) {
+                cv_text_in(px + 2, py + ph - (hd_f ? 26 : 19), pw - 4, &AF_S,
                            pop ? (is_act ? "LIVE" : "READY") : "EMPTY",
                            is_act ? T_ACCENT : (pop ? T_THEME : T_DIM), bg);
             }
         }
         if (h >= 190) {
-            cv_text_on(10, h - 18, &AF_S,
+            cv_text_on(pad, h - (hd_f ? 22 : 18), &AF_S,
                        ul_fav_save_arm ? "SAVE ARMED: TAP PAD 1-8" : "TAP PAD RECALL / HOLD SAVE",
                        ul_fav_save_arm ? T_ACCENT : T_DIM, T_SURF);
         }
@@ -1402,14 +1450,32 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
     wC = (ix * wy * 100 + 8064) / 16129;
     wD = clamp(100 - wA - wB - wC, 0, 100);
 
-    cv_text_on(8, 4, &AF_S, "VECTOR WAYPOINTS", T_THEME, T_SURF);
-    cv_rrect(122, 3, 38, 15, 3, T_RAISE, T_SURF);
-    cv_text_in(122, 5, 38, &AF_S, "FAVS", T_TEXT, T_RAISE);
-    cv_rrect(164, 3, 66, 15, 3, w->orbit_on ? T_ACCENT : T_RAISE, T_SURF);
-    cv_text_in(164, 5, 66, &AF_S, w->orbit_on ? "ORB ON" : "STATIC", w->orbit_on ? T_INK : T_MID, w->orbit_on ? T_ACCENT : T_RAISE);
+    {
+        int32_t pill_h = hd_f ? 22 : 15;
+        int32_t pw_orb = hd ? 84 : 66, pw_fav = hd ? 56 : 38;
+        int32_t px_orb = W - (hd ? 12 : 8) - pw_orb;
+        int32_t px_fav = px_orb - 6 - pw_fav;
+        int32_t pty    = (hd ? 5 : 3) + (pill_h - (hd_f ? 16 : 10)) / 2;
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, hd ? "WAYPOINTS" : "VECTOR WAYPOINTS", T_THEME, T_SURF);
+#else
+        cv_text_on(pad, 4, &AF_S, "VECTOR WAYPOINTS", T_THEME, T_SURF);
+#endif
+        cv_rrect(px_fav, hd ? 5 : 3, pw_fav, pill_h, 3, T_RAISE, T_SURF);
+        cv_text_in(px_fav, pty, pw_fav, &AF_S, "FAVS", T_TEXT, T_RAISE);
+        cv_rrect(px_orb, hd ? 5 : 3, pw_orb, pill_h, 3, w->orbit_on ? T_ACCENT : T_RAISE, T_SURF);
+        cv_text_in(px_orb, pty, pw_orb, &AF_S, w->orbit_on ? "ORB ON" : "STATIC",
+                   w->orbit_on ? T_INK : T_MID, w->orbit_on ? T_ACCENT : T_RAISE);
+        if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
+    }
 
     if (h >= 190) {
-        int32_t px0 = 26, py0 = 24, pw = 188, ph = h - 72;
+        int32_t bdg_w = hd ? 22 : 14, bdg_h = hd_f ? 22 : 16;
+        int32_t px0 = pad + bdg_w + 4;
+        int32_t pw = W - 2 * px0;
+        int32_t py0 = hdr_div + 5;
+        int32_t bot_res = hd_f ? 70 : 48;
+        int32_t ph = h - py0 - bot_res;
         int32_t cx = px0 + 4 + (wx * (pw - 8)) / 127;
         int32_t cy = py0 + 4 + (wy * (ph - 8)) / 127;
         int32_t mx = px0 + pw / 2, my = py0 + ph / 2;
@@ -1442,14 +1508,14 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
 
         /* Corner badges A(0,0), B(127,0), C(0,127), D(127,127) */
         {
-            const int32_t bx[4] = {px0 - 16, px0 + pw + 2, px0 - 16, px0 + pw + 2};
-            const int32_t by[4] = {py0,      py0,          py0 + ph - 16, py0 + ph - 16};
+            const int32_t bx[4] = {px0 - bdg_w - 2, px0 + pw + 2, px0 - bdg_w - 2, px0 + pw + 2};
+            const int32_t by[4] = {py0,             py0,          py0 + ph - bdg_h, py0 + ph - bdg_h};
             for (i = 0u; i < UL_WP_CORNERS; i++) {
                 int sel = (i == (w->sel_corner % UL_WP_CORNERS));
                 uint16_t bg = sel ? T_ACCENT : (w->corner[i].valid ? T_RAISE : T_BG);
                 uint16_t fg = sel ? T_INK : T_TEXT;
-                cv_rrect(bx[i], by[i], 14, 16, 3, bg, T_SURF);
-                cv_text_in(bx[i], by[i] + 2, 14, &AF_S, UL_WP_CRN_NAMES[i], fg, bg);
+                cv_rrect(bx[i], by[i], bdg_w, bdg_h, 3, bg, T_SURF);
+                cv_text_in(bx[i], by[i] + (bdg_h - (hd_f ? 16 : 10)) / 2, bdg_w, &AF_S, UL_WP_CRN_NAMES[i], fg, bg);
             }
         }
 
@@ -1462,28 +1528,34 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
         /* Bottom bar: 4 corner weight readouts + CAPTURE pill */
         {
             const int32_t wt[4] = {wA, wB, wC, wD};
-            int32_t ry = py0 + ph + 6;
+            int32_t ry = py0 + ph + 8;
+            int32_t cap_w = hd ? 76 : 50, cap_h = hd_f ? 28 : 22;
+            int32_t wt_area = inner_w - cap_w - 10;
+            int32_t wstep = wt_area / 4;
+            int32_t wb_w = wstep - 8;
             for (i = 0u; i < 4u; i++) {
-                int32_t rx = 10 + (int32_t)i * 42;
-                int32_t bw = clamp((wt[i] * 34) / 100, 2, 34);
+                int32_t rx = pad + (int32_t)i * wstep;
+                int32_t bw = clamp((wt[i] * wb_w) / 100, 2, wb_w);
                 str_cpy(b, UL_WP_CRN_NAMES[i], sizeof b);
                 fmt_int(num, wt[i]);
                 str_cpy(b + 1, num, sizeof b - 1);
                 cv_text_on(rx, ry, &AF_S, b, (i == w->sel_corner) ? T_ACCENT : T_MID, T_SURF);
-                cv_rrect(rx, ry + 14, 34, 5, 2, T_BG, T_SURF);
-                cv_rrect(rx, ry + 14, bw, 5, 2, (i == w->sel_corner) ? T_ACCENT : tc, T_BG);
+                cv_rrect(rx, ry + (hd_f ? 20 : 14), wb_w, 5, 2, T_BG, T_SURF);
+                cv_rrect(rx, ry + (hd_f ? 20 : 14), bw, 5, 2, (i == w->sel_corner) ? T_ACCENT : tc, T_BG);
             }
-            cv_rrect(180, ry, 50, 22, 4, T_THEME, T_SURF);
+            cv_rrect(W - pad - cap_w, ry, cap_w, cap_h, 4, T_THEME, T_SURF);
             str_cpy(b, "CAP ", sizeof b);
             str_cpy(b + 4, UL_WP_CRN_NAMES[w->sel_corner % UL_WP_CORNERS], sizeof b - 4);
-            cv_text_in(180, ry + 5, 50, &AF_S, b, T_INK, T_THEME);
+            cv_text_in(W - pad - cap_w, ry + (cap_h - (hd_f ? 16 : 10)) / 2, cap_w, &AF_S, b, T_INK, T_THEME);
 
-            cv_text_on(10, h - 14, &AF_S, "DRAG PAD / [CAP] SNAP SOUND", T_DIM, T_SURF);
+            cv_text_on(pad, h - (hd_f ? 20 : 14), &AF_S, "DRAG PAD / [CAP] SNAP SOUND", T_DIM, T_SURF);
         }
     } else {
-        int32_t px0 = 12, py0 = 22, pw = 126, ph = h - 28;
+        int32_t px0 = pad + 4, py0 = hdr_div + 3, pw = (inner_w * 56) / 100, ph = h - py0 - 6;
         int32_t cx = px0 + 3 + (wx * (pw - 6)) / 127;
         int32_t cy = py0 + 3 + (wy * (ph - 6)) / 127;
+        int32_t rx_w = px0 + pw + 8;
+        int32_t rw_w = pad + inner_w - rx_w;
         const int32_t wt[4] = {wA, wB, wC, wD};
         cv_rrect(px0, py0, pw, ph, 3, T_BG, T_SURF);
         cv_frame(px0, py0, pw, ph, T_DIM);
@@ -1494,15 +1566,15 @@ static void ul_wp_ui_graph(uint32_t g, uint32_t c)
         cv_rrect(cx - 4, cy - 4, 8, 8, 4, T_ACCENT, T_BG);
 
         for (i = 0u; i < 4u; i++) {
-            int32_t ry = 24 + (int32_t)i * 22;
-            int32_t bw = clamp((wt[i] * 54) / 100, 2, 54);
+            int32_t ry = py0 + 2 + (int32_t)i * ((ph - 4) / 4);
+            int32_t bw = clamp((wt[i] * rw_w) / 100, 2, rw_w);
             str_cpy(b, UL_WP_CRN_NAMES[i], sizeof b);
             str_cpy(b + 1, ":", sizeof b - 1);
             fmt_int(num, wt[i]);
             str_cpy(b + 2, num, sizeof b - 2);
-            cv_text_on(146, ry, &AF_S, b, (i == w->sel_corner) ? T_ACCENT : T_TEXT, T_SURF);
-            cv_rrect(146, ry + 13, 82, 5, 2, T_BG, T_SURF);
-            cv_rrect(146, ry + 13, bw * 82 / 54, 5, 2, (i == w->sel_corner) ? T_ACCENT : tc, T_BG);
+            cv_text_on(rx_w, ry, &AF_S, b, (i == w->sel_corner) ? T_ACCENT : T_TEXT, T_SURF);
+            cv_rrect(rx_w, ry + (hd_f ? 18 : 13), rw_w, 5, 2, T_BG, T_SURF);
+            cv_rrect(rx_w, ry + (hd_f ? 18 : 13), bw, 5, 2, (i == w->sel_corner) ? T_ACCENT : tc, T_BG);
         }
     }
 }
@@ -1512,7 +1584,12 @@ static void ul_wp_ui_graph_right(uint32_t g, uint32_t c)
     uint32_t ti = song.sel % NTRK, i;
     const ul_wp_trk_t *w;
     uint16_t tc = T_TRK(ti);
+    int32_t W = ul_wpts_pane_w();
     int32_t h = (int32_t)graph_h();
+    int32_t hd = (W >= 340), hd_f = (ul_wpts_hd_font());
+    int32_t pad = hd ? 12 : 10;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 20);
     char b[32], num[8];
     (void)g;
     (void)c;
@@ -1526,19 +1603,24 @@ static void ul_wp_ui_graph_right(uint32_t g, uint32_t c)
         const ul_fav_slot_t *f = &ul_fav_slots[sl];
         int pop = f->valid != 0u;
         const char *ename = (f->eng < NENGINES && ENGINES[f->eng]) ? ENGINES[f->eng]->name : "EMPTY";
-        cv_text_on(10, 4, &AF_S, "FAV SNAPSHOT", T_THEME, T_SURF);
-        ul_wp_draw_mode_pills(1u);
-        cv_rect(10, 20, 220, 1, T_RAISE);
+        int32_t card_y = hdr_div + 6, card_h = hd_f ? 48 : 34;
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, "FAV SNAPSHOT", T_THEME, T_SURF);
+#else
+        cv_text_on(pad, 4, &AF_S, "FAV SNAPSHOT", T_THEME, T_SURF);
+#endif
+        ul_wp_draw_mode_pills(W, 1u);
+        cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
-        cv_rrect(10, 26, 220, 34, 4, T_BG, T_SURF);
-        cv_frame(10, 26, 220, 34, pop ? T_ACCENT : T_DIM);
+        cv_rrect(pad, card_y, inner_w, card_h, 4, T_BG, T_SURF);
+        cv_frame(pad, card_y, inner_w, card_h, pop ? T_ACCENT : T_DIM);
         b[0] = 'P';
         fmt_int(num, (int32_t)sl + 1);
         b[1] = num[0];
         b[2] = ' ';
         str_cpy(b + 3, f->label[0] ? f->label : UL_FAV_DEF_TAGS[sl], sizeof b - 3);
-        cv_text_on(16, 30, &AF_S, b, pop ? T_ACCENT : T_DIM, T_BG);
-        cv_text_r(224, 30, &AF_S, pop ? ename : "EMPTY", pop ? T_TEXT : T_DIM, T_BG);
+        cv_text_on(pad + 6, card_y + 5, &AF_S, b, pop ? T_ACCENT : T_DIM, T_BG);
+        cv_text_r(pad + inner_w - 6, card_y + 5, &AF_S, pop ? ename : "EMPTY", pop ? T_TEXT : T_DIM, T_BG);
         if (pop) {
             str_cpy(b, "FLT:", sizeof b);
             ul_wp_fmt_signed(num, f->ed_flt);
@@ -1549,65 +1631,85 @@ static void ul_wp_ui_graph_right(uint32_t g, uint32_t c)
             str_cpy(b + str_len(b), " XY:", sizeof b - str_len(b));
             fmt_int(num, f->wp_x);
             str_cpy(b + str_len(b), num, sizeof b - str_len(b));
-            cv_text_on(16, 45, &AF_S, b, T_MID, T_BG);
+            cv_text_on(pad + 6, card_y + (hd_f ? 25 : 19), &AF_S, b, T_MID, T_BG);
         }
 
         if (pop) {
             static const char *const FL[4] = {"E1", "E2", "ATK", "REL"};
             int32_t vals[4] = {f->p[1], f->p[2], f->atk, f->rel};
+            int32_t row_h = hd_f ? 28 : 18, row_step = hd_f ? 36 : 22;
+            int32_t bar_x = pad + (hd_f ? 58 : 42);
+            int32_t bar_w = inner_w - (hd_f ? 114 : 96);
+            int32_t y0 = card_y + card_h + 8;
             for (i = 0u; i < 4u; i++) {
-                int32_t ry = 66 + (int32_t)i * 22;
-                int32_t bw = clamp(vals[i] * 124 / 127, 2, 124);
-                if (ry + 18 > h - 34) break;
-                cv_rrect(10, ry, 220, 18, 3, T_BG, T_SURF);
-                cv_text_on(16, ry + 3, &AF_S, FL[i], T_MID, T_BG);
-                cv_rrect(52, ry + 6, 124, 6, 2, T_RAISE, T_BG);
-                cv_rrect(52, ry + 6, bw, 6, 2, tc, T_RAISE);
+                int32_t ry = y0 + (int32_t)i * row_step;
+                int32_t bw = clamp(vals[i] * bar_w / 127, 2, bar_w);
+                int32_t ty = ry + (row_h - (hd_f ? 16 : 10)) / 2;
+                if (ry + row_h > h - (hd_f ? 38 : 34)) break;
+                cv_rrect(pad, ry, inner_w, row_h, 3, T_BG, T_SURF);
+                cv_text_on(pad + 6, ty, &AF_S, FL[i], T_MID, T_BG);
+                cv_rrect(bar_x, ry + (row_h - 6) / 2, bar_w, 6, 2, T_RAISE, T_BG);
+                cv_rrect(bar_x, ry + (row_h - 6) / 2, bw, 6, 2, tc, T_RAISE);
                 fmt_int(num, vals[i]);
-                cv_text_r(224, ry + 3, &AF_S, num, T_TEXT, T_BG);
+                cv_text_r(pad + inner_w - 6, ty, &AF_S, num, T_TEXT, T_BG);
             }
         }
         if (h >= 190) {
-            cv_rrect(10, h - 28, 104, 22, 4, T_THEME, T_SURF);
-            cv_text_in(10, h - 23, 104, &AF_S, "SAVE PAD", T_INK, T_THEME);
-            cv_rrect(124, h - 28, 106, 22, 4, pop ? T_ACCENT : T_RAISE, T_SURF);
-            cv_text_in(124, h - 23, 106, &AF_S, "RECALL", pop ? T_INK : T_DIM, pop ? T_ACCENT : T_RAISE);
+            int32_t bh = hd_f ? 28 : 22, by = h - bh - 6;
+            int32_t hw = (inner_w - 10) / 2;
+            cv_rrect(pad, by, hw, bh, 4, T_THEME, T_SURF);
+            cv_text_in(pad, by + (bh - (hd_f ? 16 : 10)) / 2, hw, &AF_S, "SAVE PAD", T_INK, T_THEME);
+            cv_rrect(pad + hw + 10, by, inner_w - hw - 10, bh, 4, pop ? T_ACCENT : T_RAISE, T_SURF);
+            cv_text_in(pad + hw + 10, by + (bh - (hd_f ? 16 : 10)) / 2, inner_w - hw - 10, &AF_S,
+                       "RECALL", pop ? T_INK : T_DIM, pop ? T_ACCENT : T_RAISE);
         }
         return;
     }
 
-    cv_text_on(10, 4, &AF_S, "CORNER SNAPSHOTS", T_THEME, T_SURF);
-    ul_wp_draw_mode_pills(0u);
-    cv_rect(10, 20, 220, 1, T_RAISE);
+#ifdef UL_VIEW_H
+    cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, "CORNER SNAPSHOTS", T_THEME, T_SURF);
+#else
+    cv_text_on(pad, 4, &AF_S, "CORNER SNAPSHOTS", T_THEME, T_SURF);
+#endif
+    ul_wp_draw_mode_pills(W, 0u);
+    cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
-    for (i = 0u; i < UL_WP_CORNERS; i++) {
-        const ul_wp_corner_t *cr = &w->corner[i];
-        int32_t ry = 26 + (int32_t)i * 38;
-        int sel = (i == (w->sel_corner % UL_WP_CORNERS));
-        if (ry + 34 > h - 22) break;
-        cv_rrect(10, ry, 220, 34, 4, T_BG, T_SURF);
-        if (sel) cv_frame(10, ry, 220, 34, T_ACCENT);
-        str_cpy(b, "CORNER ", sizeof b);
-        str_cpy(b + 7, UL_WP_CRN_NAMES[i], sizeof b - 7);
-        cv_text_on(16, ry + 4, &AF_S, b, sel ? T_ACCENT : T_TEXT, T_BG);
+    {
+        int32_t rstep = hd ? 78 : 38;
+        int32_t rh = hd ? 70 : 34;
+        int32_t y0 = hdr_div + 6;
+        int32_t bstep = (inner_w - 12) / 4;
+        int32_t bw_max = bstep - 6;
+        for (i = 0u; i < UL_WP_CORNERS; i++) {
+            const ul_wp_corner_t *cr = &w->corner[i];
+            int32_t ry = y0 + (int32_t)i * rstep;
+            int sel = (i == (w->sel_corner % UL_WP_CORNERS));
+            if (ry + rh > h - (hd_f ? 28 : 22)) break;
+            cv_rrect(pad, ry, inner_w, rh, 4, T_BG, T_SURF);
+            if (sel) cv_frame(pad, ry, inner_w, rh, T_ACCENT);
+            str_cpy(b, "CORNER ", sizeof b);
+            str_cpy(b + 7, UL_WP_CRN_NAMES[i], sizeof b - 7);
+            cv_text_on(pad + 6, ry + (hd ? 6 : 4), &AF_S, b, sel ? T_ACCENT : T_TEXT, T_BG);
 
-        str_cpy(b, "FLT:", sizeof b);
-        ul_wp_fmt_signed(num, cr->ed_flt);
-        str_cpy(b + 4, num, sizeof b - 4);
-        str_cpy(b + str_len(b), " REV:", sizeof b - str_len(b));
-        fmt_int(num, cr->rev);
-        str_cpy(b + str_len(b), num, sizeof b - str_len(b));
-        cv_text_r(224, ry + 4, &AF_S, b, T_MID, T_BG);
+            str_cpy(b, "FLT:", sizeof b);
+            ul_wp_fmt_signed(num, cr->ed_flt);
+            str_cpy(b + 4, num, sizeof b - 4);
+            str_cpy(b + str_len(b), " REV:", sizeof b - str_len(b));
+            fmt_int(num, cr->rev);
+            str_cpy(b + str_len(b), num, sizeof b - str_len(b));
+            cv_text_r(pad + inner_w - 6, ry + (hd ? 6 : 4), &AF_S, b, T_MID, T_BG);
 
-        /* Mini E1/E2/ATK/REL bars */
-        {
-            int32_t vals[4] = {cr->e[1], cr->e[2], cr->atk, cr->rel};
-            uint32_t j;
-            for (j = 0u; j < 4u; j++) {
-                int32_t bx = 16 + (int32_t)j * 52;
-                int32_t bw = clamp(vals[j] * 46 / 127, 2, 46);
-                cv_rrect(bx, ry + 22, 46, 6, 2, T_RAISE, T_BG);
-                cv_rrect(bx, ry + 22, bw, 6, 2, sel ? T_ACCENT : tc, T_RAISE);
+            /* Mini E1/E2/ATK/REL bars */
+            {
+                int32_t vals[4] = {cr->e[1], cr->e[2], cr->atk, cr->rel};
+                int32_t by_bar = ry + rh - (hd ? 16 : 12);
+                uint32_t j;
+                for (j = 0u; j < 4u; j++) {
+                    int32_t bx = pad + 6 + (int32_t)j * bstep;
+                    int32_t bw = clamp(vals[j] * bw_max / 127, 2, bw_max);
+                    cv_rrect(bx, by_bar, bw_max, 6, 2, T_RAISE, T_BG);
+                    cv_rrect(bx, by_bar, bw, 6, 2, sel ? T_ACCENT : tc, T_RAISE);
+                }
             }
         }
     }
@@ -1620,7 +1722,7 @@ static void ul_wp_ui_graph_right(uint32_t g, uint32_t c)
         fmt_int(num, w->orbit_amt);
         str_cpy(b + str_len(b), num, sizeof b - str_len(b));
         str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-        cv_text_on(12, h - 18, &AF_S, b, w->orbit_on ? T_TEXT : T_DIM, T_SURF);
+        cv_text_on(pad + 2, h - (hd_f ? 22 : 18), &AF_S, b, w->orbit_on ? T_TEXT : T_DIM, T_SURF);
     }
 }
 
@@ -1715,7 +1817,15 @@ static void ul_h8_tmpl_ui_graph(uint32_t g, uint32_t c)
     const ul_h8_tmpl_trk_t *cfg = &ul_h8_tmpl_cfg[ti];
     uint32_t bank = ul_h8_tmpl_ui_bank[ti] & 3u;
     uint16_t tc = T_TRK(ti);
+    int32_t W = ul_wpts_pane_w();
     int32_t h = (int32_t)graph_h();
+    int32_t hd = (W >= 340), hd_f = (ul_wpts_hd_font());
+    int32_t pad = hd ? 12 : 10, inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
+    int32_t bnk_w = hd ? 86 : 66, bnk_h = hd_f ? 22 : 15;
+    int32_t tstep = (inner_w + 4) / 4, tw = tstep - 4;
+    int32_t th = hd_f ? 26 : 16, trow_step = th + (hd_f ? 6 : 4);
+    int32_t ty0 = hdr_div + 5;
     char b[32];
     if (bank >= 2u) {
         h8_ui_graph(ti, bank, c);
@@ -1725,37 +1835,46 @@ static void ul_h8_tmpl_ui_graph(uint32_t g, uint32_t c)
     (void)c;
     cv_oy = 0;
 
-    cv_text_on(10, 4, &AF_S, "H8 MACRO TEMPLATES", T_THEME, T_SURF);
-    cv_rrect(164, 3, 66, 15, 3, bank ? T_ACCENT : T_RAISE, T_SURF);
-    cv_text_in(164, 5, 66, &AF_S, bank ? "BNK 2/4" : "BNK 1/4",
-               bank ? T_INK : T_TEXT, bank ? T_ACCENT : T_RAISE);
+#ifdef UL_VIEW_H
+    cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, "H8 MACRO TEMPLATES", T_THEME, T_SURF);
+#else
+    cv_text_on(pad, 4, &AF_S, "H8 MACRO TEMPLATES", T_THEME, T_SURF);
+#endif
+    cv_rrect(W - pad - bnk_w, hd ? 5 : 3, bnk_w, bnk_h, 3, bank ? T_ACCENT : T_RAISE, T_SURF);
+    cv_text_in(W - pad - bnk_w, (hd ? 5 : 3) + (bnk_h - (hd_f ? 16 : 10)) / 2, bnk_w, &AF_S,
+               bank ? "BNK 2/4" : "BNK 1/4", bank ? T_INK : T_TEXT, bank ? T_ACCENT : T_RAISE);
+    if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
     /* 8 Template Pills (2 rows x 4 cols) */
     for (i = 0u; i < UL_H8_TMPL_N; i++) {
-        int32_t px = 10 + (int32_t)(i % 4u) * 56;
-        int32_t py = 22 + (int32_t)(i / 4u) * 20;
+        int32_t px = pad + (int32_t)(i % 4u) * tstep;
+        int32_t py = ty0 + (int32_t)(i / 4u) * trow_step;
         int act = (i == (cfg->tmpl % UL_H8_TMPL_N));
-        cv_rrect(px, py, 52, 16, 3, act ? T_ACCENT : T_BG, T_SURF);
-        cv_text_in(px, py + 2, 52, &AF_S, UL_H8_TMPLS[i].abbr, act ? T_INK : T_MID, act ? T_ACCENT : T_BG);
+        cv_rrect(px, py, tw, th, 3, act ? T_ACCENT : T_BG, T_SURF);
+        cv_text_in(px, py + (th - (hd_f ? 16 : 10)) / 2, tw, &AF_S, UL_H8_TMPLS[i].abbr, act ? T_INK : T_MID, act ? T_ACCENT : T_BG);
     }
 
     /* 5 Expressive Macro Pots */
     {
-        int32_t py0 = 66, ph = (h >= 190) ? 104 : clamp(h - 72, 42, 80);
+        int32_t py0 = ty0 + 2 * trow_step + 8;
+        int32_t ph = (h >= 190) ? (h - py0 - (hd_f ? 46 : 36)) : clamp(h - py0 - 6, 42, 80);
         int32_t mid = py0 + ph / 2;
-        cv_line(10, mid, 230, mid, T_RAISE);
+        int32_t pstep = (inner_w - 16) / (int32_t)UL_H8_TMPL_POTS;
+        int32_t pw = pstep > 14 ? (pstep - 12) : 26;
+        int32_t px0 = pad + (inner_w - ((int32_t)UL_H8_TMPL_POTS * pstep - 12)) / 2;
+        cv_line(pad, mid, pad + inner_w, mid, T_RAISE);
         for (i = 0u; i < UL_H8_TMPL_POTS; i++) {
-            int32_t bx = 18 + (int32_t)i * 42;
+            int32_t bx = px0 + (int32_t)i * pstep;
             int32_t pv = cfg->pot[i];
             int32_t bh = (pv * (ph / 2 - 6)) / 64;
             int sel = (i == (cfg->sel_pot % UL_H8_TMPL_POTS));
-            cv_rrect(bx, py0, 26, ph, 3, T_BG, T_SURF);
-            if (bh >= 0) cv_rrect(bx + 4, mid - bh, 18, bh + 2, 2, sel ? T_ACCENT : tc, T_BG);
-            else         cv_rrect(bx + 4, mid,      18, (-bh) + 2, 2, sel ? T_ACCENT : T_THEME, T_BG);
+            cv_rrect(bx, py0, pw, ph, 3, T_BG, T_SURF);
+            if (bh >= 0) cv_rrect(bx + 4, mid - bh, pw - 8, bh + 2, 2, sel ? T_ACCENT : tc, T_BG);
+            else         cv_rrect(bx + 4, mid,      pw - 8, (-bh) + 2, 2, sel ? T_ACCENT : T_THEME, T_BG);
             if (h >= 190) {
                 ul_wp_fmt_signed(b, pv);
-                cv_text_in(bx - 4, py0 + ph + 4, 34, &AF_S, UL_H8_POT_NAMES[i], sel ? T_ACCENT : T_MID, T_SURF);
-                cv_text_in(bx - 4, py0 + ph + 17, 34, &AF_S, b, pv ? T_TEXT : T_DIM, T_SURF);
+                cv_text_in(bx - 4, py0 + ph + 4, pw + 8, &AF_S, UL_H8_POT_NAMES[i], sel ? T_ACCENT : T_MID, T_SURF);
+                cv_text_in(bx - 4, py0 + ph + (hd_f ? 24 : 17), pw + 8, &AF_S, b, pv ? T_TEXT : T_DIM, T_SURF);
             }
         }
     }
@@ -1773,40 +1892,55 @@ static void ul_h8_tmpl_ui_graph_right(uint32_t g, uint32_t c)
     }
     static const char *const E_LBL[7] = {"MORPH", "MOD", "FB", "PW/PD", "E.LVL", "E.TIM", "DETUN"};
     uint16_t tc = T_TRK(ti);
+    int32_t W = ul_wpts_pane_w();
     int32_t h = (int32_t)graph_h();
+    int32_t hd = (W >= 340), hd_f = (ul_wpts_hd_font());
+    int32_t pad = hd ? 12 : 10, inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 20);
+    int32_t rstep = hd_f ? 42 : 23, rh = hd_f ? 34 : 19;
+    int32_t trk_x = pad + (hd_f ? 78 : 58);
+    int32_t trk_w = inner_w - (hd_f ? 132 : 112);
     char num[8];
     (void)g;
     (void)c;
     cv_oy = 0;
 
-    cv_text_on(10, 4, &AF_S, UL_H8_TMPLS[cfg->tmpl % UL_H8_TMPL_N].name, T_THEME, T_SURF);
-    cv_text_r(228, 4, &AF_S, (t->eng_req % NENGINES) == ENGI_HYPER8 ? "HYPER8 LIVE" : "NON-H8 TRK",
+#ifdef UL_VIEW_H
+    cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, UL_H8_TMPLS[cfg->tmpl % UL_H8_TMPL_N].name, T_THEME, T_SURF);
+    cv_text_r(W - pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, (t->eng_req % NENGINES) == ENGI_HYPER8 ? "HYPER8 LIVE" : "NON-H8 TRK",
               (t->eng_req % NENGINES) == ENGI_HYPER8 ? T_ACCENT : T_DIM, T_SURF);
-    cv_rect(10, 20, 220, 1, T_RAISE);
+#else
+    cv_text_on(pad, 4, &AF_S, UL_H8_TMPLS[cfg->tmpl % UL_H8_TMPL_N].name, T_THEME, T_SURF);
+    cv_text_r(W - pad, 4, &AF_S, (t->eng_req % NENGINES) == ENGI_HYPER8 ? "HYPER8 LIVE" : "NON-H8 TRK",
+              (t->eng_req % NENGINES) == ENGI_HYPER8 ? T_ACCENT : T_DIM, T_SURF);
+#endif
+    cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
     for (i = 0u; i < 7u; i++) {
-        int32_t ry = 26 + (int32_t)i * 23;
+        int32_t ry = hdr_div + 6 + (int32_t)i * rstep;
         int32_t val = t->p[P_E1 + i];
         int bip = (i == 2u || i == 4u || i == 5u);
-        int32_t bw = bip ? ((val + 64) * 108 / 127) : (val * 108 / 127);
-        if (ry + 20 > h - 18) break;
-        cv_rrect(10, ry, 220, 19, 3, T_BG, T_SURF);
-        cv_text_on(16, ry + 3, &AF_S, E_LBL[i], T_MID, T_BG);
-        cv_rrect(68, ry + 6, 108, 7, 2, T_RAISE, T_BG);
-        cv_rrect(68, ry + 6, clamp(bw, 2, 108), 7, 2, tc, T_RAISE);
+        int32_t bw = bip ? ((val + 64) * trk_w / 127) : (val * trk_w / 127);
+        int32_t ty = ry + (rh - (hd_f ? 16 : 10)) / 2;
+        if (ry + rh > h - (hd_f ? 26 : 18)) break;
+        cv_rrect(pad, ry, inner_w, rh, 3, T_BG, T_SURF);
+        cv_text_on(pad + 6, ty, &AF_S, E_LBL[i], T_MID, T_BG);
+        cv_rrect(trk_x, ry + (rh - 7) / 2, trk_w, 7, 2, T_RAISE, T_BG);
+        cv_rrect(trk_x, ry + (rh - 7) / 2, clamp(bw, 2, trk_w), 7, 2, tc, T_RAISE);
         if (bip) ul_wp_fmt_signed(num, val);
         else fmt_int(num, val);
-        cv_text_r(224, ry + 3, &AF_S, num, T_TEXT, T_BG);
+        cv_text_r(pad + inner_w - 6, ty, &AF_S, num, T_TEXT, T_BG);
     }
     if (h >= 200) {
-        cv_text_on(10, h - 14, &AF_S, "NON-DESTRUCTIVE H8 OFFSETS", T_DIM, T_SURF);
+        int32_t fy = h - (hd_f ? 22 : 14);
+        cv_text_on(pad, fy, &AF_S, "NON-DESTRUCTIVE H8 OFFSETS", T_DIM, T_SURF);
 #if defined(H8_KERNEL_EXT)
         if (ul_h8_cfg[ti].kernel_fb > 0u) {
             char kb[16];
             str_cpy(kb, "K.FB:", sizeof kb);
             fmt_int(num, ul_h8_cfg[ti].kernel_fb);
             str_cpy(kb + 5, num, sizeof kb - 5);
-            cv_text_r(228, h - 14, &AF_S, kb, T_ACCENT, T_SURF);
+            cv_text_r(W - pad, fy, &AF_S, kb, T_ACCENT, T_SURF);
         }
 #endif
     }
@@ -1815,36 +1949,46 @@ static void ul_h8_tmpl_ui_graph_right(uint32_t g, uint32_t c)
 static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_t gw, int32_t gh)
 {
     uint32_t ti = song.sel % NTRK, i;
-    (void)gw;
+    int32_t half_w = (gw >= 480) ? (gw / 2) : 240;
+    int32_t hd = (half_w >= 340), hd_f = (ul_wpts_hd_font());
+    int32_t pad = hd ? 12 : 8;
+    int32_t inner_w = half_w - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 20);
 
     if (g == GR_WAYPNTS) {
         ul_wp_ensure_defaults();
         ul_wp_trk_t *w = &ul_wpt_cfg[ti];
 
-        if (rx >= 240 && rx < 480) {
-            int32_t lx = rx - 240;
-            if (kind == 0u && ry >= 2 && ry <= 20) {
-                if (lx >= 148 && lx < 185) {
+        if (rx >= half_w && rx < half_w * 2) {
+            int32_t lx = rx - half_w;
+            int32_t m_pad = hd ? 12 : 10;
+            int32_t pw_xy = hd ? 48 : 34, pw_fv = hd ? 62 : 44;
+            int32_t px_fv = half_w - m_pad - pw_fv;
+            int32_t px_xy = px_fv - 6 - pw_xy;
+            if (kind == 0u && ry >= 2 && ry <= hdr_div) {
+                if (lx >= px_xy - 4 && lx < px_xy + pw_xy + 3) {
                     ul_wp_set_mode(0u);
                     ui.force = 1;
                     return 1;
                 }
-                if (lx >= 185 && lx <= 234) {
+                if (lx >= px_fv - 3 && lx <= half_w - 4) {
                     ul_wp_set_mode(1u);
                     ui.force = 1;
                     return 1;
                 }
             }
             if (ul_wp_fav_mode) {
-                if (kind == 0u && gh >= 190 && ry >= gh - 30 && ry <= gh - 4) {
-                    if (lx >= 10 && lx <= 114) {
+                int32_t bh = hd_f ? 28 : 22, by = gh - bh - 6;
+                int32_t r_inner = half_w - 2 * m_pad, hw = (r_inner - 10) / 2;
+                if (kind == 0u && gh >= 190 && ry >= by - 2 && ry <= gh - 2) {
+                    if (lx >= m_pad && lx <= m_pad + hw) {
                         ul_fav_save(ti, ul_fav_sel, 0);
                         ul_fav_save_arm = 0u;
                         ui_message("FAV SAVED");
                         ui.force = 1;
                         return 1;
                     }
-                    if (lx >= 124 && lx <= 230) {
+                    if (lx >= m_pad + hw + 10 && lx <= m_pad + r_inner) {
                         if (ul_fav_recall(ti, ul_fav_sel))
                             ui_message("FAV RECALLED");
                         else
@@ -1856,9 +2000,10 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
                 return 1;
             }
             if (kind == 0u) {
+                int32_t rstep = hd ? 78 : 38, rh = hd ? 70 : 34, y0 = hdr_div + 6;
                 for (i = 0u; i < UL_WP_CORNERS; i++) {
-                    int32_t cy = 26 + (int32_t)i * 38;
-                    if (ry >= cy && ry < cy + 34) {
+                    int32_t cy = y0 + (int32_t)i * rstep;
+                    if (ry >= cy && ry < cy + rh) {
                         w->sel_corner = (uint8_t)i;
                         ui.force = 1;
                         break;
@@ -1867,17 +2012,20 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
             }
             return 1;
         }
-        if (rx < 0 || rx >= 240 || ry < 0 || ry >= gh)
+        if (rx < 0 || rx >= half_w || ry < 0 || ry >= gh)
             return 0;
 
         if (ul_wp_fav_mode) {
-            if (kind == 0u && ry >= 2 && ry <= 20) {
-                if (rx >= 84 && rx <= 155) {
+            int32_t pw_sav = hd ? 96 : 74, pw_xy = hd ? 92 : 68;
+            int32_t px_sav = half_w - pad - pw_sav;
+            int32_t px_xy  = px_sav - 6 - pw_xy;
+            if (kind == 0u && ry >= 2 && ry <= hdr_div) {
+                if (rx >= px_xy - 4 && rx < px_sav - 2) {
                     ul_wp_set_mode(0u);
                     ui.force = 1;
                     return 1;
                 }
-                if (rx >= 156 && rx <= 234) {
+                if (rx >= px_sav - 2 && rx <= half_w - 4) {
                     ul_fav_save_arm ^= 1u;
                     ui_message(ul_fav_save_arm ? "TAP PAD TO SAVE" : "SAVE CANCELLED");
                     ui.force = 1;
@@ -1886,7 +2034,7 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
             }
             for (i = 0u; i < UL_FAV_N; i++) {
                 int32_t px, py, pw, ph;
-                ul_fav_pad_rect(i, gh, &px, &py, &pw, &ph);
+                ul_fav_pad_rect(i, half_w, gh, &px, &py, &pw, &ph);
                 if (rx >= px && rx < px + pw && ry >= py && ry < py + ph) {
                     if (kind == 0u) {
                         ul_fav_down_pad_p1 = (uint8_t)(i + 1u);
@@ -1946,27 +2094,35 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
             return 1;
         }
 
-        if (kind == 0u && ry >= 2 && ry <= 20 && rx >= 120 && rx <= 161) {
-            ul_wp_set_mode(1u);
-            ui.force = 1;
-            return 1;
-        }
-        if (kind == 0u && ry >= 2 && ry <= 20 && rx >= 162 && rx <= 232) {
-            w->orbit_on = (uint8_t)!w->orbit_on;
-            if (w->orbit_on) {
-                w->active = 1u;
-                if (!w->orbit_amt) w->orbit_amt = 45u;
-            } else {
-                w->eff_x = w->x;
-                w->eff_y = w->y;
-                if (w->active) ul_wp_apply(ti);
+        {
+            int32_t pw_orb = hd ? 84 : 66, pw_fav = hd ? 56 : 38;
+            int32_t px_orb = half_w - pad - pw_orb;
+            int32_t px_fav = px_orb - 6 - pw_fav;
+            if (kind == 0u && ry >= 2 && ry <= hdr_div && rx >= px_fav - 2 && rx < px_orb - 2) {
+                ul_wp_set_mode(1u);
+                ui.force = 1;
+                return 1;
             }
-            ui.force = 1;
-            return 1;
+            if (kind == 0u && ry >= 2 && ry <= hdr_div && rx >= px_orb - 2 && rx <= half_w - 4) {
+                w->orbit_on = (uint8_t)!w->orbit_on;
+                if (w->orbit_on) {
+                    w->active = 1u;
+                    if (!w->orbit_amt) w->orbit_amt = 45u;
+                } else {
+                    w->eff_x = w->x;
+                    w->eff_y = w->y;
+                    if (w->active) ul_wp_apply(ti);
+                }
+                ui.force = 1;
+                return 1;
+            }
         }
 
         if (gh >= 190) {
-            int32_t px0 = 26, py0 = 24, pw = 188, ph = gh - 72;
+            int32_t bdg_w = hd ? 22 : 14;
+            int32_t px0 = pad + bdg_w + 4, pw = half_w - 2 * px0;
+            int32_t py0 = hdr_div + 5, bot_res = hd_f ? 70 : 48;
+            int32_t ph = gh - py0 - bot_res;
             if (rx >= px0 && rx <= px0 + pw && ry >= py0 && ry <= py0 + ph) {
                 w->x = (uint8_t)clamp(((rx - px0 - 4) * 127) / (pw > 8 ? pw - 8 : 1), 0, 127);
                 w->y = (uint8_t)clamp(((ry - py0 - 4) * 127) / (ph > 8 ? ph - 8 : 1), 0, 127);
@@ -1977,14 +2133,17 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
                 ui.force = 1;
                 return 1;
             }
-            if (kind == 0u && ry >= py0 + ph + 4 && ry <= py0 + ph + 28) {
-                if (rx >= 178 && rx <= 232) {
+            if (kind == 0u && ry >= py0 + ph + 4 && ry <= py0 + ph + (hd_f ? 38 : 28)) {
+                int32_t cap_w = hd ? 76 : 50;
+                int32_t wt_area = inner_w - cap_w - 10;
+                int32_t wstep = wt_area / 4;
+                if (rx >= half_w - pad - cap_w - 4 && rx <= half_w - pad + 2) {
                     ul_wp_capture(ti, w->sel_corner);
                     ui_message("CORNER CAPTURED");
                 } else {
                     for (i = 0u; i < 4u; i++) {
-                        int32_t bx = 10 + (int32_t)i * 42;
-                        if (rx >= bx && rx < bx + 38) {
+                        int32_t bx = pad + (int32_t)i * wstep;
+                        if (rx >= bx && rx < bx + wstep - 4) {
                             w->sel_corner = (uint8_t)i;
                             break;
                         }
@@ -1994,7 +2153,7 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
                 return 1;
             }
         } else {
-            int32_t px0 = 12, py0 = 22, pw = 126, ph = gh - 28;
+            int32_t px0 = pad + 4, py0 = hdr_div + 3, pw = (inner_w * 56) / 100, ph = gh - py0 - 6;
             if (rx >= px0 && rx <= px0 + pw && ry >= py0 && ry <= py0 + ph) {
                 w->x = (uint8_t)clamp(((rx - px0 - 3) * 127) / (pw > 6 ? pw - 6 : 1), 0, 127);
                 w->y = (uint8_t)clamp(((ry - py0 - 3) * 127) / (ph > 6 ? ph - 6 : 1), 0, 127);
@@ -2012,21 +2171,26 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
     if (g == GR_H8_TMPL) {
         ul_h8_tmpl_trk_t *cfg = &ul_h8_tmpl_cfg[ti];
         uint32_t bank = ul_h8_tmpl_ui_bank[ti] & 3u;
+        int32_t m_pad = hd ? 12 : 10, r_inner = half_w - 2 * m_pad;
+        int32_t bnk_w = hd ? 86 : 66;
+        int32_t tstep = (r_inner + 4) / 4, tw = tstep - 4;
+        int32_t th = hd_f ? 26 : 16, trow_step = th + (hd_f ? 6 : 4);
+        int32_t ty0 = hdr_div + 5;
         if (bank >= 2u)
             return h8_ui_touch(ti, bank, kind, rx, ry, gw, gh);
-        if (rx < 0 || rx >= 240 || ry < 0 || ry >= gh)
-            return rx >= 240 && rx < 480;
+        if (rx < 0 || rx >= half_w || ry < 0 || ry >= gh)
+            return rx >= half_w && rx < half_w * 2;
 
-        if (kind == 0u && ry >= 2 && ry <= 20 && rx >= 160 && rx <= 232) {
+        if (kind == 0u && ry >= 2 && ry <= hdr_div && rx >= half_w - m_pad - bnk_w - 4 && rx <= half_w - m_pad + 2) {
             ul_h8_tmpl_ui_bank[ti] = (uint8_t)((bank + 1u) & 3u);
             ui.force = 1;
             return 1;
         }
-        if (kind == 0u && ry >= 20 && ry < 62) {
+        if (kind == 0u && ry >= ty0 - 2 && ry < ty0 + 2 * trow_step) {
             for (i = 0u; i < UL_H8_TMPL_N; i++) {
-                int32_t px = 10 + (int32_t)(i % 4u) * 56;
-                int32_t py = 22 + (int32_t)(i / 4u) * 20;
-                if (rx >= px && rx < px + 52 && ry >= py && ry < py + 16) {
+                int32_t px = m_pad + (int32_t)(i % 4u) * tstep;
+                int32_t py = ty0 + (int32_t)(i / 4u) * trow_step;
+                if (rx >= px && rx < px + tw && ry >= py && ry < py + th) {
                     cfg->tmpl = (uint8_t)i;
                     ul_h8_tmpl_apply(ti);
                     ui.force = 1;
@@ -2035,11 +2199,15 @@ static int ul_wp_touch(uint32_t g, uint32_t kind, int32_t rx, int32_t ry, int32_
             }
         }
         {
-            int32_t py0 = 66, ph = (gh >= 190) ? 104 : clamp(gh - 72, 42, 80);
+            int32_t py0 = ty0 + 2 * trow_step + 8;
+            int32_t ph = (gh >= 190) ? (gh - py0 - (hd_f ? 46 : 36)) : clamp(gh - py0 - 6, 42, 80);
+            int32_t pstep = (r_inner - 16) / (int32_t)UL_H8_TMPL_POTS;
+            int32_t pw = pstep > 14 ? (pstep - 12) : 26;
+            int32_t px0 = m_pad + (r_inner - ((int32_t)UL_H8_TMPL_POTS * pstep - 12)) / 2;
             if (ry >= py0 && ry <= py0 + ph) {
                 for (i = 0u; i < UL_H8_TMPL_POTS; i++) {
-                    int32_t bx = 18 + (int32_t)i * 42;
-                    if (rx >= bx - 6 && rx < bx + 32) {
+                    int32_t bx = px0 + (int32_t)i * pstep;
+                    if (rx >= bx - 6 && rx < bx + pw + 6) {
                         int32_t mid = py0 + ph / 2;
                         int32_t v = ((mid - ry) * 64) / (ph / 2 - 6);
                         cfg->pot[i] = (int8_t)clamp(v, -64, 63);

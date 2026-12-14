@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       enable_wasm_demo:
-        description: 'Build and publish live 480x360 Wasm browser synth at /demo/'
+        description: 'Build and publish live 800x600 Wasm browser synth at /demo/'
         required: false
         default: true
         type: boolean
@@ -62,7 +62,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || inputs.enable_wasm_demo == true
         uses: mymindstorm/setup-emsdk@v14
 
-      - name: Build and test 480x360 Wasm demo
+      - name: Build and test 800x600 Wasm demo
         if: github.event_name != 'workflow_dispatch' || inputs.enable_wasm_demo == true
         run: |
           python tools/build_web_emu.py

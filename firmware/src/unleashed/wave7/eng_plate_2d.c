@@ -36,8 +36,8 @@
 #define P2D_NY            20u
 #define P2D_MODES         4u
 #define P2D_POLY          NVOICE
-#define P2D_MAT_N         8u
-#define N_PLATE_2D_PRESETS 26u
+#define P2D_MAT_N         10u
+#define N_PLATE_2D_PRESETS 34u
 
 enum {
     P2D_MAT_STEEL = 0,
@@ -47,14 +47,16 @@ enum {
     P2D_MAT_CALFSKIN,
     P2D_MAT_GONG,
     P2D_MAT_TAKO,
-    P2D_MAT_CYMBAL
+    P2D_MAT_CYMBAL,
+    P2D_MAT_WOODBX,
+    P2D_MAT_RATTLE
 };
 
 static const char *const N_P2D_MATERIAL[P2D_MAT_N] = {
-    "STEEL", "BRONZE", "GLASS", "MYLAR", "CALFSKIN", "GONG", "TAKO", "CYMBAL"
+    "STEEL", "BRONZE", "GLASS", "MYLAR", "CALFSKIN", "GONG", "TAKO", "CYMBAL", "WOODBX", "RATTLE"
 };
 
-/* Mode frequency ratios per material family (Kirchhoff plate, circular Bessel membrane, gong/cymbal) */
+/* Mode frequency ratios per material family (Kirchhoff plate, circular Bessel membrane, gong/cymbal, wood/jawbone) */
 static const float P2D_MODE_RATIOS[P2D_MAT_N][P2D_MODES] = {
     /* STEEL    */ { 1.000f, 2.000f, 2.985f, 4.070f },
     /* BRONZE   */ { 1.000f, 1.500f, 2.000f, 2.756f },
@@ -63,7 +65,9 @@ static const float P2D_MODE_RATIOS[P2D_MAT_N][P2D_MODES] = {
     /* CALFSKIN */ { 1.000f, 1.575f, 2.090f, 2.260f },
     /* GONG     */ { 1.000f, 1.414f, 1.930f, 2.680f },
     /* TAKO     */ { 1.000f, 1.540f, 2.040f, 2.380f },
-    /* CYMBAL   */ { 1.000f, 1.685f, 2.430f, 3.370f }
+    /* CYMBAL   */ { 1.000f, 1.685f, 2.430f, 3.370f },
+    /* WOODBX   */ { 1.000f, 1.580f, 2.340f, 3.120f },
+    /* RATTLE   */ { 1.000f, 1.720f, 2.630f, 3.840f }
 };
 
 typedef struct {
@@ -78,6 +82,12 @@ typedef struct {
     float   py;
     float   adaa_l_x1, adaa_l_F1;
     float   adaa_r_x1, adaa_r_F1;
+    float   helm_s1, helm_s2;
+    float   bordon_s1, bordon_s2;
+    float   bordon_env;
+    float   rattle_env;
+    uint16_t scrape_left;
+    uint16_t scrape_cd;
     uint8_t inited;
     uint8_t rsv[3];
 } plate_2d_vst_t;
@@ -145,7 +155,8 @@ static inline float p2d_rng_uni(uint32_t *s)
 static inline int p2d_is_circular(uint32_t mat)
 {
     return (mat == P2D_MAT_MYLAR || mat == P2D_MAT_CALFSKIN ||
-            mat == P2D_MAT_GONG  || mat == P2D_MAT_TAKO || mat == P2D_MAT_CYMBAL);
+            mat == P2D_MAT_GONG  || mat == P2D_MAT_TAKO || mat == P2D_MAT_CYMBAL ||
+            mat == P2D_MAT_RATTLE);
 }
 
 static inline int p2d_is_free_rim(uint32_t mat)
@@ -351,8 +362,35 @@ static void plate_2d_note_on(track_t *t, voice_t *v)
 
     vs->vel01 = vel01;
     vs->exc_env = 1.0f;
-    vs->pitch_drop = (mat == P2D_MAT_TAKO || mat == P2D_MAT_CALFSKIN || mat == P2D_MAT_GONG) ? 1.0f : 0.0f;
+    vs->pitch_drop = (mat == P2D_MAT_TAKO || mat == P2D_MAT_CALFSKIN || mat == P2D_MAT_GONG ||
+                      mat == P2D_MAT_WOODBX || mat == P2D_MAT_RATTLE) ? 1.0f : 0.0f;
     vs->bow_ph = (float)(vi & 7u) * 0.125f;
+
+    if (mat == P2D_MAT_WOODBX) {
+        vs->bordon_env = vel01 * (0.20f + 0.80f * pos01);
+        vs->rattle_env = 0.0f;
+        vs->scrape_left = 0u;
+    } else if (mat == P2D_MAT_RATTLE) {
+        float inharm01 = (float)clamp(p[P_E5], 0, 127) * (1.0f / 127.0f);
+        vs->bordon_env = 0.0f;
+        if (inharm01 >= 0.72f && pos01 >= 0.65f) {
+            vs->scrape_left = (uint16_t)(8u + (uint32_t)(inharm01 * 8.0f));
+            vs->scrape_cd = 1u;
+            vs->rattle_env = 0.85f * vel01;
+        } else if (inharm01 >= 0.30f) {
+            vs->scrape_left = 0u;
+            vs->scrape_cd = 0u;
+            vs->rattle_env = (0.45f + 0.55f * inharm01) * vel01;
+        } else {
+            vs->scrape_left = 0u;
+            vs->scrape_cd = 0u;
+            vs->rattle_env = 0.0f;
+        }
+    } else {
+        vs->bordon_env = 0.0f;
+        vs->rattle_env = 0.0f;
+        vs->scrape_left = 0u;
+    }
 
     /* Inject physical mallet impulse directly into the shared 20x20 2D FDTD plate */
     p2d_inject_strike(pm, mat, vs->px, vs->py, hard01, 0.95f * vel01);
@@ -404,7 +442,8 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     float sus01 = (float)clamp(p[P_SUS], 0, 127) * (1.0f / 127.0f);
     float dec01 = (float)clamp(p[P_DEC], 0, 127) * (1.0f / 127.0f);
     int is_perc_mat = (mat == P2D_MAT_MYLAR || mat == P2D_MAT_CALFSKIN ||
-                       mat == P2D_MAT_TAKO  || mat == P2D_MAT_CYMBAL);
+                       mat == P2D_MAT_TAKO  || mat == P2D_MAT_CYMBAL ||
+                       mat == P2D_MAT_WOODBX || mat == P2D_MAT_RATTLE);
 
     /* Detect new audio block across active voices */
     int new_block = (pm->rendered_mask == 0u) ||
@@ -441,6 +480,8 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         /* Material-dependent global + thermoelastic HF damping */
         float mat_damp = (mat == P2D_MAT_CALFSKIN || mat == P2D_MAT_TAKO) ? 0.78f
                        : (mat == P2D_MAT_MYLAR)                            ? 0.75f
+                       : (mat == P2D_MAT_WOODBX)                           ? 0.80f
+                       : (mat == P2D_MAT_RATTLE)                           ? 0.84f
                        : (mat == P2D_MAT_GLASS || mat == P2D_MAT_STEEL)    ? 0.45f : 0.65f;
         float sig0 = (0.00005f + 0.0010f * damp_c * damp_c) * mat_damp;
         float sig1 = (0.00008f + 0.0022f * damp_c) * mat_damp;
@@ -541,6 +582,39 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
 
     float vfs_scale_out = (float)VOICE_FS * (1.0f / 32768.0f) * 0.49f;
 
+    /* Afro-Peruvian physical acoustics precomputed parameters for WOODBX & RATTLE */
+    float bordon_dec = fm_expf(-inv_fs / (0.075f + 0.130f * (1.0f - damp_tgt)));
+    float rattle_dec = fm_expf(-inv_fs / (0.095f + 0.145f * dec01 * (1.0f - 0.35f * damp_tgt)));
+    float bordon_amt = 0.0f, helm_mix = 0.0f;
+    float gh_base = 0.0f, rh_base = 0.24f, a1h_base = 1.0f;
+    float gb_wire = 0.0f, rb_wire = 0.42f, a1b_wire = 1.0f;
+    if (mat == P2D_MAT_WOODBX) {
+        float f_helm = 74.0f + 32.0f * (1.0f - pos_tgt) + 12.0f * stiff_tgt;
+        float dt_h = p2d_clampf(f_helm * inv_fs, 0.001f, 0.025f);
+        gh_base = fm_tanf(FM_PI * dt_h);
+        rh_base = 0.18f + 0.14f * damp_tgt;
+        a1h_base = 1.0f / (1.0f + gh_base * (gh_base + rh_base));
+        helm_mix = (0.35f + 0.65f * (1.0f - pos_tgt)) * (1.0f - 0.40f * stiff_tgt) * 0.75f;
+        bordon_amt = p2d_clampf((pos_tgt - 0.22f) * 1.25f, 0.0f, 1.0f)
+                   * (0.35f + 0.65f * (1.0f - 0.55f * damp_tgt))
+                   * (0.40f + 0.60f * inharm_tgt);
+        float dt_b = p2d_clampf((2500.0f + 1600.0f * hard_tgt) * inv_fs, 0.01f, 0.25f);
+        gb_wire = fm_tanf(FM_PI * dt_b);
+        rb_wire = 0.42f;
+        a1b_wire = 1.0f / (1.0f + gb_wire * (gb_wire + rb_wire));
+    } else if (mat == P2D_MAT_RATTLE) {
+        float f_gourd = 80.0f + 28.0f * stiff_tgt;
+        float dt_h = p2d_clampf(f_gourd * inv_fs, 0.001f, 0.025f);
+        gh_base = fm_tanf(FM_PI * dt_h);
+        rh_base = 0.20f + 0.12f * damp_tgt;
+        a1h_base = 1.0f / (1.0f + gh_base * (gh_base + rh_base));
+        helm_mix = (inharm_tgt < 0.30f && pos_tgt < 0.45f) ? 0.72f * (1.0f - inharm_tgt * 2.5f) : 0.0f;
+        float dt_b = p2d_clampf((1800.0f + 1400.0f * hard_tgt) * inv_fs, 0.01f, 0.25f);
+        gb_wire = fm_tanf(FM_PI * dt_b);
+        rb_wire = 0.34f;
+        a1b_wire = 1.0f / (1.0f + gb_wire * (gb_wire + rb_wire));
+    }
+
     for (i = 0u; i < n; i++) {
         float amp_cur = amp0 + d_amp * (float)i;
         float g_voice = amp_cur * vfs_scale_out;
@@ -552,6 +626,29 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         vs->exc_env *= exc_dec;
         vs->pitch_drop *= drop_dec;
 
+        float rattle_pulse = 0.0f;
+        if (mat == P2D_MAT_RATTLE) {
+            if (vs->scrape_left > 0u) {
+                if (vs->scrape_cd > 0u) {
+                    vs->scrape_cd--;
+                } else {
+                    rattle_pulse += (0.55f + 0.55f * hard_tgt) * vs->vel01;
+                    vs->scrape_left--;
+                    uint32_t base_gap = (uint32_t)(420.0f + 340.0f * (1.0f - pos_tgt));
+                    int32_t j_gap = (int32_t)(n_tap * 110.0f);
+                    vs->scrape_cd = (uint16_t)clamp((int32_t)base_gap + j_gap, 180, 1100);
+                }
+            }
+            if (vs->rattle_env > 0.004f) {
+                float u_rnd = 0.5f * (p2d_rng_uni(&pm->rng) + 1.0f);
+                float prob = (0.014f + 0.042f * inharm_tgt) * vs->rattle_env;
+                if (u_rnd < prob) {
+                    rattle_pulse += (0.40f + 0.55f * hard_tgt) * vs->rattle_env * (n_tap >= 0.0f ? 1.0f : -0.85f);
+                }
+                vs->rattle_env *= rattle_dec;
+            }
+        }
+
         float bow_exc = 0.0f;
         if (sus01 > 0.72f && v->gate) {
             vs->bow_ph += dt_v;
@@ -561,7 +658,7 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
             bow_exc = fric * bow_drv * (0.0022f + 1.65f * r_q_avg) * (0.65f + 0.35f * hard_tgt);
         }
 
-        float exc_in = (mallet_exc + bow_exc) * vs->vel01;
+        float exc_in = (mallet_exc + bow_exc) * vs->vel01 + rattle_pulse * 0.55f;
         /* Feed modal/bow coupling into shared 20x20 FDTD plate */
         pm->exc_grid[ix_v][iy_v] = p2d_clampf(pm->exc_grid[ix_v][iy_v] + exc_in * 0.14f, -0.5f, 0.5f);
 
@@ -579,6 +676,47 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
             mod_sum += v1;
         }
 
+        if (mat == P2D_MAT_WOODBX) {
+            /* Rear sound-hole Helmholtz bass resonator (~74-118 Hz body thump) */
+            float h_drv = exc_in * (0.65f + 0.35f * (1.0f - pos_tgt));
+            float hv3 = h_drv - vs->helm_s2;
+            float hv1 = a1h_base * vs->helm_s1 + gh_base * a1h_base * hv3;
+            float hv2 = vs->helm_s2 + gh_base * hv1;
+            vs->helm_s1 = p2d_clampf(2.0f * hv1 - vs->helm_s1, -4.0f, 4.0f);
+            vs->helm_s2 = p2d_clampf(2.0f * hv2 - vs->helm_s2, -4.0f, 4.0f);
+            mod_sum += hv1 * helm_mix;
+
+            /* Controllable bordon snare buzz / HF wire rattle */
+            if (bordon_amt > 0.001f) {
+                float p_vel = fabsf(mod_sum) + 0.35f * vs->bordon_env;
+                float wire_in = (p_vel > 0.025f) ? (p_vel - 0.025f) * n_tap * (0.55f + 0.75f * vs->vel01) : 0.0f;
+                float bv3 = wire_in - vs->bordon_s2;
+                float bv1 = a1b_wire * vs->bordon_s1 + gb_wire * a1b_wire * bv3;
+                float bv2 = vs->bordon_s2 + gb_wire * bv1;
+                vs->bordon_s1 = p2d_clampf(2.0f * bv1 - vs->bordon_s1, -4.0f, 4.0f);
+                vs->bordon_s2 = p2d_clampf(2.0f * bv2 - vs->bordon_s2, -4.0f, 4.0f);
+                mod_sum += bv1 * bordon_amt * 1.15f;
+            }
+            vs->bordon_env *= bordon_dec;
+        } else if (mat == P2D_MAT_RATTLE) {
+            if (helm_mix > 0.001f) {
+                float hv3 = exc_in - vs->helm_s2;
+                float hv1 = a1h_base * vs->helm_s1 + gh_base * a1h_base * hv3;
+                float hv2 = vs->helm_s2 + gh_base * hv1;
+                vs->helm_s1 = p2d_clampf(2.0f * hv1 - vs->helm_s1, -4.0f, 4.0f);
+                vs->helm_s2 = p2d_clampf(2.0f * hv2 - vs->helm_s2, -4.0f, 4.0f);
+                mod_sum += hv1 * helm_mix;
+            }
+            if (inharm_tgt >= 0.25f) {
+                float bv3 = rattle_pulse * 1.45f - vs->bordon_s2;
+                float bv1 = a1b_wire * vs->bordon_s1 + gb_wire * a1b_wire * bv3;
+                float bv2 = vs->bordon_s2 + gb_wire * bv1;
+                vs->bordon_s1 = p2d_clampf(2.0f * bv1 - vs->bordon_s1, -4.0f, 4.0f);
+                vs->bordon_s2 = p2d_clampf(2.0f * bv2 - vs->bordon_s2, -4.0f, 4.0f);
+                mod_sum += bv1 * 0.78f;
+            }
+        }
+
         float ml = fm_tanh_adaa1(mod_sum * (1.0f + pan_s) * 0.95f, &vs->adaa_l_x1, &vs->adaa_l_F1);
         float mr = fm_tanh_adaa1(mod_sum * (1.0f - pan_s) * 0.95f, &vs->adaa_r_x1, &vs->adaa_r_F1);
 
@@ -593,6 +731,12 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         vs->s1[k] = p2d_flushf(vs->s1[k]);
         vs->s2[k] = p2d_flushf(vs->s2[k]);
     }
+    vs->helm_s1   = p2d_flushf(vs->helm_s1);
+    vs->helm_s2   = p2d_flushf(vs->helm_s2);
+    vs->bordon_s1 = p2d_flushf(vs->bordon_s1);
+    vs->bordon_s2 = p2d_flushf(vs->bordon_s2);
+    vs->bordon_env = p2d_flushf(vs->bordon_env);
+    vs->rattle_env = p2d_flushf(vs->rattle_env);
 }
 
 static void plate_2d_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -622,43 +766,54 @@ static void plate_2d_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         ul_voice_side_commit();
 }
 
-/* 26 Curated World Percussion, Melodic Plate & Physical Membrane Presets (ZERO "INIT"):
+/* 34 Curated World Percussion, Melodic Plate, Physical Membrane & Afro-Peruvian Presets (ZERO "INIT"):
  * {MATERIAL, STIFFNESS, DAMPING, STRIKE_POS, MALLET_HRD, INHARMON, PICKUP, STEREO_W}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t PLATE_2D_PRESETS[N_PLATE_2D_PRESETS] = {
-    { "BURMESE GNG", { P2D_MAT_GONG,     54,  28,  72,  46,  68,  84, 108 }, {  2, 96,  92, 86 }, 16, 0, FX(0, 26, 36, 86), PAT(8)  },
+    { "BURMESE GONG", { P2D_MAT_GONG,     54,  28,  72,  46,  68,  84, 108 }, {  2, 96,  92, 86 }, 16, 0, FX(0, 26, 36, 86), PAT(8)  },
     { "STEELPAN",    { P2D_MAT_STEEL,    46,  42,  48,  78,  26,  52,  84 }, {  0, 92,  88, 62 }, 20, 0, FX(0, 22, 30, 68), PAT(3)  },
-    { "INDN TABLA",  { P2D_MAT_CALFSKIN, 18,  56,  38,  68,  42,  44,  68 }, {  0, 90,  72, 42 }, 24, 0, FX(0, 12, 22, 48), PAT(12) },
-    { "JAPN TAIKO",  { P2D_MAT_TAKO,     24,  48,  24,  42,  64,  34,  76 }, {  0, 94,  78, 58 }, 28, 1, FX(4, 10, 20, 64), PAT(12) },
-    { "HANG HANDPN", { P2D_MAT_BRONZE,   42,  36,  36,  48,  22,  58,  96 }, {  0, 94,  96, 74 }, 18, 0, FX(0, 28, 34, 78), PAT(6)  },
-    { "THUNDER SHT", { P2D_MAT_STEEL,    88,  18,  96,  56, 112, 102, 120 }, {  4, 98,  98, 92 }, 18, 0, FX(2, 32, 42, 92), PAT(8)  },
-    { "SPLASH CYM",  { P2D_MAT_CYMBAL,   74,  34, 104, 108,  94,  92, 112 }, {  0, 92,  80, 74 }, 22, 0, FX(0, 20, 32, 76), PAT(12) },
+    { "INDIAN TABLA",  { P2D_MAT_CALFSKIN, 18,  56,  38,  68,  42,  44,  68 }, {  0, 90,  72, 42 }, 24, 0, FX(0, 12, 22, 48), PAT(12) },
+    { "JAPANESE TAIKO",  { P2D_MAT_TAKO,     24,  48,  24,  42,  64,  34,  76 }, {  0, 94,  78, 58 }, 28, 1, FX(4, 10, 20, 64), PAT(12) },
+    { "HANG HANDPAN", { P2D_MAT_BRONZE,   42,  36,  36,  48,  22,  58,  96 }, {  0, 94,  96, 74 }, 18, 0, FX(0, 28, 34, 78), PAT(6)  },
+    { "THUNDER SHEET", { P2D_MAT_STEEL,    88,  18,  96,  56, 112, 102, 120 }, {  4, 98,  98, 92 }, 18, 0, FX(2, 32, 42, 92), PAT(8)  },
+    { "SPLASH CYMBAL",  { P2D_MAT_CYMBAL,   74,  34, 104, 108,  94,  92, 112 }, {  0, 92,  80, 74 }, 22, 0, FX(0, 20, 32, 76), PAT(12) },
     { "VIBRAPHONE",  { P2D_MAT_STEEL,    52,  26,  28,  34,  12,  42,  88 }, {  0, 94,  98, 76 }, 14, 0, FX(0, 30, 32, 74), PAT(6)  },
     { "CAST BELL",   { P2D_MAT_BRONZE,   68,  22,  64,  96,  44,  74,  94 }, {  0, 96,  94, 84 }, 20, 0, FX(0, 24, 38, 84), PAT(7)  },
     { "WATERPHONE",  { P2D_MAT_STEEL,    92,  20,  86,  62,  84,  88, 116 }, { 24, 96, 118, 86 }, 16, 0, FX(0, 38, 42, 88), PAT(5)  },
-    { "TIBET BOWL",  { P2D_MAT_BRONZE,   48,  18,  56,  32,  34,  62, 102 }, { 28, 98, 120, 88 }, 12, 0, FX(0, 34, 36, 86), PAT(5)  },
+    { "TIBETAN BOWL",  { P2D_MAT_BRONZE,   48,  18,  56,  32,  34,  62, 102 }, { 28, 98, 120, 88 }, 12, 0, FX(0, 34, 36, 86), PAT(5)  },
     { "SNARE MYLAR", { P2D_MAT_MYLAR,    22,  64,  82, 112,  58,  78,  72 }, {  0, 86,  64, 34 }, 26, 0, FX(4,  8, 18, 44), PAT(12) },
-    { "BODHRAN SKN", { P2D_MAT_CALFSKIN, 14,  62,  46,  44,  38,  38,  64 }, {  0, 90,  70, 40 }, 24, 0, FX(2, 10, 16, 46), PAT(12) },
-    { "CRYSTL PLTE", { P2D_MAT_GLASS,    84,  20,  52,  68,  18,  66, 108 }, {  4, 94, 112, 82 }, 16, 0, FX(0, 34, 38, 84), PAT(6)  },
+    { "BODHRAN SKIN", { P2D_MAT_CALFSKIN, 14,  62,  46,  44,  38,  38,  64 }, {  0, 90,  70, 40 }, 24, 0, FX(2, 10, 16, 46), PAT(12) },
+    { "CRYSTAL PLATE", { P2D_MAT_GLASS,    84,  20,  52,  68,  18,  66, 108 }, {  4, 94, 112, 82 }, 16, 0, FX(0, 34, 38, 84), PAT(6)  },
 
-    { "METALLIC BS", { P2D_MAT_STEEL,    38,  52,  42,  88,  46,  48,  32 }, {  0, 86,  94, 36 }, 26, 1, FX(6, 10, 14, 28), PAT(2)  },
-    { "AMB PLT PAD", { P2D_MAT_GLASS,    66,  24,  48,  28,  28,  72, 118 }, { 36, 98, 120, 90 }, 12, 0, FX(0, 44, 40, 90), PAT(5)  },
-    { "MARIMBA PLT", { P2D_MAT_CALFSKIN, 36,  54,  26,  38,  10,  36,  78 }, {  0, 90,  84, 52 }, 18, 0, FX(0, 18, 26, 56), PAT(3)  },
+    { "METALLIC BASS", { P2D_MAT_STEEL,    38,  52,  42,  88,  46,  48,  32 }, {  0, 86,  94, 36 }, 26, 1, FX(6, 10, 14, 28), PAT(2)  },
+    { "AMBIENT PLATE PAD", { P2D_MAT_GLASS,    66,  24,  48,  28,  28,  72, 118 }, { 36, 98, 120, 90 }, 12, 0, FX(0, 44, 40, 90), PAT(5)  },
+    { "MARIMBA PLATE", { P2D_MAT_CALFSKIN, 36,  54,  26,  38,  10,  36,  78 }, {  0, 90,  84, 52 }, 18, 0, FX(0, 18, 26, 56), PAT(3)  },
     { "KALIMBA 2D",  { P2D_MAT_STEEL,    40,  46,  34,  82,  16,  54,  82 }, {  0, 92,  86, 58 }, 20, 0, FX(0, 20, 30, 62), PAT(3)  },
-    { "TAM-TAM GNG", { P2D_MAT_GONG,     76,  22,  88,  38,  98,  96, 116 }, {  6, 98,  96, 90 }, 16, 0, FX(2, 30, 40, 90), PAT(8)  },
-    { "TIMPANI SKN", { P2D_MAT_MYLAR,    16,  38,  32,  34,  24,  40,  62 }, {  0, 92,  82, 54 }, 22, 1, FX(0, 12, 18, 56), PAT(2)  },
+    { "TAM-TAM GONG", { P2D_MAT_GONG,     76,  22,  88,  38,  98,  96, 116 }, {  6, 98,  96, 90 }, 16, 0, FX(2, 30, 40, 90), PAT(8)  },
+    { "TIMPANI SKIN", { P2D_MAT_MYLAR,    16,  38,  32,  34,  24,  40,  62 }, {  0, 92,  82, 54 }, 22, 1, FX(0, 12, 18, 56), PAT(2)  },
     { "GLASS BOWED", { P2D_MAT_GLASS,    72,  16,  62,  42,  22,  76, 112 }, { 34, 96, 120, 86 }, 14, 0, FX(0, 38, 38, 86), PAT(5)  },
     { "RIDE CYMBAL", { P2D_MAT_CYMBAL,   64,  28,  78,  94,  76,  84, 104 }, {  0, 94,  86, 78 }, 18, 0, FX(0, 22, 34, 78), PAT(7)  },
     { "STEEL DRUM",  { P2D_MAT_BRONZE,   34,  48,  44,  92,  52,  50,  36 }, {  0, 88,  96, 38 }, 28, 1, FX(6, 12, 16, 32), PAT(1)  },
     { "CHURCH BELL", { P2D_MAT_BRONZE,   78,  18,  68,  84,  38,  78, 106 }, {  2, 98, 100, 90 }, 16, 0, FX(0, 28, 40, 90), PAT(7)  },
-    { "ANLG TOM 2D", { P2D_MAT_TAKO,     18,  52,  36,  58,  32,  42,  66 }, {  0, 90,  76, 44 }, 24, 0, FX(2, 10, 18, 48), PAT(12) },
-    { "SHIMMR PLTE", { P2D_MAT_STEEL,    82,  22,  58,  52,  48,  82, 122 }, { 30, 96, 118, 88 }, 14, 0, FX(0, 42, 42, 90), PAT(5)  }
+    { "ANALOG TOM 2D", { P2D_MAT_TAKO,     18,  52,  36,  58,  32,  42,  66 }, {  0, 90,  76, 44 }, 24, 0, FX(2, 10, 18, 48), PAT(12) },
+    { "SHIMMER PLATE", { P2D_MAT_STEEL,    82,  22,  58,  52,  48,  82, 122 }, { 30, 96, 118, 88 }, 14, 0, FX(0, 42, 42, 90), PAT(5)  },
+
+    /* 8 Afro-Peruvian Physical Percussion Presets (26..33) */
+    { "Peruvian Cajon Dry",      { P2D_MAT_WOODBX,  28,  42,  24,  48,  18,  42,  58 }, {  0, 92,  82, 44 }, 24, 0, FX(0,  8, 16, 42), PAT(12) },
+    { "Peruvian Cajon Bordon",   { P2D_MAT_WOODBX,  46,  32,  92,  86,  74,  68,  72 }, {  0, 92,  84, 48 }, 24, 0, FX(2,  8, 18, 46), PAT(12) },
+    { "Quijada de Mula Golpe",   { P2D_MAT_RATTLE,  54,  40,  42,  84,  64,  62,  76 }, {  0, 92,  84, 52 }, 22, 0, FX(0, 10, 20, 48), PAT(12) },
+    { "Quijada de Mula Scrape",  { P2D_MAT_RATTLE,  68,  34,  96, 104, 112,  74,  84 }, {  0, 94,  86, 56 }, 20, 0, FX(0, 12, 24, 54), PAT(12) },
+    { "Cajita Afroperuana",      { P2D_MAT_WOODBX,  84,  38,  64, 102,  36,  58,  68 }, {  0, 90,  80, 44 }, 22, 0, FX(0,  8, 18, 44), PAT(12) },
+    { "Checo Gourd Bass",        { P2D_MAT_RATTLE,  18,  36,  18,  32,  10,  36,  52 }, {  0, 94,  86, 54 }, 26, 1, FX(2,  6, 14, 44), PAT(12) },
+    { "Campana Peruana Cowbell", { P2D_MAT_BRONZE,  74,  30,  68, 108,  62,  72,  76 }, {  0, 92,  84, 54 }, 20, 0, FX(0, 10, 22, 52), PAT(12) },
+    { "Zapateo Criollo Wood",    { P2D_MAT_WOODBX,  66,  44,  52,  92,  42,  54,  66 }, {  0, 90,  80, 42 }, 24, 0, FX(2,  8, 18, 42), PAT(12) }
 };
 
 static const char *const PLATE_2D_CAT[N_PLATE_2D_PRESETS] = {
     "FX",    "PERC",  "PERC",  "PERC",  "KEYS",  "FX",    "PERC",  "KEYS",
     "KEYS",  "FX",    "PAD",   "PERC",  "PERC",  "KEYS",
     "BASS",  "PAD",   "KEYS",  "PLUCK", "FX",    "PERC",  "PAD",   "PERC",
-    "BASS",  "KEYS",  "PERC",  "PAD"
+    "BASS",  "KEYS",  "PERC",  "PAD",
+    "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC"
 };
 _Static_assert(NELEM(PLATE_2D_CAT) == NELEM(PLATE_2D_PRESETS), "PLATE_2D_CAT matches presets");
 

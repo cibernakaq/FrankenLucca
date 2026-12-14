@@ -347,6 +347,53 @@ typedef struct clap_plugin_state {
     bool (CLAP_ABI *load)(const clap_plugin_t *plugin, const clap_istream_t *stream);
 } clap_plugin_state_t;
 
+/* ---------- GUI Extension (clap.gui) ---------- */
+#define CLAP_EXT_GUI "clap.gui"
+#define CLAP_WINDOW_API_WIN32   "win32"
+#define CLAP_WINDOW_API_COCOA   "cocoa"
+#define CLAP_WINDOW_API_X11     "x11"
+#define CLAP_WINDOW_API_WAYLAND "wayland"
+
+typedef void *clap_hwnd;
+typedef void *clap_nsview;
+typedef unsigned long clap_xwnd;
+
+typedef struct clap_window {
+    const char *api;
+    union {
+        clap_nsview cocoa;
+        clap_xwnd x11;
+        clap_hwnd win32;
+        void *ptr;
+    };
+} clap_window_t;
+
+typedef struct clap_gui_resize_hints {
+    bool can_resize_horizontally;
+    bool can_resize_vertically;
+    bool preserve_aspect_ratio;
+    uint32_t aspect_ratio_width;
+    uint32_t aspect_ratio_height;
+} clap_gui_resize_hints_t;
+
+typedef struct clap_plugin_gui {
+    bool (CLAP_ABI *is_api_supported)(const clap_plugin_t *plugin, const char *api, bool is_floating);
+    bool (CLAP_ABI *get_preferred_api)(const clap_plugin_t *plugin, const char **api, bool *is_floating);
+    bool (CLAP_ABI *create)(const clap_plugin_t *plugin, const char *api, bool is_floating);
+    void (CLAP_ABI *destroy)(const clap_plugin_t *plugin);
+    bool (CLAP_ABI *set_scale)(const clap_plugin_t *plugin, double scale);
+    bool (CLAP_ABI *get_size)(const clap_plugin_t *plugin, uint32_t *width, uint32_t *height);
+    bool (CLAP_ABI *can_resize)(const clap_plugin_t *plugin);
+    bool (CLAP_ABI *get_resize_hints)(const clap_plugin_t *plugin, clap_gui_resize_hints_t *hints);
+    bool (CLAP_ABI *adjust_size)(const clap_plugin_t *plugin, uint32_t *width, uint32_t *height);
+    bool (CLAP_ABI *set_size)(const clap_plugin_t *plugin, uint32_t width, uint32_t height);
+    bool (CLAP_ABI *set_parent)(const clap_plugin_t *plugin, const clap_window_t *window);
+    bool (CLAP_ABI *set_transient)(const clap_plugin_t *plugin, const clap_window_t *window);
+    void (CLAP_ABI *suggest_title)(const clap_plugin_t *plugin, const char *title);
+    bool (CLAP_ABI *show)(const clap_plugin_t *plugin);
+    bool (CLAP_ABI *hide)(const clap_plugin_t *plugin);
+} clap_plugin_gui_t;
+
 #ifdef __cplusplus
 }
 #endif

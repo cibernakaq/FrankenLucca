@@ -339,9 +339,9 @@ int main(void)
     {
         int has_bs_poly = 0;
         for (i = 0; i < ENGINES[ENGI_BSMONO]->npresets; i++)
-            if (str_eq(ENGINES[ENGI_BSMONO]->presets[i].name, "BS2 POLY") && ENGINES[ENGI_BSMONO]->presets[i].mono == 0)
+            if (str_eq(ENGINES[ENGI_BSMONO]->presets[i].name, "BASS STATION POLY") && ENGINES[ENGI_BSMONO]->presets[i].mono == 0)
                 has_bs_poly = 1;
-        check("BS-MONO includes polyphonic BS2 POLY preset (mono == 0)", has_bs_poly);
+        check("BS-MONO includes polyphonic BASS STATION POLY preset (mono == 0)", has_bs_poly);
     }
     check("GRNSM absorbed GRAIN/STRETCH presets (>= 24)", ENGINES[ENGI_GRNSM]->npresets >= 24u);
     check("SPECTRA absorbed ADDTV presets (>= 30)", ENGINES[ENGI_SPECTRA]->npresets >= 30u);

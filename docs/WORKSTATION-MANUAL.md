@@ -1,29 +1,33 @@
-# FrankenLucca Unleashed `v4.10` — Workstation & `STUDIO DECK` Reference
+# FrankenLucca Unleashed `v5.00` — Workstation & `STUDIO DECK` Reference
 
-**Paired Host:** **FrankenLucca Studio `4.1.0`** (`org.frankenlucca.studio`, `versionCode = 36`, `NATIVE MC` `float32`)  
-**Complete Core Reference:** [User Manual (`docs/MANUAL.md`)](MANUAL.md) · [Release Notes (`v4.10`)](RELEASE-NOTES-v4.10.md) · [Android Workstation Manual](https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/WORKSTATION-MANUAL.md)
+**Paired Host:** **FrankenLucca Studio `5.0.0`** (`org.frankenlucca.studio`, `versionCode = 37`, `NATIVE MC` `float32`, `WS`-only + `DECK`)  
+**Complete Core Reference:** [User Manual (`docs/MANUAL.md`)](MANUAL.md) · [Release Notes (`v5.00`)](RELEASE-NOTES-v5.00.md) · [Android Workstation Manual](https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/WORKSTATION-MANUAL.md)
 
 ---
 
-## 1. Workstation Architecture (`WS | CTRL` & `STUDIO DECK`)
+## 1. Workstation Architecture (`WS`-Only, `DECK` & Pure Native C++ DAW GUI)
 
-FrankenLucca Unleashed (`v4.10`) pairs its portable `float32` Core C/C++ DSP engine (`69` consolidated engines across `8` families, `2,449` calibrated presets) directly with **FrankenLucca Studio `4.1.0`** on Android tablets, desktop DAWs (`VST3`/`CLAP`/`LV2`), and the browser WebAssembly `/demo/`:
+FrankenLucca Unleashed (`v5.00`) pairs its portable `float32` Core C/C++ DSP engine (**native `800×600` HD UI** w/ `AF_S=16` / `AF_M=21` / `AF_L=38` fonts, `32`-char long preset names, `24`-char `UPNM` user presets, `69` consolidated engines across `8` families, **`2,460` Audio QC v5 calibrated presets**, and embedded **`UserDspWasm` `wasm3` v0.5.0 3-ABI runtime**) directly with **FrankenLucca Studio `5.0.0`** on Android tablets, **Pure Native C++ DAW plugins (`VST3`/`CLAP`/`LV2`)**, and the **`800×600` WebAssembly `/demo/`**:
 
-- **`STUDIO DECK` (`LAB` — 6 Signal-Flow Tabs):** Replaces the legacy flat drawer with a left-to-right synthesis workspace featuring a live **`DeckMiniScope`** waveform/spectrum monitor, **`T1..T8`** track switcher, preset **`◀` / `▶`** steppers, **`MANUAL`**, **`Q1..Q4` Quick Recall**, and a collapsible audition **`KEYS`** mini-keyboard:
+- **Unified `WS`-Only Faceplate (`1.50×` Default Scale) + `DECK` Toggle:** Replaces the legacy split `WS | CTRL` switcher with a single `WS` faceplate (`800×600` LCD at `1.50×` default scale to fill the bay cleanly, **`T5..T8` auto-enable on tap**, and 1-tap **`DECK`** pill directly beside `HIDE KB`).
+- **Edge-to-Edge 6-Tab Animated Hardware `STUDIO DECK` (`LAB` / `DECK`):** A hardware-styled, edge-to-edge 6-tab signal-flow deck featuring a live **`DeckMiniScope`** waveform/spectrum monitor, **`T1..T8`** track switcher, preset **`◀` / `▶`** steppers, **`MANUAL`**, **`Q1..Q4` Quick Recall**, and a collapsible audition **`KEYS`** mini-keyboard:
   1. **`1 · SRC / OSC`:** Adaptive engine-aware deep editors for **`#52 VOX PRO v2`**, **`#55 HYPER8 v2`**, **`#57 SEEDS`**, **`#61 VITALIS`**, **`#53 SURGE XT v2`**, **`#56 VA PRO` / `JN-80`**, plus universal **`PARAM 8` (`KN1..KN8`)** sliders.
   2. **`2 · FLT / EQ`:** `HYPER8 v2` Dual Filter (`FLT1` `12` modes + `FLT2` ZDF `24 dB` Ladder w/ `ADAA2` drive across `SERIES` / `PAR` / `FLT1` / `SPLIT`) and `16`-band **`DRAW FLT`** drawable EQ.
   3. **`3 · ENV`:** Interactive `DAHDSR` envelope canvas covering `AMP ENV`, `MOD ENV`, `MSEG`, and all `13` `HYPER8 v2` envelopes (`H8 OP1..8` + `H8 GRP1..5`).
-  4. **`4 · MOD / LFO + XYZ`:** Spacious `3D XYZ Morph Pad` (`9` targets), `LFO Chaos` + `16`-node `PATH 2D` canvas, `HYPER8 v2` `3`-LFO + `8`-step **`STEP8`** Step-LFO bars, and `SMAT 40` quick summary.
+  4. **`4 · MOD / LFO + XYZ`:** Spacious `3D XYZ Morph Pad` (`9` targets incl. `PLATE-2D`), `LFO Chaos` + `16`-node `PATH 2D` canvas, `HYPER8 v2` `3`-LFO + `8`-step **`STEP8`** Step-LFO bars, and `SMAT 40` quick summary.
   5. **`5 · FX / BUS`:** Global **`PRESET FX`** mode (**`AUTHENTIC`** default / **`FULL`** / **`DRY`**), track/global sends, **`MB-SPLT`** / **`CONVL`** / **`NN-TUBE`**, and the **`8`-track + `16`-ch `GM Bus`** console.
-  6. **`6 · MUTATE / SEQ / MIDI`:** Inline **Smart `MUTATE`**, **`ARP -> STEP ×1..×8 / FILL`**, **`LINEAR MIDI TRACK PLAYER`**, **`SCENES` (`4×4`/`4×8`)**, **`DSP/AI`**, **`AUDIO→MIDI`**, and **`AI SEQ`**.
+  6. **`6 · MUTATE / SEQ / MIDI`:** Inline **Smart `MUTATE`**, **`ARP -> STEP ×1..×8 / FILL`**, **`LINEAR MIDI TRACK PLAYER`**, **`SCENES` (`4×4`/`4×8`)**, **`DSP/AI` (`UserDspWasm` 3-ABI)**, **`AUDIO→MIDI`**, and **`AI SEQ`**.
+- **Pure Native C++ Shared DAW GUI (`daw/gui/`):** Hardware-accelerated **Win32 Direct2D / DirectWrite** and **Linux X11 / Cairo** interfaces providing 1:1 `WS`-only FrankenLucca Studio parity (`daw_gui_studio.png`, `daw_gui_deck.png`).
 
 ---
 
-## 2. `v4.10` Flagship Engines & Mixing Fidelity
+## 2. Flagship Engines, Afro-Peruvian Physical Percussion & Mixing Fidelity
 
-- **`#52 VOX PRO v2` (`16` voices `float32`, `74` presets):** Adds **`AUTO-SATB` / `SATB+OCT`** polyphonic choral voice allocation, **5 vocal registers** (`AUTO`, `CHEST`, `MIXED`, `HEAD`, `FALSETTO`, `FRY`), **7 consonant VOT onset articulations**, **7 diphthong vowel morphs**, **onset/release melismas**, and physiological humanization across 11 vocal tracts.
-- **`#55 HYPER8 v2` (`16` voices `float32`, `48` presets):** Expands to **`96` band-limited waveforms**, `32` algorithms with `8`-slot continuous `MORPH` + `8×8` Custom Matrix, `7` operator modulation modes (`PM`, `FM`, `PW`, `SYNC`, `PD1..PD3`), Dual Voice Filter (`FLT1` + `FLT2` ZDF `24 dB` Ladder `ADAA2` drive), `13` per-voice `DAHDSR` envelopes, and `3` per-voice LFOs (`STEP8` Step-LFO).
-- **`PRESET FX = AUTHENTIC` & Zero-THD Master Bus:** `MENU > AUDIO > PRESET FX` defaults to **`AUTHENTIC`** (preserving modern flagship FX while taming excessive vintage delay/reverb sends; `FULL` and `DRY` remain one tap away). The master bus stays **100% strictly linear (`0` THD)** for signals `<= -0.5 dBTP`, with `2,449` presets verified at `grand_avg_rms = 0.1183` (poly `0.1673`) and `0` saturations, NaNs, or clips.
+- **`#82 PLATE-2D` (`WOODBX` Cajon & `RATTLE` Quijada, `34` Presets):** Expands the 2D FDTD Kirchhoff plate resonator with **`WOODBX`** (Peruvian Cajon box + rear Helmholtz resonance + *bordón* wire buzz) and **`RATTLE`** (hollow *Quijada de Mula* jawbone + stochastic PhISEM teeth rattle) across `8` Afro-Peruvian presets (`fw_plate2d.png`).
+- **`#10 DRUM` `AFROPR` (`58` Kits):** Adds a dedicated 8-lane `float32` physical-acoustic Afro-Peruvian kit (`CAJON`, `BORDO`, `QUIJG`, `QUIJR`, `CAJIT`, `CHECO`, `CAMPA`, `ZAPAT`) tailored for *Festejo*, *Landó*, and *Marinera* (`fw_drum_afropr.png`).
+- **`#52 VOX PRO v2` (`16` voices `float32`, `74` presets):** Adds **`AUTO-SATB` / `SATB+OCT`** polyphonic choral voice allocation, **5 vocal registers**, **7 consonant VOT onset articulations**, **7 diphthong vowel morphs**, and **onset/release melismas** across 11 vocal tracts.
+- **`#55 HYPER8 v2` (`16` voices `float32`, `48` presets):** Expands to **`96` band-limited waveforms**, `32` algorithms with `8`-slot continuous `MORPH` + `8×8` Custom Matrix, `7` operator modulation modes, Dual Voice Filter (`FLT1` + `FLT2` ZDF `24 dB` Ladder), `13` per-voice `DAHDSR` envelopes, and `3` per-voice LFOs (`STEP8`).
+- **`PRESET FX = AUTHENTIC`, `UserDspWasm` 3-ABI & Audio QC v5 (`2,460` Presets):** `MENU > AUDIO > PRESET FX` defaults to **`AUTHENTIC`**, the master bus stays **100% strictly linear (`0` THD)** for signals `<= -0.5 dBTP`, **`UserDspWasm` (`wasm3` v0.5.0)** runs Extended Felucca / Plugdata / Faust `.wasm` across core/DAW/Android, and all **`2,460` presets** pass Audio QC v5 with `0` saturations, NaNs, or clips.
 
 ---
 

@@ -404,8 +404,8 @@ int main(void)
                 if (k < lib_n) ext_seen++;
             }
         }
-        check("preset_all_at() covers all 55 consolidated engines + UP_SLOTS + external .u2p",
-              eng_cnt == NENG_SHOWN && NENG_SHOWN == (55u + FELUCCA_FM4) &&
+        check("preset_all_at() covers all 69 consolidated engines + UP_SLOTS + external .u2p",
+              eng_cnt == NENG_SHOWN && NENG_SHOWN == (69u + FELUCCA_FM4) &&
               up_seen == 1u && ext_seen == lib_n);
     }
 
@@ -473,7 +473,7 @@ int main(void)
     /* 7. Apply external ULP2 preset onto track 0 and verify sound_name() + preset_all_pos() */
     if (brass_idx != 0xFFFFFFFFu) {
         uint32_t all_tot = 0u, target_pos = 0xFFFFFFFFu, cur_pos;
-        char sn[20];
+        char sn[UL_PNAME_MAX];
         list_set(0u);
         set_find_query("");
         (void)preset_pos(&all_tot);
@@ -493,7 +493,7 @@ int main(void)
                   trk[0].eng_req == ENGI_SURGE &&
                   ext_lib_of(&trk[0]) == brass_idx &&
                   cur_pos == target_pos &&
-                  strncmp(sn, "Crisp noise bra", 15u) == 0);
+                  strcmp(sn, "Crisp noise brass") == 0);
         }
     }
 

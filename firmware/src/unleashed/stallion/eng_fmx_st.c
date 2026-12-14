@@ -513,7 +513,7 @@ static const preset_t FMX_PRESETS[] = {
     FMXP("SOFT EP",       0, 0,  40,  0,   0,  0,  6, 0, 0),
     FMXP("CHIP KEYS",     8, 0,  64,  0,   0,  0,  0, 0, 0),
     FMXP("PULSE CLAV",   11, 0,  64,  0,   0,  0, 10, 0, 0),
-    FMXP("PERC ORGAN",    5, 0,  64,  0,   0,  0,  0, 0, 0),
+    FMXP("PERCUSSIVE ORGAN",    5, 0,  64,  0,   0,  0,  0, 0, 0),
     FMXP("FMX ORGAN",     4, 0,  64,  0,   0,  0,  0, 0, 0),
     FMXP("REED ORGAN",   23, 0,  64,  0,   0,  0,  0, 0, 0),
     FMXP("SAW FM BASS",   2, 0,  64,  0,   0,  0, 10, 0, 1),
@@ -539,9 +539,9 @@ static const preset_t FMX_PRESETS[] = {
     FMXP("FM SYNC LEAD", 12, 0,  64,  0,   0,  0, 10, 0, 1),
     FMXP("FM LEAD",      21, 0,  64,  0,   0,  0, 10, 0, 1),
     FMXP("SOFT LEAD",    22, 0,  64,  0,   0,  0,  6, 0, 1),
-    FMXP("UL WARP F",    18, 0,  72,  8,   0,  8, 12, 0, 0),
-    FMXP("UL MSEG F",    19, 0,  84, 16,  10, 12, 16, 0, 0),
-    FMXP("SX FMWSH",     16, 0,  82, 12,   8, 10, 14, 0, 0),
+    FMXP("FMX WARP FOLD",    18, 0,  72,  8,   0,  8, 12, 0, 0),
+    FMXP("FMX MSEG SWELL",    19, 0,  84, 16,  10, 12, 16, 0, 0),
+    FMXP("FMX WAVESHAPER",     16, 0,  82, 12,   8, 10, 14, 0, 0),
 };
 #undef FMXP
 

@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Lote UI-1 / UI-2: Exclusive 480x360 Native Geometry (`fb1`) & Companion Cards.
- * Isolates screen and panel layout coordinates into `ul_lay` for native 480x360 rendering.
+ * Lote UI-1 / UI-2: Exclusive 800x600 Native Geometry (`fb1`) & Companion Cards.
+ * Isolates screen and panel layout coordinates into `ul_lay` for native 800x600 rendering.
  */
 #ifndef UL_VIEW_H
 #define UL_VIEW_H
 
 #include <stdint.h>
 
-#define UL_NATIVE_W 480u
-#define UL_NATIVE_H 360u
+#define UL_NATIVE_W 800u
+#define UL_NATIVE_H 600u
 
 #ifndef UL_TOUCH_EVENTS_DEFINED
 #define UL_TOUCH_EVENTS_DEFINED 1
@@ -43,6 +43,19 @@ static ul_layout_t ul_lay;
 static uint8_t ul_fb1_host;
 static uint16_t ul_wide_w, ul_wide_h;
 
+static int      ul_is_hd(void);
+static uint16_t ul_head_h(void);
+static uint16_t ul_foot_h(void);
+static uint16_t ul_foot_y(void);
+static uint16_t ul_half_w(void);
+static uint16_t ul_body_x(void);
+static uint16_t ul_body_y(void);
+static uint16_t ul_body_w(void);
+static uint16_t ul_body_h(void);
+static uint16_t ul_aux_x(void);
+static uint16_t ul_aux_w(void);
+static uint16_t ul_card_w(void);
+static uint16_t ul_card_x(uint32_t c);
 static int      ul_view_on(void);
 static int      ul_view_wide(void);
 static int      ul_view_dense_active(void);

@@ -2,9 +2,9 @@
 
 [Manual Hub](../../MANUAL.md) | **Cookbook Hub** | Next: [Vol 1A — VA Polysynths](01a_va_polysynths_cookbook.md)
 
-Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—`252` progressive recipes across **all `69` consolidated Flagship-First engines (`8` families, `NENGINES = 85` compatibility)** and **`2,341` factory catalog presets (`2,401` globally LUFS/RMS-calibrated slots) + up to `3,563` Surge XT `.fxp` patches (`5,904` total)**. Every engine section builds from a 10-second musical patch to studio-polished modulation and multi-track architectures.
+Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—`252+` progressive recipes across **all `69` consolidated Flagship-First engines (`8` families, `NENGINES = 85` compatibility)** and **`2,460` calibrated factory presets (w/ `32`-char readable names) + up to `3,563` Surge XT `.fxp` patches**. Every engine section builds from a 10-second musical patch to studio-polished modulation and multi-track architectures.
 
-> **Try this right now:** Pick any track (`T1..T8`, long-press `T5..T8` to toggle ON), load a starting preset in `PRST` / `SAVE > PRESETS` (or `< ENG | ENGINE | ENG >`), and toggle **`Compare A/B`** (`op 114`) anytime while sculpting—press **`[ENV] + [HOME]`** (`RST`) to reset the active page cleanly.
+> **Try this right now:** Pick any track (`T1..T8` — tapping `T5..T8` auto-enables it!), load a starting preset in `PRST` / `SAVE > PRESETS` (or `< ENG | ENGINE | ENG >`), and toggle **`Compare A/B`** (`op 114`) anytime while sculpting—press **`[ENV] + [HOME]`** (`RST`) to reset the active page cleanly.
 
 ---
 
@@ -20,8 +20,8 @@ Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—`252` progress
 | **[Vol 4 — MI & Physical Modeling](04_mutable_physical_fauna_cookbook.md)** | `Physical & Bio-Acoustic` Macro, Resonators, Keys & Bio | `PRISM` (`PLAITS`), `MACRO` (`BRAIDS`), `ELEM`, `RINGS`, `BEADS`, `PHYS 2` (`OCARNA`), `FRODHES`, `FAUNA` (`+ MYTHOS`), `SCANNED` |
 | **[Vol 5A — Samples, Granular & Slicer](05a_samples_granular_slicer_cookbook.md)** | `Granular & Sampler` Multi-Sample, `.sf2`/`.sfz` & Clouds | `SAMPLE PRO` (`19` `.sf2` + `.sfz`), `SLICE`, `GRAIN`, `GRNSM` (`SFZ1` + `LIVEIN`) |
 | **[Vol 5B — Vocal, Drone, Grimm & Noise](05b_vocal_drone_grimm_noise_cookbook.md)** | `Vocal, AI & Noise` Formants, Singing, FDN & `.wasm` | `VOX PRO`, `VOX SING`, `DRONE` (`CELL`), `GRIMM`, `USER DSP` (`.wasm` MIDI/MPE), `NOISE PRO`, `PULSAR`, `NEURAL` |
-| **[Vol 6 — Drums & Percussion](06_drums_percussion_cookbook.md)** | `Percussion` 8-Lane Kits & Morph Percussion | `DRUM`, `DRUM-X`, `HEX` |
-| **[Vol 7 — West Coast, Physical & Biomes](07_modern_physical_westcoast_biomes_cookbook.md)** | `Modern Physical, West Coast & Biomes` | **`TZFM-LPG` (`#71`)**, **`WIND-BOW` (`#72`)**, **`TEXTURA` (`#73`)**, **`BRASS-LIP` (`#74`)**, **`CHEBYSHEV` (`#77`)**, **`PLATE-2D` (`#82`)** |
+| **[Vol 6 — Drums & Percussion](06_drums_percussion_cookbook.md)** | `Percussion` 8-Lane Kits & Morph Percussion | `DRUM` (`58` kits incl. **`AFROPR`**), `DRUM-X`, `HEX` |
+| **[Vol 7 — West Coast, Physical & Biomes](07_modern_physical_westcoast_biomes_cookbook.md)** | `Modern Physical, West Coast & Biomes` | **`TZFM-LPG` (`#71`)**, **`WIND-BOW` (`#72`)**, **`TEXTURA` (`#73`)**, **`BRASS-LIP` (`#74`)**, **`CHEBYSHEV` (`#77`)**, **`PLATE-2D` (`#82`, `WOODBX` / `RATTLE`)** |
 | **[Vol 8 — Spectral, Experimental & Neural AI](08_spectral_experimental_ai_cookbook.md)** | `Spectral, Corpus, Chaos & LiteRT AI` | **`MOSAIC` (`#68`)**, **`ATTRACTOR` (`#69`)**, **`SPECTRA` (`#70`)**, **`SUBHARM` (`#75`)**, **`GENDYN` (`#76`)**, **`GLISSON` (`#78`)**, **`LPC-BEND` (`#79`)**, **`BYTEBEAT` (`#80`)**, **`PHASE-VOC` (`#81`)**, **`WAVELET` (`#83`)**, **`RAVE-AI` (`#84`)** |
 
 > **Companion Reference Guides:** [Complete User Manual](../../MANUAL.md) | [Engine Spec Guide](../../ENGINE-SPEC-GUIDE.md) | [Tutorials 16–18 (New Engines, GEN LAB & AI SEQ)](../18_genlab_18_modes_and_ai_seq_guide.md) | [Sound Sculpting](../03_sound_sculpting_filters_mod.md) | [Effects Signal Chain](../04_effects_audio_chain.md)
@@ -64,11 +64,11 @@ Recall any of these chains in **`FX > INSERT 1 → 2 → 3`** (`50` algorithms i
 
 ## 5. Essential Workstation Tips & External Libraries (`SAVE > FILES`)
 
-- **Live Feedback (`PARAM 8` & `Bode`):** Watch the outer modulation rings on `KN1..K8` (`op 118`) and sweep `CUT`/`RES` directly on `EDIT > FILTER`'s live Bode curve (`480×360`).
-- **Safe Experimentation:** Use **`MUTATE`** + **`UNDO`**, store 4 instant takes in **`Sound Lab > Quick Recall 1–4`**, or tap **`MANUAL`** to snap the patch to your physical deck.
+- **Live Feedback (`PARAM 8` & `Bode`):** Watch the outer modulation rings on `KN1..K8` (`op 118`) and sweep `CUT`/`RES` directly on `EDIT > FILTER`'s live Bode curve (`800×600` HD).
+- **Safe Experimentation:** Use **`MUTATE`** (`⚙`) + **`UNDO`**, store 4 instant takes in **`DECK` (`Studio Deck`) › `Q1–Q4`**, or tap **`MANUAL`** to snap the patch to your physical deck.
 - **Takeover & Spread:** Enable **`TAKEOVER = JOIN`** (`MENU > CONTROL`) to prevent jumps, and dial **`VOICE SPREAD`** (`0..100%`) or `EDIT > VOICE PRO` panner maps (`ROT8`, `SWARM`, `OCTLR`).
 - **User Packs (`/data/frankenlucca_unleashed/`):** Drop `.u1p` presets in `presets/`, `.wt`/`.wav` wavetables in `wavetables/` (up to `192` `#49 DWAVE` slots), `.scl`/`.kbm` tunings in `tunings/`, and `.syx` dumps in `p600/`.
-- **Contextual Help (`[GLO] + [EDIT]`):** Opens the 3-tab `480×360` overlay (`1:ENGINE`, `2:FX CHAIN`, `3:PAGE & KEYS`) without leaving your patch.
+- **Contextual Help (`[GLO] + [EDIT]`):** Opens the 3-tab `800×600` overlay (`1:ENGINE`, `2:FX CHAIN`, `3:PAGE & KEYS`) without leaving your patch.
 
 ---
 

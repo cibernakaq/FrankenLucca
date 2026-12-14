@@ -1171,19 +1171,35 @@ static int32_t ul_wp_eval_preview_sample(uint32_t ti, uint32_t table, uint32_t f
     return y;
 }
 
-static void ul_wp_draw_page_tabs(int32_t h, uint32_t sub)
+static int32_t ul_wp_pane_w(void)
+{
+#ifdef UL_VIEW_H
+    return (cv_w > 0u) ? (int32_t)cv_w : (ul_is_hd() ? (int32_t)ul_half_w() : 240);
+#else
+    return 240;
+#endif
+}
+
+static void ul_wp_draw_page_tabs(int32_t W, int32_t h, uint32_t sub)
 {
     static const char *const TABS[4] = {"1:3D", "2:FM", "3:WDRW", "4:SDRW"};
     uint32_t p;
+    int32_t hd = (W >= 340), hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t inner_w = W - 2 * pad;
+    int32_t tstep = (inner_w + 4) / 4;
+    int32_t tw = tstep - 4;
+    int32_t th = hd_f ? 24 : 18;
+    int32_t ty = h - th - 4;
     if (h < 190)
         return;
     for (p = 0u; p < 4u; p++) {
-        int32_t tx = 10 + (int32_t)p * 56;
+        int32_t tx = pad + (int32_t)p * tstep;
         int on = (p == sub);
         uint16_t bg = on ? T_ACCENT : T_RAISE;
         uint16_t fg = on ? T_INK : T_TEXT;
-        cv_rrect(tx, h - 22, 52, 18, 3, bg, T_SURF);
-        cv_text_in(tx + 1, h - 20, 50, &AF_S, TABS[p], fg, bg);
+        cv_rrect(tx, ty, tw, th, 3, bg, T_SURF);
+        cv_text_in(tx + 1, ty + (th - (hd_f ? 16 : 10)) / 2, tw - 2, &AF_S, TABS[p], fg, bg);
     }
 }
 
@@ -1192,7 +1208,13 @@ static void ul_wave_pro_ui_graph(uint32_t g, uint32_t c)
     uint32_t ti = song.sel % NTRK;
     const track_t *t = &trk[ti];
     const ul_wp_cfg_t *cfg = &ul_wp_cfg[ti];
+    int32_t W = ul_wp_pane_w();
     int32_t h = (int32_t)(cv_h ? cv_h : graph_h());
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
     int32_t wide = (h >= 180);
     uint32_t sub = ul_wp_sub_pg[ti] & 3u;
     uint32_t table = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)WT_NALL - 1);
@@ -1208,15 +1230,22 @@ static void ul_wave_pro_ui_graph(uint32_t g, uint32_t c)
 
     if (sub == 2u) {
         /* PG 3: WAVEDRW (32-node touch-drawable waveform canvas) */
-        int32_t cx = 8, cy = 22, cw = 224;
-        int32_t ch = wide ? (h - 68) : (h - 26);
+        int32_t cx = pad, cy = hdr_div + 4, cw = inner_w;
+        int32_t bot_res = hd_f ? 62 : 46;
+        int32_t ch = wide ? (h - cy - bot_res) : (h - cy - 4);
         int32_t mid_y = cy + ch / 2;
         int32_t half_h = (ch / 2) - 4;
         uint32_t cur = ul_wp_draw_cur[ti] & 31u;
         int act = (cfg->custom_active == 1u);
 
-        cv_text_on(10, 4, &AF_S, "WAVEDRAW 32", tc, T_SURF);
-        cv_text_r(230, 4, &AF_S, act ? "ACTIVE" : "BYPASS", act ? T_ACCENT : T_DIM, T_SURF);
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, "WAVEDRAW 32", tc, T_SURF);
+        cv_text_r(W - pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, act ? "ACTIVE" : "BYPASS", act ? T_ACCENT : T_DIM, T_SURF);
+#else
+        cv_text_on(pad, 4, &AF_S, "WAVEDRAW 32", tc, T_SURF);
+        cv_text_r(W - pad, 4, &AF_S, act ? "ACTIVE" : "BYPASS", act ? T_ACCENT : T_DIM, T_SURF);
+#endif
+        if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
         cv_rrect(cx, cy, cw, ch, 4, T_BG, T_SURF);
         cv_line(cx + 2, mid_y, cx + cw - 2, mid_y, T_RAISE);
@@ -1253,54 +1282,70 @@ static void ul_wave_pro_ui_graph(uint32_t g, uint32_t c)
 
         if (wide) {
             static const char *const BTNS[4] = {"CLR", "RST", "RND", "INV"};
-            int32_t by = h - 38;
+            int32_t bh = hd_f ? 24 : 18;
+            int32_t by = cy + ch + 6;
+            int32_t bstep = (inner_w + 4) / 4;
+            int32_t bw = bstep - 4;
             for (i = 0u; i < 4u; i++) {
-                int32_t bx = 8 + (int32_t)i * 57;
-                cv_rrect(bx, by, 53, 18, 3, T_RAISE, T_SURF);
-                cv_text_in(bx + 1, by + 2, 51, &AF_S, BTNS[i], T_TEXT, T_RAISE);
+                int32_t bx = pad + (int32_t)i * bstep;
+                cv_rrect(bx, by, bw, bh, 3, T_RAISE, T_SURF);
+                cv_text_in(bx + 1, by + (bh - (hd_f ? 16 : 10)) / 2, bw - 2, &AF_S, BTNS[i], T_TEXT, T_RAISE);
             }
-            cv_text_on(10, h - 16, &AF_S, "DRAG WAVE | KN1:NODE KN2:VAL", T_DIM, T_SURF);
+            cv_text_on(pad, h - (hd_f ? 22 : 16), &AF_S, "DRAG WAVE | KN1:NODE KN2:VAL", T_DIM, T_SURF);
         }
         return;
     }
 
     if (sub == 3u) {
         /* PG 4: SPECDRW (16-harmonic additive spectrum painter) */
-        int32_t cx = 8, cy = 22, cw = 224;
-        int32_t ch = wide ? (h - 68) : (h - 26);
+        int32_t cx = pad, cy = hdr_div + 4, cw = inner_w;
+        int32_t bot_res = hd_f ? 62 : 46;
+        int32_t ch = wide ? (h - cy - bot_res) : (h - cy - 4);
         int32_t bot_y = cy + ch - 5;
         int32_t bar_h = ch - 12;
+        int32_t bstep = (cw - 12) / 16;
+        int32_t bw = bstep > 4 ? (bstep - 3) : 10;
+        int32_t bx0 = cx + (cw - (16 * bstep - 3)) / 2;
         uint32_t cur = ul_wp_spec_cur[ti] & 15u;
         int act = (cfg->custom_active == 2u);
 
-        cv_text_on(10, 4, &AF_S, "SPECDRAW 16", tc, T_SURF);
-        cv_text_r(230, 4, &AF_S, act ? "ACTIVE" : "BYPASS", act ? T_ACCENT : T_DIM, T_SURF);
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, "SPECDRAW 16", tc, T_SURF);
+        cv_text_r(W - pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, act ? "ACTIVE" : "BYPASS", act ? T_ACCENT : T_DIM, T_SURF);
+#else
+        cv_text_on(pad, 4, &AF_S, "SPECDRAW 16", tc, T_SURF);
+        cv_text_r(W - pad, 4, &AF_S, act ? "ACTIVE" : "BYPASS", act ? T_ACCENT : T_DIM, T_SURF);
+#endif
+        if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
         cv_rrect(cx, cy, cw, ch, 4, T_BG, T_SURF);
         cv_line(cx + 4, cy + ch / 2, cx + cw - 4, cy + ch / 2, T_RAISE);
         for (i = 0u; i < 16u; i++) {
             int32_t amp = clamp((int32_t)cfg->sdraw[i], 0, 100);
             int32_t bh = (amp > 0) ? clamp((amp * bar_h) / 100, 3, bar_h) : 2;
-            int32_t bx = cx + 6 + (int32_t)i * 13;
+            int32_t bx = bx0 + (int32_t)i * bstep;
             int32_t by = bot_y - bh;
             int is_c = (i == cur);
             uint16_t bcol = is_c ? T_ACCENT : ((i & 1u) ? T_THEME : tc);
-            cv_rect(bx, by, 10, bh, bcol);
+            cv_rect(bx, by, bw, bh, bcol);
             if (is_c)
-                cv_rect(bx, bot_y + 2, 10, 2, T_ACCENT);
+                cv_rect(bx, bot_y + 2, bw, 2, T_ACCENT);
         }
 
         if (wide) {
             static const char *const BTNS[4] = {"SAW", "SQR", "TRI", "PLS"};
-            int32_t by = h - 38;
+            int32_t bh = hd_f ? 24 : 18;
+            int32_t by = cy + ch + 6;
+            int32_t bstep_b = (inner_w + 4) / 4;
+            int32_t bw_b = bstep_b - 4;
             for (i = 0u; i < 4u; i++) {
-                int32_t bx = 8 + (int32_t)i * 57;
+                int32_t bx = pad + (int32_t)i * bstep_b;
                 uint16_t bg = (ul_wp_spec_preset[ti] % 6u == i && act) ? T_ACCENT : T_RAISE;
                 uint16_t fg = (bg == T_ACCENT) ? T_INK : T_TEXT;
-                cv_rrect(bx, by, 53, 18, 3, bg, T_SURF);
-                cv_text_in(bx + 1, by + 2, 51, &AF_S, BTNS[i], fg, bg);
+                cv_rrect(bx, by, bw_b, bh, 3, bg, T_SURF);
+                cv_text_in(bx + 1, by + (bh - (hd_f ? 16 : 10)) / 2, bw_b - 2, &AF_S, BTNS[i], fg, bg);
             }
-            cv_text_on(10, h - 16, &AF_S, "PAINT H1..16 | KN1:H KN2:%", T_DIM, T_SURF);
+            cv_text_on(pad, h - (hd_f ? 22 : 16), &AF_S, "PAINT H1..16 | KN1:H KN2:%", T_DIM, T_SURF);
         }
         return;
     }
@@ -1315,29 +1360,44 @@ static void ul_wave_pro_ui_graph(uint32_t g, uint32_t c)
         b[3] = ' ';
         str_cpy(b + 4, WT_ALL_NAMES[table], sizeof b - 4);
     }
-    cv_text_on(10, 4, &AF_S, b, cfg->custom_active ? T_ACCENT : tc, T_SURF);
-
+#ifdef UL_VIEW_H
+    cv_text_on(pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, b, cfg->custom_active ? T_ACCENT : tc, T_SURF);
     str_cpy(b, N_WP_SCAN[cfg->scan_mode % UL_WP_SCAN_N], sizeof b);
-    cv_text_r(230, 4, &AF_S, b, cfg->scan_mode ? T_ACCENT : T_MID, T_SURF);
+    cv_text_r(W - pad, hd ? 6 : 4, hd ? &AF_M : &AF_S, b, cfg->scan_mode ? T_ACCENT : T_MID, T_SURF);
+#else
+    cv_text_on(pad, 4, &AF_S, b, cfg->custom_active ? T_ACCENT : tc, T_SURF);
+    str_cpy(b, N_WP_SCAN[cfg->scan_mode % UL_WP_SCAN_N], sizeof b);
+    cv_text_r(W - pad, 4, &AF_S, b, cfg->scan_mode ? T_ACCENT : T_MID, T_SURF);
+#endif
+    if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
     if (wide) {
         /* Top box: 3D Waterfall Stack (7 stacked perspective wavetable slices) */
-        int32_t wf_x = 10, wf_y = 22, wf_w = 220, wf_h = 92;
+        int32_t wf_x = pad, wf_y = hdr_div + 4, wf_w = inner_w;
+        int32_t wf_h = hd ? 168 : 92;
+        int32_t foot_h = hd_f ? 28 : 22;
+        int32_t sl_x = pad, sl_y = wf_y + wf_h + 8, sl_w = inner_w;
+        int32_t sl_h = h - sl_y - foot_h;
+        int32_t mid_y, px_prev, py_prev;
+        if (sl_h < 48) sl_h = 48;
         cv_rrect(wf_x, wf_y, wf_w, wf_h, 4, T_BG, T_SURF);
-        cv_text_on(wf_x + 6, wf_y + 3, &AF_S, cfg->custom_active ? "CUSTOM CYCLE" : "3D WATERFALL", T_DIM, T_BG);
+        cv_text_on(wf_x + 6, wf_y + 4, &AF_S, cfg->custom_active ? "CUSTOM CYCLE" : "3D WATERFALL", T_DIM, T_BG);
         for (s = 0; s < 7u; s++) {
             uint32_t f_idx = (s * (WT_NF - 1u)) / 6u;
             int is_sel = (f_idx == act_f) || (s == (uint32_t)((pos * 6 + 63) / 127));
-            int32_t sx0 = wf_x + 12 + (int32_t)(6u - s) * 5;
-            int32_t sw = wf_w - 24 - (int32_t)(6u - s) * 6;
-            int32_t base_y = wf_y + 24 + (int32_t)s * 10;
-            int32_t px_prev = sx0, py_prev = base_y;
+            int32_t sx0 = wf_x + 12 + (int32_t)(6u - s) * (hd ? 9 : 5);
+            int32_t sw = wf_w - 24 - (int32_t)(6u - s) * (hd ? 10 : 6);
+            int32_t y_span = (wf_h - (hd_f ? 34 : 28)) / 6;
+            int32_t base_y = wf_y + (hd_f ? 32 : 24) + (int32_t)s * y_span;
+            int32_t amp_wf = hd ? 16 : 9;
+            px_prev = sx0;
+            py_prev = base_y;
             uint16_t col = is_sel ? T_ACCENT : ux_mix(T_DIM, tc, (int32_t)(25u + s * 10u));
             for (i = 0; i <= 28u; i++) {
                 uint32_t ph = (uint32_t)(((uint64_t)i << 32) / 28u);
                 int32_t yv = ul_wp_eval_preview_sample(ti, table, f_idx, ph, cfg);
                 int32_t px = sx0 + (int32_t)(i * (uint32_t)sw / 28u);
-                int32_t py = clamp(base_y - (yv * 9) / 32768, wf_y + 14, wf_y + wf_h - 4);
+                int32_t py = clamp(base_y - (yv * amp_wf) / 32768, wf_y + (hd_f ? 22 : 14), wf_y + wf_h - 4);
                 if (i > 0u)
                     cv_line(px_prev, py_prev, px, py, col);
                 px_prev = px;
@@ -1346,9 +1406,9 @@ static void ul_wave_pro_ui_graph(uint32_t g, uint32_t c)
         }
 
         /* Bottom box: Active Wave Slice w/ Warp + PPG Step preview */
-        int32_t sl_x = 10, sl_y = 120, sl_w = 220, sl_h = 84;
-        int32_t mid_y = sl_y + sl_h / 2 + 4;
-        int32_t px_prev = sl_x + 8, py_prev = mid_y;
+        mid_y = sl_y + sl_h / 2 + (hd_f ? 8 : 4);
+        px_prev = sl_x + 8;
+        py_prev = mid_y;
         cv_rrect(sl_x, sl_y, sl_w, sl_h, 4, T_BG, T_SURF);
         if (cfg->custom_active != 0u) {
             str_cpy(b, (cfg->custom_active == 1u) ? "WAVEDRW" : "SPECDRW", sizeof b);
@@ -1357,7 +1417,7 @@ static void ul_wave_pro_ui_graph(uint32_t g, uint32_t c)
             fmt_int(num, (int32_t)act_f + 1);
             str_cpy(b + 7, num, sizeof b - 7);
         }
-        cv_text_on(sl_x + 6, sl_y + 3, &AF_S, b, T_TEXT, T_BG);
+        cv_text_on(sl_x + 6, sl_y + 4, &AF_S, b, T_TEXT, T_BG);
         if (cfg->warp_mode && cfg->warp_amt) {
             str_cpy(b, N_WP_WARP[cfg->warp_mode % UL_WP_WARP_N], sizeof b);
             str_cpy(b + str_len(b), " ", sizeof b - str_len(b));
@@ -1370,22 +1430,26 @@ static void ul_wave_pro_ui_graph(uint32_t g, uint32_t c)
             str_cpy(b + 4, num, sizeof b - 4);
             str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
         }
-        cv_text_r(sl_x + sl_w - 6, sl_y + 3, &AF_S, b, T_THEME, T_BG);
+        cv_text_r(sl_x + sl_w - 6, sl_y + 4, &AF_S, b, T_THEME, T_BG);
         cv_line(sl_x + 6, mid_y, sl_x + sl_w - 6, mid_y, T_RAISE);
-        for (i = 0; i <= 52u; i++) {
-            uint32_t ph = (uint32_t)(((uint64_t)i << 32) / 52u);
-            int32_t yv = ul_wp_eval_preview_sample(ti, table, act_f, ph, cfg);
-            int32_t px = sl_x + 8 + (int32_t)(i * (uint32_t)(sl_w - 16) / 52u);
-            int32_t py = clamp(mid_y - (yv * 28) / 32768, sl_y + 18, sl_y + sl_h - 4);
-            if (i > 0u)
-                cv_line_t(px_prev, py_prev, px, py, tc, 2);
-            px_prev = px;
-            py_prev = py;
+        {
+            int32_t amp_s = sl_h / 2 - (hd_f ? 22 : 14);
+            if (amp_s < 10) amp_s = 10;
+            for (i = 0; i <= 52u; i++) {
+                uint32_t ph = (uint32_t)(((uint64_t)i << 32) / 52u);
+                int32_t yv = ul_wp_eval_preview_sample(ti, table, act_f, ph, cfg);
+                int32_t px = sl_x + 8 + (int32_t)(i * (uint32_t)(sl_w - 16) / 52u);
+                int32_t py = clamp(mid_y - (yv * amp_s) / 32768, sl_y + (hd_f ? 24 : 18), sl_y + sl_h - 4);
+                if (i > 0u)
+                    cv_line_t(px_prev, py_prev, px, py, tc, 2);
+                px_prev = px;
+                py_prev = py;
+            }
         }
-        cv_text_on(10, h - 18, &AF_S, "DRAG X:POS Y:WARP | TAP:PAGE", T_DIM, T_SURF);
+        cv_text_on(pad, h - (hd_f ? 22 : 18), &AF_S, "DRAG X:POS Y:WARP | TAP:PAGE", T_DIM, T_SURF);
     } else {
-        /* Compact 240x120 Wave Slice view */
-        int32_t sl_x = 10, sl_y = 22, sl_w = 220, sl_h = h - 26;
+        /* Compact Wave Slice view */
+        int32_t sl_x = pad, sl_y = hdr_div + 3, sl_w = inner_w, sl_h = h - sl_y - 4;
         int32_t mid_y = sl_y + sl_h / 2;
         int32_t px_prev = sl_x + 6, py_prev = mid_y;
         cv_rrect(sl_x, sl_y, sl_w, sl_h, 4, T_BG, T_SURF);
@@ -1408,7 +1472,13 @@ static void ul_wave_pro_ui_graph_right(uint32_t g, uint32_t c)
     uint32_t ti = song.sel % NTRK;
     const track_t *t = &trk[ti];
     const ul_wp_cfg_t *cfg = &ul_wp_cfg[ti];
+    int32_t W = ul_wp_pane_w();
     int32_t h = (int32_t)(cv_h ? cv_h : graph_h());
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : 22;
     uint32_t table = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)WT_NALL - 1);
     int32_t pos = clamp(t->p[P_E1], 0, 127);
     uint32_t act_f = (uint32_t)((pos * (int32_t)(WT_NF - 1u) + 63) / 127);
@@ -1424,17 +1494,24 @@ static void ul_wave_pro_ui_graph_right(uint32_t g, uint32_t c)
 
     if (sub == 2u || sub == 3u) {
         /* PG 3 & PG 4 Right Panel: Custom 128-sample Cycle Preview + Apply + Quick Presets + P1..P4 */
-        int32_t px = 10, py = 27, pw = 214, ph_h = (h >= 200) ? 90 : clamp(h - 40, 44, 90);
+        int32_t px = pad, py = hdr_div + 5, pw = inner_w;
+        int32_t ph_h = (h >= 200) ? (hd ? 168 : 90) : clamp(h - py - 10, 44, 90);
         int32_t mid_y = py + ph_h / 2;
         int32_t px_prev = px + 6, py_prev = mid_y;
         uint16_t tc = T_TRK(ti);
         int is_w = (sub == 2u);
         int is_act = (cfg->custom_active == (is_w ? 1u : 2u));
 
-        cv_text_on(10, 5, &AF_S, is_w ? "CUSTOM WT (128)" : "IDFT WAVEFORM", T_THEME, T_SURF);
-        cv_text_r(228, 5, &AF_S, N_WP_SRC[cfg->custom_active % 3u],
+#ifdef UL_VIEW_H
+        cv_text_on(pad, hd ? 6 : 5, hd ? &AF_M : &AF_S, is_w ? "CUSTOM WT (128)" : "IDFT WAVEFORM", T_THEME, T_SURF);
+        cv_text_r(W - pad, hd ? 6 : 5, hd ? &AF_M : &AF_S, N_WP_SRC[cfg->custom_active % 3u],
                   cfg->custom_active ? T_ACCENT : T_MID, T_SURF);
-        cv_rect(10, 22, 214, 1, T_RAISE);
+#else
+        cv_text_on(pad, 5, &AF_S, is_w ? "CUSTOM WT (128)" : "IDFT WAVEFORM", T_THEME, T_SURF);
+        cv_text_r(W - pad, 5, &AF_S, N_WP_SRC[cfg->custom_active % 3u],
+                  cfg->custom_active ? T_ACCENT : T_MID, T_SURF);
+#endif
+        cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
         cv_rrect(px, py, pw, ph_h, 4, T_BG, T_SURF);
         cv_line(px + 6, mid_y, px + pw - 6, mid_y, T_RAISE);
@@ -1450,37 +1527,53 @@ static void ul_wave_pro_ui_graph_right(uint32_t g, uint32_t c)
         }
 
         if (h >= 200) {
-            cv_rrect(10, 124, 214, 24, 3, is_act ? T_ACCENT : T_RAISE, T_SURF);
-            cv_text_in(12, 128, 210, &AF_S,
+            int32_t ay = py + ph_h + 8;
+            int32_t ah = hd_f ? 32 : 24;
+            int32_t qy = ay + ah + 8;
+            int32_t qh = hd_f ? 28 : 22;
+            cv_rrect(pad, ay, inner_w, ah, 3, is_act ? T_ACCENT : T_RAISE, T_SURF);
+            cv_text_in(pad + 2, ay + (ah - (hd_f ? 16 : 10)) / 2, inner_w - 4, &AF_S,
                        is_act ? (is_w ? "WAVEDRW ACTIVE (TAP:TBL)" : "SPECDRW ACTIVE (TAP:TBL)")
                               : (is_w ? "APPLY WAVEDRW" : "APPLY SPECDRW"),
                        is_act ? T_INK : T_TEXT, is_act ? T_ACCENT : T_RAISE);
 
             if (is_w) {
                 static const char *const QB[4] = {"SIN", "SAW", "SQR", "TRI"};
+                int32_t qstep = (inner_w + 6) / 4;
+                int32_t qw = qstep - 6;
                 for (k = 0u; k < 4u; k++) {
-                    int32_t bx = 10 + (int32_t)k * 55;
-                    cv_rrect(bx, 154, 49, 22, 3, T_BG, T_SURF);
-                    cv_text_in(bx + 1, 158, 47, &AF_S, QB[k], T_TEXT, T_BG);
+                    int32_t bx = pad + (int32_t)k * qstep;
+                    cv_rrect(bx, qy, qw, qh, 3, T_BG, T_SURF);
+                    cv_text_in(bx + 1, qy + (qh - (hd_f ? 16 : 10)) / 2, qw - 2, &AF_S, QB[k], T_TEXT, T_BG);
                 }
             } else {
-                cv_rrect(10, 154, 104, 22, 3, T_BG, T_SURF);
-                cv_text_in(12, 158, 100, &AF_S, "CLR HARM", T_TEXT, T_BG);
-                cv_rrect(120, 154, 104, 22, 3, T_BG, T_SURF);
-                cv_text_in(122, 158, 100, &AF_S, "RND HARM", T_TEXT, T_BG);
+                int32_t hw = (inner_w - 8) / 2;
+                cv_rrect(pad, qy, hw, qh, 3, T_BG, T_SURF);
+                cv_text_in(pad + 2, qy + (qh - (hd_f ? 16 : 10)) / 2, hw - 4, &AF_S, "CLR HARM", T_TEXT, T_BG);
+                cv_rrect(pad + hw + 8, qy, inner_w - hw - 8, qh, 3, T_BG, T_SURF);
+                cv_text_in(pad + hw + 10, qy + (qh - (hd_f ? 16 : 10)) / 2, inner_w - hw - 12, &AF_S, "RND HARM", T_TEXT, T_BG);
             }
-            ul_wp_draw_page_tabs(h, sub);
+            ul_wp_draw_page_tabs(W, h, sub);
         }
         return;
     }
 
-    cv_text_on(10, 5, &AF_S, "16-HARM SPECTRUM", T_THEME, T_SURF);
-    cv_text_r(228, 5, &AF_S, N_WP_FLT[cfg->flt_mode % UL_WP_FLT_N], cfg->flt_mode ? T_ACCENT : T_MID, T_SURF);
-    cv_rect(10, 22, 214, 1, T_RAISE);
+#ifdef UL_VIEW_H
+    cv_text_on(pad, hd ? 6 : 5, hd ? &AF_M : &AF_S, "16-HARM SPECTRUM", T_THEME, T_SURF);
+    cv_text_r(W - pad, hd ? 6 : 5, hd ? &AF_M : &AF_S, N_WP_FLT[cfg->flt_mode % UL_WP_FLT_N], cfg->flt_mode ? T_ACCENT : T_MID, T_SURF);
+#else
+    cv_text_on(pad, 5, &AF_S, "16-HARM SPECTRUM", T_THEME, T_SURF);
+    cv_text_r(W - pad, 5, &AF_S, N_WP_FLT[cfg->flt_mode % UL_WP_FLT_N], cfg->flt_mode ? T_ACCENT : T_MID, T_SURF);
+#endif
+    cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
     /* 16-bar Harmonic Analyzer Box */
     {
-        int32_t hx = 10, hy = 27, hw = 214, hh = (h >= 200) ? 94 : clamp(h - 40, 44, 94);
+        int32_t hx = pad, hy = hdr_div + 5, hw = inner_w;
+        int32_t hh = (h >= 200) ? (hd ? 176 : 94) : clamp(h - hy - 10, 44, 94);
+        int32_t bstep = (hw - 12) / 16;
+        int32_t bw = bstep > 4 ? (bstep - 3) : 9;
+        int32_t bx0 = hx + (hw - (16 * bstep - 3)) / 2;
         cv_rrect(hx, hy, hw, hh, 4, T_BG, T_SURF);
         for (k = 0; k < 16u; k++) {
             int32_t mag;
@@ -1494,45 +1587,50 @@ static void ul_wave_pro_ui_graph_right(uint32_t g, uint32_t c)
                 mag = (are > aim) ? (are + (aim >> 1)) : (aim + (are >> 1));
             }
             int32_t bh = clamp((mag * (hh - 14)) / 28000, 2, hh - 14);
-            int32_t bx = hx + 6 + (int32_t)k * 13;
+            int32_t bx = bx0 + (int32_t)k * bstep;
             int32_t by = hy + hh - 6 - bh;
             uint16_t bcol = (k == 0u) ? T_ACCENT : ((k & 1u) ? T_THEME : T_TRK(ti));
-            cv_rect(bx, by, 9, bh, bcol);
+            cv_rect(bx, by, bw, bh, bcol);
         }
-    }
 
-    /* Secondary Parameter Status Cards (TBL2, SUBFM, POS2) */
-    if (h >= 200) {
-        int32_t ry = 127;
-        cv_rrect(10, ry, 214, 24, 3, T_BG, T_SURF);
-        cv_text_on(16, ry + 5, &AF_S, "TBL2:", T_MID, T_BG);
-        cv_text_on(56, ry + 5, &AF_S, WT_ALL_NAMES[cfg->tbl2 % WT_NALL],
-                   cfg->scan_mode == WP_SCAN_UPPER_SUB ? T_ACCENT : T_TEXT, T_BG);
-        str_cpy(b, "P2:", sizeof b);
-        fmt_int(num, ((int32_t)cfg->pos2 * 100 + 63) / 127);
-        str_cpy(b + 3, num, sizeof b - 3);
-        str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-        cv_text_r(218, ry + 5, &AF_S, b, cfg->scan_mode == WP_SCAN_UPPER_SUB ? T_ACCENT : T_DIM, T_BG);
+        /* Secondary Parameter Status Cards (TBL2, SUBFM, POS2) */
+        if (h >= 200) {
+            int32_t rh = hd_f ? 34 : 24;
+            int32_t rstep = hd_f ? 40 : 28;
+            int32_t ry = hy + hh + 8;
+            int32_t ty = (rh - (hd_f ? 16 : 10)) / 2;
+            int32_t bar_x = pad + (hd_f ? 128 : 92);
+            int32_t bar_w = inner_w - (hd_f ? 186 : 134);
+            cv_rrect(pad, ry, inner_w, rh, 3, T_BG, T_SURF);
+            cv_text_on(pad + 6, ry + ty, &AF_S, "TBL2:", T_MID, T_BG);
+            cv_text_on(pad + (hd_f ? 64 : 46), ry + ty, &AF_S, WT_ALL_NAMES[cfg->tbl2 % WT_NALL],
+                       cfg->scan_mode == WP_SCAN_UPPER_SUB ? T_ACCENT : T_TEXT, T_BG);
+            str_cpy(b, "P2:", sizeof b);
+            fmt_int(num, ((int32_t)cfg->pos2 * 100 + 63) / 127);
+            str_cpy(b + 3, num, sizeof b - 3);
+            str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+            cv_text_r(pad + inner_w - 6, ry + ty, &AF_S, b, cfg->scan_mode == WP_SCAN_UPPER_SUB ? T_ACCENT : T_DIM, T_BG);
 
-        ry += 28;
-        cv_rrect(10, ry, 214, 24, 3, T_BG, T_SURF);
-        cv_text_on(16, ry + 5, &AF_S, "SUB>POS FM", cfg->sub_fm ? T_TEXT : T_MID, T_BG);
-        cv_rrect(102, ry + 8, 80, 8, 2, T_RAISE, T_BG);
-        if (cfg->sub_fm)
-            cv_rrect(102, ry + 8, clamp((int32_t)cfg->sub_fm * 80 / 100, 3, 80), 8, 2, T_ACCENT, T_RAISE);
-        fmt_int(b, cfg->sub_fm);
-        str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
-        cv_text_r(218, ry + 5, &AF_S, b, cfg->sub_fm ? T_ACCENT : T_DIM, T_BG);
+            ry += rstep;
+            cv_rrect(pad, ry, inner_w, rh, 3, T_BG, T_SURF);
+            cv_text_on(pad + 6, ry + ty, &AF_S, "SUB>POS FM", cfg->sub_fm ? T_TEXT : T_MID, T_BG);
+            cv_rrect(bar_x, ry + (rh - 8) / 2, bar_w, 8, 2, T_RAISE, T_BG);
+            if (cfg->sub_fm)
+                cv_rrect(bar_x, ry + (rh - 8) / 2, clamp((int32_t)cfg->sub_fm * bar_w / 100, 3, bar_w), 8, 2, T_ACCENT, T_RAISE);
+            fmt_int(b, cfg->sub_fm);
+            str_cpy(b + str_len(b), "%", sizeof b - str_len(b));
+            cv_text_r(pad + inner_w - 6, ry + ty, &AF_S, b, cfg->sub_fm ? T_ACCENT : T_DIM, T_BG);
 
-        ry += 28;
-        cv_rrect(10, ry, 214, 24, 3, T_BG, T_SURF);
-        cv_text_on(16, ry + 5, &AF_S, "WARP:", T_MID, T_BG);
-        cv_text_on(58, ry + 5, &AF_S, N_WP_WARP[cfg->warp_mode % UL_WP_WARP_N],
-                   cfg->warp_mode ? T_THEME : T_DIM, T_BG);
-        cv_text_r(218, ry + 5, &AF_S, N_WP_FLT[cfg->flt_mode % UL_WP_FLT_N],
-                  cfg->flt_mode ? T_ACCENT : T_TEXT, T_BG);
+            ry += rstep;
+            cv_rrect(pad, ry, inner_w, rh, 3, T_BG, T_SURF);
+            cv_text_on(pad + 6, ry + ty, &AF_S, "WARP:", T_MID, T_BG);
+            cv_text_on(pad + (hd_f ? 68 : 48), ry + ty, &AF_S, N_WP_WARP[cfg->warp_mode % UL_WP_WARP_N],
+                       cfg->warp_mode ? T_THEME : T_DIM, T_BG);
+            cv_text_r(pad + inner_w - 6, ry + ty, &AF_S, N_WP_FLT[cfg->flt_mode % UL_WP_FLT_N],
+                      cfg->flt_mode ? T_ACCENT : T_TEXT, T_BG);
 
-        ul_wp_draw_page_tabs(h, sub);
+            ul_wp_draw_page_tabs(W, h, sub);
+        }
     }
 }
 
@@ -1541,19 +1639,28 @@ static int ul_wave_pro_touch_kind(int32_t kind, int32_t rx, int32_t ry, int32_t 
     uint32_t ti = song.sel % NTRK;
     ul_wp_cfg_t *cfg = &ul_wp_cfg[ti];
     uint32_t sub = ul_wp_sub_pg[ti] & 3u;
+    int32_t area_w = (gw >= 480) ? (gw / 2) : ((gw >= 360) ? 240 : gw);
+    int32_t hd = (area_w >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t inner_w = area_w - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
     if (gw <= 0 || gh <= 0 || rx < 0 || rx >= gw || ry < 0 || ry >= gh)
         return 0;
 
     ul_wp_last_preset_p1[ti] = (uint8_t)(trk[ti].preset + 1u);
 
-    /* Right panel in 480-wide mode: PG 1..4 tabs + page-specific controls */
-    if (gw >= 360 && rx >= 240) {
-        int32_t lx = rx >= 243 ? (rx - 243) : 0;
-        if (kind == 0 && gh >= 190 && ry >= gh - 26) {
+    /* Right panel in split mode: PG 1..4 tabs + page-specific controls */
+    if (gw >= 360 && rx >= area_w) {
+        int32_t lx = rx - area_w;
+        int32_t r_hdr_div = hd ? 32 : 22;
+        int32_t th = hd_f ? 24 : 18;
+        if (kind == 0 && gh >= 190 && ry >= gh - th - 8) {
+            int32_t tstep = (inner_w + 4) / 4;
             uint32_t p;
             for (p = 0u; p < 4u; p++) {
-                int32_t tx = 10 + (int32_t)p * 56;
-                if (lx >= tx && lx < tx + 54) {
+                int32_t tx = pad + (int32_t)p * tstep;
+                if (lx >= tx && lx < tx + tstep) {
                     ul_wp_sub_pg[ti] = (uint8_t)p;
                     ul_wp_touch_last_node[ti] = -1;
                     ui.force = 1;
@@ -1562,65 +1669,69 @@ static int ul_wave_pro_touch_kind(int32_t kind, int32_t rx, int32_t ry, int32_t 
             }
             return 1;
         }
-        if (sub == 2u) {
-            if (kind == 0 && ry >= 122 && ry <= 150) {
-                cfg->custom_active = (cfg->custom_active == 1u) ? 0u : 1u;
-                if (cfg->custom_active == 1u)
-                    ul_wp_rebuild_wdraw(ti);
+        if (sub == 2u || sub == 3u) {
+            int32_t py = r_hdr_div + 5;
+            int32_t ph_h = (gh >= 200) ? (hd ? 168 : 90) : clamp(gh - py - 10, 44, 90);
+            int32_t ay = py + ph_h + 8;
+            int32_t ah = hd_f ? 32 : 24;
+            int32_t qy = ay + ah + 8;
+            int32_t qh = hd_f ? 28 : 22;
+            if (kind == 0 && ry >= ay && ry <= ay + ah + 2) {
+                uint8_t target = (sub == 2u) ? 1u : 2u;
+                cfg->custom_active = (cfg->custom_active == target) ? 0u : target;
+                if (cfg->custom_active == 1u) ul_wp_rebuild_wdraw(ti);
+                else if (cfg->custom_active == 2u) ul_wp_rebuild_sdraw(ti);
                 ui.force = 1;
                 return 1;
             }
-            if (kind == 0 && ry >= 152 && ry <= 178) {
-                uint32_t k = (uint32_t)clamp((lx - 10) / 55, 0, 3);
-                ul_wp_wdraw_preset(ti, k);
-                cfg->custom_active = 1u;
-                ui.force = 1;
-                return 1;
-            }
-            return 1;
-        }
-        if (sub == 3u) {
-            if (kind == 0 && ry >= 122 && ry <= 150) {
-                cfg->custom_active = (cfg->custom_active == 2u) ? 0u : 2u;
-                if (cfg->custom_active == 2u)
-                    ul_wp_rebuild_sdraw(ti);
-                ui.force = 1;
-                return 1;
-            }
-            if (kind == 0 && ry >= 152 && ry <= 178) {
-                if (lx < 116) {
-                    ul_wp_sdraw_preset(ti, 4u); /* CLR */
+            if (kind == 0 && ry >= qy && ry <= qy + qh + 2) {
+                if (sub == 2u) {
+                    int32_t qstep = (inner_w + 6) / 4;
+                    uint32_t k = (uint32_t)clamp((lx - pad) / qstep, 0, 3);
+                    ul_wp_wdraw_preset(ti, k);
+                    cfg->custom_active = 1u;
                 } else {
-                    ul_wp_sdraw_preset(ti, 5u); /* RND */
-                    cfg->custom_active = 2u;
+                    if (lx < pad + inner_w / 2) ul_wp_sdraw_preset(ti, 4u);
+                    else { ul_wp_sdraw_preset(ti, 5u); cfg->custom_active = 2u; }
                 }
                 ui.force = 1;
                 return 1;
             }
             return 1;
         }
-        if (ry >= 155 && ry < 182 && lx >= 96 && lx <= 220) {
-            cfg->sub_fm = (uint8_t)clamp((lx - 102) * 100 / 80, 0, 100);
-            ui.force = 1;
-            return 1;
-        }
-        if (kind == 0 && ry >= 183 && ry < 210) {
-            cfg->warp_mode = (uint8_t)((cfg->warp_mode + 1u) % UL_WP_WARP_N);
-            ui.force = 1;
-            return 1;
+        {
+            int32_t hy = r_hdr_div + 5, hh = (gh >= 200) ? (hd ? 176 : 94) : clamp(gh - hy - 10, 44, 94);
+            int32_t rh = hd_f ? 34 : 24, rstep = hd_f ? 40 : 28;
+            int32_t ry1 = hy + hh + 8;
+            int32_t ry2 = ry1 + rstep;
+            int32_t ry3 = ry2 + rstep;
+            int32_t bar_x = pad + (hd_f ? 128 : 92);
+            int32_t bar_w = inner_w - (hd_f ? 186 : 134);
+            if (ry >= ry2 && ry < ry2 + rh + 4 && lx >= bar_x - 4 && lx <= pad + inner_w) {
+                cfg->sub_fm = (uint8_t)clamp((lx - bar_x) * 100 / (bar_w > 0 ? bar_w : 80), 0, 100);
+                ui.force = 1;
+                return 1;
+            }
+            if (kind == 0 && ry >= ry3 && ry < ry3 + rh + 4) {
+                cfg->warp_mode = (uint8_t)((cfg->warp_mode + 1u) % UL_WP_WARP_N);
+                ui.force = 1;
+                return 1;
+            }
         }
         return 1;
     }
 
     /* Left/main graph area */
     {
-        int32_t area_w = (gw >= 360) ? 240 : gw;
         int32_t wide = (gh >= 180);
 
         if (sub == 2u) {
+            int32_t cy = hdr_div + 4, bot_res = hd_f ? 62 : 46;
+            int32_t ch = wide ? (gh - cy - bot_res) : (gh - cy - 4);
             /* PG 3: WAVEDRW buttons + 32-node touch-drawable waveform canvas */
-            if (wide && kind == 0 && ry >= gh - 42 && ry <= gh - 16) {
-                int32_t btn = clamp((rx - 8) / 57, 0, 3);
+            if (wide && kind == 0 && ry >= cy + ch + 4 && ry <= gh - (hd_f ? 22 : 16)) {
+                int32_t bstep = (inner_w + 4) / 4;
+                int32_t btn = clamp((rx - pad) / bstep, 0, 3);
                 if (btn == 0)      { ul_wp_wdraw_preset(ti, 6u); }
                 else if (btn == 1) { ul_wp_wdraw_preset(ti, 0u); cfg->custom_active = 1u; }
                 else if (btn == 2) { ul_wp_wdraw_preset(ti, 4u); cfg->custom_active = 1u; }
@@ -1629,10 +1740,9 @@ static int ul_wave_pro_touch_kind(int32_t kind, int32_t rx, int32_t ry, int32_t 
                 return 1;
             }
             {
-                int32_t cy = 22, ch = wide ? (gh - 68) : (gh - 26);
                 int32_t mid_y = cy + ch / 2;
                 int32_t half_h = (ch / 2) - 4;
-                int32_t idx = clamp(((rx - 8) * 32) / (area_w > 16 ? area_w - 16 : area_w), 0, 31);
+                int32_t idx = clamp(((rx - pad) * 32) / (inner_w > 16 ? inner_w : area_w), 0, 31);
                 int32_t val = clamp(((mid_y - ry) * 127) / (half_h > 4 ? half_h : 4), -127, 127);
                 int32_t prev = (kind == 1 && ul_wp_touch_last_node[ti] >= 0 && ul_wp_touch_last_node[ti] < 32)
                              ? (int32_t)ul_wp_touch_last_node[ti] : idx;
@@ -1659,9 +1769,12 @@ static int ul_wave_pro_touch_kind(int32_t kind, int32_t rx, int32_t ry, int32_t 
         }
 
         if (sub == 3u) {
+            int32_t cy = hdr_div + 4, bot_res = hd_f ? 62 : 46;
+            int32_t ch = wide ? (gh - cy - bot_res) : (gh - cy - 4);
             /* PG 4: SPECDRW preset buttons + 16-bar harmonic painter */
-            if (wide && kind == 0 && ry >= gh - 42 && ry <= gh - 16) {
-                uint32_t btn = (uint32_t)clamp((rx - 8) / 57, 0, 3);
+            if (wide && kind == 0 && ry >= cy + ch + 4 && ry <= gh - (hd_f ? 22 : 16)) {
+                int32_t bstep = (inner_w + 4) / 4;
+                uint32_t btn = (uint32_t)clamp((rx - pad) / bstep, 0, 3);
                 ul_wp_spec_preset[ti] = (uint8_t)btn;
                 ul_wp_sdraw_preset(ti, btn);
                 cfg->custom_active = 2u;
@@ -1669,10 +1782,9 @@ static int ul_wave_pro_touch_kind(int32_t kind, int32_t rx, int32_t ry, int32_t 
                 return 1;
             }
             {
-                int32_t cy = 22, ch = wide ? (gh - 68) : (gh - 26);
                 int32_t bot_y = cy + ch - 5;
                 int32_t bar_h = ch - 12;
-                int32_t k = clamp(((rx - 14) * 16) / (area_w > 28 ? area_w - 28 : area_w), 0, 15);
+                int32_t k = clamp(((rx - (pad + 4)) * 16) / (inner_w > 12 ? inner_w - 8 : area_w), 0, 15);
                 int32_t amp = clamp(((bot_y - ry) * 100) / (bar_h > 6 ? bar_h : 6), 0, 100);
                 int32_t prev = (kind == 1 && ul_wp_touch_last_node[ti] >= 0 && ul_wp_touch_last_node[ti] < 16)
                              ? (int32_t)ul_wp_touch_last_node[ti] : k;
@@ -1699,13 +1811,13 @@ static int ul_wave_pro_touch_kind(int32_t kind, int32_t rx, int32_t ry, int32_t 
         }
 
         /* PG 1 & PG 2: tap footer to cycle page, or scrub POS/WARP */
-        if (kind == 0 && wide && ry >= gh - 20) {
+        if (kind == 0 && wide && ry >= gh - (hd_f ? 26 : 20)) {
             ul_wp_sub_pg[ti] = (uint8_t)((ul_wp_sub_pg[ti] + 1u) & 3u);
             ui.force = 1;
             return 1;
         }
         {
-            int32_t pos = clamp(((rx - 10) * 127) / (area_w > 20 ? area_w - 20 : area_w), 0, 127);
+            int32_t pos = clamp(((rx - pad) * 127) / (inner_w > 20 ? inner_w : area_w), 0, 127);
             int32_t wamt = clamp(((gh - 20 - ry) * 100) / (gh > 40 ? gh - 40 : gh), 0, 100);
             trk[ti].p[P_E1] = (int16_t)pos;
             cfg->warp_amt = (uint8_t)wamt;

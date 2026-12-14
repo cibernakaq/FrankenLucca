@@ -393,6 +393,23 @@ int main(void)
         bad += check("category: a version 3 grid -> 5 with it, values kept; one that cannot be packed keeps none",
                      ok && got.ver == 3u && up_cat_of(&got) == CAT_DRUM && !memcmp(&got, &r, sizeof r));
     }
+#if FELUCCA_UNLEASHED
+    {
+        char nm[UL_PNAME_MAX];
+        *up_rec(18u) = got;
+        memcpy(up_rec(18u)->name, "CRYSTALLINE", 11u);
+        up_rec(18u)->name[11] = 0;
+        up_set_long_name(18u, "Crystalline Cathedral 24");
+        up_name(18u, nm);
+        bad += check("24-char user preset sidecar & binary layout preserved",
+                     sizeof(up_rec_t) == 192u &&
+                     !strcmp(nm, "Crystalline Cathedral 24") &&
+                     !memcmp(up_rec(18u)->name, "CRYSTALLINE", 11u));
+        up_set_long_name(18u, NULL);
+        up_name(18u, nm);
+        bad += check("clearing sidecar falls back to legacy r->name", !strcmp(nm, "CRYSTALLINE"));
+    }
+#endif
     printf("%s\n", bad ? "USER PRESET TEST FAILED" : "user preset test passed");
     return bad != 0;
 }

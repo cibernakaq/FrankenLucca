@@ -1,9 +1,9 @@
-# FrankenLucca Unleashed `v4.10` — Complete User & Workstation Manual
+# FrankenLucca Unleashed `v5.00` — Complete User & Workstation Manual
 
-> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** (`v4.10`) is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, designed to bring flagship multi-engine synthesis (**`69` consolidated engines across `8` families**, incl. **`#52 VOX PRO v2`**, **`#55 HYPER8 v2`**, and Wave 6/7 `#74..#84`), **Audio QC v2 global loudness calibration (`2,449` calibrated presets, `grand_avg_rms = 0.1183`, poly `0.1673`)**, **`PRESET FX = AUTHENTIC` (`FULL`/`DRY`)**, **Zero-THD Master Bus strictly linear `<= -0.5 dBTP`**, **end-to-end `float32` DSP**, **8 disableable multitimbral tracks (`NTRK = 8`, `T5..T8` OFF at boot with `0%` idle cost)**, **`1024`-step (`64 × 16`) sequencer + `ARP -> STEP ×1..×8 / FILL`**, **Configurable Smart `MUTATE`**, **`LINEAR MIDI TRACK ENGINE` (`EXTRACT A–B -> STEP`)**, **Universal `ULP2`/`ULB2`/`ULP3` & `.f12` TLV meta-presets**, **3-Group `SEQ` (`STEP | TESSERA PRO | 18-mode GEN LAB`)**, **`NOTE LOCK v2` (`16` keys/track)**, **`#84 RAVE-AI` & `AI SEQ` LiteRT neural groove/inpainting**, and **offline `Basic Pitch` + `pYIN` Audio-to-MIDI** to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running in a modern browser at **[`480×360` Live Wasm Demo](https://cibernakaq.github.io/FrankenLucca/demo/)** or natively inside desktop/SBC DAWs). It runs directly inside **FrankenLucca Studio `4.1.0`** (`org.frankenlucca.studio`, featuring **`STUDIO DECK`** 6-tab signal-flow editing) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so` float32 engine + LiteRT Hexagon NPU / Embedded `rave_tiny_int8`, `symbolic_groove_int8` & Spotify `Basic Pitch` + Complete Multi-ABI Plugdata/Faust `.wasm` MIDI/MPE/Clock Host)**, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` for Windows 11 & Linux `x86_64`/`aarch64` Raspberry Pi 5).
+> **Accessible Open-Source Flagship:** **FrankenLucca Unleashed** (`v5.00`) is an open-source multi-engine workstation synthesizer forked from **Felucca 1.8.4**, featuring a native **`800×600` HD Widescreen UI** (`AF_S=16`, `AF_M=21`, `AF_L=38` Inter Tight fonts, simultaneous 8-track `T1..T8` HOME console, expanded dual-pane visualizers), **32-char readable long preset names** (`24`-char `UPNM` user presets), **`69` consolidated engines across `8` families** (incl. **`#52 VOX PRO v2`**, **`#55 HYPER8 v2`**, **`#82 PLATE-2D` `WOODBX`/`RATTLE`**, **`#10 DRUM` `AFROPR`**, and Wave 6/7 `#74..#84`), **Audio QC v5 global loudness calibration (`2,460` calibrated presets, `0` sat/clip/NaN)**, **`PRESET FX = AUTHENTIC` (`FULL`/`DRY`)**, **Zero-THD Master Bus strictly linear `<= -0.5 dBTP`**, **end-to-end `float32` DSP**, **8 disableable multitimbral tracks (`NTRK = 8`, `T5..T8` auto-enable on tap with `0%` idle cost when OFF)**, **`1024`-step (`64 × 16`) sequencer + `ARP -> STEP ×1..×8 / FILL`**, **Configurable Smart `MUTATE`**, **`LINEAR MIDI TRACK ENGINE` (`EXTRACT A–B -> STEP`)**, **Universal `ULP2`/`ULB2`/`ULP3` & `.f12` TLV meta-presets**, **3-Group `SEQ` (`STEP | TESSERA PRO | 18-mode GEN LAB`)**, **`NOTE LOCK v2` (`16` keys/track)**, **`#84 RAVE-AI` & `AI SEQ` LiteRT neural groove/inpainting**, and **offline `Basic Pitch` + `pYIN` Audio-to-MIDI** to anyone pairing a capable **Android tablet** with a **value 3+ octave MIDI controller** (or running in a modern browser at **[`800×600` Live Wasm Demo](https://cibernakaq.github.io/FrankenLucca/demo/)** or natively inside desktop/SBC DAWs). It runs directly inside **FrankenLucca Studio `5.0.0`** (`org.frankenlucca.studio`, `versionCode = 37`, unified **`WS`-only** faceplate at **`1.50×` default scale** with **1-tap `DECK`** toggle & **Obsidian Hardware Cockpit 6-Tab Studio Deck**) via **Hybrid Native ARM64 Multi-Core (`libfm1core_frankenlucca.so` float32 engine + LiteRT Hexagon NPU + Embedded `UserDspWasm` `wasm3` v0.5.0 3-ABI MIDI/MPE/Clock Host)**, and compiles natively as **`VST3` / `CLAP` / `LV2` DAW plugins** (`daw/` with **Pure Native C++ Shared DAW GUI** for Windows 11 Direct2D/DirectWrite & Linux X11/Cairo).
 
 > **Step-by-Step Tutorials & Cookbook (`docs/tutorials/`):**
-> - **[Live Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** | **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)** | **[Workstation Manual](WORKSTATION-MANUAL.md)** | **[Sound Design Cookbook Hub](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[`v4.10` Release Notes](RELEASE-NOTES-v4.10.md)**
+> - **[Live `800×600` Browser Wasm Demo (`/demo/`)](https://cibernakaq.github.io/FrankenLucca/demo/)** | **[Online Manuals & Tutorials Hub (`#docs`)](https://cibernakaq.github.io/FrankenLucca/#docs)** | **[Workstation Manual](WORKSTATION-MANUAL.md)** | **[Sound Design Cookbook Hub](tutorials/cookbook/00_sound_design_cookbook_hub.md)** | **[`v5.00` Release Notes](RELEASE-NOTES-v5.00.md)**
 > 1. [Tutorial 01 — Getting Started, General Controls, Navigation & DAW Plugins](tutorials/01_getting_started_controls.md)
 > 2. [Tutorial 02 — Synthesis Engines (Part 1): Classic Analog, FM/Organ & Wavetable](tutorials/02_synthesis_engines_guide.md)
 > 2b. [Tutorial 02b — Synthesis Engines (Part 2): Physical, Bioacoustic, Sample/Vocal & Drums](tutorials/02b_synthesis_engines_physical_vocal_drums.md)
@@ -41,8 +41,8 @@
 ## Table of Contents
 
 1. [Platform Architecture, Hybrid Native Core & Virtual Cart `fs1`](#1-platform-architecture-hybrid-native-core--virtual-cart-fs1)
-2. [`480×360` Widescreen UI, Signal-Flow Navigation & Workstation Controls](#2-480360-widescreen-ui-signal-flow-navigation--workstation-controls)
-3. [Android Studio Host: `WS | CTRL`, Playing Surfaces, Controllers & Tablet Benchmark](#3-android-studio-host-ws--ctrl-playing-surfaces-controllers--tablet-benchmark)
+2. [`800×600` HD Widescreen UI, Signal-Flow Navigation & Workstation Controls](#2-800600-hd-widescreen-ui-signal-flow-navigation--workstation-controls)
+3. [Android Studio Host: `WS`-Only Workstation, `DECK`, Playing Surfaces & Tablet Benchmark](#3-android-studio-host-ws-only-workstation-deck-playing-surfaces--tablet-benchmark)
 4. [32-Voice Shared `float32` Polyphony & 8-Track Disableable `PARTS` / `PARTS 2`](#4-32-voice-shared-polyphony--4-timbral-parts--parts-2)
 5. [MIDI Routing (`ROUTE_FOLW`), Safeguards, `MW DEFAULT`, MPE & CC Reference](#5-midi-routing-route_folw-safeguards-mpe--cc-reference)
 6. [69 Consolidated Synthesis Engines (`NENGINES = 85` + Frontier Families) Across 8 Families + Dual-Engine `ENG B`](#6-consolidated-69-flagship-first-synthesis-engines-across-8-families-nengines--85-w-alias-compatibility--dual-engine-eng-b)
@@ -58,8 +58,8 @@
 
 1. **Native ARM64 Multi-Core Runtime (`NATIVE MC`) & Live Browser Wasm Workstation (`/demo/`):**
    - **Native ARM64 Multi-Core (`NATIVE MC` `libfm1core_frankenlucca.so` `float32`):** Compiles the full C/C++ synthesis, Wave 2 antialiasing DSP, filter, MI DSP, and UI engine natively for `arm64-v8a` with end-to-end `float32` audio (`fm1core_audio_f32`), a persistent lock-free/futex worker pool (up to 6 workers), Big/Prime core affinity pinning, and Android ADPF hints.
-   - **Embedded Multi-ABI `#63 USER DSP` `.wasm` MIDI Host (`wasm3`):** `wasm3` (`-O3 -ffast-math -fno-math-errno`) hosts pre-compiled **Extended Felucca (`fl_dsp_*` + `.felucca_meta`)**, **Plugdata / Heavy (`hvcc`)**, and **Official Faust (`faust -lang wasm`)** `.wasm` modules offline-built via `tools/dsp2felucca.py`, Faust IDE, or Plugdata, with lock-free MIDI/MPE/Bend/CC routing, `1V/2V/4V` Faust voice allocation, `8 ms` watchdog safety, and **`12` bundled procedural `.wasm` examples** (+ `demo_sine.wasm`) inside **FrankenLucca Studio › Sound Lab › `DSP/AI`** — while external `.rfm1` firmware cartridges remain retired.
-   - **Turbo Browser Workstation Emulator (`web/emu/` → [`/demo/`](https://cibernakaq.github.io/FrankenLucca/demo/)):** Built with Emscripten (`-O3 -msimd128`, `128 MiB` heap, decoupled AudioWorklet & UI thread + `Lagrange4` resampling), mirroring the **FrankenLucca Studio `WS`** faceplate directly in WebAudio + WebAssembly with **`480×360` `touch1`** LCD, **`KN1..K8`** (`PARAM 8 | MACROS 1–8`), **`KEYS | 2ROW | PADS | SKIFF`** playing surfaces, **`Stellar Freak` / `Leviathan Teal` / `Titanium MK2`** themes, **drag-and-drop / file loading** (`.mid`, `.sf2`, `.wav`, `.wt`), **live Mic / Line-In monitoring** (`Mic In`), `TONE` switching, ITU-R BS.1770-4 LUFS metering, and quick engine buttons (**`#56 VA PRO`**, **`#61 VITALIS`**, **`#62 FAUNA`**, **`#64 NOISE PRO`**).
+   - **Embedded `UserDspWasm` (`wasm3` v0.5.0) 3-ABI `#63 USER DSP` Host:** `wasm3` v0.5.0 (`-O3 -ffast-math -fno-math-errno`) runs identically across Core (`#63 USER DSP`), native DAW plugins (`fl_daw_core`), and Android Studio (`UserDspNative`), auto-detecting **Extended Felucca (`fl_dsp_*` + `.felucca_meta`)**, **Heavy / Plugdata (`hvcc`)**, and **Official Faust (`faust -lang wasm`)** `.wasm` modules offline-built via `tools/dsp2felucca.py`, Faust IDE, or Plugdata, with lock-free MIDI/MPE/Bend/CC routing, `1V/2V/4V` Faust voice allocation, `8 ms` watchdog safety, and **`12` bundled procedural `.wasm` examples** (+ `demo_sine.wasm`) inside **FrankenLucca Studio › `DECK` › `DSP/AI`** — while external `.rfm1` firmware cartridges remain retired.
+   - **Turbo `800×600` HD Browser Workstation Emulator (`web/emu/` → [`/demo/`](https://cibernakaq.github.io/FrankenLucca/demo/)):** Built with Emscripten (`-O3 -msimd128`, `128 MiB` heap, decoupled AudioWorklet & UI thread + `Lagrange4` resampling), mirroring the **FrankenLucca Studio `WS`** faceplate directly in WebAudio + WebAssembly with **`800×600` `touch1`** LCD, **`KN1..K8`** (`PARAM 8 | MACROS 1–8`), **`KEYS | 2ROW | PADS | SKIFF`** playing surfaces, **`Stellar Freak` / `Leviathan Teal` / `Titanium MK2`** themes, **drag-and-drop / file loading** (`.mid`, `.sf2`, `.wav`, `.wt`), **live Mic / Line-In monitoring** (`Mic In`), `TONE` switching, ITU-R BS.1770-4 LUFS metering, and quick engine buttons (**`#56 VA PRO`**, **`#61 VITALIS`**, **`#62 FAUNA`**, **`#64 NOISE PRO`**).
      ![Android Workstation Web Demo](images/web_demo_ws_studio.png)
 2. **Virtual Cart `fs1` Persistent Storage (`/data/frankenlucca_unleashed/`):**
    - Granting FrankenLucca Studio a Storage Access Framework (SAF) folder maps `/data/` to `RemoteFM1/data/frankenlucca_unleashed/` (while preserving and migrating legacy `/data/felucca_unleashed/` libraries).
@@ -76,16 +76,16 @@
 
 ---
 
-## 2. `480×360` Widescreen UI, Signal-Flow Navigation & Workstation Controls
+## 2. `800×600` HD Widescreen UI, Signal-Flow Navigation & Workstation Controls
 
 ![Home Overview](images/fw_home.png)
 
-### 2.1 Native `480×360` (4:3) Dual-Pane Geometry (`ul_lay`)
-Every screen, modal dialog, quick layer (`HOLD = FX`, `SCL`, `EDIT`, `SEQ`, `GLO`, `REC`), Bode/FFT plot, and fader bank renders across the full **`480×360`** `fb1` canvas:
-- **Header (`y = 0..23`):** Active track pill (`1..4`), play source (`STEP SEQ` / `LIVE GEN` / `SONG` / `CAPTURE`), transport + global `BPM` (`40..240`), and host status.
-- **Top Parameter Strip (`y = 28..72`):** Left zone (`x = 0..238`) renders Row 1 (`K1..K4`); right zone (`x = 240..478`) renders companion Row 2 (`K5..K8`, hardware `[ARP] + K1..K4`), or track overview cards on full-canvas views.
-- **Lower Stage (`y = 78..318`):** Either split dual-pane (`x = 0..238` live visualizer/scope/Bode/3D spectrum + `x = 239` divider + `x = 240..478` `T1..T4` live mixer/telemetry) or full-width `480 px` canvas (`PRESETS`, `STEP` piano roll, `PARTS`, `MOD 40`, `FFT SPEC`, `VA PRO+`, `WAVE+`, `WAYPNTS`, `TAPE MOT`).
-- **Footer (`y = 322..359`):** 16 wide sequencer step LEDs, active engine/preset label, and family-colored page indicator.
+### 2.1 Native `800×600` (4:3) HD Dual-Pane Geometry (`ul_lay`)
+Every screen, modal dialog, quick layer (`HOLD = FX`, `SCL`, `EDIT`, `SEQ`, `GLO`, `REC`), Bode/FFT plot, and fader bank renders across the full **`800×600` HD** `fb1` canvas using crisp anti-aliased **Inter Tight HD fonts (`AF_S = 16`, `AF_M = 21`, `AF_L = 38`)**:
+- **Header (`y = 0..37`, `38 px`):** Active track pill (`1..8`), play source (`STEP SEQ` / `LIVE GEN` / `SONG` / `CAPTURE`), transport + global `BPM` (`40..240`), and host status.
+- **Top Parameter Strip (`y = 42..116`):** Left zone renders Row 1 (`K1..K4`); right zone renders companion Row 2 (`K5..K8`, hardware `[ARP] + K1..K4`), or track overview cards on full-canvas views.
+- **Lower Stage (`y = 122..535`, `414 px` tall):** Either expanded dual-pane (`x = 0..399` live visualizer/scope/Bode/3D spectrum + `x = 404..793` **simultaneous 8-track `T1..T8` HOME console & live mixer/telemetry**) or full-width `800 px` canvas (`PRESETS`, `STEP` piano roll, `PARTS`, `MOD 40`, `FFT SPEC`, `VA PRO+`, `WAVE+`, `WAYPNTS`, `TAPE MOT`).
+- **Footer (`y = 542..599`, `58 px`):** 16 wide sequencer step LEDs, active **32-char preset label** (`UL_PNAME_MAX = 32`), and family-colored page indicator.
 
 ### 2.2 Signal-Flow Button Groups & Page Ordering (`PAGES[]`)
 Turning **`SELECT`** steps smoothly through pages inside the active button group strictly in left-to-right audio signal-flow order (`Osc / Source ─▶ Sub / Dual ─▶ Mix ─▶ Filter / ZDF / AudioFM ─▶ Envelopes ─▶ LFO / Matrices ─▶ Sends / Inserts ─▶ Chorus / Delay / Reverb / After ─▶ Master ─▶ Out`). Hold **`GLO` + turn `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
@@ -101,13 +101,13 @@ Turning **`SELECT`** steps smoothly through pages inside the active button group
 - **`SAVE` cycle:** `USER` → `PRESETS` → `PRST FIND` → `PHRASES` → `PROJECT` → `TOOLS` → `FILES` → `MORPH` → `MACROS` → `MACROS 2` → `MACROS 3` → `PERF` → `XYZ PAD` → `XYZ MAP` → `WAYPNTS` → `TAPE MOT`.
 
 ### 2.3 Direct Touch (`touch1`), Contextual Help & Workstation Protocol (`ED_CRV 112–125`)
-- **`touch1` Direct Canvas Interaction:** Drag vertically on any of the 8 top-row cards (`K1..K8`), drag horizontal mixer bars (`HOME`), drag vertical FX send faders (`FX > FX`), draw `WaveDraw`/`SpecDraw` (`WAVE+`), draw `Wave Lines` / 32–64 harmonic bars or toggle Dual-Warp (`WARP B`, `CUBIC`, `A>B`) on `EDIT > VITALIS` (`480×360`), paint 16-band `DRAW FLT` curves on `FILTER`, drag `PATH 2D` nodes on `LFO`, launch `SCENE MATRIX 4×4` clips, drag `WAYPNTS` corners, sculpt `MSEG`/`SHAPER` nodes, tap `HOLD = FX` pads, or touch-navigate `MENU` and `NAME` QWERTY overlays directly on screen.
-- **21 Hardware-Inspired Palettes & Display Tone (`MENU > DISPLAY > TONE`):** Switch LCD intensity between **`VIVID` (`FULL`, Studio `3.0` default)**, `SOFT`, and `NIGHT`, and pick from **21 `UI_PALETTES`** led by **`FREAK`**, **`LEVIA`**, **`TITAN`**, and **`SOFT SLATE`** (`UI_SLATE_INDEX = 17`).
+- **`touch1` Direct Canvas Interaction:** Drag vertically on any of the 8 top-row cards (`K1..K8`), drag horizontal mixer bars (`HOME` `T1..T8`), drag vertical FX send faders (`FX > FX`), draw `WaveDraw`/`SpecDraw` (`WAVE+`), draw `Wave Lines` / 32–64 harmonic bars or toggle Dual-Warp (`WARP B`, `CUBIC`, `A>B`) on `EDIT > VITALIS` (`800×600`), paint 16-band `DRAW FLT` curves on `FILTER`, drag `PATH 2D` nodes on `LFO`, launch `SCENE MATRIX 4×4` clips, drag `WAYPNTS` corners, sculpt `MSEG`/`SHAPER` nodes, tap `HOLD = FX` pads, or touch-navigate `MENU` and `NAME` (`24`-char `NM_USER_LEN` QWERTY) overlays directly on screen.
+- **21 Hardware-Inspired Palettes & Display Tone (`MENU > DISPLAY > TONE`):** Switch LCD intensity between **`VIVID` (`FULL`, Studio default)**, `SOFT`, and `NIGHT`, and pick from **21 `UI_PALETTES`** led by **`FREAK`**, **`LEVIA`**, **`TITAN`**, and **`SOFT SLATE`** (`UI_SLATE_INDEX = 17`).
 
-![MENU 480x360](images/menu_480.png)
-![NAME 480x360](images/name_480.png)
+![MENU 800x600](images/menu_480.png)
+![NAME 800x600](images/name_480.png)
 
-- **Contextual Help (`GLO + EDIT`):** Opens a 3-tab `480×360` overlay (`1:ENGINE`, `2:FX CHAIN`, `3:PAGE & KEYS`) summarizing the active engine, FX routing, and current page controls.
+- **Contextual Help (`GLO + EDIT`):** Opens a 3-tab `800×600` overlay (`1:ENGINE`, `2:FX CHAIN`, `3:PAGE & KEYS`) summarizing the active engine, FX routing, and current page controls.
 - **`ED_CRV` Workstation SysEx (`cmd 99`):**
   - `op 112`: Row-2 knobs `K5..K8`, `< ENG | ENGINE | ENG >` + direct engine picker, `T1..T4` selection, `ARP LATCH`, Smart `MUTATE`/`UNDO`, `TAP TEMPO`.
   - `op 113`: Bidirectional 8-slot active knob label/value telemetry + `ARP LATCH` & `Compare A/B` flags (`ul_ws_telem_t`).
@@ -120,17 +120,16 @@ Turning **`SELECT`** steps smoothly through pages inside the active button group
 
 ---
 
-## 3. Android Studio Host: `WS | CTRL`, `Sound Lab`, Playing Surfaces & Tablet Benchmark
+## 3. Android Studio Host: `WS`-Only Workstation, `DECK`, Playing Surfaces & Tablet Benchmark
 
-| Sound Lab (`MANUAL`, `Quick Recall 1–4`, `JUNO`, `VOICE ALLOC`) | `VITALIS` Visual Wavetable & Harmonic Studio |
+| Edge-to-Edge 6-Tab Hardware Studio Deck (`DECK`) | `VITALIS` Visual Wavetable & Harmonic Studio |
 | :---: | :---: |
-| ![Tablet Sound Lab](images/tablet_sound_lab.png) | ![Tablet Vitalis Wavetable Editor](images/tablet_vitalis_wt.png) |
+| ![Tablet Studio Deck](images/tablet_studio_deck.png) | ![Tablet Vitalis Wavetable Editor](images/tablet_vitalis_wt.png) |
 
-Inside **FrankenLucca Studio**, the faceplate adapts cleanly to studio sound design and live performance:
-- **Faceplate Modes (`WS | CTRL`):**
-  - **`WS` (Workstation Mode):** Full `480×360` display flanked by **8 under-LCD knobs (`KN1..K8`)** driven by live `op 113` telemetry (or **Macros 1–8**), `< ENG | ENGINE | ENG >` engine switcher, `T1..T4` selectors, `LATCH`, `TAP`, `MUTATE`, `UNDO`, `Compare A/B`, `RST` (1-tap preset reset), `HELP`, and `PANIC` (`CC 123`), leaving `<= 40%` screen height for the playing surface.
-  - **`CTRL` (Controller Mode):** Expands tactile control surfaces and large pad/fader views for external-controller or performance-pad rigs.
-- **`STUDIO DECK` (`LAB`, 6 Signal-Flow Tabs — `ED_CRV op 70 / 88..92 / 106 / 118..124`):** Evolution of `Sound Lab` into a unified 6-tab signal-flow workstation deck (`1 · SRC / OSC`, `2 · FLT / EQ`, `3 · ENV`, `4 · MOD / LFO + XYZ`, `5 · FX / BUS`, `6 · MUTATE / SEQ / MIDI`) with a live header **`DeckMiniScope`** and collapsible audition mini-keyboard (**`KEYS`**), exposing **`#52 VOX PRO v2`**, **`#55 HYPER8 v2`**, **`#57 SEEDS`**, **`VA PRO TRI-VCO`**, **`MANUAL`**, **`Q1–Q4` Quick Recall**, **`JN-80 / VOICE`**, **`VITALIS`**, **`SCENES` (`4×4`/`4×8`)**, **`DRAW FLT`**, **`MB-SPLT` / `CONVL` / `NN-TUBE`**, **`PRESET FX`**, **Smart `MUTATE`**, **`ARP -> STEP ×1..×8 / FILL`**, **`LINEAR MIDI TRACK PLAYER` (`EXTRACT A–B -> STEP`)**, **`DSP/AI`**, **`AUDIO→MIDI`**, and **`AI SEQ`**.
+Inside **FrankenLucca Studio `5.0.0`**, the faceplate is unified around a single spacious Workstation canvas:
+- **Unified `WS`-Only Faceplate (`1.50×` Default Scale) + 1-Tap `DECK` Toggle:**
+  - **`WS` (Sole Workstation View):** Displays the centered `800×600` (`4:3`) display at **`1.50×` default scale** flanked by **8 under-LCD knobs (`KN1..K8`)** driven by live `op 113` telemetry (or **Macros 1–8**), `< ENG | ENGINE | ENG >` engine switcher, **`T1..T4` / `5-8` (`T5..T8` tap auto-enables disabled tracks)** selectors, `LATCH`, `TAP`, `MUTATE`, `UNDO`, `Compare A/B`, `RST` (1-tap preset reset), `HELP`, and `PANIC` (`CC 123`), leaving `<= 40%` screen height for the playing surface.
+  - **`DECK` Toggle Beside `HIDE KB`:** Replaces the legacy `WS | CTRL` switcher with a 1-tap **`DECK`** pill directly beside `HIDE KB`, opening the **Edge-to-Edge 6-Tab Animated Hardware Studio Deck** (`1 · SRC / OSC`, `2 · FLT / EQ`, `3 · ENV`, `4 · MOD / LFO + XYZ`, `5 · FX / BUS`, `6 · MUTATE / SEQ / MIDI`) with a live header **`DeckMiniScope`** and collapsible audition mini-keyboard (**`KEYS`**), exposing **`#52 VOX PRO v2`**, **`#55 HYPER8 v2`**, **`#57 SEEDS`**, **`VA PRO TRI-VCO`**, **`MANUAL`**, **`Q1–Q4` Quick Recall**, **`JN-80 / VOICE`**, **`VITALIS`**, **`SCENES` (`4×4`/`4×8`)**, **`DRAW FLT`**, **`MB-SPLT` / `CONVL` / `NN-TUBE`**, **`PRESET FX`**, **Smart `MUTATE`**, **`ARP -> STEP ×1..×8 / FILL`**, **`LINEAR MIDI TRACK PLAYER` (`EXTRACT A–B -> STEP`)**, **`DSP/AI` (`UserDspWasm` 3-ABI)**, **`AUDIO→MIDI`**, and **`AI SEQ`**.
 - **4 Selectable Playing Surfaces (`KEYS | 2ROW | PADS | SKIFF`):**
   - **`KEYS`:** Responsive single-row synthesizer keyboard (`<= 40%` height) paired with a tactile `RibbonStrip` (Pitch Bend, Mod Wheel, assignable expression).
   - **`2ROW`:** Dual-row 8-octave (`C0..C8`) keybed (`8..28` keys/row zoom) for two-handed chords and wide splits.
@@ -197,8 +196,8 @@ Switching `song.sel`, `PARTS MODE`, `SPLIT` point, ARP/SEQ transpose, or togglin
 
 Select any engine via `SAVE > PRESETS`, `HOLD + EDIT`, or the host `< ENG | ENGINE | ENG >` / 69-engine picker (`ENGINE_ORDER` organizes all **69 consolidated Flagship-First engines** across **8 families**, with `ul_engine_resolve_alias()` transparently migrating all 15 consolidated engines from legacy `.f11` projects). See [`ENGINE-SPEC-GUIDE.md`](ENGINE-SPEC-GUIDE.md) and Tutorials 14, 16, and 17 for full per-engine details.
 
-### 69-Engine Frontier DSP & Global Calibration (`test_dsp_aliasing_upgrade` & `preset_trim_lut.h`)
-Across all 69 selectable engines (`2,341` catalog / `2,401` globally LUFS/RMS-calibrated audit slots + 2-pole stereo DC blocker), core synthesis primitives eliminate upper-octave aliasing, phase-step artifacts, and cross-preset loudness spikes:
+### 69-Engine Frontier DSP & Audio QC v5 Calibration (`2,460` Audited Presets)
+Across all 69 selectable engines (**`2,460` globally LUFS/RMS-calibrated presets** with **32-char readable long preset names** `UL_PNAME_MAX = 32` + 2-pole stereo DC blocker), core synthesis primitives eliminate upper-octave aliasing, phase-step artifacts, and cross-preset loudness spikes:
 - **`PolyBLAMP` (`osc_tri`) & Interpolated `sine_i`:** Sub-sample polynomial antialiasing on triangle waves and high-SFDR interpolated sine phase lookup (`>= 70 dB` SFDR at `C6`).
 - **`fm_tanh_adaa1` First-Order ADAA:** Antiderivative anti-aliased `tanh` saturation for clean nonlinear overdrive across VA, bass, and User DSP stages.
 - **`4-pt Cubic Hermite` (`hermite4_q15`):** Catmull-Rom cubic interpolation across wavetables, `#12 SAMPLE PRO`, and the `ul_gm_bus` SoundFont PCM engine.
@@ -289,7 +288,7 @@ Across all 69 selectable engines (`2,341` catalog / `2,401` globally LUFS/RMS-ca
 | **19** | **`DRONE`** | 8 | `SPREAD`, `COUPLE`, `TOPO`, `CHAR` / `DRIFT`, `TONE`, `BEAT`, `HOLD` | **`8`-voice polyphonic** per-voice coupled 4-oscillator network (`drone_pt_t` per voice) + Caravel `CELL` modes (`PAIRS`, `CHAIN`, `RING`, `CELLPR`, `CELLCH`, `CELLRG`), binaural `BEAT`, dynamic polyphony gain scaling & `HOLD`, 20 presets. |
 | **60** | **`GRIMM`** | 12 | `DARKNS`, `DETUNE`, `GHOST`, `DUST` / `TONE`, `WOW/FL`, `CAVERN`, `MODE` | ![Engine #60 GRIMM](images/fw_grimm.png) Clean-room **Dark Ambient, Dungeon Synth & Deathdream** engine (`ABYSS`, `CRYPT`, `DREAM`, `CHOIR`): twin detuned dark oscillators + sub-octave shadow + thermal drift, 3-band spectral ghost-choir formants (`OO -> OH -> AH -> AE -> EE`), tape hiss/vinyl dust generator, slow wow/flutter tape saturator, and 4-line cavernous Hadamard FDN stereo tail, 24 presets. |
 | **11** | **`NOISE`** | 32 | `TYPE`, `COLR`, `SWP`, `RES` / `CUT`, `MOD`, `ENV`, `DRV` | Filtered pink/white/metallic noise & sweep generator. |
-| **63** | **`USER DSP`** | 32 | `ALGO`, `SHAPE`, `MOD`, `SUB` / `CUT`, `RES`, `DRIVE`, `TONE` | ![Engine #63 USER DSP](images/userdsp_480.png) Clean-room **Programmable Micro-DSP Synthesizer**: 8 built-in topologies (`VA-FOLD`, `PM-BELL`, `SUPR-WT`, `PHAS-PD`, `FORMNT`, `ADD-TLT`, `RING-FM`, `NOISRES`), ZDF SVF + `tanh` drive, `ED_CRV op 124`, 16 presets, and standalone `.wasm` module pipeline for **Faust (`.dsp`)**, **Plugdata (`.pd` via `hvcc`)**, and C via `tools/dsp2felucca.py`. |
+| **63** | **`USER DSP`** | 32 | `ALGO`, `SHAPE`, `MOD`, `SUB` / `CUT`, `RES`, `DRIVE`, `TONE` | ![Engine #63 USER DSP](images/userdsp_480.png) Clean-room **Programmable Micro-DSP Synthesizer**: 8 built-in topologies (`VA-FOLD`, `PM-BELL`, `SUPR-WT`, `PHAS-PD`, `FORMNT`, `ADD-TLT`, `RING-FM`, `NOISRES`), ZDF SVF + `tanh` drive, `ED_CRV op 124`, 16 presets, and unified **`UserDspWasm` (`wasm3` v0.5.0) 3-ABI** pipeline across core, DAW, and Android for **Extended Felucca (`fl_dsp_*`)**, **Plugdata (`hvcc`)**, and **Faust (`.dsp` → `.wasm`)**. |
 | **64** | **`NOISE PRO`** | 32 | `ALGO`, `COLOR`, `DENS`, `CUT` / `RES`, `TRK`, `TURB`, `SPACE` | ![Engine #64 NOISE PRO](images/fw_noisepro.png) Clean-room **Procedural Noise Synthesizer**: **8 algorithms** (`VELVET` decorrelated ternary impulses, `PERLIN` fBm turbulence + dual sweeping ZDF resonators, `WDF-NZ` wave-digital pink/red/violet/tube noise, `RESO-3` 3-band modal Foley bank, `SHPRD` Shepard tonal noise, `CRACKL`, `BITGLCH`, `DUST3D`) across **24 curated presets**. |
 | **65** | **`PULSAR`** | 16 | `MODE`, `DUTY`, `FORMANT`, `SHAPE` / `MASK`, `JITTER`, `SPREAD`, `DRIVE` | ![Engine #65 PULSAR](images/fw_pulsar.png) **Pulsar / FOF / VOSIM Synthesis:** Formant-modulated pulsar trains with 16-step `MASK` burst patterns, jitter, stereo formant spread & `ADAA2` drive across 5 pulse shapes (`SINE`, `GAUSS`, `DUAL-F`, `VOSIM`, `GLOTT`), **24 curated presets**. |
 | **67** | **`NEURAL`** | 16 | `MODEL`, `MORPH`, `RESO`, `NOISE` / `BRIGHT`, `DRIVE`, `HEX-MIX`, `STEREO` | ![Engine #67 NEURAL](images/fw_neural.png) **Real-Time Neural DDSP & Timbre Waveshaper (`RTNeural::ModelT` + Hexagon NPU):** Harmonic DDSP + `RTNeural` static MLP waveshaper synced with Android's on-device **Hexagon NPU latent morph vector (`L0..L3`)** across 8 instrument models, **24 curated presets**. |
@@ -298,7 +297,7 @@ Across all 69 selectable engines (`2,341` catalog / `2,401` globally LUFS/RMS-ca
 
 | # | Engine | Poly | `EDIT 1` / `EDIT 2` Highlights | Architecture & Character |
 | --- | --- | --- | --- | --- |
-| **10** | **`DRUM`** | 8 | `KIT`, `TUNE`, `TONE`, `DECY` / `SNAP`, `ACC`, `KICK`, `DRV` | 44 8-lane GM kits + `LANES 1..2` + `LANE MIX` + `KIT USR`. |
+| **10** | **`DRUM`** | 8 | `KIT`, `TUNE`, `TONE`, `DECY` / `SNAP`, `ACC`, `KICK`, `DRV` | ![Engine #10 DRUM AFROPR](images/fw_drum_afropr.png) **58 8-lane GM kits** incl. **`AFROPR`** (8-lane Afro-Peruvian physical-acoustic kit: `CAJON`, `BORDO`, `QUIJG`, `QUIJR`, `CAJIT`, `CHECO`, `CAMPA`, `ZAPAT` for *Festejo*, *Landó*, and *Marinera*), `LANES 1..2`, `LANE MIX`, & `KIT USR`. |
 | **34** | **`DRUM-X`** | 8 | `MRPH`, `TUNE`, `TONE`, `DECY` / `NOIS`, `FM`, `FOLD`, `DRV` | Quantum Microtonic-style 8-lane A↔B morphable drum synth + GW-1 Trap models, 12 kits. |
 | **40** | **`HEX`** | 8 | `KIT`, `TUNE`, `DECY`, `CUT` / `RES`, `DRV`, `CRSH`, `SNAP` | 8-lane digital drum synthesizer built on Erica Synths LXR-02 open-source voice DSP, 5 kits, 8 presets. |
 
@@ -320,7 +319,7 @@ Across all 69 selectable engines (`2,341` catalog / `2,401` globally LUFS/RMS-ca
 | **79** | **`LPC-BEND`** | `Gran / Vocal` | `WORD/PHN`, `SPEED`, `BEND`, `FORMANT` / `UNVOICED`, `BUZZ SHP`, `BITGLITCH`, `SPACE W` | Linear Predictive Coding vocal formant filter bank w/ bent excitation, `26` presets. |
 | **80** | **`BYTEBEAT`** | `Spectral / Exp` | `FORMULA`, `RATE/DIV`, `BITMASK`, `PARAM A` / `PARAM B`, `FILTER`, `CRUSH/LP`, `STEREO W` | Antialiased integer bitwise algorithmic synthesis & Sierpinski harmonics, `26` presets. |
 | **81** | **`PHASE-VOC`** | `Spectral / Exp` | `SOURCE`, `FREEZE`, `BLUR`, `FORMANT` / `PITCH/BIN`, `ROBOTIZE`, `SPECTILT`, `STEREO W` | 128-pt real FFT Phase Vocoder analysis-resynthesis freeze & blur, `26` presets. |
-| **82** | **`PLATE-2D`** | `Phys / Keys` | `MATERIAL`, `STIFFNESS`, `DAMPING`, `STRIKE POS` / `MALLET HRD`, `INHARMON`, `PICKUP`, `STEREO W` | Bilinear 2D FDTD Kirchhoff plate resonator (linked w/ `XYZ 3D`), `26` presets. |
+| **82** | **`PLATE-2D`** | `Phys / Keys` | `MATERIAL`, `STIFFNESS`, `DAMPING`, `STRIKE POS` / `MALLET HRD`, `INHARMON`, `PICKUP`, `STEREO W` | ![Engine #82 PLATE-2D](images/fw_plate2d.png) Bilinear 2D FDTD Kirchhoff plate resonator (**`10` physical materials** incl. **`WOODBX` Peruvian Cajon** & **`RATTLE` Quijada de Mula** jawbone buzz, linked w/ `XYZ 3D`), **`34` presets** (incl. `8` Afro-Peruvian percussion presets). |
 | **83** | **`WAVELET`** | `Spectral / Exp` | `MOTHER`, `SCALE TILT`, `DETAIL`, `THRESHOLD` / `MORPH`, `TRANSIENT`, `PITCH/OCT`, `STEREO W` | 6-level Haar & Daubechies-4 discrete wavelet packet synthesis, `26` presets. |
 | **84** | **`RAVE-AI`** | `Mod / AI / WASM` | `MODEL`, `LATENT X`, `LATENT Y`, `DIFFUSION` / `HARMONIC`, `NOISE EXC`, `FORMANT`, `STEREO W` | Neural Variational Timbre Space w/ lock-free 16-D `LiteRT` latent injection, `26` presets. |
 
@@ -333,8 +332,8 @@ Pair *any* of the 69 selectable engines (`ENG A`) with a polyphonic secondary en
 
 ![SAVE PRESETS 13-Row Browser](images/fw_save_presets.png)
 
-- **`2,449` Calibrated Factory Presets + Up to `3,563` Surge XT Presets + `19` CC0 `.sf2` SoundFont Banks + `1,097` `.wt` Wavetables:** `SAVE > PRESETS` renders **13 visible rows** on `480×360` with `K1` scroll, `K2` engine selector, `K3` Favorite (`FAV`) toggle, `K4` category filter (`ALL`, `FAV`, `BASS`, `LEAD`, `PAD`, `PLUCK`, `KEYS`, `DRUM`, `FX`, `INIT`), and `OCT+` **`SORT: A-Z`** toggle.
-- **Audio QC v2 Global Master Calibration (`preset_trim_lut.h` & `test_audio_quality_master_qc`):** All `69` selectable engines (`2,449` calibrated presets) are individually trimmed and 2-pole DC-blocked (`grand_avg_rms = 0.1183`, poly `0.1673`, `0` single-note sat, `0` chord sat, `0` silent engines, `0` NaNs, `0` clipping under `--strict`).
+- **`2,460` Calibrated Factory Presets + Up to `3,563` Surge XT Presets + `19` CC0 `.sf2` SoundFont Banks + `1,097` `.wt` Wavetables:** Factory presets feature **32-char readable long names (`UL_PNAME_MAX = 32`)** and user presets support **24-char names (`NM_USER_LEN = 24`)**. `SAVE > PRESETS` renders across the full `800×600` HD canvas with `K1` scroll, `K2` engine selector, `K3` Favorite (`FAV`) toggle, `K4` category filter (`ALL`, `FAV`, `BASS`, `LEAD`, `PAD`, `PLUCK`, `KEYS`, `DRUM`, `FX`, `INIT`), and `OCT+` **`SORT: A-Z`** toggle.
+- **Audio QC v5 Global Master Calibration (`test_audio_quality_master_qc`):** All `69` selectable engines (**`2,460` audited presets**) are individually trimmed and 2-pole DC-blocked (`0` single-note/chord sat, `0` silent engines, `0` NaNs, `0` clipping under `--strict`).
 - **Global `PRESET FX` Mode (`MENU > AUDIO > PRESET FX` & `ED_CRV op 88`):** Defaults to **`AUTHENTIC`** (preserving full built-in FX sends on modern flagship engines like `HYPER8 v2`, `VITALIS`, and `SEEDS`, while keeping vintage & drum presets faithful to their hardware dry/wet balance); switchable anytime to **`FULL`** (full preset FX sends across all engines) or **`DRY`** (zero `DLY`/`REV` sends on preset load).
 - **Zero Default `"INIT"` Policy (`first_showcase_preset()`):** Clean boot and every engine switch (`set_engine_of`) always load a musical, clip-free showcase preset (`RMS >= 0.04`, peak `< 0.90`). Neutral `"INIT"` slots (`PRESET_INIT_SLOT`) reside strictly in `CAT_INIT` (`LIST = INIT`) or explicit `SAVE > TOOLS > INIT` / `CLEAN INIT`.
 - **`SAVE > PRST FIND`:** Dial up to 4 characters (`K1..K4`, `A-Z` / `0-9` / space — try **`U L`** for the `"UL ..."` showcases or **`S X`** for Surge XT showcases) and clear with `OCT-`.
@@ -367,16 +366,16 @@ Pair *any* of the 69 selectable engines (`ENG A`) with a polyphonic secondary en
 ![HOLD=FX 4x4 Punch-In FX & Track Sends](images/fw_hold_fx.png)
 
 ### 9.1 `FX > FX` Widescreen Vertical LED Faders & `FX SIGNAL CHAIN` Block Diagram
-On `480×360`, `FX > FX` (`GR_FX`) splits cleanly into two functional halves:
-- **Left Pane (`x = 0..238`):** 4 tall 24-segment vertical backlit LED faders (`DIST`, `CHOR`, `DLY`, `REV`) with calibrated `0/25/50/75/100%` tick marks, glowing thumb caps, and direct touch dragging (`graph_fx_touch`).
-- **Right Pane (`x = 240..478`):** Live **`FX SIGNAL CHAIN`** block diagram illustrating exact audio routing:
+On `800×600` HD, `FX > FX` (`GR_FX`) splits cleanly into two functional halves:
+- **Left Pane:** 4 tall 24-segment vertical backlit LED faders (`DIST`, `CHOR`, `DLY`, `REV`) with calibrated `0/25/50/75/100%` tick marks, glowing thumb caps, and direct touch dragging (`graph_fx_touch`).
+- **Right Pane:** Live **`FX SIGNAL CHAIN`** block diagram illustrating exact audio routing:
   ```text
   OSC (Engine + Dual/Twin) ─▶ INS1 ─▶ INS2 ─▶ INS3 ─▶ SL/VC (Slicer/Vocoder) ─▶ CHOR ─▶ DLY ─▶ REV ─▶ AFTER ─▶ MST (Comp/Duck/Lim)
   ```
   Displays live stage count (`STAGES: n/8`), active insert/FX names, `DUCK GAIN %`, Punch-In FX state (`PFX`), and limiter status (`LIM`).
 
-### 9.2 `HOLD = FX` (`480×360` Dual-Pane Live Performance Layer & `op 117`)
-Holding **`FX`** (or double-tapping to lock) opens the `480×360` performance layer (`layer_fx_wide`):
+### 9.2 `HOLD = FX` (`800×600` HD Dual-Pane Live Performance Layer & `op 117`)
+Holding **`FX`** (or double-tapping to lock) opens the `800×600` performance layer (`layer_fx_wide`):
 - **Left Pane (`PUNCH-IN FX`):** 16 touchable `4×4` pads (`F3 REPEAT 1/8`, `G3 REPEAT 1/16`, `A3 REPEAT 1/32`, `B3 REVERSE`, `C4 LPF`, `D4 HPF`, `E4 TAPE STOP`, `F4 FREEZE`, `G4 OCT UP`, `A4 OCT DN`, `B4 FLANGER`, `C5 PHASER`, `D5 REV THROW`, `E5 ECHO THROW`, `F5 VIBRATO`, `G5 PITCH DIVE`) plus **`HOLD` / `LATCH`** toggle. Also triggered directly from FrankenLucca Studio's `4×4 RGB Pads` via `ED_CRV op 117`.
 - **Right Pane (`TRACKS & SENDS`):** `T1..T4` cards with instant `MUTE` / `SOLO`, engine tag, live `D`/`C`/`E`/`R` send bars, **`ALL FX OFF`** panic button, and active effect intensity meter (`FLT` / `THR`).
 
@@ -399,7 +398,7 @@ Holding **`FX`** (or double-tapping to lock) opens the `480×360` performance la
 ![ARP 3 Oroshi & Ka-ta](images/arp3_480.png)
 
 - **`Skiff` `1024`-Step Base Sequencer & `SCENE MATRIX 4×4` (`op 123`):** Up to **`1024` steps (`64` pages × `16` steps, `NSTEP = 1024`)**, **1,024 motion events**, 127-row Song chain + **4×4 Clip & Scene launcher (`SCENE MATRIX 4×4`)** with quantized launch (`OFF`, `1/4`, `1BAR`, `2BAR`, `4BAR`), independent overlapping 4-bit chord ties (`NOTES`), `1/64` `NUDGE` + `2 ms` `FLAM` + `FWD`/`REV`/`PING`/`RAND` (`FEEL`), `FREE TAKE` phase-vector BPM tracker (`TAKE`), `4 × 1024` `MOD LNS`, non-destructive `SPICE`, `CAPTURE` retrospective looper, and `CHNCE+TX` (`OPQuencer` `CV-P/R` + fixed TX channel).
-- **`NOTE LOCK v2` (`op 87 ns=3`, `480×360` `GR_NLOCK`) & Non-Return `MW DEFAULT`:** Up to **`16`** per-note variations per track supporting per-key parameter locks, envelope/engine swaps, and cross-track key delegation (`route_trk 0..7`). `MENU > MIDI > MW DEFAULT` configures `CC 1` Modulation Wheel fallback (`VIBRATO` default, `TREMOLO`, `CUTOFF`, `OFF`, or `AUTO`); in FrankenLucca Studio, the hardware-style Mod Wheel **holds its value on finger release** (no spring auto-return) and resets strictly on **`RST`**, engine change, or preset change.
+- **`NOTE LOCK v2` (`op 87 ns=3`, `800×600` `GR_NLOCK`) & Non-Return `MW DEFAULT`:** Up to **`16`** per-note variations per track supporting per-key parameter locks, envelope/engine swaps, and cross-track key delegation (`route_trk 0..7`). `MENU > MIDI > MW DEFAULT` configures `CC 1` Modulation Wheel fallback (`VIBRATO` default, `TREMOLO`, `CUTOFF`, `OFF`, or `AUTO`); in FrankenLucca Studio, the hardware-style Mod Wheel **holds its value on finger release** (no spring auto-return) and resets strictly on **`RST`**, engine change, or preset change.
 - **`3-Group Sequencer` (`G1:STEP | G2:TESSERA | G3:GEN LAB` — `23` Contiguous Pages):** Strict 3-group `FAM_SEQ` organization: **`G1:STEP`** (`10` pages, `1024`-step `Skiff`), **`G2:TESSERA`** (`9` contiguous pages w/ unified `1..4` octave span and live animations across all 13 Tessera engines), and **`G3:GEN LAB`** (`4` pages covering `18` algorithmic modes including `TONNETZ`, `L-SYSTEM`, `TINTIN`, `SIEVES`, `MESSIAEN`, `VOICELDR`, `LIFE 2D`, `PENDULUM`, `BOIDS`, `RUNGLER`, and `GENETIC` with non-destructive **`PREVIEW`** + **`PRINT TO STEP`**).
 - **`.f12` TLV Projects & `ULP3` Meta-Presets (`ul_f12_ulp3.h`, `FS1_BUF_CAP = 2 MiB`):** Portable `.f12` (`"F12T"`) & `.u3p` containers capturing up to `8` engines, mod matrix, FX chain, ARP, and sequences (see [Tutorials 21a–21d](tutorials/21a-metapresets-f12-basics.md)).
 - **`Tessera` Generative Layer (`SEQ MIX` + `LIVE GEN` + `GEN 1..4`):** Blend generative output over your `Skiff` sequence via `OVR`, `FILL`, `HARM`, or live keyboard-following `ACMP`, and `COMMIT` (`OVR`/`ADD`/`APPND` + `UNDO`). Includes **13 generative algorithms** (`TURING`, `EUCLID`, `MARKOV`, `ATLAS`, `CONSTL`, `CHORD`, `ANSWER`, etc.) plus `GRIDS`, `MARBL`, `TB3PO`, `HARM`, and all `18` `G3:GEN LAB` generators, with direct touchscreen **`[SCOPE]`** (`CORDS`), **`[EDIT CORD]`** (`MATRIX`), 4-quadrant **`TWEAK`/`LOGIC`** pads, **`CONSTEL`/`FALL`**, and landmark-rich **`LANDSCPE`**.
@@ -413,7 +412,11 @@ Holding **`FX`** (or double-tapping to lock) opens the `480×360` performance la
 
 ---
 
-## 11. Native Cross-Platform DAW Plugins (`VST3` / `CLAP` / `LV2`)
+## 11. Native Cross-Platform DAW Plugins (`VST3` / `CLAP` / `LV2`) + Pure Native C++ GUI
+
+| Pure Native C++ DAW GUI (`WS`-Only Parity) | Native C++ DAW GUI (`6`-Tab `STUDIO DECK`) |
+| :---: | :---: |
+| ![Pure Native C++ DAW GUI WS](images/daw_gui_studio.png) | ![Pure Native C++ DAW GUI Studio Deck](images/daw_gui_deck.png) |
 
 Build clean-room, zero-SDK-dependency plugins directly from [`daw/`](../daw/README.md) on **Windows 11 (`x86_64`)** and **Linux (`x86_64` / `aarch64` Raspberry Pi 5)**:
 
@@ -424,4 +427,5 @@ ctest --test-dir build/daw --output-on-failure
 ```
 
 - **Bundles:** `build/daw/FrankenLucca.vst3`, `build/daw/FrankenLucca.clap`, and `build/daw/frankenlucca.lv2`.
-- **Integration:** Native 44.1 kHz C/C++ DSP with automatic host sample-rate resampling (`48 kHz`, `96 kHz`), Polyphonic Aftertouch, Pitch Bend, 12 automatable parameters (`MACRO0..MACRO7` / `CC 56..63`, `TRACK`, `ENGINE`, `MASTER`, `BPM`), full `ED_CRV` SysEx routing (`ops 112–124`), `.f11`/`.u1p` serialization, and `480×360` RGB565 framebuffer hooks.
+- **Pure Native C++ Shared GUI (`daw/gui/`):** Hardware-accelerated **Win32 Direct2D / DirectWrite** (`fl_daw_gui_win32.cpp`) and **Linux X11 / Cairo** (`fl_daw_gui_x11.cpp`) interfaces providing 1:1 `WS`-only FrankenLucca Studio parity (`800×600` interactive `touch1` LCD, 1-tap `DECK` 6-tab Studio Deck, 4-column Preset Browser, `T1..T8` tap auto-enable, `MUTATE` configurator, non-return Mod Wheel, and `KEYS`/`PADS` surfaces).
+- **Integration:** Native 44.1 kHz C/C++ DSP with automatic host sample-rate resampling (`48 kHz`, `96 kHz`), embedded `UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime, Polyphonic Aftertouch, Pitch Bend, 12 automatable parameters (`MACRO0..MACRO7` / `CC 56..63`, `TRACK`, `ENGINE`, `MASTER`, `BPM`), full `ED_CRV` SysEx routing (`ops 112–125`), `.f11`/`.f12`/`.u1p` serialization, and `800×600` RGB565 framebuffer hooks.

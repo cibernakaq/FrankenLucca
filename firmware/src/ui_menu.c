@@ -126,7 +126,7 @@ static int32_t menu_text_in(const char *s, int32_t x, int32_t y, int32_t maxw, i
         line[take] = 0;
         if (draw && y + AF_S.h > 0 && y < doc_h)
             cv_text(x, y, &AF_S, line, col);
-        y += 18;
+        y += UI_HD ? 22 : 18;
         s += take;
         while (*s == ' ') s++;
     }
@@ -162,36 +162,38 @@ static int32_t menu_credits_body(int32_t x, int32_t y, int32_t maxw, int32_t doc
 #if FELUCCA_UNLEASHED
 static void draw_unleashed_about_card(int32_t x, int32_t y, uint16_t surf, int wide)
 {
-    int32_t title_y = y + (wide ? 14 : 10);
-    int32_t rule_y = y + (wide ? 40 : 36);
-    int32_t rule_w = wide ? 212 : 228;
-    int32_t tag_y = y + (wide ? 48 : 43);
-    int32_t badge_y = y + (wide ? 68 : 62);
-    int32_t meta_y = y + (wide ? 70 : 64);
-    int32_t right_x = wide ? 226 : 234;
-    int32_t line_y = y + (wide ? 96 : 90);
-    int32_t repo_y = y + (wide ? 154 : 146);
-    int32_t repo2_y = y + (wide ? 170 : 163);
-    int32_t qr_x = wide ? 152 : 158;
-    int32_t qr_y = y + (wide ? 188 : 96);
+    int32_t hd = (wide == 2);
+    int32_t title_y = y + (hd ? 18 : wide ? 14 : 10);
+    int32_t rule_y = y + (hd ? 52 : wide ? 40 : 36);
+    int32_t rule_w = hd ? 332 : wide ? 212 : 228;
+    int32_t tag_y = y + (hd ? 64 : wide ? 48 : 43);
+    int32_t badge_y = y + (hd ? 94 : wide ? 68 : 62);
+    int32_t meta_y = y + (hd ? 97 : wide ? 70 : 64);
+    int32_t right_x = hd ? (x + 332) : (wide ? 226 : 234);
+    int32_t line_y = y + (hd ? 132 : wide ? 96 : 90);
+    int32_t line_sp = hd ? 24 : 18;
+    int32_t repo_y = y + (hd ? 216 : wide ? 154 : 146);
+    int32_t repo2_y = y + (hd ? 240 : wide ? 170 : 163);
+    int32_t qr_x = hd ? (x + 258) : wide ? 152 : 158;
+    int32_t qr_y = y + (hd ? 280 : wide ? 188 : 96);
     int32_t ux0 = cv_text_on(x, title_y, &AF_M, FL_ABOUT_BRAND_LEFT, T_THEME, surf);
     cv_text_on(ux0 + 5, title_y, &AF_M, FL_ABOUT_BRAND_RIGHT, T_ACCENT, surf);
     cv_rect(x, rule_y, rule_w, 2, T_THEME);
-    cv_rect(x, rule_y, 76, 2, T_ACCENT);
+    cv_rect(x, rule_y, hd ? 110 : 76, 2, T_ACCENT);
     cv_text_on(x, tag_y, &AF_S, FL_ABOUT_TAGLINE, T_TEXT, surf);
-    cv_rrect(x, badge_y, 52, 16, 4, T_THEME, surf);
-    cv_text_in(x, badge_y + CAP_IN(S, 16), 52, &AF_S, FELUCCA_VERSION, T_INK, T_THEME);
-    cv_text_on(x + (wide ? 60 : 58), meta_y, &AF_S, FL_ABOUT_LICENSE, T_MID, surf);
+    cv_rrect(x, badge_y, hd ? 68 : 52, hd ? 22 : 16, 4, T_THEME, surf);
+    cv_text_in(x, badge_y + CAP_IN(S, hd ? 22 : 16), hd ? 68 : 52, &AF_S, FELUCCA_VERSION, T_INK, T_THEME);
+    cv_text_on(x + (hd ? 78 : wide ? 60 : 58), meta_y, &AF_S, FL_ABOUT_LICENSE, T_MID, surf);
     cv_text_r(right_x, meta_y, &AF_S, __DATE__, T_DIM, surf);
     cv_text_on(x, line_y, &AF_S, FL_ABOUT_UPSTREAM, T_TEXT, surf);
-    cv_text_on(x, line_y + 18, &AF_S, FL_ABOUT_COPYRIGHT, T_MID, surf);
-    cv_text_on(x, line_y + 36, &AF_S, FL_ABOUT_VENDOR_UI, T_MID, surf);
+    cv_text_on(x, line_y + line_sp, &AF_S, FL_ABOUT_COPYRIGHT, T_MID, surf);
+    cv_text_on(x, line_y + line_sp * 2, &AF_S, FL_ABOUT_VENDOR_UI, T_MID, surf);
     cv_text_on(x, repo_y, &AF_S, FL_ABOUT_REPO_LINE1, T_DIM, surf);
     cv_text_on(x, repo2_y, &AF_S, FL_ABOUT_REPO_LINE2, T_DIM, surf);
     draw_about_qr(qr_x, qr_y);
     if (wide) {
-        cv_text_on(x, y + 200, &AF_S, "SCAN FOR DOCS", T_MID, surf);
-        cv_text_on(x, y + 216, &AF_S, "AND SOURCE", T_MID, surf);
+        cv_text_on(x, qr_y + 14, &AF_S, "SCAN FOR DOCS", T_MID, surf);
+        cv_text_on(x, qr_y + (hd ? 36 : 30), &AF_S, "AND SOURCE", T_MID, surf);
     }
 }
 #endif
@@ -219,7 +221,12 @@ static int32_t menu_document(int32_t y, int draw)
 }
 static int32_t menu_scroll_max(void)
 {
-    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
+    uint32_t sw = UI_W;
+    if (sw >= 640u) {
+        int32_t doc_h = 480;
+        int32_t h = menu_credits_body(400, 0, 366, doc_h, 0);
+        return h > doc_h ? h - doc_h : 0;
+    }
     if (sw >= 480u) {
         int32_t doc_h = 286;
         int32_t h = menu_credits_body(250, 0, 214, doc_h, 0);
@@ -232,27 +239,27 @@ static int32_t menu_scroll_max(void)
 }
 
 static void menu_dots_at(int32_t right_x);
-/* the menu's header (0..24): its icon and title, the REC mark, the way back (the tabs: HOME CLOSE before the dots) */
+/* the menu's header (0..UI_HEAD_H): its icon and title, the REC mark, the way back (the tabs: HOME CLOSE before the dots) */
 static void menu_head(uint32_t sw)
 {
-    int32_t r = (int32_t)sw - 8;
-    cv_begin(sw, H_HEAD, T_BG);
+    int32_t r = (int32_t)sw - (UI_HD ? 12 : 8);
+    cv_begin(sw, (uint32_t)UI_HEAD_H, T_BG);
     GFX_HOOK_ALIGN(0, HEAD_MY + AF_M_CAP_Y, 0, HEAD_MY + AF_M_CAP_Y + AF_M_CAP_H, AL_V, "header icon on its title's line");
-    cv_icon_mid(8, H_HEAD / 2, 16, ui.menu >= 2 ? ICON_X_INFO : ICON_X_COG, T_THEME, T_BG);   /* (as draw_head's) */
-    GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
-    cv_text(30, HEAD_MY, &AF_M, ui.menu == 3 ? "INFO" : ui.menu == 2 ? "ABOUT / CREDITS" : "MENU", T_TEXT);
+    cv_icon_mid(UI_HD ? 12 : 8, UI_HEAD_H / 2, 16, ui.menu >= 2 ? ICON_X_INFO : ICON_X_COG, T_THEME, T_BG);   /* (as draw_head's) */
+    GFX_HOOK_ALIGN(0, 0, 0, UI_HEAD_H, AL_V, "header text on its middle");
+    cv_text(UI_HD ? 36 : 30, HEAD_MY, &AF_M, ui.menu == 3 ? "INFO" : ui.menu == 2 ? "ABOUT / CREDITS" : "MENU", T_TEXT);
     if (sw >= 480u && ui.menu == 1)
-        cv_text(94, HEAD_SY, &AF_S, "SYSTEM & PREFERENCES", T_MID);
+        cv_text(UI_HD ? 114 : 94, HEAD_SY, &AF_S, "SYSTEM & PREFERENCES", T_MID);
     if (ui.menu >= 2) {                               /* the way back at the right, the REC mark before it (then */
         const char *w = song.rec ? 0 : "BACK";        /* the keycap goes without its word: no room for both) */
         int32_t x = r - kh_w(KC_OCTDN, w);
-        GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
-        cv_key_hint(x, HALF_UP(H_HEAD - KC_H), KC_OCTDN, w, 1, T_BG);
+        GFX_HOOK_ALIGN(0, 0, 0, UI_HEAD_H, AL_V, "header text on its middle");
+        cv_key_hint(x, HALF_UP(UI_HEAD_H - KC_H), KC_OCTDN, w, 1, T_BG);
         draw_rec_mark(x - 20, T_BG);
     } else {
         int32_t x = r - (12 + (int32_t)(MTAB_COUNT - 1u) * 8) - 8 - kh_w(KC_HOME, "CLOSE");   /* (menu_dots' left) */
-        GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
-        cv_key_hint(x, HALF_UP(H_HEAD - KC_H), KC_HOME, "CLOSE", 1, T_BG);
+        GFX_HOOK_ALIGN(0, 0, 0, UI_HEAD_H, AL_V, "header text on its middle");
+        cv_key_hint(x, HALF_UP(UI_HEAD_H - KC_H), KC_HOME, "CLOSE", 1, T_BG);
         draw_rec_mark(x - 20, T_BG);
         menu_dots_at(r);
     }
@@ -331,13 +338,29 @@ static int32_t mr_h(void)
 static int32_t mr_gap(void) { return mtab_rows(menu_tab()) <= 5u ? 2 : 1; }
 static int32_t mr_y(uint32_t k) { return MP_Y + MP_PAD + (int32_t)k * (mr_h() + mr_gap()); }
 
+static int32_t mw_tab_y(void)  { return UI_HD ? (UI_HEAD_H + 6) : MW_TAB_Y; }
+static int32_t mw_tab_h(void)  { return UI_HD ? 34 : MW_TAB_H; }
+static int32_t mw_tab_x0(void) { return UI_HD ? 12 : MW_TAB_X0; }
+static int32_t mw_tab_gap(void){ return UI_HD ? 8 : MW_TAB_GAP; }
+static int32_t mw_body_y(void) { return UI_HD ? (mw_tab_y() + mw_tab_h() + 8) : MW_BODY_Y; }
+static int32_t mw_lp_x(void)   { return UI_HD ? 12 : MW_LP_X; }
+static int32_t mw_lp_w(void)   { return UI_HD ? 430 : MW_LP_W; }
+static int32_t mw_rp_x(void)   { return UI_HD ? 452 : MW_RP_X; }
+static int32_t mw_rp_w(void)   { return UI_HD ? 336 : MW_RP_W; }
+static int32_t mw_row_x(void)  { return UI_HD ? 18 : MW_ROW_X; }
+static int32_t mw_row_w(void)  { return UI_HD ? 418 : MW_ROW_W; }
+static int32_t mw_row_lx(void) { return UI_HD ? 30 : MW_ROW_LX; }
+static int32_t mw_row_vr(void) { return UI_HD ? 424 : MW_ROW_VR; }
+
 static int32_t mwr_h(uint32_t n)
 {
     if (n > 12u) n = 12u;
+    if (UI_HD)
+        return n > 10u ? 32 : n > 8u ? 38 : 44;
     return n > 10u ? 20 : n > 8u ? 25 : n > 6u ? 29 : 34;
 }
-static int32_t mwr_gap(uint32_t n) { return n <= 6u ? 2 : 1; }
-static int32_t mwr_y(uint32_t k, uint32_t n) { return MW_BODY_Y + 6 + (int32_t)k * (mwr_h(n) + mwr_gap(n)); }
+static int32_t mwr_gap(uint32_t n) { return UI_HD ? (n <= 8u ? 4 : 2) : (n <= 6u ? 2 : 1); }
+static int32_t mwr_y(uint32_t k, uint32_t n) { return mw_body_y() + (UI_HD ? 8 : 6) + (int32_t)k * (mwr_h(n) + mwr_gap(n)); }
 
 /* the tab bar's place: the tab shown at pos tab * MT_ONE; with ANIM ON it follows in halving steps, a frame each */
 static struct { int16_t pos; uint32_t frame; } mt;
@@ -389,24 +412,27 @@ static void menu_tabs(void)                            /* 240px compact tabs */
         }
     }
 }
-static void menu_tabs_wide(uint32_t sw)                /* 480px full-width tab pills */
+static void menu_tabs_wide(uint32_t sw)                /* wide/HD full-width tab pills */
 {
     uint32_t k, cur = (uint32_t)((mt.pos + MT_ONE / 2) / MT_ONE);
-    int32_t tab_w = ((int32_t)sw - 12 - (int32_t)(MTAB_COUNT - 1u) * MW_TAB_GAP) / (int32_t)MTAB_COUNT;
+    int32_t ty = mw_tab_y(), th = mw_tab_h(), tx0 = mw_tab_x0(), tg = mw_tab_gap(), by = mw_body_y();
+    int32_t tab_w = ((int32_t)sw - tx0 * 2 - (int32_t)(MTAB_COUNT - 1u) * tg) / (int32_t)MTAB_COUNT;
+    const aafont_t *tf = UI_HD ? &AF_M : &AF_S;
+    int32_t isz = UI_HD ? 16 : 14;
     if (ux.style)
-        cv_rule(6, MW_BODY_Y - 2, (int32_t)sw - 12, 1);
+        cv_rule(tx0, by - 3, (int32_t)sw - tx0 * 2, 1);
     for (k = 0; k < MTAB_COUNT; k++) {
-        int32_t tx = MW_TAB_X0 + (int32_t)k * (tab_w + MW_TAB_GAP);
+        int32_t tx = tx0 + (int32_t)k * (tab_w + tg);
         int on = k == cur;
         uint16_t bg = on ? T_ACCENT : T_SURF;
         uint16_t fg = on ? T_INK : T_TEXT;
         uint16_t ic = on ? T_INK : T_MID;
-        int32_t nw = text_w(&AF_S, MTAB_NAME[k]);
-        int32_t content_w = 14 + 5 + nw;
+        int32_t nw = text_w(tf, MTAB_NAME[k]);
+        int32_t content_w = isz + 6 + nw;
         int32_t ix = tx + HALF_UP(tab_w - content_w);
-        cv_rrect(tx, MW_TAB_Y, tab_w, MW_TAB_H, -6, bg, T_BG);
-        cv_icon_in(ix, MW_TAB_Y, 14, MW_TAB_H, 14, MTAB_ICON[k], ic, bg);
-        cv_text_on(ix + 18, MW_TAB_Y + CAP_IN(S, MW_TAB_H), &AF_S, MTAB_NAME[k], fg, bg);
+        cv_rrect(tx, ty, tab_w, th, UI_HD ? -8 : -6, bg, T_BG);
+        cv_icon_in(ix, ty, isz, th, isz, MTAB_ICON[k], ic, bg);
+        cv_text_on(ix + isz + 5, ty + (tf == &AF_M ? CAP_IN(M, th) : CAP_IN(S, th)), tf, MTAB_NAME[k], fg, bg);
     }
 }
 static void menu_dots_at(int32_t right_x)
@@ -414,7 +440,7 @@ static void menu_dots_at(int32_t right_x)
     uint32_t k, t = menu_tab();
     int32_t x = right_x - (12 + (int32_t)(MTAB_COUNT - 1u) * 8);
     for (k = 0; k < MTAB_COUNT; k++) {
-        cv_rrect(x, H_HEAD / 2 - 2, k == t ? 12 : 4, 4, -2, k == t ? T_THEME : T_DIM, T_BG);
+        cv_rrect(x, UI_HEAD_H / 2 - 2, k == t ? 12 : 4, 4, -2, k == t ? T_THEME : T_DIM, T_BG);
         x += (k == t ? 12 : 4) + 4;
     }
 }
@@ -444,7 +470,7 @@ static const char *menu_vname_disp(uint32_t row, uint32_t val)
 
 static void menu_row_at(uint32_t k, uint32_t row, int32_t y, int32_t h, int32_t rx, int32_t rw, int32_t lx, int32_t vr)
 {
-    const aafont_t *f = h < 15 ? &AF_S : (h < 24 && rw > 230 ? &AF_S : &AF_M);
+    const aafont_t *f = h < 15 ? &AF_S : (h < 24 && rw > 230 && !UI_HD ? &AF_S : &AF_M);
     int32_t vy = y + (f == &AF_S ? CAP_IN(S, h) : CAP_IN(M, h));
     int sel = row == ui.menu_sel;
     uint16_t bg = sel ? T_THEME : T_SURF, fg = sel ? T_INK : T_TEXT, val = sel ? T_INK : T_THEME;
@@ -630,28 +656,31 @@ static void menu_detail_pane(uint32_t body_h)
     int valued = menu_valued(row);
     const char *vname = valued ? menu_vname_disp(row, menu_get(row)) : "";
     char vbuf[24];
-    int32_t rx = MW_RP_X + 8, rw = MW_RP_W - 16;
+    int32_t rpx = mw_rp_x(), rpw = mw_rp_w(), by = mw_body_y();
+    int32_t rx = rpx + (UI_HD ? 12 : 8), rw = rpw - (UI_HD ? 24 : 16);
 
     if (!ux.style)
-        cv_rrect(MW_RP_X, MW_BODY_Y, MW_RP_W, (int32_t)body_h, 6, T_SURF, T_BG);
+        cv_rrect(rpx, by, rpw, (int32_t)body_h, 6, T_SURF, T_BG);
     else
-        cv_rule(MW_RP_X - 2, MW_BODY_Y + 2, 1, (int32_t)body_h - 4);
+        cv_rule(rpx - 2, by + 2, 1, (int32_t)body_h - 4);
 
     /* Setting Title + Scope Tag */
-    cv_icon_in(rx, MW_BODY_Y + 8, 14, 16, 14, MTAB_ICON[tab], T_THEME, T_SURF);
-    cv_free_text(rx + 18, MW_BODY_Y + 8, &AF_M, MI_NAME[row], T_TEXT, T_SURF, rw - 58);
+    cv_icon_in(rx, by + (UI_HD ? 12 : 8), 16, UI_HD ? 20 : 16, UI_HD ? 16 : 14, MTAB_ICON[tab], T_THEME, T_SURF);
+    cv_free_text(rx + 22, by + (UI_HD ? 10 : 8), &AF_M, MI_NAME[row], T_TEXT, T_SURF, rw - (UI_HD ? 86 : 62));
     {
         const char *tag = MI_PROJECT(row) ? "PROJ" : MTAB_NAME[tab];
         uint16_t tbg = MI_PROJECT(row) ? T_ACCENT : T_RAISE;
         uint16_t tfg = MI_PROJECT(row) ? T_INK : T_MID;
-        cv_rrect(MW_RP_X + MW_RP_W - 46, MW_BODY_Y + 8, 38, 15, 3, tbg, T_SURF);
-        cv_text_in(MW_RP_X + MW_RP_W - 46, MW_BODY_Y + 9, 38, &AF_S, tag, tfg, tbg);
+        int32_t tw = UI_HD ? 60 : 38, th = UI_HD ? 20 : 15;
+        cv_rrect(rpx + rpw - tw - (UI_HD ? 12 : 8), by + (UI_HD ? 11 : 8), tw, th, 4, tbg, T_SURF);
+        cv_text_in(rpx + rpw - tw - (UI_HD ? 12 : 8), by + (UI_HD ? 11 : 8) + CAP_IN(S, th), tw, &AF_S, tag, tfg, tbg);
     }
 
     /* Current Readout Card + Interactive Step/Action Controls */
     {
-        int32_t cy = MW_BODY_Y + 32, ch = 38;
-        cv_rrect(rx, cy, rw, ch, 4, T_RAISE, T_SURF);
+        int32_t cy = by + (UI_HD ? 48 : 32), ch = UI_HD ? 54 : 38;
+        int32_t bw_btn = UI_HD ? 34 : 24, bpad = UI_HD ? 10 : 7;
+        cv_rrect(rx, cy, rw, ch, 5, T_RAISE, T_SURF);
         if (valued) {
             uint32_t cur = menu_get(row), tot = menu_n(row);
             int can_dn = menu_step(row, -1) != cur;
@@ -665,16 +694,16 @@ static void menu_detail_pane(uint32_t body_h)
             } else {
                 str_cpy(vbuf, vname, sizeof vbuf);
             }
-            cv_rrect(rx + 4, cy + 7, 24, 24, 3, can_dn ? T_KEY : T_DIM, T_RAISE);
-            cv_text_in(rx + 4, cy + 7 + CAP_IN(S, 24), 24, &AF_S, "-", T_INK, can_dn ? T_KEY : T_DIM);
-            cv_rrect(rx + rw - 28, cy + 7, 24, 24, 3, can_up ? T_KEY : T_DIM, T_RAISE);
-            cv_text_in(rx + rw - 28, cy + 7 + CAP_IN(S, 24), 24, &AF_S, "+", T_INK, can_up ? T_KEY : T_DIM);
-            cv_text_in(rx + 30, cy + 10, rw - 60, &AF_M, vbuf, T_THEME, T_RAISE);
+            cv_rrect(rx + 6, cy + bpad, bw_btn, bw_btn, 4, can_dn ? T_KEY : T_DIM, T_RAISE);
+            cv_text_in(rx + 6, cy + bpad + CAP_IN(S, bw_btn), bw_btn, &AF_S, "-", T_INK, can_dn ? T_KEY : T_DIM);
+            cv_rrect(rx + rw - bw_btn - 6, cy + bpad, bw_btn, bw_btn, 4, can_up ? T_KEY : T_DIM, T_RAISE);
+            cv_text_in(rx + rw - bw_btn - 6, cy + bpad + CAP_IN(S, bw_btn), bw_btn, &AF_S, "+", T_INK, can_up ? T_KEY : T_DIM);
+            cv_text_in(rx + bw_btn + 10, cy + (UI_HD ? 11 : 10), rw - (bw_btn * 2 + 20), &AF_M, vbuf, T_THEME, T_RAISE);
             if (tot > 2u) {
-                int32_t bw = rw - 68, bx = rx + 34;
+                int32_t bw = rw - (bw_btn * 2 + 28), bx = rx + bw_btn + 14;
                 int32_t fw = bw * (int32_t)cur / (int32_t)(tot - 1u);
-                cv_rect(bx, cy + 31, bw, 3, T_SURF);
-                if (fw > 0) cv_rect(bx, cy + 31, fw, 3, T_ACCENT);
+                cv_rect(bx, cy + ch - (UI_HD ? 9 : 7), bw, UI_HD ? 4 : 3, T_SURF);
+                if (fw > 0) cv_rect(bx, cy + ch - (UI_HD ? 9 : 7), fw, UI_HD ? 4 : 3, T_ACCENT);
             }
         } else {
             const char *act = row == MI_LCLEAR ? (ml_count() ? "CLEAR CC MAP" : "NO CC LEARNED") :
@@ -682,18 +711,18 @@ static void menu_detail_pane(uint32_t body_h)
                               row == MI_PANEL  ? "RUN CALIBRATION" :
                               row == MI_INFO   ? "OPEN DEVICE INFO" : "OPEN ABOUT";
             uint16_t abg = (row == MI_LCLEAR && !ml_count()) ? T_DIM : T_THEME;
-            cv_rrect(rx + 8, cy + 7, rw - 16, 24, 4, abg, T_RAISE);
-            cv_text_in(rx + 8, cy + 7 + CAP_IN(S, 24), rw - 16, &AF_S, act, T_INK, abg);
+            cv_rrect(rx + 8, cy + bpad, rw - 16, bw_btn, 4, abg, T_RAISE);
+            cv_text_in(rx + 8, cy + bpad + CAP_IN(S, bw_btn), rw - 16, &AF_S, act, T_INK, abg);
         }
     }
 
     /* Setting Description */
     {
-        int32_t dy = MW_BODY_Y + 76;
+        int32_t dy = by + (UI_HD ? 118 : 76), dlim = by + (UI_HD ? 228 : 132);
         const char *ds = menu_desc_text(row);
         int32_t line_y = dy;
-        while (*ds && line_y < MW_BODY_Y + 132) {
-            char line[48];
+        while (*ds && line_y < dlim) {
+            char line[64];
             uint32_t k = 0, sp = 0, take;
             int32_t pen = 0;
             uint32_t prev = 0;
@@ -712,7 +741,7 @@ static void menu_detail_pane(uint32_t body_h)
             if (!take) take = 1u;
             line[take] = 0;
             cv_text_on(rx, line_y, &AF_S, line, T_TEXT, T_SURF);
-            line_y += 15;
+            line_y += UI_HD ? 22 : 15;
             ds += take;
             while (*ds == ' ') ds++;
         }
@@ -720,39 +749,43 @@ static void menu_detail_pane(uint32_t body_h)
 
     /* Hardware Shortcut Hint Card */
     {
-        int32_t hy = MW_BODY_Y + 138;
-        cv_rrect(rx, hy, rw, 34, 4, T_BG, T_SURF);
+        int32_t hy = by + (UI_HD ? 242 : 138), hh = UI_HD ? 56 : 34;
+        cv_rrect(rx, hy, rw, hh, 5, T_BG, T_SURF);
         if (valued) {
-            cv_key_hint(rx + 6, hy + 4, KC_OCTPM, "STEP", 1, T_BG);
-            cv_key_hint(rx + 96, hy + 4, KC_K14, "ADJUST", 1, T_BG);
+            cv_key_hint(rx + 8, hy + (UI_HD ? 7 : 4), KC_OCTPM, "STEP", 1, T_BG);
+            cv_key_hint(rx + (UI_HD ? 140 : 96), hy + (UI_HD ? 7 : 4), KC_K14, "ADJUST", 1, T_BG);
         } else {
-            cv_key_hint(rx + 6, hy + 4, KC_OCTUP, row == MI_LCLEAR ? "CLEAR" : "OPEN", 1, T_BG);
+            cv_key_hint(rx + 8, hy + (UI_HD ? 7 : 4), KC_OCTUP, row == MI_LCLEAR ? "CLEAR" : "OPEN", 1, T_BG);
         }
-        cv_text_on(rx + 6, hy + 19, &AF_S, MI_PROJECT(row) ? "STORED WITH PROJECT" : "SAVED ON CLOSE", T_MID, T_BG);
+        cv_text_on(rx + 8, hy + (UI_HD ? 29 : 19), &AF_S, MI_PROJECT(row) ? "STORED WITH PROJECT" : "SAVED ON CLOSE", T_MID, T_BG);
     }
 
     /* Live Palette Preview Swatches (UI_PALETTES) + Track Identity Colors */
     {
         static const char *const PLBL[5] = {"BG", "THM", "TXT", "REC", "ACC"};
         const uint16_t *tok = ux.pal;
-        int32_t py = MW_BODY_Y + 178;
+        int32_t py = by + (UI_HD ? 314 : 178), ph = UI_HD ? ((int32_t)body_h - 324) : 74;
         uint32_t c;
-        cv_rrect(rx, py, rw, 74, 4, T_BG, T_SURF);
-        cv_text_on(rx + 6, py + 4, &AF_S, "PALETTE:", T_MID, T_BG);
-        cv_text_r(rx + rw - 6, py + 4, &AF_S, palette_name(palette_cur()), T_THEME, T_BG);
+        if (ph < 74) ph = 74;
+        cv_rrect(rx, py, rw, ph, 5, T_BG, T_SURF);
+        cv_text_on(rx + 8, py + 6, &AF_S, "PALETTE:", T_MID, T_BG);
+        cv_text_r(rx + rw - 8, py + 6, &AF_S, palette_name(palette_cur()), T_THEME, T_BG);
         for (c = 0; c < 5u; c++) {
-            int32_t sx = rx + 6 + (int32_t)c * 36;
+            int32_t sw_w = UI_HD ? 54 : 32, sw_p = UI_HD ? 60 : 36, sw_h = UI_HD ? 26 : 16;
+            int32_t sx = rx + 8 + (int32_t)c * sw_p;
             uint16_t sc = gfx_tone_rgb565(tok[c], ux.tone);
-            cv_rrect(sx, py + 19, 32, 16, 3, T_RAISE, T_BG);
-            cv_rrect(sx + 1, py + 20, 30, 14, 2, sc, T_RAISE);
-            cv_text_in(sx, py + 36, 32, &AF_S, PLBL[c], T_MID, T_BG);
+            cv_rrect(sx, py + (UI_HD ? 28 : 19), sw_w, sw_h, 3, T_RAISE, T_BG);
+            cv_rrect(sx + 1, py + (UI_HD ? 29 : 20), sw_w - 2, sw_h - 2, 2, sc, T_RAISE);
+            cv_text_in(sx, py + (UI_HD ? 56 : 36), sw_w, &AF_S, PLBL[c], T_MID, T_BG);
         }
-        cv_text_on(rx + 6, py + 54, &AF_S, "TRK", T_MID, T_BG);
+        cv_text_on(rx + 8, py + (UI_HD ? 86 : 54), &AF_S, "TRK", T_MID, T_BG);
         for (c = 0; c < UI_NTRK; c++) {
-            int32_t tx = rx + 36 + (int32_t)c * 37;
+            int32_t tw = UI_HD ? 30 : 33, tp = UI_HD ? 33 : 37, th = UI_HD ? 22 : 15;
+            int32_t tx = rx + (UI_HD ? 42 : 36) + (int32_t)c * tp;
             char tn[4] = {'T', (char)('1' + c), 0, 0};
-            cv_rrect(tx, py + 52, 33, 15, 3, T_TRK(c), T_BG);
-            cv_text_in(tx, py + 53, 33, &AF_S, tn, T_INK, T_TRK(c));
+            if (tx + tw > rx + rw - 4) break;
+            cv_rrect(tx, py + (UI_HD ? 84 : 52), tw, th, 3, T_TRK(c), T_BG);
+            cv_text_in(tx, py + (UI_HD ? 84 : 52) + CAP_IN(S, th), tw, &AF_S, tn, T_INK, T_TRK(c));
         }
     }
 }
@@ -805,18 +838,24 @@ static void info_wide_body(uint32_t body_h)
     static const char *const USB_N[5] = {"OFF", "WAIT", "BUS", "ENUM", "MIDI"};
     char b[24];
     uint32_t ti, c;
-    int32_t y0 = 30;
+    int32_t y0 = UI_HD ? (UI_HEAD_H + 6) : 30;
+    int32_t sw = (int32_t)UI_W;
+    int32_t lx = UI_HD ? 12 : 4, rx_p = UI_HD ? (sw / 2 + 6) : 244;
+    int32_t cw = UI_HD ? (sw / 2 - 18) : 232;
+    int32_t pad = UI_HD ? 16 : 10, in_w = cw - pad * 2;
     if (!ux.style) {
-        cv_rrect(4, y0, 232, (int32_t)body_h, 6, T_SURF, T_BG);
-        cv_rrect(244, y0, 232, (int32_t)body_h, 6, T_SURF, T_BG);
+        cv_rrect(lx, y0, cw, (int32_t)body_h, 6, T_SURF, T_BG);
+        cv_rrect(rx_p, y0, cw, (int32_t)body_h, 6, T_SURF, T_BG);
     } else {
-        cv_rule(239, y0 + 2, 1, (int32_t)body_h - 4);
+        cv_rule(sw / 2 - 1, y0 + 2, 1, (int32_t)body_h - 4);
     }
-    cv_text_on(14, y0 + 8, &AF_M, "DEVICE TELEMETRY", T_THEME, T_SURF);
-    cv_rect(14, y0 + 28, 212, 1, T_RAISE);
+    cv_text_on(lx + pad, y0 + 10, &AF_M, "DEVICE TELEMETRY", T_THEME, T_SURF);
+    cv_rect(lx + pad, y0 + (UI_HD ? 38 : 28), in_w, 1, T_RAISE);
     {
         const char *klbl[5] = {"FIRMWARE", "USB LINK", "AUDIO CPU", "VOICES", "BUILD DATE"};
         char kval[5][20];
+        int32_t rp_pitch = UI_HD ? 56 : 34;
+        int32_t bar_y = y0 + (UI_HD ? 344 : 214);
         str_cpy(kval[0], FELUCCA_VERSION, 20);
         str_cpy(kval[1], USB_N[info_usb()], 20);
         fmt_int(kval[2], info.cpu);
@@ -825,48 +864,55 @@ static void info_wide_body(uint32_t body_h)
         str_cpy(kval[3] + str_len(kval[3]), " POLY", 8);
         str_cpy(kval[4], __DATE__, 20);
         for (c = 0; c < 5u; c++) {
-            int32_t ry = y0 + 36 + (int32_t)c * 34;
-            if (c) cv_rect(14, ry - 4, 212, 1, ux.style ? T_RULE : T_LINE);
-            cv_text_on(14, ry + 4, &AF_M, klbl[c], T_TEXT, T_SURF);
-            cv_text_r(226, ry + 4, &AF_M, kval[c], T_THEME, T_SURF);
+            int32_t ry = y0 + (UI_HD ? 52 : 36) + (int32_t)c * rp_pitch;
+            if (c) cv_rect(lx + pad, ry - (UI_HD ? 8 : 4), in_w, 1, ux.style ? T_RULE : T_LINE);
+            cv_text_on(lx + pad, ry + 6, &AF_M, klbl[c], T_TEXT, T_SURF);
+            cv_text_r(lx + pad + in_w, ry + 6, &AF_M, kval[c], T_THEME, T_SURF);
         }
-        cv_rect(14, y0 + 214, 212, 10, T_BG);
-        cv_rect(14, y0 + 214, clamp((int32_t)info.cpu * 212 / 100, 2, 212), 10, info.cpu > 80u ? T_WARN : T_ACCENT);
-        cv_text_on(14, y0 + 230, &AF_S, "DSP ENGINE LOAD", T_MID, T_SURF);
+        cv_rect(lx + pad, bar_y, in_w, UI_HD ? 18 : 10, T_BG);
+        cv_rect(lx + pad, bar_y, clamp((int32_t)info.cpu * in_w / 100, 2, in_w), UI_HD ? 18 : 10, info.cpu > 80u ? T_WARN : T_ACCENT);
+        cv_text_on(lx + pad, bar_y + (UI_HD ? 24 : 16), &AF_S, "DSP ENGINE LOAD", T_MID, T_SURF);
     }
 
-    cv_text_on(254, y0 + 8, &AF_M, "TRACKS & THEME", T_THEME, T_SURF);
-    cv_rect(254, y0 + 28, 212, 1, T_RAISE);
+    cv_text_on(rx_p + pad, y0 + 10, &AF_M, "TRACKS & THEME", T_THEME, T_SURF);
+    cv_rect(rx_p + pad, y0 + (UI_HD ? 38 : 28), in_w, 1, T_RAISE);
     for (ti = 0; ti < NTRK; ti++) {
         int off = part_off(ti);
         uint16_t tc = (off || trk[ti].p[P_MUTE]) ? T_DIM : T_TRK(ti);
         b[0] = 'T'; b[1] = (char)('1' + ti); b[2] = 0;
         if (NTRK > 4u) {
             int32_t col = (int32_t)(ti / 4u), row = (int32_t)(ti % 4u);
-            int32_t rx = 254 + col * 108, rw = 104, ry = y0 + 36 + row * 32;
-            cv_rrect(rx, ry, rw, 26, 4, T_BG, T_SURF);
-            cv_rrect(rx + 3, ry + 4, 22, 18, 3, tc, T_BG);
-            cv_text_in(rx + 3, ry + 5, 22, &AF_S, b, T_INK, tc);
-            cv_free_text(rx + 28, ry + 6, &AF_S, ENGINES[trk[ti].eng_req % NENGINES]->name,
-                         off ? T_DIM : T_TEXT, T_BG, rw - 52);
-            cv_text_r(rx + rw - 3, ry + 6, &AF_S, off ? "OFF" : trk[ti].p[P_MUTE] ? "M" : ((song.rec >> ti) & 1u) ? "R" : "ON",
+            int32_t cw_t = (in_w - (UI_HD ? 10 : 4)) / 2;
+            int32_t rx = rx_p + pad + col * (cw_t + (UI_HD ? 10 : 4));
+            int32_t rh_t = UI_HD ? 52 : 26, ry = y0 + (UI_HD ? 52 : 36) + row * (UI_HD ? 60 : 32);
+            cv_rrect(rx, ry, cw_t, rh_t, 4, T_BG, T_SURF);
+            cv_rrect(rx + 5, ry + (UI_HD ? 12 : 4), UI_HD ? 30 : 22, UI_HD ? 28 : 18, 3, tc, T_BG);
+            cv_text_in(rx + 5, ry + (UI_HD ? 12 + CAP_IN(S, 28) : 5), UI_HD ? 30 : 22, &AF_S, b, T_INK, tc);
+            cv_free_text(rx + (UI_HD ? 40 : 28), ry + (UI_HD ? 15 : 6), &AF_S, ENGINES[trk[ti].eng_req % NENGINES]->name,
+                         off ? T_DIM : T_TEXT, T_BG, cw_t - (UI_HD ? 76 : 52));
+            cv_text_r(rx + cw_t - 6, ry + (UI_HD ? 15 : 6), &AF_S, off ? "OFF" : trk[ti].p[P_MUTE] ? "M" : ((song.rec >> ti) & 1u) ? "R" : "ON",
                       off ? T_DIM : ((song.rec >> ti) & 1u) ? T_REC : trk[ti].p[P_MUTE] ? T_DIM : T_THEME, T_BG);
         } else {
-            int32_t ry = y0 + 36 + (int32_t)ti * 32;
-            cv_rrect(254, ry, 212, 26, 4, T_BG, T_SURF);
-            cv_rrect(258, ry + 4, 24, 18, 3, tc, T_BG);
-            cv_text_in(258, ry + 5, 24, &AF_S, b, T_INK, tc);
-            cv_free_text(288, ry + 6, &AF_S, ENGINES[trk[ti].eng_req % NENGINES]->name, T_TEXT, T_BG, 110);
-            cv_text_r(460, ry + 6, &AF_S, off ? "OFF" : trk[ti].p[P_MUTE] ? "MUTE" : ((song.rec >> ti) & 1u) ? "ARM" : "ON",
+            int32_t ry = y0 + (UI_HD ? 52 : 36) + (int32_t)ti * (UI_HD ? 60 : 32);
+            int32_t rh_t = UI_HD ? 52 : 26;
+            cv_rrect(rx_p + pad, ry, in_w, rh_t, 4, T_BG, T_SURF);
+            cv_rrect(rx_p + pad + 4, ry + 4, 24, rh_t - 8, 3, tc, T_BG);
+            cv_text_in(rx_p + pad + 4, ry + 5, 24, &AF_S, b, T_INK, tc);
+            cv_free_text(rx_p + pad + 34, ry + 6, &AF_S, ENGINES[trk[ti].eng_req % NENGINES]->name, T_TEXT, T_BG, in_w - 90);
+            cv_text_r(rx_p + pad + in_w - 6, ry + 6, &AF_S, off ? "OFF" : trk[ti].p[P_MUTE] ? "MUTE" : ((song.rec >> ti) & 1u) ? "ARM" : "ON",
                       off ? T_DIM : ((song.rec >> ti) & 1u) ? T_REC : trk[ti].p[P_MUTE] ? T_DIM : T_THEME, T_BG);
         }
     }
-    cv_text_on(254, y0 + 174, &AF_S, "ACTIVE PALETTE", T_MID, T_SURF);
-    cv_text_r(466, y0 + 174, &AF_S, palette_name(palette_cur()), T_THEME, T_SURF);
-    for (c = 0; c < 5u; c++) {
-        int32_t sx = 254 + (int32_t)c * 42;
-        cv_rrect(sx, y0 + 194, 38, 22, 3, T_RAISE, T_SURF);
-        cv_rrect(sx + 1, y0 + 195, 36, 20, 2, gfx_tone_rgb565(ux.pal[c], ux.tone), T_RAISE);
+    {
+        int32_t py = y0 + (UI_HD ? 316 : 174), sy_b = y0 + (UI_HD ? 344 : 194);
+        int32_t sw_p = (in_w - 16) / 5, sw_w = sw_p - 4, sw_h = UI_HD ? 36 : 22;
+        cv_text_on(rx_p + pad, py, &AF_S, "ACTIVE PALETTE", T_MID, T_SURF);
+        cv_text_r(rx_p + pad + in_w, py, &AF_S, palette_name(palette_cur()), T_THEME, T_SURF);
+        for (c = 0; c < 5u; c++) {
+            int32_t sx = rx_p + pad + (int32_t)c * sw_p;
+            cv_rrect(sx, sy_b, sw_w, sw_h, 4, T_RAISE, T_SURF);
+            cv_rrect(sx + 1, sy_b + 1, sw_w - 2, sw_h - 2, 3, gfx_tone_rgb565(ux.pal[c], ux.tone), T_RAISE);
+        }
     }
 }
 
@@ -917,11 +963,12 @@ static void draw_menu(void)
     if (!ui.force && sig == ui.menu_sig) {
         if (ui.menu == 1 && mt.pos != pos0) {
             if (wide) {
-                cv_begin(sw, MW_BODY_Y - H_HEAD, T_BG);
-                cv_oy = -H_HEAD;
+                int32_t hh = UI_HEAD_H, by = mw_body_y();
+                cv_begin(sw, (uint32_t)(by - hh), T_BG);
+                cv_oy = -hh;
                 menu_tabs_wide(sw);
                 cv_oy = 0;
-                cv_blit(0, H_HEAD);
+                cv_blit(0, (uint32_t)hh);
             } else {
                 cv_begin(240, MP_Y - H_HEAD, T_BG);
                 cv_oy = -H_HEAD;
@@ -938,13 +985,15 @@ static void draw_menu(void)
     menu_head(wide ? sw : 240u);
 
     if (wide) {
-        uint32_t fy = sh - H_FOOT;
+        uint32_t hh = (uint32_t)UI_HEAD_H, fh = (uint32_t)UI_FOOT_H;
+        uint32_t fy = sh - fh;
         uint32_t slice_h = CV_MAX / sw;
+        int32_t fky = HALF_UP((int32_t)fh - KC_H);
         if (!slice_h) slice_h = 1u;
         if (slice_h > 124u) slice_h = 124u;
 
         if (ui.menu == 3) {
-            uint32_t y0 = H_HEAD + 4u;
+            uint32_t y0 = hh + (UI_HD ? 6u : 4u);
             uint32_t body_h = fy > y0 + 6u ? fy - y0 - 6u : 200u;
             uint32_t cy = y0;
             while (cy < fy) {
@@ -958,17 +1007,20 @@ static void draw_menu(void)
             }
             {
                 static const khint_t IKEYS[2] = {{KC_OCTDN, "BACK"}, {KC_HOME, "CLOSE"}};
-                cv_begin(sw, H_FOOT, T_BG);
-                cv_key_row(10, (int32_t)sw - 10, 10, IKEYS, 2u, 3u, T_BG);
+                cv_begin(sw, fh, T_BG);
+                cv_key_row(UI_HD ? 16 : 10, (int32_t)sw - (UI_HD ? 16 : 10), fky, IKEYS, 2u, 3u, T_BG);
                 cv_blit(0, fy);
             }
             return;
         }
         if (ui.menu == 2) {
-            int32_t doc_y0 = H_HEAD + 4;
+            int32_t doc_y0 = (int32_t)hh + (UI_HD ? 6 : 4);
             int32_t doc_h = (int32_t)(fy > (uint32_t)doc_y0 + 6u ? fy - (uint32_t)doc_y0 - 6u : 280u);
             int32_t scroll = ui.menu_scroll, max = menu_scroll_max();
             int32_t thumb = doc_h * doc_h / (max + doc_h);
+            int32_t lx_c = UI_HD ? 12 : 4, lw_c = UI_HD ? 360 : 232;
+            int32_t rx_c = UI_HD ? 384 : 242, rw_c = UI_HD ? ((int32_t)sw - rx_c - 12) : 234;
+            int32_t sb_x = rx_c + rw_c - 8;
             uint32_t cy = (uint32_t)doc_y0;
             if (thumb < 16) thumb = 16;
             while (cy < fy) {
@@ -976,69 +1028,73 @@ static void draw_menu(void)
                 cv_begin(sw, bh, T_BG);
                 cv_oy = -(int32_t)cy;
                 if (!ux.style) {
-                    cv_rrect(4, doc_y0, 232, doc_h, 6, T_SURF, T_BG);
-                    cv_rrect(242, doc_y0, 234, doc_h, 6, T_SURF, T_BG);
+                    cv_rrect(lx_c, doc_y0, lw_c, doc_h, 6, T_SURF, T_BG);
+                    cv_rrect(rx_c, doc_y0, rw_c, doc_h, 6, T_SURF, T_BG);
                 } else {
-                    cv_rule(239, doc_y0 + 2, 1, doc_h - 4);
+                    cv_rule(rx_c - 6, doc_y0 + 2, 1, doc_h - 4);
                 }
 #if FELUCCA_UNLEASHED
-                draw_unleashed_about_card(14, doc_y0, T_SURF, 1);
+                draw_unleashed_about_card(lx_c + (UI_HD ? 14 : 10), doc_y0, T_SURF, UI_HD ? 2 : 1);
 #endif
                 cv_oy = -(int32_t)(cy - (uint32_t)doc_y0);
                 cv_scroll = 1;
-                menu_credits_body(250, -scroll + 6, 214, doc_h - 6, 1);
+                menu_credits_body(rx_c + (UI_HD ? 16 : 8), -scroll + (UI_HD ? 10 : 6), rw_c - (UI_HD ? 34 : 20), doc_h - 6, 1);
                 cv_scroll = 0;
-                cv_rrect(470, 4, 3, doc_h - 8, 1, T_LINE, T_SURF);
-                cv_rrect(470, 4 + (max ? scroll * (doc_h - 8 - thumb) / max : 0), 3, thumb, 1, T_MID, T_LINE);
+                cv_rrect(sb_x, 6, 4, doc_h - 12, 2, T_LINE, T_SURF);
+                cv_rrect(sb_x, 6 + (max ? scroll * (doc_h - 12 - thumb) / max : 0), 4, thumb, 2, T_MID, T_LINE);
                 cv_oy = 0;
                 cv_blit(0, cy);
                 cy += bh;
             }
             {
                 static const khint_t AKEYS[3] = {{KC_PRESETS, "SCROLL"}, {KC_OCTDN, "BACK"}, {KC_HOME, "CLOSE"}};
-                cv_begin(sw, H_FOOT, T_BG);
-                cv_key_row(10, (int32_t)sw - 10, 10, AKEYS, 3u, 7u, T_BG);
+                cv_begin(sw, fh, T_BG);
+                cv_key_row(UI_HD ? 16 : 10, (int32_t)sw - (UI_HD ? 16 : 10), fky, AKEYS, 3u, 7u, T_BG);
                 cv_blit(0, fy);
             }
             return;
         }
 
-        /* ui.menu == 1: 480x360 Dual-Column Settings View */
-        cv_begin(sw, MW_BODY_Y - H_HEAD, T_BG);
-        cv_oy = -H_HEAD;
-        menu_tabs_wide(sw);
-        cv_oy = 0;
-        cv_blit(0, H_HEAD);
-
-        first = mtab_first(menu_tab());
-        n = mtab_rows(menu_tab());
+        /* ui.menu == 1: Dual-Column Settings View */
         {
-            uint32_t body_h = fy > MW_BODY_Y + 2u ? fy - MW_BODY_Y - 2u : 260u;
-            uint32_t cy = MW_BODY_Y, sc = 0u, vis = n;
-            int32_t rh;
-            menu_win(first, n, 12u, &sc, &vis);
-            rh = mwr_h(vis);
-            while (cy < fy) {
-                uint32_t bh = (fy - cy) > slice_h ? slice_h : (fy - cy);
-                cv_begin(sw, bh, T_BG);
-                cv_oy = -(int32_t)cy;
-                if (!ux.style)
-                    cv_rrect(MW_LP_X, MW_BODY_Y, MW_LP_W, (int32_t)body_h, 6, T_SURF, T_BG);
-                for (k = 0; k < vis; k++) {
-                    int32_t ry = mwr_y(k, vis);
-                    if (ry + rh > (int32_t)cy && ry - 1 < (int32_t)(cy + bh))
-                        menu_row_at(k, first + sc + k, ry, rh, MW_ROW_X, MW_ROW_W, MW_ROW_LX, MW_ROW_VR);
+            int32_t by = mw_body_y();
+            cv_begin(sw, (uint32_t)(by - (int32_t)hh), T_BG);
+            cv_oy = -(int32_t)hh;
+            menu_tabs_wide(sw);
+            cv_oy = 0;
+            cv_blit(0, hh);
+
+            first = mtab_first(menu_tab());
+            n = mtab_rows(menu_tab());
+            {
+                uint32_t body_h = fy > (uint32_t)by + 6u ? fy - (uint32_t)by - 6u : 260u;
+                uint32_t cy = (uint32_t)by, sc = 0u, vis = n;
+                int32_t rh, lpx = mw_lp_x(), lpw = mw_lp_w(), rx = mw_row_x(), rw = mw_row_w(), lx = mw_row_lx(), vr = mw_row_vr();
+                menu_win(first, n, 12u, &sc, &vis);
+                rh = mwr_h(vis);
+                while (cy < fy) {
+                    uint32_t bh = (fy - cy) > slice_h ? slice_h : (fy - cy);
+                    cv_begin(sw, bh, T_BG);
+                    cv_oy = -(int32_t)cy;
+                    if (!ux.style)
+                        cv_rrect(lpx, by, lpw, (int32_t)body_h, 6, T_SURF, T_BG);
+                    for (k = 0; k < vis; k++) {
+                        int32_t ry = mwr_y(k, vis);
+                        if (ry + rh > (int32_t)cy && ry - 1 < (int32_t)(cy + bh))
+                            menu_row_at(k, first + sc + k, ry, rh, rx, rw, lx, vr);
+                    }
+                    menu_detail_pane(body_h);
+                    cv_oy = 0;
+                    cv_blit(0, cy);
+                    cy += bh;
                 }
-                menu_detail_pane(body_h);
-                cv_oy = 0;
-                cv_blit(0, cy);
-                cy += bh;
             }
+            cv_begin(sw, fh, T_BG);
+            cv_key_row(UI_HD ? 16 : 10, (int32_t)sw - (UI_HD ? 16 : 10), fky,
+                       KEYS_WIDE[ui.menu_sel == MI_LCLEAR ? 2 : !menu_valued(ui.menu_sel)], 4u, 15u, T_BG);
+            cv_blit(0, fy);
+            return;
         }
-        cv_begin(sw, H_FOOT, T_BG);
-        cv_key_row(10, (int32_t)sw - 10, 10, KEYS_WIDE[ui.menu_sel == MI_LCLEAR ? 2 : !menu_valued(ui.menu_sel)], 4u, 15u, T_BG);
-        cv_blit(0, fy);
-        return;
     }
 
     /* Compact 240x240 fallback */
@@ -1182,8 +1238,11 @@ static void menu_input(uint32_t oct)                  /* oct: ui_input.c oct_tap
 }
 static int menu_touch(uint32_t kind, int32_t x, int32_t y)
 {
-    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
-    uint32_t sh = ul_lay.scr_h ? ul_lay.scr_h : UI_H;
+    uint32_t sw = UI_W;
+    uint32_t sh = UI_H;
+    int32_t hh = UI_HEAD_H, fh = UI_FOOT_H;
+    int32_t ty = mw_tab_y(), th = mw_tab_h(), tx0 = mw_tab_x0(), tg = mw_tab_gap();
+    int32_t by = mw_body_y(), rwx = mw_row_x(), rww = mw_row_w(), rpx = mw_rp_x(), rpw = mw_rp_w();
     if (!ui.menu || sw < 480u)
         return 0;
     if (kind != 0u)
@@ -1192,7 +1251,7 @@ static int menu_touch(uint32_t kind, int32_t x, int32_t y)
         return 0;
 
     /* Header right-side CLOSE / BACK */
-    if (y < H_HEAD && x >= (int32_t)sw - 140) {
+    if (y < hh && x >= (int32_t)sw - 140) {
         if (ui.menu >= 2) {
             ui.menu = 1;
             ui.force = 1;
@@ -1202,21 +1261,21 @@ static int menu_touch(uint32_t kind, int32_t x, int32_t y)
         return 1;
     }
     /* Footer BACK / CLOSE */
-    if (y >= (int32_t)(sh - H_FOOT)) {
+    if (y >= (int32_t)(sh - (uint32_t)fh)) {
         if (ui.menu >= 2 && x < (int32_t)sw / 2) {
             ui.menu = 1;
             ui.force = 1;
             return 1;
         }
-        if (x >= (int32_t)sw - 120) {
+        if (x >= (int32_t)sw - 140) {
             menu_close();
             return 1;
         }
         return 1;
     }
     if (ui.menu == 2) {
-        if (x >= 242) {
-            int32_t d = (y < (int32_t)sh / 2) ? -54 : 54;
+        if (x >= (UI_HD ? 384 : 242)) {
+            int32_t d = (y < (int32_t)sh / 2) ? -66 : 66;
             ui.menu_scroll = (uint16_t)clamp((int32_t)ui.menu_scroll + d, 0, menu_scroll_max());
             ui.force = 1;
         }
@@ -1226,11 +1285,11 @@ static int menu_touch(uint32_t kind, int32_t x, int32_t y)
         return 1;
 
     /* Top Tab Bar */
-    if (y >= MW_TAB_Y && y < MW_TAB_Y + MW_TAB_H) {
-        int32_t tab_w = ((int32_t)sw - 12 - (int32_t)(MTAB_COUNT - 1u) * MW_TAB_GAP) / (int32_t)MTAB_COUNT;
+    if (y >= ty && y < ty + th) {
+        int32_t tab_w = ((int32_t)sw - tx0 * 2 - (int32_t)(MTAB_COUNT - 1u) * tg) / (int32_t)MTAB_COUNT;
         uint32_t k;
         for (k = 0; k < MTAB_COUNT; k++) {
-            int32_t tx = MW_TAB_X0 + (int32_t)k * (tab_w + MW_TAB_GAP);
+            int32_t tx = tx0 + (int32_t)k * (tab_w + tg);
             if (x >= tx && x < tx + tab_w) {
                 uint32_t cur_t = menu_tab(), row_k;
                 ui.menu_row[cur_t] = (uint8_t)(ui.menu_sel - mtab_first(cur_t));
@@ -1243,7 +1302,7 @@ static int menu_touch(uint32_t kind, int32_t x, int32_t y)
     }
 
     /* Left Pane: Settings Rows */
-    if (x >= MW_ROW_X && x < MW_ROW_X + MW_ROW_W && y >= MW_BODY_Y) {
+    if (x >= rwx && x < rwx + rww && y >= by) {
         uint32_t first = mtab_first(menu_tab()), n = mtab_rows(menu_tab()), sc = 0u, vis = n, k;
         int32_t rh;
         menu_win(first, n, 12u, &sc, &vis);
@@ -1255,7 +1314,7 @@ static int menu_touch(uint32_t kind, int32_t x, int32_t y)
                 int was_sel = (ui.menu_sel == target);
                 ui.menu_sel = (uint8_t)target;
                 ui.menu_row[menu_tab()] = (uint8_t)(sc + k);
-                if (was_sel || x >= MW_ROW_X + 160) {
+                if (was_sel || x >= rwx + rww * 3 / 5) {
                     if (menu_valued(target))
                         menu_put(target, menu_step(target, 1));
                     else
@@ -1268,10 +1327,10 @@ static int menu_touch(uint32_t kind, int32_t x, int32_t y)
     }
 
     /* Right Pane: Detail Card Readout Controls (- / + / Action) */
-    if (x >= MW_RP_X && x < MW_RP_X + MW_RP_W) {
-        int32_t rx = MW_RP_X + 8, rw = MW_RP_W - 16;
-        int32_t cy = MW_BODY_Y + 32;
-        if (y >= cy && y < cy + 38) {
+    if (x >= rpx && x < rpx + rpw) {
+        int32_t rx = rpx + (UI_HD ? 12 : 8), rw = rpw - (UI_HD ? 24 : 16);
+        int32_t cy = by + (UI_HD ? 48 : 32), ch = UI_HD ? 54 : 38;
+        if (y >= cy && y < cy + ch) {
             if (menu_valued(ui.menu_sel)) {
                 int32_t step = (x < rx + rw / 2) ? -1 : 1;
                 menu_put(ui.menu_sel, menu_step(ui.menu_sel, step));

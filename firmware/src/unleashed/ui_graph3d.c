@@ -250,7 +250,7 @@ static union {
     struct { uint16_t order[32 * 32]; } plate;
     struct { int32_t rz[72]; q16 wv[72]; uint8_t ord[72]; } lfo;
     struct { int32_t sx[2][24], sy[2][24]; uint8_t rv[44][24]; } flt;
-    struct { int16_t hor[240], top[240]; int8_t w[14][72]; } cas;
+    struct { int16_t hor[800], top[800]; int8_t w[14][72]; } cas;
 } g3w __attribute__((section(".pool")));
 static uint8_t g3_clip;                               /* (CASCADE: a pixel only above the horizon, g3w.cas) */
 
@@ -285,19 +285,26 @@ static __attribute__((minsize)) void g3_plot(int32_t x, int32_t y, uint16_t c, i
         *p = swap16(g3_mix(o, c, a > 256 ? 256 : a));
     }
 }
-/* Precomputed Q10 reciprocal scaling factor set per g3_draw() call so inner rasterizers avoid 64-bit divisions. */
+/* Precomputed Q10 reciprocal scaling factors set per g3_draw() call so inner rasterizers avoid 64-bit divisions. */
+static int32_t g3_sx_q10;
 static int32_t g3_sy_q10;
+#define G3_SX(x) (g3_sx_q10 ? (((x) * g3_sx_q10) >> 10) : (x))
 #define G3_SY(y) (g3_sy_q10 ? (((y) * g3_sy_q10) >> 10) : (y))
 /* a line (Q8 ends) w (Q8 px) wide, anti-aliased: per column (or row) the span across it, its edges in part */
 static __attribute__((minsize)) void g3_line(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t w, uint16_t c)
 {
-    int32_t dx, dy, adx, ady, t, hw, i, i0, i1, sl, len, maxy;
+    int32_t dx, dy, adx, ady, t, hw, i, i0, i1, sl, len, maxx, maxy;
+    x0 = G3_SX(x0);
+    x1 = G3_SX(x1);
     y0 = G3_SY(y0);
     y1 = G3_SY(y1);
+    if (g3_sx_q10 > 1200)
+        w = (w * g3_sx_q10) >> 10;
     dx = x1 - x0;
     dy = y1 - y0;
+    maxx = (((int32_t)cv_w) << 8) + 4096;
     maxy = (((int32_t)cv_h) << 8) + 4096;
-    if ((x0 < -4096 && x1 < -4096) || (x0 > 65536 && x1 > 65536) || (y0 < -4096 && y1 < -4096) || (y0 > maxy && y1 > maxy))
+    if ((x0 < -4096 && x1 < -4096) || (x0 > maxx && x1 > maxx) || (y0 < -4096 && y1 < -4096) || (y0 > maxy && y1 > maxy))
         return;
     adx = dx < 0 ? -dx : dx;
     ady = dy < 0 ? -dy : dy;
@@ -361,7 +368,10 @@ static __attribute__((minsize)) void g3_gline(int32_t x0, int32_t y0, int32_t x1
 static __attribute__((minsize)) void g3_dot(int32_t x, int32_t y, int32_t r, uint16_t c)   /* a disc, Q8 centre and radius */
 {
     int32_t px, py;
+    x = G3_SX(x);
     y = G3_SY(y);
+    if (g3_sx_q10 > 1200)
+        r = (r * g3_sx_q10) >> 10;
     for (py = (y - r - 128) >> 8; py <= (y + r + 128) >> 8; py++)
         for (px = (x - r - 128) >> 8; px <= (x + r + 128) >> 8; px++) {
             int32_t ex = (px << 8) + 128 - x, ey = (py << 8) + 128 - y;
@@ -372,11 +382,13 @@ static __attribute__((minsize)) void g3_dot(int32_t x, int32_t y, int32_t r, uin
 /* a convex polygon (Q8 points), filled: each pixel whose centre is inside; a its opacity (256: opaque) */
 static __attribute__((minsize)) void g3_fill(const int32_t *xs, const int32_t *ys, uint32_t n, uint16_t c, int32_t a)
 {
-    int32_t sy[16], ymin, ymax, y, i;
+    int32_t sx[16], sy[16], ymin, ymax, y, i;
     uint16_t sc = swap16(c);
     if (n > 16u) n = 16u;
-    for (i = 0; i < (int32_t)n; i++)
+    for (i = 0; i < (int32_t)n; i++) {
+        sx[i] = G3_SX(xs[i]);
         sy[i] = G3_SY(ys[i]);
+    }
     ymin = sy[0];
     ymax = sy[0];
     for (i = 1; i < (int32_t)n; i++) {
@@ -392,7 +404,7 @@ static __attribute__((minsize)) void g3_fill(const int32_t *xs, const int32_t *y
         for (i = 0; i < (int32_t)n; i++) {
             int32_t j = i + 1 == (int32_t)n ? 0 : i + 1, ya = sy[i], yb = sy[j];
             if ((ya <= yy && yb > yy) || (yb <= yy && ya > yy)) {
-                int32_t xi = xs[i] + g3_sdiv((int64_t)(xs[j] - xs[i]) * (yy - ya), yb - ya);
+                int32_t xi = sx[i] + g3_sdiv((int64_t)(sx[j] - sx[i]) * (yy - ya), yb - ya);
                 if (xi < xl) xl = xi;
                 if (xi > xr) xr = xi;
             }
@@ -431,11 +443,16 @@ static const uint8_t G3_EXP[65] = {255, 223, 195, 170, 149, 130, 114, 99, 87, 76
 /* a glow of light round (x, y) (Q8): k (0..256) * exp(-d^2 / 2 s^2), added, out to 3 s */
 static __attribute__((minsize)) void g3_halo(int32_t x, int32_t y, int32_t s, uint16_t c, int32_t k)
 {
-    int32_t px, py, r = s * 3, s2 = (int32_t)(((int64_t)s * s) >> 8);
+    int32_t px, py, r, s2;
     uint8_t ad = g3_add;
     if (k <= 0 || s <= 0)
         return;
+    x = G3_SX(x);
     y = G3_SY(y);
+    if (g3_sx_q10 > 1200)
+        s = (s * g3_sx_q10) >> 10;
+    r = s * 3;
+    s2 = (int32_t)(((int64_t)s * s) >> 8);
     if (s2 < 1)
         s2 = 1;
     g3_add = 1;
@@ -1264,7 +1281,8 @@ static __attribute__((minsize)) void g3s_cascade(void)
         g3w.cas.w[slot][i] = (int8_t)(m > 127 ? 127 : m < -127 ? -127 : m);
     }
     g3cas_n++;
-    for (i = 0; i < 240u; i++)
+    uint32_t cas_w = (cv_w > 0u && cv_w <= 800u) ? cv_w : 240u;
+    for (i = 0; i < cas_w; i++)
         g3w.cas.hor[i] = (int16_t)cv_h;
     g3_clip = 1;
     for (j = 0; j < NL && j < g3cas_n; j++) {         /* front to back: each drawn above the nearer ones only */
@@ -1273,11 +1291,11 @@ static __attribute__((minsize)) void g3s_cascade(void)
         k = FXC(0.25) + fmul(FXC(0.75), fmul(fmul(k, k), k));
         for (i = 0; i < NP; i++)
             g3_pj(&C, FXC(3.52) * (int32_t)i / (NP - 1) - FXC(1.76), wv[i] * FXC(0.8) / 120, z, &sx[i], &sy[i]);
-        for (i = 0; i < 240u; i++)
+        for (i = 0; i < cas_w; i++)
             g3w.cas.top[i] = 0x7FFF;
         for (i = 1; i < NP; i++)
             g3_line(sx[i - 1], sy[i - 1], sx[i], sy[i], j ? 256 : 420, g3_dim(G3_ORANGE, k));
-        for (i = 0; i < 240u; i++)
+        for (i = 0; i < cas_w; i++)
             if (g3w.cas.top[i] < g3w.cas.hor[i])
                 g3w.cas.hor[i] = g3w.cas.top[i];
     }
@@ -1684,6 +1702,7 @@ static __attribute__((minsize)) void g3_draw(uint32_t kind)
     const track_t *t = TSEL;
     static uint32_t last;
     cv_oy = 0;
+    g3_sx_q10 = ((int32_t)cv_w <= 240 || !cv_w) ? 0 : (((int32_t)cv_w << 10) + 120) / 240;
     g3_sy_q10 = ((int32_t)cv_h == 122 || !cv_h) ? 0 : (((int32_t)cv_h << 10) + 61) / 122;
     g3_add = 0;
     g3_alpha = 256;

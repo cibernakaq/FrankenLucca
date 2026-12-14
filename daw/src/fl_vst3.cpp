@@ -9,6 +9,7 @@
 
 #include "vst3_abi.h"
 #include "fl_daw_core.h"
+#include "fl_daw_gui.h"
 
 namespace {
 
@@ -39,6 +40,169 @@ static void copyAsciiBounded(char *dst, size_t cap, const char *src)
     std::strncpy(dst, src, cap - 1);
     dst[cap - 1] = '\0';
 }
+
+class FlVst3View final
+    : public IPlugView
+    , public IPlugViewContentScaleSupport {
+public:
+    explicit FlVst3View(fl_daw_t *core) : core_(core) {
+        if (core_) {
+            gui_ = fl_daw_gui_create(core_);
+            if (gui_)
+                fl_daw_gui_get_preferred_size(gui_, &width_, &height_);
+        }
+    }
+
+    ~FlVst3View() {
+        if (gui_) {
+            fl_daw_gui_destroy(gui_);
+            gui_ = nullptr;
+        }
+    }
+
+    tresult VST3_API queryInterface(const TUID iid_, void **obj) override {
+        if (!obj) return kInvalidArgument;
+        if (uidEqual(iid_, FUnknown::iid) || uidEqual(iid_, IPlugView::iid)) {
+            *obj = static_cast<IPlugView *>(this);
+            addRef();
+            return kResultOk;
+        }
+        if (uidEqual(iid_, IPlugViewContentScaleSupport::iid)) {
+            *obj = static_cast<IPlugViewContentScaleSupport *>(this);
+            addRef();
+            return kResultOk;
+        }
+        *obj = nullptr;
+        return kNoInterface;
+    }
+
+    uint32 VST3_API addRef() override { return ++refCount_; }
+
+    uint32 VST3_API release() override {
+        uint32 r = --refCount_;
+        if (r == 0) delete this;
+        return r;
+    }
+
+    tresult VST3_API isPlatformTypeSupported(FIDString type) override {
+        if (!type) return kInvalidArgument;
+#if defined(_WIN32)
+        return std::strcmp(type, kPlatformTypeHWND) == 0 ? kResultOk : kResultFalse;
+#elif defined(__linux__)
+        return std::strcmp(type, kPlatformTypeX11EmbedWindowID) == 0 ? kResultOk : kResultFalse;
+#else
+        return kResultFalse;
+#endif
+    }
+
+    tresult VST3_API attached(void *parent, FIDString type) override {
+        if (!gui_ || isPlatformTypeSupported(type) != kResultOk)
+            return kResultFalse;
+#if defined(_WIN32)
+        if (!fl_daw_gui_attach_win32(gui_, parent))
+            return kInternalError;
+#elif defined(__linux__)
+        if (!fl_daw_gui_attach_x11(gui_, reinterpret_cast<uintptr_t>(parent)))
+            return kInternalError;
+#endif
+        fl_daw_gui_set_size(gui_, width_, height_);
+        fl_daw_gui_set_visible(gui_, 1);
+        return kResultOk;
+    }
+
+    tresult VST3_API removed() override {
+        if (gui_)
+            fl_daw_gui_detach(gui_);
+        return kResultOk;
+    }
+
+    tresult VST3_API onWheel(float distance) override {
+        if (gui_)
+            fl_daw_gui_mouse_wheel(gui_, width_ / 2, height_ / 2, distance);
+        return kResultOk;
+    }
+
+    tresult VST3_API onKeyDown(char16 key, int16 keyCode, int16 modifiers) override {
+        (void)keyCode; (void)modifiers;
+        if (gui_)
+            return fl_daw_gui_key(gui_, int(key), 1) ? kResultOk : kResultFalse;
+        return kResultFalse;
+    }
+
+    tresult VST3_API onKeyUp(char16 key, int16 keyCode, int16 modifiers) override {
+        (void)keyCode; (void)modifiers;
+        if (gui_)
+            return fl_daw_gui_key(gui_, int(key), 0) ? kResultOk : kResultFalse;
+        return kResultFalse;
+    }
+
+    tresult VST3_API getSize(ViewRect *size) override {
+        if (!size) return kInvalidArgument;
+        size->left = 0;
+        size->top = 0;
+        size->right = width_;
+        size->bottom = height_;
+        return kResultOk;
+    }
+
+    tresult VST3_API onSize(ViewRect *newSize) override {
+        if (!newSize) return kInvalidArgument;
+        width_ = newSize->getWidth();
+        height_ = newSize->getHeight();
+        if (gui_)
+            fl_daw_gui_set_size(gui_, width_, height_);
+        return kResultOk;
+    }
+
+    tresult VST3_API onFocus(TBool state) override {
+        (void)state;
+        return kResultOk;
+    }
+
+    tresult VST3_API setFrame(IPlugFrame *frame) override {
+        frame_ = frame;
+        return kResultOk;
+    }
+
+    tresult VST3_API canResize() override {
+        return kResultOk;
+    }
+
+    tresult VST3_API checkSizeConstraint(ViewRect *rect) override {
+        if (!rect) return kInvalidArgument;
+        int32 w = rect->getWidth();
+        int32 h = rect->getHeight();
+        if (w < 680) w = 680;
+        if (w > 3840) w = 3840;
+        h = static_cast<int32>(std::llround(double(w) * double(FL_DAW_GUI_CANONICAL_H) / double(FL_DAW_GUI_CANONICAL_W)));
+        rect->right = rect->left + w;
+        rect->bottom = rect->top + h;
+        return kResultOk;
+    }
+
+    tresult VST3_API setContentScaleFactor(ScaleFactor factor) override {
+        if (gui_) {
+            fl_daw_gui_set_scale(gui_, double(factor));
+            int nw = FL_DAW_GUI_CANONICAL_W, nh = FL_DAW_GUI_CANONICAL_H;
+            fl_daw_gui_get_preferred_size(gui_, &nw, &nh);
+            width_ = nw;
+            height_ = nh;
+            if (frame_) {
+                ViewRect r{0, 0, nw, nh};
+                frame_->resizeView(this, &r);
+            }
+        }
+        return kResultOk;
+    }
+
+private:
+    std::atomic<uint32> refCount_{1};
+    fl_daw_t *core_{nullptr};
+    fl_daw_gui_t *gui_{nullptr};
+    IPlugFrame *frame_{nullptr};
+    int32 width_{FL_DAW_GUI_CANONICAL_W};
+    int32 height_{FL_DAW_GUI_CANONICAL_H};
+};
 
 class FlVst3Plugin final
     : public IComponent
@@ -557,7 +721,10 @@ public:
 
     IPlugView *VST3_API createView(const char8 *name) override
     {
-        (void)name;
+        if (!core_)
+            return nullptr;
+        if (!name || std::strcmp(name, "editor") == 0)
+            return new FlVst3View(core_);
         return nullptr;
     }
 

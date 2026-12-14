@@ -2,7 +2,7 @@
 
 Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engines.md) | [Manual Hub](../MANUAL.md) | Next: [09 — Sound Lab, Vitalis & Fauna Live Workflow](09_sound_lab_vitalis_fauna_live_workflow.md)
 
-**FrankenLucca Studio** (`4.0.0`) turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a clean, sticker-free hardware/software workstation — running **69 consolidated engines across 8 families** (`NENGINES = 85`) over **32 shared `float32` voices** and **8 disableable tracks (`T1..T4` ON / `T5..T8` OFF = `0%` idle CPU)** with **`NATIVE MC`** adaptive multi-core processing.
+**FrankenLucca Studio** (`5.0.0`, `versionCode = 37`) turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a clean, sticker-free hardware/software workstation — running **69 consolidated engines across 8 families** (`NENGINES = 85`) over **32 shared `float32` voices**, **native `800×600` HD UI** with **32-char preset names**, and **8 disableable tracks (`T1..T4` ON / `T5..T8` auto-enable on tap, `0%` idle CPU when OFF)** with **`NATIVE MC`** adaptive multi-core processing.
 
 ![FrankenLucca Studio Workstation Home](../images/tablet_ws_home.png)
 
@@ -18,13 +18,13 @@ Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engine
 
 ---
 
-## 2. `WS | CTRL`, `PARAM 8` Modulation Rings & 4 Playing Surfaces
+## 2. `WS`-Only Faceplate (`1×` Scale), `DECK` Toggle, `PARAM 8` Rings & 5 Playing Surfaces
 
-![FrankenLucca Studio CTRL View](../images/tablet_ctrl_view.png)
+![Edge-to-Edge 6-Tab Hardware Studio Deck](../images/tablet_studio_deck.png)
 
-- **`WS` vs `CTRL` Faceplates:**
-  - **`WS`:** Centers the `480×360` LCD beside transport, `T1..T4`, `< ENG | ENGINE | ENG >`, **`LAB` (`Sound Lab`)**, **`RST`**, `MUTATE`, `UNDO`, `Compare A/B`, `HELP`, and `PANIC` (`CC 123`).
-  - **`CTRL`:** Enlarges tactile buttons and encoders for external-monitor or hardware-controller rigs.
+- **Unified `WS`-Only Faceplate (`1×` Default Scale) + `DECK` Toggle:**
+  - **`WS` (Sole Workstation View):** Centers the **`800×600` HD** LCD at **`1×` default display scale** beside transport, **`T1..T4` / `5-8` (`T5..T8` tap auto-enables disabled tracks)**, `< ENG | ENGINE | ENG >`, **`LAB`**, **`RST`**, **`MUTATE` (`⚙`)**, `UNDO`, `Compare A/B`, `HELP`, and `PANIC` (`CC 123`).
+  - **`DECK` Toggle Beside `HIDE KB`:** Replaces the legacy `CTRL` split view with a 1-tap **`DECK`** pill directly beside `HIDE KB`, opening the **Edge-to-Edge 6-Tab Animated Hardware Studio Deck** (`1 · SRC / OSC`, `2 · FLT / EQ`, `3 · ENV`, `4 · MOD / LFO + XYZ`, `5 · FX / BUS`, `6 · MUTATE / SEQ / MIDI`).
 - **`PARAM 8` Live Modulation Rings & `JOIN` Arrows (`op 118`):**
   - Switch under the LCD between **`PARAM 8`** (`KN1..K8` via `op 113`) and **`MACROS 1–8` (`CC 56..63`)**.
   - Live outer **modulation rings** display real-time LFO/Envelope/Matrix deltas, and with **`TAKEOVER = JOIN`** active, directional **catch arrows** guide physical or touch knobs smoothly to the stored value without abrupt jumps.

@@ -892,13 +892,13 @@ static void mosaic_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
  * {CORPUS, CENT X, PITCH Y, ATOM LEN, DENSITY, K-NN RAD, P-LOCK, SPREAD}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t MOSAIC_PRESETS[N_MOSAIC_PRESETS] = {
     { "VOCAL SHARDS", { MOSAIC_VOCAL,  72,  64,  42,  76,  38, MOSAIC_LOCK_HARD,  64 }, { 12, 88, 110, 62 }, 16, 0, FX(0, 32, 34, 68), PAT(5)  },
-    { "AMBIENT SWEL", { MOSAIC_TAPE,   48,  44, 114,  88,  52, MOSAIC_LOCK_HARD,  96 }, { 44, 96, 120, 88 }, 12, 0, FX(0, 44, 38, 82), PAT(5)  },
+    { "AMBIENT SWELL", { MOSAIC_TAPE,   48,  44, 114,  88,  52, MOSAIC_LOCK_HARD,  96 }, { 44, 96, 120, 88 }, 12, 0, FX(0, 44, 38, 82), PAT(5)  },
     { "GLASS RAIN",   { MOSAIC_GLASS,  92,  82,  28,  84,  86, MOSAIC_LOCK_HARD,  88 }, {  0, 86,  92, 74 }, 18, 0, FX(0, 30, 44, 78), PAT(7)  },
     { "NEURAL PLUCK", { MOSAIC_PLUCK,  78,  54,  24,  72,  26, MOSAIC_LOCK_HARD,  42 }, {  0, 76,  42, 46 }, 24, 0, FX(0, 22, 28, 52), PAT(3)  },
     { "BOWED METAL",  { MOSAIC_METAL,  64,  58,  96,  94,  48, MOSAIC_LOCK_HARD,  76 }, { 30, 94, 116, 76 }, 14, 0, FX(2, 36, 36, 74), PAT(5)  },
     { "BRASS CHOPS",  { MOSAIC_BRASS,  84,  52,  36,  74,  22, MOSAIC_LOCK_HARD,  48 }, {  4, 82, 108, 42 }, 24, 0, FX(4, 20, 22, 48), PAT(4)  },
     { "JAZZ BRUSH",   { MOSAIC_TAPE,   74,  68,  34,  92,  64, MOSAIC_LOCK_SOFT,  72 }, {  4, 82,  96, 54 }, 16, 0, FX(0, 28, 32, 64), PAT(12) },
-    { "CATART CHOIR", { MOSAIC_VOCAL,  56,  62,  86,  90,  46, MOSAIC_LOCK_HARD,  84 }, { 28, 94, 118, 74 }, 14, 0, FX(0, 40, 32, 74), PAT(5)  },
+    { "CONCAT CHOIR", { MOSAIC_VOCAL,  56,  62,  86,  90,  46, MOSAIC_LOCK_HARD,  84 }, { 28, 94, 118, 74 }, 14, 0, FX(0, 40, 32, 74), PAT(5)  },
 
     { "ICE CHIMES",   { MOSAIC_GLASS, 108,  96,  44,  66,  72, MOSAIC_LOCK_SOFT,  92 }, {  0, 90,  78, 76 }, 16, 0, FX(0, 34, 46, 80), PAT(7)  },
     { "HARP MOSAIC",  { MOSAIC_PLUCK,  68,  72,  54,  80,  42, MOSAIC_LOCK_HARD,  68 }, {  0, 86,  68, 62 }, 20, 0, FX(0, 28, 36, 68), PAT(3)  },
@@ -906,16 +906,16 @@ static const preset_t MOSAIC_PRESETS[N_MOSAIC_PRESETS] = {
     { "IRON DRONE",   { MOSAIC_METAL,  34,  24, 118,  96,  62, MOSAIC_LOCK_SOFT,  82 }, { 42, 98, 122, 86 }, 14, 0, FX(6, 36, 38, 78), PAT(5)  },
     { "TAPE MEMORY",  { MOSAIC_TAPE,   42,  52,  92,  82,  34, MOSAIC_LOCK_HARD,  64 }, { 22, 92, 114, 68 }, 14, 0, FX(2, 34, 30, 66), PAT(5)  },
     { "WHISPER MIST", { MOSAIC_VOCAL, 102,  76,  68,  98,  88, MOSAIC_LOCK_SOFT, 104 }, { 32, 94, 114, 82 }, 12, 0, FX(0, 44, 42, 84), PAT(5)  },
-    { "MARIMBA PIXL", { MOSAIC_PLUCK,  52,  76,  22,  64,  18, MOSAIC_LOCK_HARD,  38 }, {  0, 74,  34, 44 }, 22, 0, FX(0, 20, 28, 50), PAT(12) },
+    { "MARIMBA PIXEL", { MOSAIC_PLUCK,  52,  76,  22,  64,  18, MOSAIC_LOCK_HARD,  38 }, {  0, 74,  34, 44 }, 22, 0, FX(0, 20, 28, 50), PAT(12) },
     { "CRYSTAL BELL", { MOSAIC_GLASS,  66,  64,  62,  68,   8, MOSAIC_LOCK_HARD,  54 }, {  0, 92,  66, 72 }, 18, 0, FX(0, 28, 38, 72), PAT(7)  },
 
     { "SYNTH BRASS",  { MOSAIC_BRASS,  96,  68,  48,  84,  28, MOSAIC_LOCK_HARD,  52 }, {  2, 84, 110, 44 }, 26, 0, FX(6, 24, 24, 46), PAT(6)  },
     { "SCRAPED PIPE", { MOSAIC_METAL,  98,  72,  32,  78,  94, MOSAIC_LOCK_FREE,  86 }, {  0, 78,  84, 52 }, 22, 0, FX(6, 24, 38, 62), PAT(13) },
-    { "LOFI VINYL",   { MOSAIC_TAPE,   62,  38,  76,  74,  56, MOSAIC_LOCK_HARD,  58 }, { 16, 88, 112, 62 }, 16, 0, FX(4, 30, 28, 60), PAT(5)  },
+    { "LO-FI VINYL",   { MOSAIC_TAPE,   62,  38,  76,  74,  56, MOSAIC_LOCK_HARD,  58 }, { 16, 88, 112, 62 }, 16, 0, FX(4, 30, 28, 60), PAT(5)  },
     { "FORMANT LEAD", { MOSAIC_VOCAL,  82,  58,  34,  88,  16, MOSAIC_LOCK_HARD,  28 }, {  0, 80, 110, 34 }, 28, 1, FX(4, 18, 26, 42), PAT(1)  },
-    { "PIZZ STRINGS", { MOSAIC_PLUCK,  64,  48,  18,  68,  20, MOSAIC_LOCK_HARD,  48 }, {  0, 72,  28, 38 }, 22, 0, FX(0, 24, 26, 54), PAT(3)  },
+    { "PIZZICATO STRINGS", { MOSAIC_PLUCK,  64,  48,  18,  68,  20, MOSAIC_LOCK_HARD,  48 }, {  0, 72,  28, 38 }, 22, 0, FX(0, 24, 26, 54), PAT(3)  },
     { "SHARD BASS",   { MOSAIC_BRASS,  38,  18,  40,  78,  14, MOSAIC_LOCK_HARD,  20 }, {  0, 74, 112, 28 }, 30, 1, FX(8, 10, 12, 22), PAT(2)  },
-    { "FLUCOMA DRP",  { MOSAIC_GLASS,  86,  70,  26,  92,  96, MOSAIC_LOCK_SOFT,  98 }, {  4, 86,  86, 68 }, 18, 0, FX(0, 34, 44, 78), PAT(7)  },
+    { "FLUCOMA DRIP",  { MOSAIC_GLASS,  86,  70,  26,  92,  96, MOSAIC_LOCK_SOFT,  98 }, {  4, 86,  86, 68 }, 18, 0, FX(0, 34, 44, 78), PAT(7)  },
     { "WARP CORPUS",  { MOSAIC_METAL,  76,  62,  64, 108,  72, MOSAIC_LOCK_HARD,  88 }, { 14, 90, 114, 66 }, 20, 0, FX(4, 34, 36, 70), PAT(6)  },
 };
 

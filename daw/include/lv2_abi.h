@@ -165,6 +165,57 @@ typedef struct LV2_State_Interface {
                                 const LV2_Feature *const *features);
 } LV2_State_Interface;
 
+/* ---------- LV2 UI Extension ---------- */
+#define LV2_UI_URI              "http://lv2plug.in/ns/extensions/ui"
+#define LV2_UI__WindowsUI       LV2_UI_URI "#WindowsUI"
+#define LV2_UI__X11UI           LV2_UI_URI "#X11UI"
+#define LV2_UI__parent          LV2_UI_URI "#parent"
+#define LV2_UI__resize          LV2_UI_URI "#resize"
+#define LV2_UI__idleInterface   LV2_UI_URI "#idleInterface"
+#define LV2_INSTANCE_ACCESS_URI "http://lv2plug.in/ns/ext/instance-access"
+
+typedef void *LV2UI_Widget;
+typedef void *LV2UI_Handle;
+typedef void *LV2UI_Controller;
+typedef void *LV2UI_Feature_Handle;
+
+typedef void (*LV2UI_Write_Function)(
+    LV2UI_Controller controller,
+    uint32_t port_index,
+    uint32_t buffer_size,
+    uint32_t port_protocol,
+    const void *buffer);
+
+typedef struct LV2UI_Descriptor {
+    const char *URI;
+    LV2UI_Handle (*instantiate)(const struct LV2UI_Descriptor *descriptor,
+                                const char *plugin_uri,
+                                const char *bundle_path,
+                                LV2UI_Write_Function write_function,
+                                LV2UI_Controller controller,
+                                LV2UI_Widget *widget,
+                                const LV2_Feature *const *features);
+    void (*cleanup)(LV2UI_Handle ui);
+    void (*port_event)(LV2UI_Handle ui,
+                       uint32_t port_index,
+                       uint32_t buffer_size,
+                       uint32_t format,
+                       const void *buffer);
+    const void *(*extension_data)(const char *uri);
+} LV2UI_Descriptor;
+
+typedef const LV2UI_Descriptor *(*LV2UI_Descriptor_Function)(uint32_t index);
+LV2_SYMBOL_EXPORT const LV2UI_Descriptor *lv2ui_descriptor(uint32_t index);
+
+typedef struct LV2UI_Idle_Interface {
+    int (*idle)(LV2UI_Handle ui);
+} LV2UI_Idle_Interface;
+
+typedef struct LV2UI_Resize {
+    LV2UI_Feature_Handle handle;
+    int (*ui_resize)(LV2UI_Feature_Handle handle, int width, int height);
+} LV2UI_Resize;
+
 #ifdef __cplusplus
 }
 #endif

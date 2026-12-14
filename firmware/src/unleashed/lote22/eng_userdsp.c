@@ -13,6 +13,7 @@
 #define UNLEASHED_ENG_USERDSP_C
 
 #include "ul_v100_serum2.h"
+#include "../userdsp_wasm.h"
 
 #define USERDSP_POLY 32u
 
@@ -80,6 +81,16 @@ static inline float udsp_blep(float t, float dt)
     return 0.0f;
 }
 
+#if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+static uint8_t  udsp_wasm_p_init[NPART];
+static int16_t  udsp_wasm_p_prev[NPART][8];
+static uint32_t udsp_wasm_hash_prev[NPART];
+static uint32_t udsp_wasm_seq_mask[NPART];
+static uint8_t  udsp_wasm_seq_note[NPART][USERDSP_POLY];
+static uint8_t  udsp_wasm_seq_gate[NPART][USERDSP_POLY];
+static uint8_t  udsp_in_midi_event;
+#endif
+
 static void userdsp_note_on(track_t *t, voice_t *v)
 {
     uint32_t p = (uint32_t)(t - trk);
@@ -88,6 +99,18 @@ static void userdsp_note_on(track_t *t, voice_t *v)
     userdsp_vst_t *vs;
     if (p >= NPART || vi >= USERDSP_POLY)
         return;
+#if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+    if (fl_userdsp_wasm_is_loaded(p) && !udsp_in_midi_event) {
+        if ((udsp_wasm_seq_mask[p] & (1u << vi)) && udsp_wasm_seq_gate[p][vi]) {
+            fl_userdsp_wasm_push_midi(p, (uint8_t)(0x80u | (p & 0x0Fu)), udsp_wasm_seq_note[p][vi], 0u);
+        }
+        udsp_wasm_seq_mask[p] |= (1u << vi);
+        udsp_wasm_seq_note[p][vi] = (uint8_t)(v->note & 0x7Fu);
+        udsp_wasm_seq_gate[p][vi] = 1u;
+        fl_userdsp_wasm_push_midi(p, (uint8_t)(0x90u | (p & 0x0Fu)), (uint8_t)(v->note & 0x7Fu),
+                                  (uint8_t)(v->vel ? (v->vel & 0x7Fu) : 100u));
+    }
+#endif
     ul_user_dsp_ensure(p);
     mem = (userdsp_mem_t *)ENG_MEM(p);
     vs = &mem->v[vi];
@@ -123,6 +146,10 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 
     if (ti >= NPART || vi >= USERDSP_POLY)
         return;
+#if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+    if (fl_userdsp_wasm_is_loaded(ti))
+        return; /* Rendered once per block in userdsp_post() */
+#endif
     mem = (userdsp_mem_t *)ENG_MEM(ti);
     vs = &mem->v[vi];
     uc = &ul_user_dsp_cfg[ti];
@@ -311,6 +338,85 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     vs->rng    = rng_s;
 }
 
+#if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+static uint32_t userdsp_post(track_t *t, int32_t *out, uint32_t n)
+{
+    uint32_t ti = (uint32_t)(t - trk);
+    uint32_t i, k, h;
+    const ul_user_dsp_cfg_t *uc;
+    float tmp_l[CTL], tmp_r[CTL];
+    int32_t *vside;
+    int has_side = 0;
+
+    if (ti >= NPART || !out || n == 0u || n > CTL)
+        return 0u;
+    if (!fl_userdsp_wasm_is_loaded(ti)) {
+        udsp_wasm_p_init[ti] = 0u;
+        udsp_wasm_seq_mask[ti] = 0u;
+        return 0u;
+    }
+
+    uc = &ul_user_dsp_cfg[ti];
+    fl_userdsp_wasm_set_bypass(ti, (uc->inited && uc->bypass) ? 1 : 0);
+    if (uc->inited && uc->bypass)
+        return 0u;
+
+    h = fl_userdsp_wasm_module_hash(ti);
+    if (!udsp_wasm_p_init[ti] || udsp_wasm_hash_prev[ti] != h) {
+        udsp_wasm_p_init[ti] = 1u;
+        udsp_wasm_hash_prev[ti] = h;
+        for (k = 0u; k < 8u; k++)
+            udsp_wasm_p_prev[ti][k] = t->p[P_E0 + k];
+    } else {
+        for (k = 0u; k < 8u; k++) {
+            if (t->p[P_E0 + k] != udsp_wasm_p_prev[ti][k]) {
+                udsp_wasm_p_prev[ti][k] = t->p[P_E0 + k];
+                fl_userdsp_wasm_set_param(ti, (int)k, (float)clamp(t->p[P_E0 + k], 0, 127) * (1.0f / 127.0f));
+            }
+        }
+    }
+
+    /* Emit Note Off for sequencer/arp/panel voices whose gate closed */
+    if (udsp_wasm_seq_mask[ti]) {
+        for (k = 0u; k < USERDSP_POLY; k++) {
+            if (!((udsp_wasm_seq_mask[ti] >> k) & 1u))
+                continue;
+            if (udsp_wasm_seq_gate[ti][k] && (!t->v[k].active || !t->v[k].gate)) {
+                udsp_wasm_seq_gate[ti][k] = 0u;
+                udsp_wasm_seq_mask[ti] &= ~(1u << k);
+                fl_userdsp_wasm_push_midi(ti, (uint8_t)(0x80u | (ti & 0x0Fu)), udsp_wasm_seq_note[ti][k], 0u);
+            }
+        }
+    }
+
+    fl_userdsp_wasm_set_sample_rate(ti, (int)FS);
+    fl_userdsp_wasm_set_transport(ti, (float)clamp(song.g[G_BPM], 40, 240), song.playing ? 1 : 0, 0.0f);
+
+    for (i = 0u; i < n; i++) {
+        tmp_l[i] = 0.0f;
+        tmp_r[i] = 0.0f;
+    }
+    if (!fl_userdsp_wasm_process(ti, tmp_l, tmp_r, n))
+        return 0u;
+
+    vside = ul_voice_side_ptr();
+    for (i = 0u; i < n; i++) {
+        float mf = 0.5f * (tmp_l[i] + tmp_r[i]);
+        float sf = 0.5f * (tmp_r[i] - tmp_l[i]);
+        out[i] += (int32_t)(mf >= 0.0f ? (mf * 32768.0f + 0.5f) : (mf * 32768.0f - 0.5f));
+        if (vside) {
+            int32_t ss = (int32_t)(sf >= 0.0f ? (sf * 32768.0f + 0.5f) : (sf * 32768.0f - 0.5f));
+            vside[i] = ss;
+            if (ss != 0)
+                has_side = 1;
+        }
+    }
+    if (has_side)
+        ul_voice_side_commit();
+    return 1u;
+}
+#endif
+
 /* 16 Curated Presets (ZERO "INIT"): {ALGO, SHAPE, MOD, SUB, CUT, RES, DRIVE, TONE}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t USERDSP_PRESETS[16] = {
     { "SERUM FOLD", { UDSP_VA_FOLD,  68, 42, 64,  96, 36, 48,  96 }, {  2, 76, 108, 44 }, 24, 0, FX(0, 22, 24, 42), PAT(3)  },
@@ -320,18 +426,18 @@ static const preset_t USERDSP_PRESETS[16] = {
 
     { "SUB REESE",  { UDSP_SUPR_WT,  78, 48, 96,  68, 42, 64,  74 }, {  2, 72, 116, 32 }, 26, 1, FX(6, 18,  0, 16), PAT(2)  },
     { "VOX PRISM",  { UDSP_FORMANT,  64, 56, 38,  98, 52, 28,  94 }, { 18, 88, 110, 64 }, 16, 0, FX(0, 32, 30, 62), PAT(5)  },
-    { "ADD SILK",   { UDSP_ADD_TILT, 82, 64, 32, 108, 20, 18, 108 }, { 26, 92, 116, 76 }, 14, 0, FX(0, 36, 34, 70), PAT(5)  },
+    { "ADDITIVE SILK",   { UDSP_ADD_TILT, 82, 64, 32, 108, 20, 18, 108 }, { 26, 92, 116, 76 }, 14, 0, FX(0, 36, 34, 70), PAT(5)  },
     { "CYBER RING", { UDSP_RING_FM,  72, 68, 44,  88, 56, 52,  86 }, {  0, 68,  78, 36 }, 30, 0, FX(4, 16, 26, 40), PAT(1)  },
 
-    { "KARP PING",  { UDSP_PM_BELL,  36, 48, 52,  86, 44, 24,  88 }, {  0, 72,  32, 48 }, 24, 0, FX(0, 20, 32, 54), PAT(6)  },
+    { "KARPLUS PING",  { UDSP_PM_BELL,  36, 48, 52,  86, 44, 24,  88 }, {  0, 72,  32, 48 }, 24, 0, FX(0, 20, 32, 54), PAT(6)  },
     { "ACID BITE",  { UDSP_VA_FOLD,  88, 28, 72,  76, 78, 74,  84 }, {  0, 64,  68, 24 }, 42, 1, FX(8,  8, 18, 22), PAT(1)  },
     { "TAPE PLUCK", { UDSP_ADD_TILT, 58, 38, 48,  84, 28, 36,  82 }, {  0, 66,  48, 42 }, 22, 0, FX(0, 26, 24, 48), PAT(6)  },
     { "WIND CHIME", { UDSP_NOIS_RES, 74, 52, 28,  92, 82, 20, 104 }, { 12, 84,  88, 72 }, 18, 0, FX(0, 30, 38, 74), PAT(7)  },
 
     { "PHASE PAD",  { UDSP_PHASE_PD, 52, 62, 54,  90, 30, 24,  96 }, { 34, 94, 118, 84 }, 16, 0, FX(0, 42, 34, 72), PAT(5)  },
     { "METAL HIT",  { UDSP_RING_FM,  92, 84, 36, 106, 62, 66,  98 }, {  0, 58,  24, 38 }, 28, 0, FX(4, 12, 22, 44), PAT(13) },
-    { "ORG FORMNT", { UDSP_FORMANT,  48, 34, 62,  94, 36, 32,  90 }, {  2, 78, 112, 34 }, 14, 0, FX(0, 28, 16, 40), PAT(6)  },
-    { "SHIMMER K",  { UDSP_ADD_TILT, 90, 76, 46, 114, 32, 26, 114 }, {  6, 86,  96, 66 }, 20, 0, FX(0, 34, 36, 68), PAT(3)  },
+    { "ORGAN FORMANT", { UDSP_FORMANT,  48, 34, 62,  94, 36, 32,  90 }, {  2, 78, 112, 34 }, 14, 0, FX(0, 28, 16, 40), PAT(6)  },
+    { "SHIMMER KEYS",  { UDSP_ADD_TILT, 90, 76, 46, 114, 32, 26, 114 }, {  6, 86,  96, 66 }, 20, 0, FX(0, 34, 36, 68), PAT(3)  },
 };
 
 static const engine_t ENG_USERDSP = {
@@ -355,6 +461,9 @@ static const engine_t ENG_USERDSP = {
     .keep     = 0u,
     .note_on  = userdsp_note_on,
     .render   = userdsp_render,
+#if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+    .post     = userdsp_post,
+#endif
 };
 
 #endif /* UNLEASHED_ENG_USERDSP_C */

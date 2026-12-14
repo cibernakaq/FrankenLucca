@@ -293,14 +293,14 @@ static void test_fauna_pro_and_mythos(void)
     const engine_t *e = ENGINES[ENGI_FAUNA];
     uint32_t i;
     const char *must_exist[] = {
-        "GUACAMAYO", "TUCAN", "AULLADOR", "JAGUAR", "CONDOR AND",
-        "SIREN SONG", "DELFIN", "ORCA", "JOROBADA", "BALLENA AZ",
+        "GUACAMAYO", "TUCAN", "AULLADOR", "JAGUAR", "CONDOR ANDINO",
+        "SIREN SONG", "DELFIN", "ORCA", "BALLENA JOROBADA", "BALLENA AZUL",
         "ABEJA", "AVISPA", "CIGARRA", "GRILLO",
-        "CHIMPANCE", "GORILA", "GIBON", "TITI MONO",
+        "CHIMPANCE", "GORILA SILVERBACK", "GIBON", "TITI MONO",
         "PATO", "GANSO OCA", "GALLO", "GALLINA", "BUHO",
-        "LOBO", "PERRO GRD", "PERRO PEQ", "COYOTE ZRR",
+        "LOBO", "PERRO GRANDE", "PERRO PEQUENO", "COYOTE ZORRO",
         "MYTHOS:DRAGON", "MYTHOS:KRAKEN", "MYTHOS:GRIFO", "MYTHOS:FENIX",
-        "MYTHOS:BANSHEE", "MYTHOS:LEVIAT", "MYTHOS:QUETZL", "MYTHOS:AMARU"
+        "MYTHOS:BANSHEE", "MYTHOS:LEVIATAN", "MYTHOS:QUETZAL", "MYTHOS:AMARU"
     };
     double rms_sum = 0.0;
     float min_rms = 10.0f, max_rms = 0.0f, max_pk = 0.0f;
@@ -358,8 +358,8 @@ static void test_world_presets_and_scales(void)
     CHECK(WG_POLY == 16u, "WG_POLY expected 16, got %u", (unsigned)WG_POLY);
     CHECK(sizeof(wg_mem_t) <= ENG_MEM_PART, "wg_mem_t exceeds ENG_MEM_PART");
     {
-        const char *wg_world[] = {"QUENA FLT", "ZAMPONA", "TARKA REED", "NEY REED",
-                                  "BANSURI FL", "ERHU 2STR", "SHAKU MURA", "DUDUK REED"};
+        const char *wg_world[] = {"ANDEAN QUENA FLUTE", "ANDEAN ZAMPONA", "TARKA REED", "NEY REED",
+                                  "BANSURI FLUTE", "ERHU TWO-STRING", "SHAKUHACHI MURA", "DUDUK REED"};
         for (i = 0u; i < 8u; i++) {
             pi = find_preset_by_name(ENGI_PHYS2, wg_world[i]);
             CHECK(pi >= 0, "Missing PHYS 2 world preset %s", wg_world[i]);
@@ -370,8 +370,8 @@ static void test_world_presets_and_scales(void)
                       "PHYS2 %s failed RMS/clip bounds", wg_world[i]);
             }
         }
-        /* 16-voice simultaneous polyphony stress test on ZAMPONA */
-        pi = find_preset_by_name(ENGI_PHYS2, "ZAMPONA");
+        /* 16-voice simultaneous polyphony stress test on ANDEAN ZAMPONA */
+        pi = find_preset_by_name(ENGI_PHYS2, "ANDEAN ZAMPONA");
         if (pi >= 0) {
             int32_t lr[2 * CTL];
             double s2 = 0.0;
@@ -401,7 +401,7 @@ static void test_world_presets_and_scales(void)
 
     /* ELEM World presets */
     {
-        const char *el_world[] = {"SITAR JAW", "SAROD PLK", "OUD LUTE", "BAGLAMA",
+        const char *el_world[] = {"SITAR JAW", "SAROD PLUCK", "OUD LUTE", "BAGLAMA",
                                   "KORA HARP", "BALAFON", "GUZHENG", "GAMELAN"};
         for (i = 0u; i < 8u; i++) {
             pi = find_preset_by_name(ENGI_ELEM, el_world[i]);
@@ -417,7 +417,7 @@ static void test_world_presets_and_scales(void)
 
     /* RINGS World presets */
     {
-        const char *rg_world[] = {"CHARANGO", "KOTO WLD", "TANPURA", "KALIMBA", "BONANG"};
+        const char *rg_world[] = {"CHARANGO", "WORLD KOTO", "TANPURA", "KALIMBA", "BONANG"};
         for (i = 0u; i < 5u; i++) {
             pi = find_preset_by_name(ENGI_RINGS, rg_world[i]);
             CHECK(pi >= 0, "Missing RINGS world preset %s", rg_world[i]);

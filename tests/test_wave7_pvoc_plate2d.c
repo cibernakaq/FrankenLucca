@@ -236,13 +236,15 @@ static void test_metadata_and_memory(void)
     check("ENG_PHASE_VOC metadata valid (26 presets, no INIT)",
           strcmp(ENG_PHASE_VOC.name, "PHASE-VOC") == 0 && ENG_PHASE_VOC.npresets == 26u &&
           ENG_PHASE_VOC.note_on && ENG_PHASE_VOC.render);
-    check("ENG_PLATE_2D metadata valid (26 presets, no INIT)",
-          strcmp(ENG_PLATE_2D.name, "PLATE-2D") == 0 && ENG_PLATE_2D.npresets == 26u &&
+    check("ENG_PLATE_2D metadata valid (34 presets, no INIT)",
+          strcmp(ENG_PLATE_2D.name, "PLATE-2D") == 0 && ENG_PLATE_2D.npresets == 34u &&
           ENG_PLATE_2D.note_on && ENG_PLATE_2D.render);
 
     uint32_t i;
     for (i = 0u; i < 26u; i++) {
         check("PHASE-VOC preset non-INIT", strcmp(PHASE_VOC_PRESETS[i].name, "INIT") != 0);
+    }
+    for (i = 0u; i < 34u; i++) {
         check("PLATE-2D preset non-INIT", strcmp(PLATE_2D_PRESETS[i].name, "INIT") != 0);
     }
 
@@ -368,7 +370,7 @@ static void test_dsp_features(void)
             p2d_mat_ok = 0;
         }
     }
-    check("PLATE-2D all 8 materials CFL-stable & bounded (solo C4 peak <= 0.44, 0 NaN)", p2d_mat_ok);
+    check("PLATE-2D all 10 materials CFL-stable & bounded (solo C4 peak <= 0.44, 0 NaN)", p2d_mat_ok);
 
     /* CFL extreme stress: max stiffness + zero damping + max inharmonicity at C6 (note 84) */
     {

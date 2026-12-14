@@ -492,7 +492,7 @@ static const preset_t PULSAR_PRESETS[N_PULSAR_PRESETS] = {
     { "VOSIM BRASS",  { PLS_VOSIM,      66,  54,  40,   0,  12,  36,  42 }, {  8, 86, 112, 46 }, 24, 0, FX(4, 22, 20, 48), PAT(4)  },
     { "FOF SOPRANO",  { PLS_FOF,        82,  64,  58,   0,  20,  48,  14 }, { 22, 92, 116, 68 }, 14, 0, FX(0, 30, 32, 68), PAT(5)  },
 
-    { "GLISS LIQUID", { PLS_GLISS,      58,  72, 108,   0,  18,  72,  26 }, {  6, 86, 108, 54 }, 22, 0, FX(0, 36, 36, 64), PAT(3)  },
+    { "GLISSANDO LIQUID", { PLS_GLISS,      58,  72, 108,   0,  18,  72,  26 }, {  6, 86, 108, 54 }, 22, 0, FX(0, 36, 36, 64), PAT(3)  },
     { "STOCH SPARK",  { PLS_STOCH_MASK, 36, 104,  38,  68,  88,  94,  38 }, {  0, 84,  94, 56 }, 20, 0, FX(0, 28, 46, 76), PAT(7)  },
     { "TAPE GRANULE", { PLS_PULSAR,     74,  38,  44,  24,  48,  58,  46 }, { 16, 90, 114, 62 }, 16, 0, FX(4, 26, 28, 60), PAT(5)  },
     { "WARM VOWEL",   { PLS_DUAL_FORM,  88,  42,  68,   0,  14,  44,  22 }, { 18, 90, 118, 64 }, 16, 0, FX(0, 34, 24, 62), PAT(5)  },

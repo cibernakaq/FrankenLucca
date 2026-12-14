@@ -498,10 +498,10 @@ static void scanned_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
  * {TOPO, STIFF, DAMP, EXCITE, SCAN-SPD, CENTER, SPREAD, BODY}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t SCANNED_PRESETS[N_SCANNED_PRESETS] = {
     { "ELASTIC BASS", { SCN_RING,   48, 42, 46, 36, 38, 22, 68 }, {  0, 74,  96, 30 }, 28, 1, FX(6, 12,  0, 18), PAT(2)  },
-    { "SCAN MEMBRN",  { SCN_MEMB2D, 66, 34, 72, 58, 52, 64, 48 }, {  4, 86, 108, 58 }, 18, 0, FX(0, 32, 28, 66), PAT(5)  },
+    { "SCANNED MEMBRANE",  { SCN_MEMB2D, 66, 34, 72, 58, 52, 64, 48 }, {  4, 86, 108, 58 }, 18, 0, FX(0, 32, 28, 66), PAT(5)  },
     { "BOWED TORUS",  { SCN_TORUS,  56, 26, 94, 48, 44, 76, 42 }, { 28, 94, 120, 78 }, 14, 0, FX(0, 42, 34, 76), PAT(5)  },
     { "LIVING BELL",  { SCN_MEMB2D, 96, 16, 36, 62, 78, 58, 24 }, {  0, 96,  42, 74 }, 16, 0, FX(0, 26, 38, 72), PAT(7)  },
-    { "LIQUID STRG",  { SCN_PINNED, 72, 24, 88, 64, 42, 62, 36 }, { 22, 92, 118, 72 }, 14, 0, FX(0, 38, 30, 68), PAT(5)  },
+    { "LIQUID STRING",  { SCN_PINNED, 72, 24, 88, 64, 42, 62, 36 }, { 22, 92, 118, 72 }, 14, 0, FX(0, 38, 30, 68), PAT(5)  },
     { "PLUCKED SKIN", { SCN_MEMB2D, 54, 58, 32, 28, 48, 38, 54 }, {  0, 72,  36, 44 }, 24, 0, FX(0, 18, 24, 46), PAT(3)  },
     { "CYMATICS PAD", { SCN_TORUS,  44, 20, 98, 76, 34, 88, 38 }, { 44, 96, 122, 86 }, 12, 0, FX(0, 46, 40, 82), PAT(5)  },
     { "SPRING PLATE", { SCN_MEMB2D, 86, 22, 68, 84, 62, 72, 52 }, {  2, 88,  98, 64 }, 20, 0, FX(4, 28, 36, 70), PAT(6)  },
@@ -521,7 +521,7 @@ static const preset_t SCANNED_PRESETS[N_SCANNED_PRESETS] = {
     { "PLUCK CLAV",   { SCN_PINNED, 84, 54, 26, 34, 62, 32, 58 }, {  0, 74,  46, 38 }, 26, 0, FX(4, 18, 20, 38), PAT(6)  },
     { "AIRY CHOIR",   { SCN_RING,   46, 24, 96, 44, 32, 86, 26 }, { 36, 94, 120, 82 }, 12, 0, FX(0, 44, 36, 78), PAT(5)  },
     { "METAL BOW",    { SCN_MEMB2D, 94, 20, 92, 62, 74, 64, 54 }, { 18, 92, 114, 72 }, 18, 0, FX(2, 32, 34, 70), PAT(4)  },
-    { "PINNED ZITHR", { SCN_PINNED, 68, 44, 30, 48, 50, 52, 38 }, {  0, 80,  40, 52 }, 20, 0, FX(0, 24, 30, 58), PAT(3)  },
+    { "PINNED ZITHER", { SCN_PINNED, 68, 44, 30, 48, 50, 52, 38 }, {  0, 80,  40, 52 }, 20, 0, FX(0, 24, 30, 58), PAT(3)  },
     { "VORTEX BASS",  { SCN_TORUS,  52, 48, 72, 86, 44, 38, 76 }, {  0, 74, 108, 28 }, 32, 1, FX(8, 16, 18, 24), PAT(1)  },
 };
 

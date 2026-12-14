@@ -523,8 +523,10 @@ static void skiff_ui_graph(uint32_t g, uint16_t c)
     uint32_t ti = song.sel % NTRK, i;
     const track_t *t = &trk[ti];
     uint16_t tc = T_TRK(ti);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
-    int32_t tall = (h >= 150);
+    int32_t tall = (h >= 150), hd_y = (h >= 280), hd_w = (gw >= 340);
+    int32_t cw_full = gw - 16, y_top = hd_y ? 28 : 20, foot_y = h - (hd_y ? 24 : 17);
     char b[28];
     (void)c;
     cv_oy = 0;
@@ -534,99 +536,104 @@ static void skiff_ui_graph(uint32_t g, uint16_t c)
         uint32_t base = (ui.cursor / 16u) * 16u, len = t->p[P_SLEN] ? (uint32_t)t->p[P_SLEN] : 1u;
         uint32_t st_i = ui.cursor % NSTEP, s_start = 0u, s_len = 0u;
         uint8_t pitch = 0u;
-        int32_t grid_h = tall ? 156 : (h - 26);
+        int32_t iy_h = hd_y ? 48 : 34;
+        int32_t grid_h = hd_y ? (foot_y - iy_h - y_top - 14) : (tall ? 156 : (h - 26));
         int32_t row_h = (grid_h - 10) / 4;
+        int32_t sw_16 = cw_full / 16, col_w = sw_16 > 4 ? sw_16 - 2 : 12;
         cv_text_on(8, 3, &AF_S, "NOTES SPAN / TIES", tc, T_SURF);
         sk_notes_get_span(ti, st_i, sk_ui_note_slot, &s_start, &s_len, &pitch);
         str_cpy(b, "LEN:", sizeof b); fmt_int(b + 4, (int32_t)s_len);
-        cv_text_r(232, 3, &AF_S, b, s_len ? T_ACCENT : T_DIM, T_SURF);
+        cv_text_r(gw - 8, 3, &AF_S, b, s_len ? T_ACCENT : T_DIM, T_SURF);
 
         for (i = 0u; i < 16u && base + i < len; i++) {
             uint32_t si = base + i;
-            int32_t x = 8 + (int32_t)i * 14;
+            int32_t x = 8 + (int32_t)i * sw_16;
             const step_t *st = &t->step[si];
             uint32_t ties = sk_step_ties(ti, si, st), k;
             uint16_t sbg = (si == ui.cursor) ? T_RAISE : T_BG;
-            cv_rect(x, 22, 12, grid_h, sbg);
-            if (si == ui.cursor) cv_frame(x, 22, 12, grid_h, tc);
+            cv_rect(x, y_top, col_w, grid_h, sbg);
+            if (si == ui.cursor) cv_frame(x, y_top, col_w, grid_h, tc);
             for (k = 0u; k < st->n && k < 4u; k++) {
-                int32_t y = 22 + grid_h - 6 - (int32_t)(k + 1u) * row_h + (row_h - 10) / 2;
+                int32_t nh = hd_y ? 14 : 10;
+                int32_t y = y_top + grid_h - 6 - (int32_t)(k + 1u) * row_h + (row_h - nh) / 2;
                 uint16_t bc = (si == ui.cursor && k == sk_ui_note_slot) ? T_ACCENT : tc;
                 if ((ties >> k) & 1u)
-                    cv_rect(x - 3, y + 2, 14, 6, bc);
+                    cv_rect(x - 3, y + 2, col_w + 4, nh - 4, bc);
                 else
-                    cv_rrect(x + 1, y, 10, 10, 2, bc, sbg);
+                    cv_rrect(x + 1, y, col_w - 2, nh, 2, bc, sbg);
             }
             if (st->time == ST_TIE)
-                cv_rect(x - 3, 22 + grid_h / 2 - 3, 14, 6, T_MID);
+                cv_rect(x - 3, y_top + grid_h / 2 - 3, col_w + 4, 6, T_MID);
         }
         if (tall) {
-            int32_t iy = 184;
-            cv_rrect(8, iy, 224, 34, 4, T_BG, T_SURF);
-            cv_frame(8, iy, 224, 34, T_LINE);
+            int32_t iy = hd_y ? (y_top + grid_h + 8) : 184;
+            cv_rrect(8, iy, cw_full, iy_h, 4, T_BG, T_SURF);
+            cv_frame(8, iy, cw_full, iy_h, T_LINE);
             str_cpy(b, "ST:", sizeof b); fmt_int(b + 3, (int32_t)st_i + 1);
             str_cpy(b + str_len(b), "  V", sizeof b - str_len(b));
             fmt_int(b + str_len(b), (int32_t)sk_ui_note_slot + 1);
-            cv_text_on(14, iy + 3, &AF_S, b, T_TEXT, T_BG);
+            cv_text_on(14, iy + 4, &AF_S, b, T_TEXT, T_BG);
             if (pitch) {
                 str_cpy(b, N_NOTE[pitch % 12u], sizeof b);
                 fmt_int(b + str_len(b), (int32_t)(pitch / 12u) - 1);
             } else {
                 str_cpy(b, "--", sizeof b);
             }
-            cv_text_r(226, iy + 3, &AF_S, b, pitch ? T_ACCENT : T_DIM, T_BG);
-            cv_text_on(14, iy + 18, &AF_S, "K1:VOI K2:LEN K3:PIT K4:TIE", T_MID, T_BG);
-            cv_text_on(8, h - 17, &AF_S, "1024-STEP .POOL POLY EDITOR", T_DIM, T_SURF);
+            cv_text_r(gw - 14, iy + 4, &AF_S, b, pitch ? T_ACCENT : T_DIM, T_BG);
+            cv_text_on(14, iy + (hd_y ? 26 : 18), &AF_S, "K1:VOI K2:LEN K3:PIT K4:TIE", T_MID, T_BG);
+            cv_text_on(8, foot_y, &AF_S, "1024-STEP .POOL POLY EDITOR", T_DIM, T_SURF);
         }
         break;
     }
     case GR_SK_FEEL: {
         uint32_t base = (ui.cursor / 16u) * 16u;
         const ul_skiff_trk_t *sk = &ul_ext.sk[ti];
-        int32_t th = tall ? 76 : 38;
-        int32_t row_gap = 6;
+        int32_t iy_h = hd_y ? 48 : 32;
+        int32_t th = hd_y ? ((foot_y - iy_h - y_top - 22) / 2) : (tall ? 76 : 38);
+        int32_t row_gap = hd_y ? 8 : 6;
+        int32_t cs = cw_full / 8, tw = cs > 6 ? cs - 4 : 24;
         cv_text_on(8, 3, &AF_S, "FEEL MATRIX 1/64", tc, T_SURF);
-        cv_text_r(232, 3, &AF_S, DIR_N_STR[sk->dir % DIR_N], T_ACCENT, T_SURF);
+        cv_text_r(gw - 8, 3, &AF_S, DIR_N_STR[sk->dir % DIR_N], T_ACCENT, T_SURF);
 
         for (i = 0u; i < 16u; i++) {
             uint32_t si = base + i;
             const step_t *st = &t->step[si];
-            int32_t tx = 8 + (int32_t)(i & 7u) * 28;
-            int32_t ty = 20 + (int32_t)(i >> 3) * (th + row_gap);
+            int32_t tx = 8 + (int32_t)(i & 7u) * cs;
+            int32_t ty = y_top + (int32_t)(i >> 3) * (th + row_gap);
             int32_t n64 = sk_step_nudge64(ti, si, st);
             uint32_t vel = step_vel(st) ? step_vel(st) : 96u;
             uint32_t fl = sk_step_flam(ti, si);
             uint16_t tbg = (si == ui.cursor) ? T_RAISE : T_BG;
-            int32_t v_max = th - (tall ? 26 : 14);
-            cv_rrect(tx, ty, 24, th, 3, tbg, T_SURF);
-            if (si == ui.cursor) cv_frame(tx, ty, 24, th, tc);
+            int32_t v_max = th - (tall ? (hd_y ? 32 : 26) : 14);
+            cv_rrect(tx, ty, tw, th, 3, tbg, T_SURF);
+            if (si == ui.cursor) cv_frame(tx, ty, tw, th, tc);
             if (tall) {
                 fmt_int(b, (int32_t)(i + 1u));
-                cv_text_on(tx + 2, ty + 1, &AF_S, b, (si == ui.cursor) ? T_TEXT : T_MID, tbg);
+                cv_text_on(tx + 3, ty + 2, &AF_S, b, (si == ui.cursor) ? T_TEXT : T_MID, tbg);
             }
             if (st->time == ST_NOTE) {
                 int32_t vh = clamp((int32_t)vel * v_max / 127, 3, v_max);
-                cv_rect(tx + 4, ty + th - 10 - vh, 16, vh, (st->flags & SF_ACCENT) ? T_ACCENT : tc);
+                cv_rect(tx + 4, ty + th - 10 - vh, tw - 8, vh, (st->flags & SF_ACCENT) ? T_ACCENT : tc);
             }
-            cv_rect(tx + 2, ty + th - 5, 20, 1, T_LINE);
-            cv_rect(tx + 11 + n64 * 9 / 32, ty + th - 7, 3, 4, n64 ? T_ACCENT : T_TEXT);
-            if (fl) cv_rect(tx + 18, ty + 3, 4, 4, T_ACCENT);
+            cv_rect(tx + 2, ty + th - 5, tw - 4, 1, T_LINE);
+            cv_rect(tx + (tw / 2 - 1) + n64 * (tw / 2 - 3) / 32, ty + th - 7, 3, 4, n64 ? T_ACCENT : T_TEXT);
+            if (fl) cv_rect(tx + tw - 6, ty + 3, 4, 4, T_ACCENT);
         }
         if (tall) {
             uint32_t st_i = ui.cursor % NSTEP;
-            const step_t *cs = &t->step[st_i];
-            int32_t n64 = sk_step_nudge64(ti, st_i, cs);
-            int32_t iy = 186;
-            cv_rrect(8, iy, 224, 32, 4, T_BG, T_SURF);
-            cv_frame(8, iy, 224, 32, T_LINE);
+            const step_t *cs_st = &t->step[st_i];
+            int32_t n64 = sk_step_nudge64(ti, st_i, cs_st);
+            int32_t iy = hd_y ? (foot_y - iy_h - 4) : 186;
+            cv_rrect(8, iy, cw_full, iy_h, 4, T_BG, T_SURF);
+            cv_frame(8, iy, cw_full, iy_h, T_LINE);
             str_cpy(b, "NUDGE:", sizeof b); duell_fmt_signed(b + 6, n64);
-            cv_text_on(14, iy + 3, &AF_S, b, n64 ? T_ACCENT : T_TEXT, T_BG);
-            str_cpy(b, "VEL:", sizeof b); fmt_int(b + 4, (int32_t)(step_vel(cs) ? step_vel(cs) : 96u));
-            cv_text_in(98, iy + 3, 66, &AF_S, b, T_TEXT, T_BG);
-            cv_text_r(226, iy + 3, &AF_S, sk_step_flam(ti, st_i) ? "FLAM" : "FLAT",
+            cv_text_on(14, iy + 4, &AF_S, b, n64 ? T_ACCENT : T_TEXT, T_BG);
+            str_cpy(b, "VEL:", sizeof b); fmt_int(b + 4, (int32_t)(step_vel(cs_st) ? step_vel(cs_st) : 96u));
+            cv_text_in(8 + cw_full * 40 / 100, iy + 4, cw_full * 30 / 100, &AF_S, b, T_TEXT, T_BG);
+            cv_text_r(gw - 14, iy + 4, &AF_S, sk_step_flam(ti, st_i) ? "FLAM" : "FLAT",
                       sk_step_flam(ti, st_i) ? T_ACCENT : T_DIM, T_BG);
-            cv_text_on(14, iy + 17, &AF_S, "1/64 MICROTIMING + ACCENT", T_MID, T_BG);
-            cv_text_on(8, h - 17, &AF_S, "K1:NUDGE K2:VEL K3:FLAM K4:DIR", T_DIM, T_SURF);
+            cv_text_on(14, iy + (hd_y ? 26 : 17), &AF_S, "1/64 MICROTIMING + ACCENT", T_MID, T_BG);
+            cv_text_on(8, foot_y, &AF_S, "K1:NUDGE K2:VEL K3:FLAM K4:DIR", T_DIM, T_SURF);
         }
         break;
     }
@@ -634,25 +641,26 @@ static void skiff_ui_graph(uint32_t g, uint16_t c)
         uint32_t bars = sk_free_bars ? sk_free_bars : 1u;
         uint32_t bpm = sk_free_bpm ? sk_free_bpm : 120u;
         uint32_t total_samp = (bars * 4u * 60u * 44100u) / bpm;
-        int32_t roll_y = 20, roll_h = tall ? 118 : (h - 56);
-        int32_t gx0 = 12, gw = 216, gy0 = roll_y + 6, gh = roll_h - 12;
+        int32_t bot_blk = hd_y ? 104 : 74;
+        int32_t roll_y = y_top, roll_h = tall ? (hd_y ? (foot_y - roll_y - bot_blk - 4) : 118) : (h - 56);
+        int32_t gx0 = 12, g_w = cw_full - 8, gy0 = roll_y + 6, g_h = roll_h - 12;
         uint32_t beats = bars * 4u, k;
 
         cv_text_on(8, 3, &AF_S, "FREE TAKE RECORDER", tc, T_SURF);
         str_cpy(b, "EV:", sizeof b); fmt_int(b + 3, sk_take_cnt);
-        cv_text_r(232, 3, &AF_S, b, sk_take_cnt ? T_ACCENT : T_DIM, T_SURF);
+        cv_text_r(gw - 8, 3, &AF_S, b, sk_take_cnt ? T_ACCENT : T_DIM, T_SURF);
 
         /* Captured Note Piano-Roll Timeline + BPM Quantize Grid */
-        cv_rrect(8, roll_y, 224, roll_h, 4, T_BG, T_SURF);
-        cv_frame(8, roll_y, 224, roll_h, T_LINE);
+        cv_rrect(8, roll_y, cw_full, roll_h, 4, T_BG, T_SURF);
+        cv_frame(8, roll_y, cw_full, roll_h, T_LINE);
         if (total_samp < 4410u) total_samp = 4410u;
         for (k = 1u; k < beats && k < 64u; k++) {
-            int32_t bx = gx0 + (int32_t)(k * (uint32_t)gw / beats);
-            cv_rect(bx, gy0, 1, gh, (k & 3u) == 0u ? T_LINE : T_GRID);
+            int32_t bx = gx0 + (int32_t)(k * (uint32_t)g_w / beats);
+            cv_rect(bx, gy0, 1, g_h, (k & 3u) == 0u ? T_LINE : T_GRID);
         }
         if (sk_free_off_samp != 0) {
-            int32_t ox = gx0 + clamp((int32_t)((int64_t)sk_free_off_samp * gw / (int32_t)total_samp), 0, gw - 2);
-            cv_rect(ox, gy0, 2, gh, T_ACCENT);
+            int32_t ox = gx0 + clamp((int32_t)((int64_t)sk_free_off_samp * g_w / (int32_t)total_samp), 0, g_w - 2);
+            cv_rect(ox, gy0, 2, g_h, T_ACCENT);
         }
 
         if (sk_take_cnt > 0u) {
@@ -679,51 +687,53 @@ static void skiff_ui_graph(uint32_t g, uint16_t c)
                         break;
                     }
                 }
-                nx0 = gx0 + clamp((int32_t)((uint64_t)(ev->samp - t0) * (uint32_t)gw / total_samp), 0, gw - 4);
-                nx1 = gx0 + clamp((int32_t)((uint64_t)(end_s - t0) * (uint32_t)gw / total_samp), 0, gw);
-                if (nx1 - nx0 < 5) nx1 = clamp(nx0 + 5, 0, gx0 + gw);
-                ny = gy0 + gh - 6 - ((int32_t)(ev->note - min_n) * (gh - 10) / (int32_t)(max_n - min_n));
-                cv_rrect(nx0, clamp(ny, gy0 + 1, gy0 + gh - 6), nx1 - nx0, 5, 1,
+                nx0 = gx0 + clamp((int32_t)((uint64_t)(ev->samp - t0) * (uint32_t)g_w / total_samp), 0, g_w - 4);
+                nx1 = gx0 + clamp((int32_t)((uint64_t)(end_s - t0) * (uint32_t)g_w / total_samp), 0, g_w);
+                if (nx1 - nx0 < 5) nx1 = clamp(nx0 + 5, 0, gx0 + g_w);
+                ny = gy0 + g_h - 6 - ((int32_t)(ev->note - min_n) * (g_h - 10) / (int32_t)(max_n - min_n));
+                cv_rrect(nx0, clamp(ny, gy0 + 1, gy0 + g_h - 6), nx1 - nx0, 5, 1,
                          ev->trk == ti ? T_ACCENT : T_TRK(ev->trk), T_BG);
             }
         } else {
-            cv_text_in(8, roll_y + roll_h / 2 - 7, 224, &AF_S, "PLAY KEYS STOPPED TO CAPTURE", T_MID, T_BG);
+            cv_text_in(8, roll_y + roll_h / 2 - (hd_y ? 10 : 7), cw_full, &AF_S, "PLAY KEYS STOPPED TO CAPTURE", T_MID, T_BG);
         }
 
         if (tall) {
-            int32_t my = roll_y + roll_h + 4;
-            cv_rrect(8, my, 224, 38, 4, T_BG, T_SURF);
-            cv_frame(8, my, 224, 38, T_LINE);
+            int32_t my = roll_y + roll_h + 6, mh = hd_y ? 50 : 38;
+            int32_t sw_16 = (cw_full - 12) / 16;
+            cv_rrect(8, my, cw_full, mh, 4, T_BG, T_SURF);
+            cv_frame(8, my, cw_full, mh, T_LINE);
             str_cpy(b, "BPM:", sizeof b); fmt_int(b + 4, (int32_t)bpm);
-            cv_text_on(14, my + 3, &AF_S, b, tc, T_BG);
+            cv_text_on(14, my + 4, &AF_S, b, tc, T_BG);
             str_cpy(b, "BARS:", sizeof b); fmt_int(b + 5, (int32_t)bars);
-            cv_text_in(84, my + 3, 72, &AF_S, b, T_TEXT, T_BG);
+            cv_text_in(8 + cw_full * 34 / 100, my + 4, cw_full * 32 / 100, &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "OFF:", sizeof b); fmt_int(b + 4, sk_free_off_samp / 44);
             str_cpy(b + str_len(b), "ms", sizeof b - str_len(b));
-            cv_text_r(226, my + 3, &AF_S, b, sk_free_off_samp ? T_ACCENT : T_MID, T_BG);
+            cv_text_r(gw - 14, my + 4, &AF_S, b, sk_free_off_samp ? T_ACCENT : T_MID, T_BG);
 
             /* 16-step quantize preview ruler */
             for (k = 0u; k < 16u; k++) {
-                int32_t qx = 14 + (int32_t)k * 13;
-                cv_rect(qx, my + 24, 9, 6, (k & 3u) == 0u ? tc : T_RAISE);
+                int32_t qx = 14 + (int32_t)k * sw_16;
+                cv_rect(qx, my + (hd_y ? 32 : 24), sw_16 - 4 > 6 ? sw_16 - 4 : 6, hd_y ? 8 : 6, (k & 3u) == 0u ? tc : T_RAISE);
             }
 
             /* Clear Commit Status Pill */
             {
+                int32_t py = my + mh + 6, ph = hd_y ? 34 : 28;
                 uint16_t pbg = sk_take_cnt ? T_ACCENT : T_RAISE;
                 uint16_t pfg = sk_take_cnt ? T_INK : T_TEXT;
-                cv_rrect(8, my + 42, 224, 28, 4, pbg, T_SURF);
-                cv_text_in(8, my + 42 + CAP_IN(S, 28), 224, &AF_S,
+                cv_rrect(8, py, cw_full, ph, 4, pbg, T_SURF);
+                cv_text_in(8, py + CAP_IN(S, ph), cw_full, &AF_S,
                            sk_take_cnt ? "TURN K4> OR [OCT+] TO COMMIT" : "WAITING FOR STOPPED INPUT",
                            pfg, pbg);
             }
             str_cpy(b, "TARGET: T", sizeof b); b[9] = (char)('1' + ti); b[10] = 0;
-            cv_text_on(8, h - 17, &AF_S, b, T_MID, T_SURF);
-            cv_text_r(232, h - 17, &AF_S, "1/16 QUANT", T_DIM, T_SURF);
+            cv_text_on(8, foot_y, &AF_S, b, T_MID, T_SURF);
+            cv_text_r(gw - 8, foot_y, &AF_S, "1/16 QUANT", T_DIM, T_SURF);
         } else {
             str_cpy(b, "BPM ", sizeof b); fmt_int(b + 4, (int32_t)bpm);
             cv_text_on(8, h - 32, &AF_S, b, tc, T_SURF);
-            cv_text_r(232, h - 32, &AF_S, sk_take_cnt ? "[OCT+] COMMIT" : "STOPPED REC",
+            cv_text_r(gw - 8, h - 32, &AF_S, sk_take_cnt ? "[OCT+] COMMIT" : "STOPPED REC",
                       sk_take_cnt ? T_ACCENT : T_MID, T_SURF);
             cv_text_on(8, h - 16, &AF_S, "K1:BPM K2:OFF K3:BARS K4:GO", T_DIM, T_SURF);
         }
@@ -732,229 +742,250 @@ static void skiff_ui_graph(uint32_t g, uint16_t c)
     case GR_SK_LANE: {
         uint32_t ln = sk_ui_lane & 7u;
         const ul_skiff_trk_t *sk = &ul_ext.sk[ti];
-        int32_t lh = tall ? 148 : (h - 38);
+        int32_t iy_h = hd_y ? 64 : 46;
+        int32_t lh = hd_y ? (foot_y - iy_h - y_top - 10) : (tall ? 148 : (h - 38));
+        int32_t cs = cw_full / 8, bw = cs > 6 ? cs - 4 : 24;
         cv_text_on(8, 3, &AF_S, "DRUM LANE MIX", tc, T_SURF);
-        cv_text_r(232, 3, &AF_S, LN_NAME[ln], T_ACCENT, T_SURF);
+        cv_text_r(gw - 8, 3, &AF_S, LN_NAME[ln], T_ACCENT, T_SURF);
         for (i = 0u; i < 8u; i++) {
-            int32_t bx = 8 + (int32_t)i * 28;
+            int32_t bx = 8 + (int32_t)i * cs;
             int32_t pan = sk->dlane_pan[i];
             int32_t tu = sk->dlane_tune[i];
             int32_t dec = sk->dlane_decay[i];
-            int32_t bar_h = lh - (tall ? 54 : 30);
+            int32_t bar_y = y_top + (hd_y ? 26 : 18);
+            int32_t bar_h = lh - (tall ? (hd_y ? 64 : 54) : 30);
             int32_t bh = clamp((dec + 64) * bar_h / 127, 4, bar_h);
             uint16_t lbg = (i == ln) ? T_RAISE : T_BG;
-            cv_rrect(bx, 20, 24, lh, 3, lbg, T_SURF);
-            if (i == ln) cv_frame(bx, 20, 24, lh, T_ACCENT);
-            cv_text_in(bx, 22, 24, &AF_S, LN_NAME[i], (i == ln) ? T_ACCENT : T_TEXT, lbg);
-            cv_rrect(bx + 6, 38 + bar_h - bh, 12, bh, 2, (i == ln) ? T_ACCENT : tc, lbg);
+            cv_rrect(bx, y_top, bw, lh, 3, lbg, T_SURF);
+            if (i == ln) cv_frame(bx, y_top, bw, lh, T_ACCENT);
+            cv_text_in(bx, y_top + 4, bw, &AF_S, LN_NAME[i], (i == ln) ? T_ACCENT : T_TEXT, lbg);
+            cv_rrect(bx + bw / 4, bar_y + bar_h - bh, bw / 2, bh, 2, (i == ln) ? T_ACCENT : tc, lbg);
             if (tall) {
                 /* Tune & Pan ticks */
-                cv_rect(bx + 3, 20 + lh - 22, 18, 1, T_LINE);
-                cv_rect(bx + 11 + tu * 7 / 24, 20 + lh - 24, 3, 4, tu ? T_THEME : T_MID);
-                cv_rect(bx + 3, 20 + lh - 10, 18, 1, T_LINE);
-                cv_rect(bx + 11 + pan * 7 / 64, 20 + lh - 12, 3, 4, pan ? T_ACCENT : T_TEXT);
+                cv_rect(bx + 3, y_top + lh - 22, bw - 6, 1, T_LINE);
+                cv_rect(bx + (bw / 2 - 1) + tu * (bw / 2 - 5) / 24, y_top + lh - 24, 3, 4, tu ? T_THEME : T_MID);
+                cv_rect(bx + 3, y_top + lh - 10, bw - 6, 1, T_LINE);
+                cv_rect(bx + (bw / 2 - 1) + pan * (bw / 2 - 5) / 64, y_top + lh - 12, 3, 4, pan ? T_ACCENT : T_TEXT);
             } else {
-                cv_rect(bx + 10 + pan * 8 / 64, 20 + lh - 8, 3, 4, T_TEXT);
+                cv_rect(bx + (bw / 2 - 1) + pan * (bw / 2 - 4) / 64, y_top + lh - 8, 3, 4, T_TEXT);
             }
         }
         if (tall) {
-            int32_t iy = 172;
+            int32_t iy = hd_y ? (y_top + lh + 6) : 172;
             int32_t pan = sk->dlane_pan[ln];
-            cv_rrect(8, iy, 224, 46, 4, T_BG, T_SURF);
-            cv_frame(8, iy, 224, 46, T_LINE);
+            cv_rrect(8, iy, cw_full, iy_h, 4, T_BG, T_SURF);
+            cv_frame(8, iy, cw_full, iy_h, T_LINE);
             str_cpy(b, "LANE:", sizeof b); str_cpy(b + 5, LN_NAME[ln], sizeof b - 5);
-            cv_text_on(14, iy + 4, &AF_S, b, T_ACCENT, T_BG);
+            cv_text_on(14, iy + (hd_y ? 6 : 4), &AF_S, b, T_ACCENT, T_BG);
             if (!pan) str_cpy(b, "PAN:C", sizeof b);
             else { str_cpy(b, "PAN:", sizeof b); b[4] = pan < 0 ? 'L' : 'R'; fmt_int(b + 5, pan < 0 ? -pan : pan); }
-            cv_text_r(226, iy + 4, &AF_S, b, T_TEXT, T_BG);
+            cv_text_r(gw - 14, iy + (hd_y ? 6 : 4), &AF_S, b, T_TEXT, T_BG);
 
             str_cpy(b, "TUNE:", sizeof b); duell_fmt_signed(b + 5, sk->dlane_tune[ln]);
             str_cpy(b + str_len(b), "st", sizeof b - str_len(b));
-            cv_text_on(14, iy + 24, &AF_S, b, T_TEXT, T_BG);
+            cv_text_on(14, iy + (hd_y ? 34 : 24), &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "DEC:", sizeof b); duell_fmt_signed(b + 4, sk->dlane_decay[ln]);
-            cv_text_r(226, iy + 24, &AF_S, b, T_MID, T_BG);
-            cv_text_on(8, h - 17, &AF_S, "K1:LANE K2:PAN K3:TUNE K4:DEC", T_DIM, T_SURF);
+            cv_text_r(gw - 14, iy + (hd_y ? 34 : 24), &AF_S, b, T_MID, T_BG);
+            cv_text_on(8, foot_y, &AF_S, "K1:LANE K2:PAN K3:TUNE K4:DEC", T_DIM, T_SURF);
         }
         break;
     }
     case GR_SK_ENV2: {
         const ul_skiff_trk_t *sk = &ul_ext.sk[ti];
-        int32_t bot = tall ? 168 : (h - 14);
-        int32_t top = 26;
-        int32_t a = 8 + sk->eg2_atk * 46 / 127, d = 8 + sk->eg2_dec * 46 / 127;
-        int32_t r = 8 + sk->eg2_rel * 54 / 127, sy = bot - sk->eg2_sus * (bot - top - 4) / 127;
-        int32_t x0 = 14, x1 = x0 + a, x2 = x1 + d, x3 = 226 - r;
+        int32_t bot = hd_y ? (foot_y - 68) : (tall ? 168 : (h - 14));
+        int32_t top = y_top + 6;
+        int32_t span_w = cw_full - 12;
+        int32_t a = 8 + sk->eg2_atk * (span_w * 22 / 100) / 127;
+        int32_t d = 8 + sk->eg2_dec * (span_w * 22 / 100) / 127;
+        int32_t r = 8 + sk->eg2_rel * (span_w * 26 / 100) / 127;
+        int32_t sy = bot - sk->eg2_sus * (bot - top - 4) / 127;
+        int32_t x0 = 14, x3 = x0 + span_w - r, x1 = x0 + a, x2 = x1 + d;
         if (x2 > x3) x2 = x3;
         cv_text_on(8, 3, &AF_S, "ENV 2 -> MOD MATRIX", tc, T_SURF);
-        cv_rrect(8, 20, 224, bot - 14, 4, T_BG, T_SURF);
-        cv_frame(8, 20, 224, bot - 14, T_LINE);
-        cv_rect(14, bot, 212, 1, T_LINE);
+        cv_rrect(8, y_top, cw_full, bot - y_top + 6, 4, T_BG, T_SURF);
+        cv_frame(8, y_top, cw_full, bot - y_top + 6, T_LINE);
+        cv_rect(14, bot, span_w, 1, T_LINE);
         cv_line_t(x0, bot, x1, top, tc, 2);
         cv_line_t(x1, top, x2, sy, tc, 2);
         cv_line_t(x2, sy, x3, sy, tc, 2);
-        cv_line_t(x3, sy, 226, bot, tc, 2);
+        cv_line_t(x3, sy, x0 + span_w, bot, tc, 2);
         if (tall) {
-            int32_t iy = bot + 12;
-            cv_rrect(8, iy, 224, 38, 4, T_BG, T_SURF);
+            int32_t iy = bot + 12, ih = hd_y ? 46 : 38;
+            cv_rrect(8, iy, cw_full, ih, 4, T_BG, T_SURF);
             str_cpy(b, "A:", sizeof b); fmt_int(b + 2, sk->eg2_atk);
-            cv_text_on(14, iy + 11, &AF_S, b, T_TEXT, T_BG);
+            cv_text_on(14, iy + CAP_IN(S, ih), &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "D:", sizeof b); fmt_int(b + 2, sk->eg2_dec);
-            cv_text_on(70, iy + 11, &AF_S, b, T_TEXT, T_BG);
+            cv_text_on(14 + cw_full / 4, iy + CAP_IN(S, ih), &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "S:", sizeof b); fmt_int(b + 2, sk->eg2_sus);
-            cv_text_on(126, iy + 11, &AF_S, b, T_TEXT, T_BG);
+            cv_text_on(14 + cw_full / 2, iy + CAP_IN(S, ih), &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "R:", sizeof b); fmt_int(b + 2, sk->eg2_rel);
-            cv_text_r(226, iy + 11, &AF_S, b, T_TEXT, T_BG);
-            cv_text_on(8, h - 17, &AF_S, "POLYPHONIC MOD ENVELOPE", T_DIM, T_SURF);
+            cv_text_r(gw - 14, iy + CAP_IN(S, ih), &AF_S, b, T_TEXT, T_BG);
+            cv_text_on(8, foot_y, &AF_S, "POLYPHONIC MOD ENVELOPE", T_DIM, T_SURF);
         }
         break;
     }
     case GR_SK_STRUM: {
         const ul_skiff_trk_t *sk = &ul_ext.sk[ti];
-        int32_t box_h = tall ? 116 : (h - 32);
+        int32_t iy_h = hd_y ? 104 : 78;
+        int32_t box_h = hd_y ? (foot_y - iy_h - y_top - 10) : (tall ? 116 : (h - 32));
         cv_text_on(8, 3, &AF_S, "CHORD STRUM / THROW", tc, T_SURF);
         if (!sk->strum) str_cpy(b, "OFF", sizeof b);
         else { fmt_int(b, sk->strum); str_cpy(b + str_len(b), "ms", sizeof b - str_len(b)); }
-        cv_text_r(232, 3, &AF_S, b, sk->strum ? T_ACCENT : T_DIM, T_SURF);
+        cv_text_r(gw - 8, 3, &AF_S, b, sk->strum ? T_ACCENT : T_DIM, T_SURF);
 
-        cv_rrect(8, 20, 224, box_h, 4, T_BG, T_SURF);
-        cv_frame(8, 20, 224, box_h, T_LINE);
+        cv_rrect(8, y_top, cw_full, box_h, 4, T_BG, T_SURF);
+        cv_frame(8, y_top, cw_full, box_h, T_LINE);
         for (i = 0u; i < 4u; i++) {
             int32_t ord = (sk->strum_dir == STRUM_UP) ? (int32_t)(3u - i)
                         : (sk->strum_dir == STRUM_ALT && (i & 1u)) ? (int32_t)(3u - i) : (int32_t)i;
-            int32_t x = 18 + (int32_t)i * (8 + (int32_t)sk->strum * 3 / 10);
-            int32_t y = 20 + box_h - 22 - ord * (tall ? 22 : 13);
-            if (x > 192) x = 192;
-            cv_rrect(x, y, 30, 12, 2, i == 0u ? T_ACCENT : tc, T_BG);
-            if (i > 0u) cv_line(18 + (int32_t)(i - 1u) * 8 + 15, y + 6, x, y + 6, T_MID);
+            int32_t x = 18 + (int32_t)i * ((hd_w ? 14 : 8) + (int32_t)sk->strum * 3 / 10);
+            int32_t y = y_top + box_h - (hd_y ? 34 : 22) - ord * ((box_h - (hd_y ? 44 : 28)) / 3);
+            int32_t pw_n = hd_w ? 44 : 30, ph_n = hd_y ? 18 : 12;
+            if (x > gw - pw_n - 16) x = gw - pw_n - 16;
+            cv_rrect(x, y, pw_n, ph_n, 2, i == 0u ? T_ACCENT : tc, T_BG);
+            if (i > 0u) cv_line(18 + (int32_t)(i - 1u) * (hd_w ? 14 : 8) + pw_n / 2, y + ph_n / 2, x, y + ph_n / 2, T_MID);
         }
         if (tall) {
-            int32_t iy = 140;
-            cv_rrect(8, iy, 224, 78, 4, T_BG, T_SURF);
-            cv_frame(8, iy, 224, 78, T_LINE);
+            int32_t iy = hd_y ? (y_top + box_h + 6) : 140;
+            int32_t tbw = (cw_full - 24) / 4;
+            cv_rrect(8, iy, cw_full, iy_h, 4, T_BG, T_SURF);
+            cv_frame(8, iy, cw_full, iy_h, T_LINE);
             str_cpy(b, "ORDER: ", sizeof b);
             str_cpy(b + 7, STRUM_N_STR[sk->strum_dir % STRUM_N], sizeof b - 7);
-            cv_text_on(14, iy + 5, &AF_S, b, T_TEXT, T_BG);
-            cv_text_r(226, iy + 5, &AF_S, ul_ext.sk_rec_feel ? "REC FEEL" : "QUANT REC",
+            cv_text_on(14, iy + 6, &AF_S, b, T_TEXT, T_BG);
+            cv_text_r(gw - 14, iy + 6, &AF_S, ul_ext.sk_rec_feel ? "REC FEEL" : "QUANT REC",
                       ul_ext.sk_rec_feel ? T_ACCENT : T_MID, T_BG);
             str_cpy(b, "THROW RET: ", sizeof b);
             str_cpy(b + 11, THR_N_STR[sk->thr_ret % THR_N], sizeof b - 11);
-            cv_text_on(14, iy + 25, &AF_S, b, T_THEME, T_BG);
+            cv_text_on(14, iy + (hd_y ? 34 : 25), &AF_S, b, T_THEME, T_BG);
             /* Live throw offsets */
             for (i = 0u; i < 4u; i++) {
-                int32_t tx = 18 + (int32_t)i * 52;
+                int32_t tx = 14 + (int32_t)i * (tbw + 4);
+                int32_t ty_b = iy + (hd_y ? 64 : 48), th_b = hd_y ? 28 : 20;
                 int32_t off_v = clamp(sk_thr_off[ti][i], -12, 12);
-                cv_rrect(tx, iy + 48, 42, 20, 2, T_RAISE, T_BG);
-                cv_text_in(tx, iy + 50, 42, &AF_S, off_v ? "THRW" : "--", off_v ? T_ACCENT : T_TEXT, T_RAISE);
+                cv_rrect(tx, ty_b, tbw, th_b, 2, T_RAISE, T_BG);
+                cv_text_in(tx, ty_b + CAP_IN(S, th_b), tbw, &AF_S, off_v ? "THRW" : "--", off_v ? T_ACCENT : T_TEXT, T_RAISE);
             }
-            cv_text_on(8, h - 17, &AF_S, "K1:MS K2:ORD K3:FEEL K4:THROW", T_DIM, T_SURF);
+            cv_text_on(8, foot_y, &AF_S, "K1:MS K2:ORD K3:FEEL K4:THROW", T_DIM, T_SURF);
         }
         break;
     }
     case GR_SK_FOL: {
         const ul_skiff_trk_t *sk = &ul_ext.sk[ti];
-        int32_t box_h = tall ? 88 : (h - 32);
+        int32_t box_h = hd_y ? 124 : (tall ? 88 : (h - 32));
+        int32_t cs = (cw_full - 12) / NTRK, rw = cs - 6;
         cv_text_on(8, 3, &AF_S, "CHORD FOLLOW", tc, T_SURF);
-        cv_text_r(232, 3, &AF_S, FOL_N_STR[sk->fol_map % FOL_N], T_ACCENT, T_SURF);
+        cv_text_r(gw - 8, 3, &AF_S, FOL_N_STR[sk->fol_map % FOL_N], T_ACCENT, T_SURF);
 
-        cv_rrect(8, 20, 224, box_h, 4, T_BG, T_SURF);
-        cv_frame(8, 20, 224, box_h, T_LINE);
+        cv_rrect(8, y_top, cw_full, box_h, 4, T_BG, T_SURF);
+        cv_frame(8, y_top, cw_full, box_h, T_LINE);
         for (i = 0u; i < NTRK; i++) {
-            int32_t rx = 14 + (int32_t)i * 54;
+            int32_t rx = 14 + (int32_t)i * cs;
             int is_src = (sk->fol_src == i + 1u);
             int is_dst = (i == ti);
             uint16_t rbg = is_src ? T_ACCENT : (is_dst ? T_TRK(i) : T_RAISE);
             uint16_t rfg = (is_src || is_dst) ? T_INK : T_TEXT;
             char tb[4] = {'T', (char)('1' + i), 0, 0};
-            cv_rrect(rx, 20 + (box_h - 42) / 2, 46, 42, 4, rbg, T_BG);
-            cv_text_in(rx, 20 + (box_h - 42) / 2 + CAP_IN(M, 42), 46, &AF_M, tb, rfg, rbg);
+            int32_t rh_b = hd_y ? 54 : 42;
+            cv_rrect(rx, y_top + (box_h - rh_b) / 2, rw, rh_b, 4, rbg, T_BG);
+            cv_text_in(rx, y_top + (box_h - rh_b) / 2 + CAP_IN(M, rh_b), rw, &AF_M, tb, rfg, rbg);
         }
         if (tall) {
-            int32_t iy = 112;
+            int32_t iy = y_top + box_h + 6, iy_h = foot_y - iy - 4;
             uint16_t mask = (sk->fol_src && sk->fol_src <= NTRK) ? sk_fol[sk->fol_src - 1u].pc_mask : 0u;
-            cv_rrect(8, iy, 224, 106, 4, T_BG, T_SURF);
-            cv_frame(8, iy, 224, 106, T_LINE);
+            int32_t sw_12 = (cw_full - 12) / 12, x0_12 = 8 + (cw_full - sw_12 * 12) / 2;
+            cv_rrect(8, iy, cw_full, iy_h, 4, T_BG, T_SURF);
+            cv_frame(8, iy, cw_full, iy_h, T_LINE);
             str_cpy(b, "SRC: ", sizeof b);
             if (!sk->fol_src) str_cpy(b + 5, "OFF", sizeof b - 5);
             else { b[5] = 'T'; b[6] = (char)('0' + sk->fol_src); b[7] = 0; }
-            cv_text_on(14, iy + 4, &AF_S, b, sk->fol_src ? T_ACCENT : T_DIM, T_BG);
+            cv_text_on(14, iy + 6, &AF_S, b, sk->fol_src ? T_ACCENT : T_DIM, T_BG);
             str_cpy(b, "SHIFT:", sizeof b); duell_fmt_signed(b + 6, sk->fol_root);
-            cv_text_r(226, iy + 4, &AF_S, b, sk->fol_root ? T_TEXT : T_MID, T_BG);
+            cv_text_r(gw - 14, iy + 6, &AF_S, b, sk->fol_root ? T_TEXT : T_MID, T_BG);
             /* 12-semitone chord tone pitch-class strip */
-            for (i = 0u; i < 12u; i++) {
-                int32_t kx = 14 + (int32_t)i * 18;
-                int hit = ((mask >> i) & 1u) != 0u;
-                uint16_t kbg = hit ? T_ACCENT : T_RAISE;
-                uint16_t kfg = hit ? T_INK : T_TEXT;
-                cv_rrect(kx, iy + 28, 16, 44, 2, kbg, T_BG);
-                cv_text_in(kx, iy + 42, 16, &AF_S, N_NOTE[i], kfg, kbg);
+            {
+                int32_t ky = iy + (hd_y ? 38 : 28), kh_k = hd_y ? (iy_h - 74) : 44;
+                if (kh_k < 28) kh_k = 28;
+                for (i = 0u; i < 12u; i++) {
+                    int32_t kx = x0_12 + (int32_t)i * sw_12 + 1;
+                    int hit = ((mask >> i) & 1u) != 0u;
+                    uint16_t kbg = hit ? T_ACCENT : T_RAISE;
+                    uint16_t kfg = hit ? T_INK : T_TEXT;
+                    cv_rrect(kx, ky, sw_12 - 2, kh_k, 2, kbg, T_BG);
+                    cv_text_in(kx, ky + CAP_IN(S, kh_k), sw_12 - 2, &AF_S, N_NOTE[i], kfg, kbg);
+                }
             }
-            cv_text_on(14, iy + 82, &AF_S, mask ? "LIVE CHORD DETECTED" : "PLAY CHORD ON SRC TRACK",
+            cv_text_on(14, iy + iy_h - (hd_y ? 26 : 24), &AF_S, mask ? "LIVE CHORD DETECTED" : "PLAY CHORD ON SRC TRACK",
                        mask ? T_TEXT : T_DIM, T_BG);
-            cv_text_on(8, h - 17, &AF_S, "K1:SRC K2:MODE K3:SHIFT", T_DIM, T_SURF);
+            cv_text_on(8, foot_y, &AF_S, "K1:SRC K2:MODE K3:SHIFT", T_DIM, T_SURF);
         }
         break;
     }
     case GR_SK_SONG: {
         uint32_t r = ui.song_row < CHAIN_ROWS ? ui.song_row : 0u;
-        int32_t row_h = tall ? 40 : 19;
-        int32_t step_y = tall ? 46 : 22;
+        int32_t step_y = hd_y ? 56 : (tall ? 46 : 22);
+        int32_t row_h = hd_y ? 50 : (tall ? 40 : 19);
+        int32_t show_n = hd_y ? 6 : 4;
         cv_text_on(8, 3, &AF_S, "SONG SECTION PRESETS", tc, T_SURF);
         str_cpy(b, "ROW:", sizeof b); fmt_int(b + 4, (int32_t)r + 1);
-        cv_text_r(232, 3, &AF_S, b, T_ACCENT, T_SURF);
-        for (i = 0u; i < NTRK; i++) {
+        cv_text_r(gw - 8, 3, &AF_S, b, T_ACCENT, T_SURF);
+        for (i = 0u; i < NTRK && (int32_t)i < show_n; i++) {
             const sk_song_snd_t *ss = &sk_song_snd[r][i];
-            int32_t y = 22 + (int32_t)i * step_y;
+            int32_t y = y_top + (int32_t)i * step_y;
             uint16_t rbg = (i == ui.song_trk % NTRK) ? T_RAISE : T_BG;
             char line[24];
+            if (y + row_h > (tall ? foot_y - 4 : h - 2)) break;
             line[0] = 'T'; line[1] = (char)('1' + i); line[2] = ' '; line[3] = 0;
             str_cpy(line + 3, ss->on ? ENGINES[ss->engine % NENGINES]->name : "KEEP", 12);
-            cv_rrect(8, y, 224, row_h, 3, rbg, T_SURF);
+            cv_rrect(8, y, cw_full, row_h, 3, rbg, T_SURF);
             cv_rect(10, y + 3, 4, row_h - 6, T_TRK(i));
-            cv_text_on(18, y + (tall ? 5 : 2), &AF_S, line, ss->on ? T_TEXT : T_MID, rbg);
+            cv_text_on(18, y + (tall ? 6 : 2), &AF_S, line, ss->on ? T_TEXT : T_MID, rbg);
             if (ss->on) {
                 str_cpy(b, "P:", sizeof b); fmt_int(b + 2, (int32_t)ss->preset + 1);
             } else {
                 str_cpy(b, "--", sizeof b);
             }
-            cv_text_r(224, y + (tall ? 5 : 2), &AF_S, b, ss->on ? T_ACCENT : T_MID, rbg);
+            cv_text_r(gw - 16, y + (tall ? 6 : 2), &AF_S, b, ss->on ? T_ACCENT : T_MID, rbg);
             if (tall) {
-                cv_text_on(18, y + 22, &AF_S, ss->on ? "PROGRAM CHANGE ON" : "FOLLOW LIVE SOUND",
+                cv_text_on(18, y + (hd_y ? 28 : 22), &AF_S, ss->on ? "PROGRAM CHANGE ON" : "FOLLOW LIVE SOUND",
                            T_MID, rbg);
             }
         }
-        if (tall) cv_text_on(8, h - 17, &AF_S, "K1:ROW K2:TRK K3:ENG K4:PRST", T_DIM, T_SURF);
+        if (tall) cv_text_on(8, foot_y, &AF_S, "K1:ROW K2:TRK K3:ENG K4:PRST", T_DIM, T_SURF);
         break;
     }
     case GR_SK_OPS: {
         const uint8_t *pt = fm6_patch[ti];
         uint32_t sel = sk_ui_fm_op % 6u;
-        int32_t ch = tall ? 148 : (h - 30);
+        int32_t iy_h = hd_y ? 48 : 38;
+        int32_t ch = hd_y ? (foot_y - iy_h - y_top - 14) : (tall ? 148 : (h - 30));
+        int32_t cs = cw_full / 6, bw = cs - 5;
         cv_text_on(8, 3, &AF_S, "FM6 ALL OPERATORS", tc, T_SURF);
         str_cpy(b, "OP", sizeof b); fmt_int(b + 2, (int32_t)sel + 1);
-        cv_text_r(232, 3, &AF_S, b, T_ACCENT, T_SURF);
+        cv_text_r(gw - 8, 3, &AF_S, b, T_ACCENT, T_SURF);
         for (i = 0u; i < 6u; i++) {
             const uint8_t *op = pt + (5u - i) * FP_OP;
-            int32_t bx = 10 + (int32_t)i * 37;
-            int32_t max_b = ch - 28;
+            int32_t bx = 8 + (int32_t)i * cs;
+            int32_t max_b = ch - (hd_y ? 36 : 28);
             int32_t lvl = clamp((int32_t)op[FP_OL] * max_b / 99, 2, max_b);
             uint16_t obg = (i == sel) ? T_RAISE : T_BG;
             char onm[3] = {(char)('1' + i), 0, 0};
-            cv_rrect(bx, 22, 32, ch, 3, obg, T_SURF);
-            if (i == sel) cv_frame(bx, 22, 32, ch, T_ACCENT);
-            cv_rect(bx + 7, 22 + ch - 18 - lvl, 18, lvl, (i == sel) ? T_ACCENT : tc);
-            cv_text_in(bx, 22 + ch - 15, 32, &AF_S, onm, (i == sel) ? T_TEXT : T_MID, obg);
+            cv_rrect(bx, y_top, bw, ch, 3, obg, T_SURF);
+            if (i == sel) cv_frame(bx, y_top, bw, ch, T_ACCENT);
+            cv_rect(bx + bw / 4, y_top + ch - (hd_y ? 26 : 18) - lvl, bw / 2, lvl, (i == sel) ? T_ACCENT : tc);
+            cv_text_in(bx, y_top + ch - (hd_y ? 22 : 15), bw, &AF_S, onm, (i == sel) ? T_TEXT : T_MID, obg);
         }
         if (tall) {
             const uint8_t *op = pt + (5u - sel) * FP_OP;
-            int32_t iy = 176;
-            cv_rrect(8, iy, 224, 38, 4, T_BG, T_SURF);
+            int32_t iy = hd_y ? (y_top + ch + 8) : 176;
+            cv_rrect(8, iy, cw_full, iy_h, 4, T_BG, T_SURF);
             str_cpy(b, "LVL:", sizeof b); fmt_int(b + 4, op[FP_OL]);
-            cv_text_on(14, iy + 11, &AF_S, b, T_ACCENT, T_BG);
+            cv_text_on(14, iy + CAP_IN(S, iy_h), &AF_S, b, T_ACCENT, T_BG);
             str_cpy(b, "CRS:", sizeof b); fmt_int(b + 4, op[FP_FC]);
-            cv_text_in(82, iy + 11, 72, &AF_S, b, T_TEXT, T_BG);
+            cv_text_in(8 + cw_full / 3, iy + CAP_IN(S, iy_h), cw_full / 3, &AF_S, b, T_TEXT, T_BG);
             str_cpy(b, "DET:", sizeof b); duell_fmt_signed(b + 4, (int32_t)op[FP_DET] - 7);
-            cv_text_r(226, iy + 11, &AF_S, b, T_MID, T_BG);
-            cv_text_on(8, h - 17, &AF_S, "K1:OP K2:LVL K3:CRS K4:DET", T_DIM, T_SURF);
+            cv_text_r(gw - 14, iy + CAP_IN(S, iy_h), &AF_S, b, T_MID, T_BG);
+            cv_text_on(8, foot_y, &AF_S, "K1:OP K2:LVL K3:CRS K4:DET", T_DIM, T_SURF);
         }
         break;
     }

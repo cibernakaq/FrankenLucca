@@ -304,12 +304,14 @@ static void ul_orbit360_process(uint32_t slot_idx, int32_t *b, int32_t *sd_out, 
 static void ul_slicer_tile_rect(int32_t gw, int32_t gh, uint32_t step,
                                 int32_t *ox, int32_t *oy, int32_t *ow, int32_t *oh)
 {
-    int32_t gx0 = 10, gx1 = gw - 10;
-    int32_t gy0 = 30, gy1 = gh - 24;
-    int32_t gap = gw >= 360 ? 6 : 4;
+    int32_t hd = (gw >= 640 && gh >= 240);
+    int32_t gx0 = hd ? 16 : 10, gx1 = gw - (hd ? 16 : 10);
+    int32_t gy0 = hd ? 196 : 30, gy1 = gh - (hd ? 36 : 24);
+    int32_t gap = hd ? 10 : (gw >= 360 ? 6 : 4);
     int32_t tw = (gx1 - gx0 - 7 * gap) / 8;
     int32_t th = (gy1 - gy0 - gap) / 2;
-    if (th > (gw >= 360 ? 72 : 64)) th = gw >= 360 ? 72 : 64;
+    int32_t max_th = hd ? 86 : (gw >= 360 ? 72 : 64);
+    if (th > max_th) th = max_th;
     if (th < 18) th = 18;
     int32_t total_h = th * 2 + gap;
     int32_t top = gy0 + ((gy1 - gy0 > total_h) ? ((gy1 - gy0 - total_h) / 2) : 0);
@@ -555,19 +557,109 @@ static void ul_fft_draw_page(uint32_t c)
 {
     int32_t w = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
+    int32_t hd = (ul_is_hd() && w >= 640 && h >= 240);
     int32_t wide = (w >= 360);
     int32_t tall = (h >= 150);
-    int32_t x0 = 10, x1 = w - 10, pw = x1 - x0;
-    int32_t top = tall ? 28 : 16;
-    int32_t bot = tall ? (h - 32) : (h - 14);
+    int32_t x0 = hd ? 18 : 10, x1 = w - (hd ? 18 : 10), pw = x1 - x0;
+    int32_t top = hd ? 52 : (tall ? 28 : 16);
+    int32_t bot = hd ? (h - 106) : (tall ? (h - 32) : (h - 14));
     int32_t ph = bot - top;
     uint32_t i;
     int32_t px = 0, py = bot;
-    char hdr[24];
+    char hdr[28];
 
     if (ph < 20) ph = 20;
 
-    /* Header + Dominant Frequency */
+    if (hd) {
+        static const char *const FLBL[9] = {
+            "50Hz", "125Hz", "250Hz", "500Hz", "1kHz", "2.5k", "5kHz", "10k", "20k"
+        };
+        uint32_t nbars = 64u, max_pk = 0u;
+        int32_t bx_pad = x0 + 8, bw_tot = pw - 16;
+
+        cv_text_on(18, 10, &AF_M, "FFT 64-BAND SPECTRUM ANALYZER", T_THEME, cv_bg);
+
+        for (i = 0u; i < UL_FFT_BARS; i++)
+            if (ul_fft.peak[i] > max_pk) max_pk = ul_fft.peak[i];
+
+        str_cpy(hdr, "PK ", sizeof hdr);
+        fmt_int(hdr + 3, (int32_t)((max_pk * 72u) / 127u) - 72);
+        str_cpy(hdr + str_len(hdr), "dB", sizeof hdr - str_len(hdr));
+        cv_rrect(w - 306, 9, 120, 26, 4, max_pk > 10u ? T_RAISE : T_BG, cv_bg);
+        cv_text_in(w - 306, 9 + CAP_IN(S, 26), 120, &AF_S, hdr, max_pk > 10u ? T_TEXT : T_DIM,
+                   max_pk > 10u ? T_RAISE : T_BG);
+
+        if (ul_fft.dom_hz > 0u) {
+            str_cpy(hdr, "DOM ", sizeof hdr);
+            fmt_int(hdr + 4, (int32_t)ul_fft.dom_hz);
+            str_cpy(hdr + str_len(hdr), " Hz", sizeof hdr - str_len(hdr));
+        } else {
+            str_cpy(hdr, "DOM -- Hz", sizeof hdr);
+        }
+        cv_rrect(w - 176, 9, 158, 26, 4, ul_fft.dom_hz ? T_ACCENT : T_BG, cv_bg);
+        cv_text_in(w - 176, 9 + CAP_IN(S, 26), 158, &AF_S, hdr, ul_fft.dom_hz ? T_INK : T_DIM,
+                   ul_fft.dom_hz ? T_ACCENT : T_BG);
+        cv_rect(x0, 44, pw, 1, T_RAISE);
+
+        cv_rrect(x0, top, pw, ph, 6, T_BG, cv_bg);
+        cv_rect(x0 + 4, top + ph / 4, pw - 8, 1, T_GRID);
+        cv_rect(x0 + 4, top + ph / 2, pw - 8, 1, T_GRID);
+        cv_rect(x0 + 4, top + (3 * ph) / 4, pw - 8, 1, T_GRID);
+        cv_rect(x0 + 4, bot - 1, pw - 8, 1, T_RAISE);
+
+        for (i = 0u; i < nbars; i++) {
+            uint32_t pos_q8 = (i * (UL_FFT_BARS - 1u) * 256u) / (nbars - 1u);
+            uint32_t idx0 = pos_q8 >> 8;
+            uint32_t idx1 = (idx0 + 1u < UL_FFT_BARS) ? (idx0 + 1u) : idx0;
+            int32_t frac = (int32_t)(pos_q8 & 255u);
+            int32_t bv = ((int32_t)ul_fft.bar[idx0] * (256 - frac) + (int32_t)ul_fft.bar[idx1] * frac) >> 8;
+            int32_t pv = ((int32_t)ul_fft.peak[idx0] * (256 - frac) + (int32_t)ul_fft.peak[idx1] * frac) >> 8;
+            int32_t bx0 = bx_pad + (int32_t)(i * (uint32_t)bw_tot / nbars);
+            int32_t bx1 = bx_pad + (int32_t)((i + 1u) * (uint32_t)bw_tot / nbars);
+            int32_t bw = bx1 - bx0 - 2;
+            int32_t bh = (bv * (ph - 12)) / 127;
+            int32_t pk_y = bot - 4 - ((pv * (ph - 12)) / 127);
+            int32_t by = bot - 2 - bh;
+            int32_t cx;
+            if (bw < 4) bw = 4;
+            if (bh > 0)
+                cv_rrect(bx0, by, bw, bh, 1, (uint16_t)c, T_BG);
+            else
+                cv_rect(bx0, bot - 4, bw, 2, T_DIM);
+            if (pv > 2)
+                cv_rect(bx0, pk_y, bw, 3, T_ACCENT);
+            cx = bx0 + bw / 2;
+            if (i > 0u)
+                cv_line(px, py, cx, pk_y, T_TEXT);
+            px = cx;
+            py = pk_y;
+        }
+
+        /* Frequency axis ticks & labels (y = bot + 6 .. bot + 26) */
+        for (i = 0u; i < 9u; i++) {
+            int32_t lx = bx_pad + 24 + (int32_t)i * ((bw_tot - 48) / 8);
+            cv_rect(lx, bot - 3, 1, 6, T_MID);
+            cv_text_in(lx - 32, bot + 6, 64, &AF_S, FLBL[i], T_MID, cv_bg);
+        }
+
+        /* Stereo L/R balance meter row (y = bot + 32 .. bot + 54, leaving bottom 48px clear for LUFS card) */
+        {
+            int32_t my = bot + 34;
+            int32_t mw = (pw - 76) / 2;
+            int32_t lw = clamp(((int32_t)ul_fft.l_lvl * mw) / 127, 0, mw);
+            int32_t rw = clamp(((int32_t)ul_fft.r_lvl * mw) / 127, 0, mw);
+            int32_t rx0 = x0 + 26 + mw + 24;
+            cv_text_on(x0, my, &AF_S, "L", T_MID, cv_bg);
+            cv_rrect(x0 + 20, my + 4, mw, 12, 3, T_BG, cv_bg);
+            if (lw > 0) cv_rrect(x0 + 20, my + 4, lw, 12, 3, (uint16_t)c, T_BG);
+            cv_text_on(rx0 - 20, my, &AF_S, "R", T_MID, cv_bg);
+            cv_rrect(rx0, my + 4, mw, 12, 3, T_BG, cv_bg);
+            if (rw > 0) cv_rrect(rx0, my + 4, rw, 12, 3, T_ACCENT, T_BG);
+        }
+        return;
+    }
+
+    /* Header + Dominant Frequency (240 / 480 fallback) */
     cv_text_on(10, 5, &AF_S, wide ? "FFT SPECTRUM ANALYZER" : "FFT SPEC", T_THEME, cv_bg);
     if (ul_fft.dom_hz > 0u) {
         str_cpy(hdr, "DOM ", sizeof hdr);
@@ -627,11 +719,13 @@ static void ul_fft_draw_page(uint32_t c)
 
 static void ul_fft_draw_page_480(uint32_t c)
 {
+    int32_t hd = ul_is_hd();
+    uint32_t W = hd ? (uint32_t)(ul_lay.host_w ? ul_lay.host_w : UL_NATIVE_W) : 480u;
     uint32_t gh = graph_h(), y0, bh = 120u;
     for (y0 = 0u; y0 < gh; y0 += bh) {
         uint32_t sh = (y0 + bh <= gh) ? bh : (gh - y0);
-        cv_begin(480u, sh, T_BG);
-        cv_rrect(3, -(int32_t)y0, 474, (int32_t)gh, 5, T_SURF, T_BG);
+        cv_begin(W, sh, T_BG);
+        cv_rrect(hd ? 8 : 3, -(int32_t)y0, (int32_t)W - (hd ? 16 : 6), (int32_t)gh, hd ? 8 : 5, T_SURF, T_BG);
         cv_bg = T_SURF;
         cv_oy = -(int32_t)y0;
         ul_fft_draw_page(c);
@@ -644,6 +738,7 @@ static void ul_slicer_draw_wide(const track_t *t, uint32_t c)
 {
     int32_t w = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
+    int32_t hd = (ul_is_hd() && w >= 640 && h >= 240);
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
     uint32_t mode = (uint32_t)t->p[P_SLCR];
     int32_t pat_id = t->p[P_SLPAT];
@@ -653,17 +748,60 @@ static void ul_slicer_draw_wide(const track_t *t, uint32_t c)
     uint32_t cur = sl[ti].idx & 15u;
     int32_t open_h = 127 - clamp(t->p[P_SLDEPTH], 0, 127);
     uint32_t i;
-    char hdr[16];
+    char hdr[24];
 
-    cv_text_on(10, 6, &AF_S, w >= 360 ? "SLICER 16-STEP MATRIX" : "SLICER GRID", T_THEME, cv_bg);
-    if (pat_id == UL_SL_PAT_USER) {
-        str_cpy(hdr, "USER #17", sizeof hdr);
+    if (hd) {
+        int32_t wx0 = 16, wy0 = 52, ww = w - 32, wh = 132;
+        int32_t wmid = wy0 + wh / 2;
+        cv_text_on(16, 10, &AF_M, "SLICER WAVEFORM & 16-STEP MATRIX", T_THEME, cv_bg);
+        if (pat_id == UL_SL_PAT_USER) {
+            str_cpy(hdr, "USER #17", sizeof hdr);
+        } else {
+            str_cpy(hdr, "PATTERN ", sizeof hdr);
+            fmt_int(hdr + 8, pat_id);
+        }
+        cv_rrect(w - 156, 9, 140, 26, 4, pat_id == UL_SL_PAT_USER ? T_ACCENT : T_RAISE, cv_bg);
+        cv_text_in(w - 156, 9 + CAP_IN(S, 26), 140, &AF_S, hdr,
+                   pat_id == UL_SL_PAT_USER ? T_INK : T_TEXT,
+                   pat_id == UL_SL_PAT_USER ? T_ACCENT : T_RAISE);
+        cv_rect(16, 44, w - 32, 1, T_RAISE);
+
+        /* Full-width HD Waveform + 16 Slice Markers */
+        cv_rrect(wx0, wy0, ww, wh, 6, T_BG, cv_bg);
+        cv_rect(wx0 + 4, wmid, ww - 8, 1, T_RAISE);
+        for (i = 0u; i < 16u; i++) {
+            int32_t sx0 = wx0 + 8 + (int32_t)(i * (uint32_t)(ww - 16) / 16u);
+            int32_t sx1 = wx0 + 8 + (int32_t)((i + 1u) * (uint32_t)(ww - 16) / 16u);
+            int32_t sw = sx1 - sx0 - 2;
+            int is_open = (int)((pat >> i) & 1u);
+            int is_cur = (mode != 0u && i == cur);
+            int32_t amp_scale = is_open ? (wh / 2 - 14) : clamp((open_h * (wh / 2 - 16)) / 127, 4, wh / 2 - 16);
+            int32_t k;
+            if (is_cur)
+                cv_rect(sx0, wy0 + 4, sw, wh - 8, ux_mix(T_BG, T_ACCENT, 22));
+            for (k = 2; k < sw - 2; k += 4) {
+                uint32_t ph = (i * 37u + (uint32_t)k * 13u) & 31u;
+                int32_t env = (sine_i(ph << 27) * amp_scale) >> 15;
+                int32_t ah = (env < 0 ? -env : env) + 4;
+                uint16_t wc = is_cur ? T_ACCENT : (is_open ? (uint16_t)c : T_DIM);
+                cv_rect(sx0 + k, wmid - ah, 2, ah * 2, wc);
+            }
+            if (i > 0u)
+                cv_rect(sx0 - 1, wy0 + 6, 1, wh - 12, T_RAISE);
+            cv_text_in(sx0, wy0 + 6, sw, &AF_S, is_open ? "ON" : "--",
+                       is_cur ? T_ACCENT : (is_open ? T_TEXT : T_DIM), T_BG);
+        }
     } else {
-        str_cpy(hdr, "PAT ", sizeof hdr);
-        fmt_int(hdr + 4, pat_id);
+        cv_text_on(10, 6, &AF_S, w >= 360 ? "SLICER 16-STEP MATRIX" : "SLICER GRID", T_THEME, cv_bg);
+        if (pat_id == UL_SL_PAT_USER) {
+            str_cpy(hdr, "USER #17", sizeof hdr);
+        } else {
+            str_cpy(hdr, "PAT ", sizeof hdr);
+            fmt_int(hdr + 4, pat_id);
+        }
+        cv_text_r(w - 10, 6, &AF_S, hdr, pat_id == UL_SL_PAT_USER ? T_ACCENT : T_MID, cv_bg);
+        cv_rect(10, 23, w - 20, 1, T_RAISE);
     }
-    cv_text_r(w - 10, 6, &AF_S, hdr, pat_id == UL_SL_PAT_USER ? T_ACCENT : T_MID, cv_bg);
-    cv_rect(10, 23, w - 20, 1, T_RAISE);
 
     for (i = 0u; i < 16u; i++) {
         int32_t tx, ty, tw, th;
@@ -673,15 +811,15 @@ static void ul_slicer_draw_wide(const track_t *t, uint32_t c)
         uint16_t fg_col = is_open ? (mode == 0u ? T_TEXT : T_INK) : T_MID;
         char num[4];
         ul_slicer_tile_rect(w, h, i, &tx, &ty, &tw, &th);
-        cv_rrect(tx, ty, tw, th, 3, bg_col, cv_bg);
+        cv_rrect(tx, ty, tw, th, hd ? 5 : 3, bg_col, cv_bg);
         if (!is_open) {
             if (mode == 2u) {
                 int32_t hy;
                 for (hy = ty + 4; hy < ty + th - 4; hy += 5)
                     cv_rect(tx + 3, hy, tw - 6, 1, T_RAISE);
             } else {
-                int32_t bar_h = clamp((open_h * (th - 8)) / 127, 2, th - 8);
-                cv_rect(tx + 3, ty + th - 3 - bar_h, tw - 6, bar_h, T_RAISE);
+                int32_t bar_h = clamp((open_h * (th - (hd ? 28 : 8))) / 127, 2, th - (hd ? 28 : 8));
+                cv_rect(tx + 4, ty + th - 4 - bar_h, tw - 8, bar_h, T_RAISE);
             }
         }
         if (i + 1u < 10u) {
@@ -692,12 +830,18 @@ static void ul_slicer_draw_wide(const track_t *t, uint32_t c)
             num[1] = (char)('0' + (i + 1u - 10u));
             num[2] = 0;
         }
-        cv_text_in(tx, ty + 3, tw, &AF_S, num, fg_col, bg_col);
+        cv_text_in(tx, ty + (hd ? 8 : 3), tw, hd ? &AF_M : &AF_S, num, fg_col, bg_col);
         if (is_cur)
             cv_frame(tx - 1, ty - 1, tw + 2, th + 2, T_ACCENT);
     }
 
-    if (h >= 140) {
+    if (hd) {
+        cv_text_on(16, h - 28, &AF_S, "TAP ANY STEP PILL TO TOGGLE (AUTO USER #17)", T_MID, cv_bg);
+        str_cpy(hdr, "DEPTH ", sizeof hdr);
+        fmt_int(hdr + 6, (t->p[P_SLDEPTH] * 100 + 63) / 127);
+        str_cpy(hdr + str_len(hdr), "%", sizeof hdr - str_len(hdr));
+        cv_text_r(w - 16, h - 28, &AF_S, hdr, T_TEXT, cv_bg);
+    } else if (h >= 140) {
         cv_text_on(10, h - 18, &AF_S,
                    w >= 360 ? "TAP ANY TILE TO TOGGLE (AUTO USER #17)" : "TAP TILE = EDIT USER",
                    T_MID, cv_bg);
@@ -706,11 +850,13 @@ static void ul_slicer_draw_wide(const track_t *t, uint32_t c)
 
 static void ul_slicer_draw_wide_480(const track_t *t, uint32_t c)
 {
+    int32_t hd = ul_is_hd();
+    uint32_t W = hd ? (uint32_t)(ul_lay.host_w ? ul_lay.host_w : UL_NATIVE_W) : 480u;
     uint32_t gh = graph_h(), y0, bh = 120u;
     for (y0 = 0u; y0 < gh; y0 += bh) {
         uint32_t sh = (y0 + bh <= gh) ? bh : (gh - y0);
-        cv_begin(480u, sh, T_BG);
-        cv_rrect(3, -(int32_t)y0, 474, (int32_t)gh, 5, T_SURF, T_BG);
+        cv_begin(W, sh, T_BG);
+        cv_rrect(hd ? 8 : 3, -(int32_t)y0, (int32_t)W - (hd ? 16 : 6), (int32_t)gh, hd ? 8 : 5, T_SURF, T_BG);
         cv_bg = T_SURF;
         cv_oy = -(int32_t)y0;
         ul_slicer_draw_wide(t, c);

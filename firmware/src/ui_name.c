@@ -26,6 +26,11 @@
  * Spaces at either end are dropped when it is written; an empty name: USER the automatic one, PROJECT none. */
 enum { NK_NONE, NK_USER_SAVE, NK_USER_RENAME, NK_PROJ_SAVE, NK_PROJ_RENAME, NK_FS1_SAVE, NK_SING_EDIT };
 #define NM_LEN 12u
+#if FELUCCA_UNLEASHED
+#define NM_USER_LEN 24u
+#else
+#define NM_USER_LEN NM_LEN
+#endif
 #define NM_MAX 60u
 #define NM_TAP_MS 800u                                 /* multi-tap: the next letter within this */
 #define NM_REP_MS 450u                                 /* a held arrow / DELETE repeats after this, */
@@ -51,7 +56,12 @@ static struct {
     char ph[NM_MAX + 1u];                              /* what an empty name saves as / shows ("PROJECT A") */
 } nm __attribute__((section(".pool")));                /* (zero-initialised; main loop only: off the audio code's .bss) */
 
-static uint32_t nm_cap(void) { return nm.kind == NK_SING_EDIT ? NM_MAX : NM_LEN; }
+static uint32_t nm_cap(void)
+{
+    if (nm.kind == NK_SING_EDIT) return NM_MAX;
+    if (nm.kind == NK_USER_SAVE || nm.kind == NK_USER_RENAME) return NM_USER_LEN;
+    return NM_LEN;
+}
 
 static int name_on(void) { return nm.kind != NK_NONE; }
 static void name_close(void)
@@ -128,7 +138,14 @@ static void name_open(uint32_t kind, uint32_t slot)
             project_cur_name(b);
     }
     str_cpy(nm.s, b, sizeof nm.s);
-    nm.len = nm.cur = (uint8_t)str_len(nm.s);
+    {
+        uint32_t cap = nm_cap(), sl = str_len(nm.s);
+        if (sl > cap) {
+            nm.s[cap] = 0;
+            sl = cap;
+        }
+        nm.len = nm.cur = (uint8_t)sl;
+    }
     ui.force = 1;
 }
 
@@ -237,7 +254,14 @@ static void nm_random(void)                            /* a new name, never the 
         str_cpy(b + str_len(b), NM_RB[(x >> 4) & 15u], sizeof b - str_len(b));
     } while (str_eq(b, nm.s));
     str_cpy(nm.s, b, sizeof nm.s);
-    nm.len = nm.cur = (uint8_t)str_len(nm.s);
+    {
+        uint32_t cap = nm_cap(), sl = str_len(nm.s);
+        if (sl > cap) {
+            nm.s[cap] = 0;
+            sl = cap;
+        }
+        nm.len = nm.cur = (uint8_t)sl;
+    }
 }
 static void nm_knob(uint32_t k, int32_t s)             /* KNOB 1 the cursor, KNOB 2 the character there, KNOB 3 */
 {
@@ -264,8 +288,12 @@ static void nm_knob(uint32_t k, int32_t s)             /* KNOB 1 the cursor, KNO
     }
     if (nm.cur == nm.len && !nm_insert(' '))           /* at the end: a new character (from SPACE) */
         return;
-    for (i = 0; i < n && NM_SET[i] != nm.s[nm.cur]; i++)
-        ;
+    {
+        char ch_up = nm.s[nm.cur];
+        if (ch_up >= 'a' && ch_up <= 'z') ch_up = (char)(ch_up - 32);
+        for (i = 0; i < n && NM_SET[i] != ch_up; i++)
+            ;
+    }
     i = i < n ? i : 0;
     nm.s[nm.cur] = NM_SET[((i + s) % n + n) % n];
 }
@@ -411,75 +439,84 @@ static void nm_draw_field(void)
 {
     char b[24];
     uint32_t i, cap = nm_cap(), empty = nm.len == 0u;
-    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
-    if (FELUCCA_UNLEASHED && sw >= 480u) {
-        uint32_t vis_n = (cap == NM_MAX) ? 16u : NM_LEN;
-        uint32_t view = 0u;
-        int32_t cw = (cap == NM_MAX) ? 26 : 27, pitch = (cap == NM_MAX) ? 28 : 29;
+#if FELUCCA_UNLEASHED
+    uint32_t sw = UI_W;
+    if (sw >= 480u) {
+        int hd = ul_is_hd();
+        int32_t field_y = hd ? (int32_t)ul_head_h() + 6 : NMW_FIELD_Y;
+        int32_t field_h = hd ? 88 : NMW_FIELD_H;
+        uint32_t vis_n = hd ? ((cap > NM_LEN) ? 24u : NM_LEN) : ((cap > NM_LEN) ? 16u : NM_LEN);
+        uint32_t view = 0u, ph_len = empty ? str_len(nm.ph) : 0u;
+        int32_t x0 = hd ? 24 : 12;
+        int32_t cw = hd ? ((cap > NM_LEN) ? 27 : 32) : ((cap > NM_LEN) ? 26 : 27);
+        int32_t pitch = hd ? ((cap > NM_LEN) ? 30 : 36) : ((cap > NM_LEN) ? 28 : 29);
+        int32_t cy_c = hd ? 38 : 22, ch_c = hd ? 40 : 30;
         if (cap > vis_n && nm.cur > vis_n - 3u) {
             view = nm.cur - (vis_n - 3u);
             if (view + vis_n > cap) view = cap - vis_n;
         }
-        cv_begin(sw, NMW_FIELD_H, T_BG);
-        cv_rrect(4, 0, (int32_t)sw - 8, NMW_FIELD_H, 5, T_SURF, T_BG);
+        cv_begin(sw, (uint32_t)field_h, T_BG);
+        cv_rrect(hd ? 12 : 4, 0, (int32_t)sw - (hd ? 24 : 8), field_h, hd ? 6 : 5, T_SURF, T_BG);
         nm_title(b);
-        cv_text_on(12, 4, &AF_S, b, T_THEME, T_SURF);
+        cv_text_on(x0, hd ? 7 : 4, hd ? &AF_M : &AF_S, b, T_THEME, T_SURF);
         if (nm.kind <= NK_USER_RENAME)
-            cv_text_on(110, 4, &AF_S, CAT_NAME[nm.cat % CAT_N], T_ACCENT, T_SURF);
-#if FELUCCA_UNLEASHED
+            cv_text_on(hd ? 190 : 110, hd ? 7 : 4, hd ? &AF_M : &AF_S, CAT_NAME[nm.cat % CAT_N], T_ACCENT, T_SURF);
         else if (nm.kind == NK_SING_EDIT)
-            cv_text_on(110, 4, &AF_S, ul_sing_cfg[nm.slot % NTRK].lang == SING_LANG_ES ? "ESPA" : "ENGL", T_ACCENT, T_SURF);
-#endif
+            cv_text_on(hd ? 190 : 110, hd ? 7 : 4, hd ? &AF_M : &AF_S, ul_sing_cfg[nm.slot % NTRK].lang == SING_LANG_ES ? "ESPA" : "ENGL", T_ACCENT, T_SURF);
         {
             char cb[12] = "CUR ";
             fmt_int(cb + 4, nm.cur + 1u);
-            cv_text_r((int32_t)sw - 68, 4, &AF_S, cb, T_MID, T_SURF);
+            cv_text_r((int32_t)sw - (hd ? 96 : 68), hd ? 10 : 4, &AF_S, cb, T_MID, T_SURF);
         }
         fmt_int(b, nm.len);
-        str_cpy(b + str_len(b), cap == NM_MAX ? "/60" : "/12", 4);
-        cv_text_r((int32_t)sw - 12, 4, &AF_S, b, nm.len >= cap ? T_WARN : T_DIM, T_SURF);
+        str_cpy(b + str_len(b), "/", 2);
+        fmt_int(b + str_len(b), (int32_t)cap);
+        cv_text_r((int32_t)sw - x0, hd ? 10 : 4, &AF_S, b, nm.len >= cap ? T_WARN : T_DIM, T_SURF);
 
         for (i = 0; i < vis_n; i++) {
             uint32_t idx = view + i;
-            int32_t x = 12 + (int32_t)i * pitch;
-            char c[2] = {empty ? (idx < NM_LEN ? nm.ph[idx] : 0) : idx < nm.len ? nm.s[idx] : 0, 0};
+            int32_t x = x0 + (int32_t)i * pitch;
+            char c[2] = {empty ? (idx < ph_len ? nm.ph[idx] : 0) : idx < nm.len ? nm.s[idx] : 0, 0};
             uint16_t bg = T_RAISE, fg = empty ? T_DIM : T_TEXT;
             if (idx == nm.cur && nm.key) {
-                cv_rrect(x, 22, cw, 30, 4, T_THEME, T_SURF);
+                cv_rrect(x, cy_c, cw, ch_c, 4, T_THEME, T_SURF);
                 bg = T_THEME;
                 fg = T_INK;
             } else if (idx == nm.cur) {
-                cv_rrect(x, 22, cw, 30, 4, T_ACCENT, T_SURF);
-                cv_rrect(x + 2, 24, cw - 4, 26, 2, T_SURF, T_ACCENT);
+                cv_rrect(x, cy_c, cw, ch_c, 4, T_ACCENT, T_SURF);
+                cv_rrect(x + 2, cy_c + 2, cw - 4, ch_c - 4, 2, T_SURF, T_ACCENT);
                 bg = T_SURF;
             } else {
-                cv_rrect(x, 22, cw, 30, 4, T_RAISE, T_SURF);
+                cv_rrect(x, cy_c, cw, ch_c, 4, T_RAISE, T_SURF);
             }
             if (!c[0] || (c[0] == ' ' && idx >= nm.len)) {
                 if (idx != nm.cur)
-                    cv_rrect(x + 7, 45, cw - 14, 2, 1, T_DIM, bg);
+                    cv_rrect(x + 7, cy_c + ch_c - 7, cw - 14, 2, 1, T_DIM, bg);
             } else if (c[0] == ' ') {
-                cv_rect(x + cw / 2 - 1, 36, 3, 3, bg == T_THEME ? T_INK : T_DIM);
+                cv_rect(x + cw / 2 - 1, cy_c + ch_c / 2 - 1, 3, 3, bg == T_THEME ? T_INK : T_DIM);
             } else {
-                cv_text_in(x, 22 + CAP_IN(M, 30), cw, &AF_M, c, fg, bg);
+                cv_text_in(x, cy_c + CAP_IN(M, ch_c), cw, &AF_M, c, fg, bg);
             }
         }
         if (cap == NM_LEN) {
-            cv_rrect(366, 24, 32, 26, 4, T_RAISE, T_SURF);
-            cv_text_in(366, 24 + CAP_IN(S, 26), 32, &AF_S, "CLR", T_WARN, T_RAISE);
-            cv_rrect(402, 24, 32, 26, 4, T_RAISE, T_SURF);
-            cv_text_in(402, 24 + CAP_IN(S, 26), 32, &AF_S, "SPC", T_TEXT, T_RAISE);
-            cv_rrect(438, 24, 32, 26, 4, T_KEY, T_SURF);
-            cv_text_in(438, 24 + CAP_IN(S, 26), 32, &AF_S, "DEL", T_INK, T_KEY);
+            int32_t bx0 = hd ? 484 : 366, bw = hd ? 92 : 32, bp = hd ? 100 : 36;
+            int32_t by = hd ? 38 : 24, bh = hd ? 40 : 26;
+            cv_rrect(bx0, by, bw, bh, 4, T_RAISE, T_SURF);
+            cv_text_in(bx0, by + CAP_IN(S, bh), bw, &AF_S, "CLR", T_WARN, T_RAISE);
+            cv_rrect(bx0 + bp, by, bw, bh, 4, T_RAISE, T_SURF);
+            cv_text_in(bx0 + bp, by + CAP_IN(S, bh), bw, &AF_S, "SPC", T_TEXT, T_RAISE);
+            cv_rrect(bx0 + bp * 2, by, bw, bh, 4, T_KEY, T_SURF);
+            cv_text_in(bx0 + bp * 2, by + CAP_IN(S, bh), bw, &AF_S, "DEL", T_INK, T_KEY);
         } else if (nm.cur >= view + vis_n) {
-            cv_rrect(12 + (int32_t)vis_n * pitch + 1, 22, 4, 30, 1, T_ACCENT, T_SURF);
+            cv_rrect(x0 + (int32_t)vis_n * pitch + 2, cy_c, 4, ch_c, 1, T_ACCENT, T_SURF);
         }
-        cv_blit(0, NMW_FIELD_Y);
+        cv_blit(0, (uint32_t)field_y);
         return;
     }
+#endif
 
     {
-        uint32_t view = 0u;
+        uint32_t view = 0u, ph_len = empty ? str_len(nm.ph) : 0u;
         if (cap > NM_LEN && nm.cur > 9u) {
             view = nm.cur - 9u;
             if (view + NM_LEN > cap) view = cap - NM_LEN;
@@ -489,14 +526,15 @@ static void nm_draw_field(void)
         nm_title(b);
         cv_text_on(9, 2, &AF_S, b, T_MID, T_SURF);
         fmt_int(b, nm.len);
-        str_cpy(b + str_len(b), cap == NM_MAX ? "/60" : "/12", 4);
+        str_cpy(b + str_len(b), "/", 2);
+        fmt_int(b + str_len(b), (int32_t)cap);
         cv_text_r(231, 2, &AF_S, b, nm.len >= cap ? T_WARN : T_DIM, T_SURF);
         if (nm.kind <= NK_USER_RENAME)
             cv_text_r(231 - text_w(&AF_S, b) - 10, 2, &AF_S, CAT_NAME[nm.cat % CAT_N], T_THEME, T_SURF);
         for (i = 0; i < NM_LEN; i++) {
             uint32_t idx = view + i;
             int32_t x = NM_CX(i);
-            char c[2] = {empty ? (idx < NM_LEN ? nm.ph[idx] : 0) : idx < nm.len ? nm.s[idx] : 0, 0};
+            char c[2] = {empty ? (idx < ph_len ? nm.ph[idx] : 0) : idx < nm.len ? nm.s[idx] : 0, 0};
             uint16_t bg = T_SURF, fg = empty ? T_DIM : T_TEXT;
             if (idx == nm.cur && nm.key) {
                 cv_rrect(x, 18, 18, 22, 3, T_THEME, T_SURF);
@@ -522,126 +560,147 @@ static void nm_draw_field(void)
     }
 }
 
+#if FELUCCA_UNLEASHED
 static void nm_draw_panel_wide_body(int32_t ph)
 {
-    static const int32_t ACT_X[5] = {10, 80, 168, 238, 308};
-    static const int32_t ACT_W[5] = {66, 84, 66, 66, 50};
+    static const int32_t ACT_X_480[5] = {10, 80, 168, 238, 308};
+    static const int32_t ACT_W_480[5] = {66, 84, 66, 66, 50};
+    static const int32_t ACT_X_800[5] = {24, 129, 274, 379, 480};
+    static const int32_t ACT_W_800[5] = {100, 140, 100, 96, 80};
     static const char *const ACT_LBL[5] = {"< CUR", "SPACE", "CUR >", "DEL", "123"};
+    int hd = ul_is_hd();
+    const int32_t *act_x = hd ? ACT_X_800 : ACT_X_480;
+    const int32_t *act_w = hd ? ACT_W_800 : ACT_W_480;
+    int32_t lp_x = hd ? 12 : 4, lp_w = hd ? 556 : 360;
+    int32_t rp_x = hd ? 576 : NMW_RP_X, rp_w = hd ? 212 : NMW_RP_W;
+    int32_t kx0 = hd ? 24 : NMW_KB_X0, kw = hd ? 50 : NMW_KB_KW, kg = hd ? 4 : NMW_KB_KG;
+    int32_t ky0 = hd ? 48 : NMW_KB_Y0, kh = hd ? 60 : NMW_KB_KH, ky_p = hd ? 66 : NMW_KB_RY;
+    int32_t ay = hd ? 326 : 186, ah = hd ? 56 : 36;
     uint32_t i, r, c;
 
-    cv_rrect(4, 0, 360, ph, 5, T_SURF, T_BG);
-    cv_rrect(NMW_RP_X, 0, NMW_RP_W, ph, 5, T_SURF, T_BG);
+    cv_rrect(lp_x, 0, lp_w, ph, 6, T_SURF, T_BG);
+    cv_rrect(rp_x, 0, rp_w, ph, 6, T_SURF, T_BG);
     cv_bg = T_SURF;
 
     /* Top cycling / status strip */
     if (nm.key) {
         const char *g = nm_group(nm.key - 1u);
         uint32_t n = str_len(g);
+        int32_t tw_k = hd ? 32 : 22, tp_k = hd ? 36 : 26, th_k = hd ? 28 : 20;
         for (i = 0; i < n; i++) {
-            int32_t x = 10 + 26 * (int32_t)i;
+            int32_t x = (hd ? 24 : 10) + tp_k * (int32_t)i;
             char ch[2] = {g[i], 0};
             int typed = i == nm.tap, next = i == (nm.tap + 1u) % n;
             uint16_t f = typed ? T_THEME : T_RAISE;
-            cv_rrect(x, 4, 22, 20, 4, f, T_SURF);
-            cv_text_in(x, 4 + CAP_IN(M, 20), 22, &AF_M, ch, typed ? T_INK : next ? T_ACCENT : T_TEXT, f);
+            cv_rrect(x, hd ? 8 : 4, tw_k, th_k, 4, f, T_SURF);
+            cv_text_in(x, (hd ? 8 : 4) + CAP_IN(M, th_k), tw_k, &AF_M, ch, typed ? T_INK : next ? T_ACCENT : T_TEXT, f);
         }
-        cv_text_on(14 + 26 * (int32_t)n, 7, &AF_S, "TAP AGAIN: NEXT", T_MID, T_SURF);
+        cv_text_on((hd ? 32 : 14) + tp_k * (int32_t)n, hd ? 12 : 7, &AF_S, "TAP AGAIN: NEXT", T_MID, T_SURF);
     } else {
-        cv_text_on(10, 7, &AF_S, "TAP KEY TO INSERT  |  PIANO MULTI-TAP", T_MID, T_SURF);
+        cv_text_on(hd ? 24 : 10, hd ? 12 : 7, &AF_S, "TAP KEY TO INSERT  |  PIANO MULTI-TAP", T_MID, T_SURF);
     }
-    cv_text_r(356, 7, &AF_S, nm.num ? "HW:123" : "HW:ABC", T_THEME, T_SURF);
+    cv_text_r(lp_x + lp_w - (hd ? 14 : 4), hd ? 12 : 7, &AF_S, nm.num ? "HW:123" : "HW:ABC", T_THEME, T_SURF);
 
     /* 4 rows x 10 tactile keys across left pane */
     for (r = 0; r < 4u; r++) {
-        int32_t ky = NMW_KB_Y0 + (int32_t)r * NMW_KB_RY;
+        int32_t ky = ky0 + (int32_t)r * ky_p;
         for (c = 0; c < 10u; c++) {
-            int32_t kx = NMW_KB_X0 + (int32_t)c * (NMW_KB_KW + NMW_KB_KG);
+            int32_t kx = kx0 + (int32_t)c * (kw + kg);
             char ch[2] = {NMW_ROWS[r][c], 0};
             int is_cur_char = nm.cur < nm.len && nm.s[nm.cur] == ch[0];
             uint16_t fill = is_cur_char ? T_THEME : T_RAISE;
             uint16_t ink = is_cur_char ? T_INK : T_TEXT;
-            cv_rrect(kx, ky, NMW_KB_KW, NMW_KB_KH, 4, fill, T_SURF);
-            cv_text_in(kx, ky + CAP_IN(M, NMW_KB_KH), NMW_KB_KW, &AF_M, ch, ink, fill);
+            cv_rrect(kx, ky, kw, kh, 5, fill, T_SURF);
+            cv_text_in(kx, ky + CAP_IN(M, kh), kw, &AF_M, ch, ink, fill);
         }
     }
 
     /* Bottom tactile action row */
-    {
-        int32_t ay = 186;
-        for (i = 0; i < 5u; i++) {
-            uint16_t fill = (i == 4u && nm.num) ? T_ACCENT : T_KEY;
-            uint16_t ink = T_INK;
-            const char *lbl = (i == 4u) ? (nm.num ? "ABC" : "123") : ACT_LBL[i];
-            cv_rrect(ACT_X[i], ay, ACT_W[i], 36, 4, fill, T_SURF);
-            cv_text_in(ACT_X[i], ay + CAP_IN(S, 36), ACT_W[i], &AF_S, lbl, ink, fill);
-        }
+    for (i = 0; i < 5u; i++) {
+        uint16_t fill = (i == 4u && nm.num) ? T_ACCENT : T_KEY;
+        const char *lbl = (i == 4u) ? (nm.num ? "ABC" : "123") : ACT_LBL[i];
+        cv_rrect(act_x[i], ay, act_w[i], ah, 5, fill, T_SURF);
+        cv_text_in(act_x[i], ay + CAP_IN(S, ah), act_w[i], &AF_S, lbl, T_INK, fill);
     }
 
     /* Right Panel: Quick Symbols + Category / Preset-Bank Helpers + OK/CANCEL */
-    cv_text_on(NMW_RP_X + 8, 6, &AF_S, "SYMBOLS", T_THEME, T_SURF);
-    for (i = 0; i < 6u; i++) {
-        int32_t sx = NMW_RP_X + 8 + (int32_t)(i % 3u) * 32;
-        int32_t sy = 24 + (int32_t)(i / 3u) * 26;
-        char ch[2] = {NMW_SYMS[i], 0};
-        cv_rrect(sx, sy, 28, 22, 4, T_RAISE, T_SURF);
-        cv_text_in(sx, sy + CAP_IN(M, 22), 28, &AF_M, ch, T_TEXT, T_RAISE);
-    }
-
-    if (nm.kind <= NK_USER_RENAME) {
-        cv_text_on(NMW_RP_X + 8, 82, &AF_S, "CATEGORY", T_THEME, T_SURF);
-        for (i = 0; i < 8u; i++) {
-            int32_t cx = NMW_RP_X + 8 + (int32_t)(i % 2u) * 48;
-            int32_t cy = 100 + (int32_t)(i / 2u) * 20;
-            int on = (i == nm.cat % CAT_N);
-            uint16_t fill = on ? T_THEME : T_RAISE;
-            cv_rrect(cx, cy, 44, 17, 3, fill, T_SURF);
-            cv_text_in(cx, cy + CAP_IN(S, 17), 44, &AF_S, NMW_CAT_SHORT[i], on ? T_INK : T_TEXT, fill);
-        }
-#if FELUCCA_UNLEASHED
-    } else if (nm.kind == NK_SING_EDIT) {
-        uint32_t lang = ul_sing_cfg[nm.slot % NTRK].lang % SING_LANG_N;
-        cv_text_on(NMW_RP_X + 8, 82, &AF_S, "VOICE LANG", T_THEME, T_SURF);
-        cv_rrect(NMW_RP_X + 8, 100, 92, 22, 4, T_THEME, T_SURF);
-        cv_text_in(NMW_RP_X + 8, 100 + CAP_IN(S, 22), 92, &AF_S, lang == SING_LANG_ES ? "LANG: ESPA" : "LANG: ENGL", T_INK, T_THEME);
-        cv_text_on(NMW_RP_X + 8, 128, &AF_S, "PHRASES", T_MID, T_SURF);
-        for (i = 0; i < 4u; i++) {
-            int32_t bx = NMW_RP_X + 8 + (int32_t)(i % 2u) * 48;
-            int32_t by = 144 + (int32_t)(i / 2u) * 19;
-            cv_rrect(bx, by, 44, 16, 3, T_RAISE, T_SURF);
-            cv_text_in(bx, by + CAP_IN(S, 16), 44, &AF_S, NMW_SING_TAGS[i], T_TEXT, T_RAISE);
-        }
-#endif
-    } else {
-        cv_text_on(NMW_RP_X + 8, 82, &AF_S, "PRESET BANK", T_THEME, T_SURF);
-        cv_rrect(NMW_RP_X + 8, 100, 92, 20, 4, T_THEME, T_SURF);
-        cv_text_in(NMW_RP_X + 8, 100 + CAP_IN(S, 20), 92, &AF_S, "RANDOM", T_INK, T_THEME);
-        for (i = 0; i < 6u; i++) {
-            int32_t bx = NMW_RP_X + 8 + (int32_t)(i % 2u) * 48;
-            int32_t by = 124 + (int32_t)(i / 2u) * 19;
-            cv_rrect(bx, by, 44, 16, 3, T_RAISE, T_SURF);
-            cv_text_in(bx, by + CAP_IN(S, 16), 44, &AF_S, NMW_BANK_TAGS[i], T_TEXT, T_RAISE);
-        }
-    }
-
-    /* Confirm / Cancel */
     {
-        int ok = (nm.kind == NK_SING_EDIT) ? 1 : !transport_busy();
-        uint16_t obg = ok ? T_ACCENT : T_DIM;
-        cv_rrect(NMW_RP_X + 8, 186, 48, 36, 4, obg, T_SURF);
-        cv_text_in(NMW_RP_X + 8, 186 + CAP_IN(S, 36), 48, &AF_S, "OK", T_INK, obg);
-        cv_rrect(NMW_RP_X + 60, 186, 40, 36, 4, T_RAISE, T_SURF);
-        cv_text_in(NMW_RP_X + 60, 186 + CAP_IN(S, 36), 40, &AF_S, "ESC", T_TEXT, T_RAISE);
+        int32_t rpx0 = rp_x + (hd ? 14 : 8);
+        cv_text_on(rpx0, hd ? 10 : 6, &AF_S, "SYMBOLS", T_THEME, T_SURF);
+        for (i = 0; i < 6u; i++) {
+            int32_t sw_s = hd ? 56 : 28, sh_s = hd ? 36 : 22, sx_p = hd ? 62 : 32, sy_p = hd ? 42 : 26;
+            int32_t sx = rpx0 + (int32_t)(i % 3u) * sx_p;
+            int32_t sy = (hd ? 34 : 24) + (int32_t)(i / 3u) * sy_p;
+            char ch[2] = {NMW_SYMS[i], 0};
+            cv_rrect(sx, sy, sw_s, sh_s, 4, T_RAISE, T_SURF);
+            cv_text_in(sx, sy + CAP_IN(M, sh_s), sw_s, &AF_M, ch, T_TEXT, T_RAISE);
+        }
+
+        if (nm.kind <= NK_USER_RENAME) {
+            cv_text_on(rpx0, hd ? 128 : 82, &AF_S, "CATEGORY", T_THEME, T_SURF);
+            for (i = 0; i < 8u; i++) {
+                int32_t cw_b = hd ? 88 : 44, ch_b = hd ? 34 : 17, cx_p = hd ? 94 : 48, cy_p = hd ? 40 : 20;
+                int32_t cx = rpx0 + (int32_t)(i % 2u) * cx_p;
+                int32_t cy = (hd ? 152 : 100) + (int32_t)(i / 2u) * cy_p;
+                int on = (i == nm.cat % CAT_N);
+                uint16_t fill = on ? T_THEME : T_RAISE;
+                cv_rrect(cx, cy, cw_b, ch_b, 4, fill, T_SURF);
+                cv_text_in(cx, cy + CAP_IN(S, ch_b), cw_b, &AF_S, NMW_CAT_SHORT[i], on ? T_INK : T_TEXT, fill);
+            }
+        } else if (nm.kind == NK_SING_EDIT) {
+            uint32_t lang = ul_sing_cfg[nm.slot % NTRK].lang % SING_LANG_N;
+            int32_t bw_l = hd ? 182 : 92, bh_l = hd ? 36 : 22;
+            cv_text_on(rpx0, hd ? 128 : 82, &AF_S, "VOICE LANG", T_THEME, T_SURF);
+            cv_rrect(rpx0, hd ? 152 : 100, bw_l, bh_l, 4, T_THEME, T_SURF);
+            cv_text_in(rpx0, (hd ? 152 : 100) + CAP_IN(S, bh_l), bw_l, &AF_S,
+                       lang == SING_LANG_ES ? "LANG: ESPA" : "LANG: ENGL", T_INK, T_THEME);
+            cv_text_on(rpx0, hd ? 202 : 128, &AF_S, "PHRASES", T_MID, T_SURF);
+            for (i = 0; i < 4u; i++) {
+                int32_t bw_p = hd ? 88 : 44, bh_p = hd ? 34 : 16, bx_p = hd ? 94 : 48, by_p = hd ? 40 : 19;
+                int32_t bx = rpx0 + (int32_t)(i % 2u) * bx_p;
+                int32_t by = (hd ? 226 : 144) + (int32_t)(i / 2u) * by_p;
+                cv_rrect(bx, by, bw_p, bh_p, 4, T_RAISE, T_SURF);
+                cv_text_in(bx, by + CAP_IN(S, bh_p), bw_p, &AF_S, NMW_SING_TAGS[i], T_TEXT, T_RAISE);
+            }
+        } else {
+            int32_t bw_r = hd ? 182 : 92, bh_r = hd ? 34 : 20;
+            cv_text_on(rpx0, hd ? 128 : 82, &AF_S, "PRESET BANK", T_THEME, T_SURF);
+            cv_rrect(rpx0, hd ? 152 : 100, bw_r, bh_r, 4, T_THEME, T_SURF);
+            cv_text_in(rpx0, (hd ? 152 : 100) + CAP_IN(S, bh_r), bw_r, &AF_S, "RANDOM", T_INK, T_THEME);
+            for (i = 0; i < 6u; i++) {
+                int32_t bw_p = hd ? 88 : 44, bh_p = hd ? 34 : 16, bx_p = hd ? 94 : 48, by_p = hd ? 40 : 19;
+                int32_t bx = rpx0 + (int32_t)(i % 2u) * bx_p;
+                int32_t by = (hd ? 196 : 124) + (int32_t)(i / 2u) * by_p;
+                cv_rrect(bx, by, bw_p, bh_p, 4, T_RAISE, T_SURF);
+                cv_text_in(bx, by + CAP_IN(S, bh_p), bw_p, &AF_S, NMW_BANK_TAGS[i], T_TEXT, T_RAISE);
+            }
+        }
+
+        /* Confirm / Cancel */
+        {
+            int ok = (nm.kind == NK_SING_EDIT) ? 1 : !transport_busy();
+            uint16_t obg = ok ? T_ACCENT : T_DIM;
+            int32_t ok_w = hd ? 90 : 48, esc_x = rpx0 + (hd ? 96 : 52), esc_w = hd ? 88 : 40;
+            cv_rrect(rpx0, ay, ok_w, ah, 5, obg, T_SURF);
+            cv_text_in(rpx0, ay + CAP_IN(M, ah), ok_w, hd ? &AF_M : &AF_S, "OK", T_INK, obg);
+            cv_rrect(esc_x, ay, esc_w, ah, 5, T_RAISE, T_SURF);
+            cv_text_in(esc_x, ay + CAP_IN(M, ah), esc_w, hd ? &AF_M : &AF_S, "ESC", T_TEXT, T_RAISE);
+        }
     }
 }
+#endif
 
 static void nm_draw_panel(void)
 {
     static const char *const FN[5] = {"F#", "G#", "A#", "C#", "D#"};
     uint32_t i;
-    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
-    if (FELUCCA_UNLEASHED && sw >= 480u) {
-        uint32_t fy = ul_lay.foot_y ? ul_lay.foot_y : UI_FOOT_Y;
-        uint32_t ph = fy > NMW_PAN_Y + 2u ? fy - NMW_PAN_Y - 2u : 230u;
+#if FELUCCA_UNLEASHED
+    uint32_t sw = UI_W;
+    if (sw >= 480u) {
+        int hd = ul_is_hd();
+        uint32_t pan_y = hd ? (uint32_t)ul_head_h() + 100u : NMW_PAN_Y;
+        uint32_t fy = (uint32_t)ul_foot_y();
+        uint32_t ph = fy > pan_y + (hd ? 6u : 2u) ? fy - pan_y - (hd ? 6u : 2u) : 230u;
         uint32_t slice_h = CV_MAX / sw, y0 = 0u;
         if (!slice_h) slice_h = 1u;
         if (slice_h > 124u) slice_h = 124u;
@@ -651,11 +710,12 @@ static void nm_draw_panel(void)
             cv_oy = -(int32_t)y0;
             nm_draw_panel_wide_body((int32_t)ph);
             cv_oy = 0;
-            cv_blit(0, NMW_PAN_Y + y0);
+            cv_blit(0, pan_y + y0);
             y0 += sh;
         }
         return;
     }
+#endif
 
     cv_begin(240, H_GRAPH, T_BG);
     cv_rrect(3, 0, 234, H_GRAPH, 5, T_SURF, T_BG);
@@ -708,21 +768,28 @@ static void nm_draw_foot(void)
 {
     khint_t a[3], b[3];
     int ok = (nm.kind == NK_SING_EDIT) ? 1 : !transport_busy();
-    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
-    uint32_t fy = ul_lay.foot_y ? ul_lay.foot_y : UI_FOOT_Y;
     a[0] = (khint_t){KC_OCTUP, nm.kind == NK_SING_EDIT ? "APPLY" : (nm.kind == NK_USER_SAVE || nm.kind == NK_PROJ_SAVE ? "SAVE" : "RENAME")};
     a[1] = (khint_t){KC_OCTDN, "CANCEL"};
     a[2] = (khint_t){KC_K3, nm.kind == NK_SING_EDIT ? "LANG" : (nm.kind <= NK_USER_RENAME ? "CATEGORY" : "RANDOM")};
     b[0] = (khint_t){KC_K1, "MOVE"};
     b[1] = (khint_t){KC_K2, "CHAR"};
     b[2] = (khint_t){KC_KEYS, "TYPE"};
-    if (FELUCCA_UNLEASHED && sw >= 480u) {
-        cv_begin(sw, H_FOOT, T_BG);
-        cv_key_row(10, (int32_t)sw - 10, 2, a, 3, ok ? 7u : 6u, T_BG);
-        cv_key_row(10, (int32_t)sw - 10, 21, b, 3, 7u, T_BG);
-        cv_blit(0, fy);
-        return;
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t sw = UI_W;
+        if (sw >= 480u) {
+            int hd = ul_is_hd();
+            uint32_t fh = (uint32_t)ul_foot_h();
+            uint32_t fy = (uint32_t)ul_foot_y();
+            int32_t pad = hd ? 16 : 10;
+            cv_begin(sw, fh, T_BG);
+            cv_key_row(pad, (int32_t)sw - pad, hd ? 6 : 2, a, 3, ok ? 7u : 6u, T_BG);
+            cv_key_row(pad, (int32_t)sw - pad, hd ? 32 : 21, b, 3, 7u, T_BG);
+            cv_blit(0, fy);
+            return;
+        }
     }
+#endif
     cv_begin(240, H_FOOT, T_BG);
     cv_key_row(8, 232, 2, a, 3, ok ? 7u : 6u, T_BG);
     cv_key_row(8, 232, 21, b, 3, 7u, T_BG);
@@ -731,13 +798,26 @@ static void nm_draw_foot(void)
 
 static int name_touch(uint32_t kind, int32_t x, int32_t y)
 {
-    static const int32_t ACT_X[5] = {10, 80, 168, 238, 308};
-    static const int32_t ACT_W[5] = {66, 84, 66, 66, 50};
+#if FELUCCA_UNLEASHED
+    static const int32_t ACT_X_480[5] = {10, 80, 168, 238, 308};
+    static const int32_t ACT_W_480[5] = {66, 84, 66, 66, 50};
+    static const int32_t ACT_X_800[5] = {24, 129, 274, 379, 480};
+    static const int32_t ACT_W_800[5] = {100, 140, 100, 96, 80};
     static const uint32_t ACT_FN[5] = {NB_LEFT, NB_SPACE, NB_RIGHT, NB_DEL, NB_MODE};
-    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
-    uint32_t sh = ul_lay.scr_h ? ul_lay.scr_h : UI_H;
-    uint32_t fy = ul_lay.foot_y ? ul_lay.foot_y : UI_FOOT_Y;
+    uint32_t sw = UI_W;
+    uint32_t sh = UI_H;
+    uint32_t fy = (uint32_t)ul_foot_y();
     uint32_t cap = nm_cap();
+    int hd = ul_is_hd();
+    int32_t field_y = hd ? (int32_t)ul_head_h() + 6 : NMW_FIELD_Y;
+    int32_t field_h = hd ? 88 : NMW_FIELD_H;
+    int32_t pan_y = hd ? (int32_t)ul_head_h() + 100 : NMW_PAN_Y;
+    const int32_t *act_x = hd ? ACT_X_800 : ACT_X_480;
+    const int32_t *act_w = hd ? ACT_W_800 : ACT_W_480;
+    int32_t kx0 = hd ? 24 : NMW_KB_X0, kw = hd ? 50 : NMW_KB_KW, kg = hd ? 4 : NMW_KB_KG;
+    int32_t ky0 = hd ? 48 : NMW_KB_Y0, kh = hd ? 60 : NMW_KB_KH, ky_p = hd ? 66 : NMW_KB_RY;
+    int32_t ay = hd ? 326 : 186, ah = hd ? 56 : 36;
+    int32_t rp_x = hd ? 576 : NMW_RP_X, rpx0 = rp_x + (hd ? 14 : 8);
     int32_t ry;
     uint32_t i, r, c;
     if (!name_on() || sw < 480u)
@@ -748,18 +828,21 @@ static int name_touch(uint32_t kind, int32_t x, int32_t y)
         return 0;
 
     /* Field Header & Cursor Cells */
-    if (y >= NMW_FIELD_Y && y < NMW_FIELD_Y + NMW_FIELD_H) {
-        int32_t fy_rel = y - NMW_FIELD_Y;
-        if (fy_rel >= 22 && fy_rel < 52) {
-            uint32_t vis_n = (cap == NM_MAX) ? 16u : NM_LEN;
+    if (y >= field_y && y < field_y + field_h) {
+        int32_t fy_rel = y - field_y;
+        int32_t cy_c = hd ? 38 : 22, ch_c = hd ? 40 : 30;
+        if (fy_rel >= cy_c && fy_rel < cy_c + ch_c) {
+            uint32_t vis_n = hd ? ((cap > NM_LEN) ? 24u : NM_LEN) : ((cap > NM_LEN) ? 16u : NM_LEN);
             uint32_t view = 0u;
-            int32_t cw = (cap == NM_MAX) ? 26 : 27, pitch = (cap == NM_MAX) ? 28 : 29;
+            int32_t x0 = hd ? 24 : 12;
+            int32_t cw = hd ? ((cap > NM_LEN) ? 27 : 32) : ((cap > NM_LEN) ? 26 : 27);
+            int32_t pitch = hd ? ((cap > NM_LEN) ? 30 : 36) : ((cap > NM_LEN) ? 28 : 29);
             if (cap > vis_n && nm.cur > vis_n - 3u) {
                 view = nm.cur - (vis_n - 3u);
                 if (view + vis_n > cap) view = cap - vis_n;
             }
             for (i = 0; i < vis_n; i++) {
-                int32_t cx = 12 + (int32_t)i * pitch;
+                int32_t cx = x0 + (int32_t)i * pitch;
                 if (x >= cx && x < cx + cw) {
                     nm_commit();
                     nm.cur = (uint8_t)clamp((int32_t)(view + i), 0, nm.len);
@@ -768,19 +851,20 @@ static int name_touch(uint32_t kind, int32_t x, int32_t y)
                 }
             }
             if (cap == NM_LEN) {
-                if (x >= 366 && x < 398) {
+                int32_t bx0 = hd ? 484 : 366, bw = hd ? 92 : 32, bp = hd ? 100 : 36;
+                if (x >= bx0 && x < bx0 + bw) {
                     nm_commit();
                     nm.s[0] = 0;
                     nm.len = nm.cur = 0;
                     ui.force = 1;
                     return 1;
                 }
-                if (x >= 402 && x < 434) {
+                if (x >= bx0 + bp && x < bx0 + bp + bw) {
                     nm_do(NB_SPACE);
                     ui.force = 1;
                     return 1;
                 }
-                if (x >= 438 && x < 470) {
+                if (x >= bx0 + bp * 2 && x < bx0 + bp * 2 + bw) {
                     nm_do(NB_DEL);
                     ui.force = 1;
                     return 1;
@@ -792,9 +876,10 @@ static int name_touch(uint32_t kind, int32_t x, int32_t y)
 
     /* Footer OK / Cancel */
     if (y >= (int32_t)fy) {
-        if (x < 160)
+        int32_t third = (int32_t)sw / 3;
+        if (x < third)
             name_ok();
-        else if (x < 320)
+        else if (x < third * 2)
             name_close();
         else
             nm_knob(2u, 1);
@@ -803,17 +888,17 @@ static int name_touch(uint32_t kind, int32_t x, int32_t y)
     }
 
     /* Main Keyboard + Right Panel */
-    ry = y - NMW_PAN_Y;
+    ry = y - pan_y;
     if (ry < 0)
         return 1;
 
     /* 4 rows x 10 tactile keys */
     for (r = 0; r < 4u; r++) {
-        int32_t ky = NMW_KB_Y0 + (int32_t)r * NMW_KB_RY;
-        if (ry >= ky && ry < ky + NMW_KB_KH) {
+        int32_t ky = ky0 + (int32_t)r * ky_p;
+        if (ry >= ky && ry < ky + kh) {
             for (c = 0; c < 10u; c++) {
-                int32_t kx = NMW_KB_X0 + (int32_t)c * (NMW_KB_KW + NMW_KB_KG);
-                if (x >= kx && x < kx + NMW_KB_KW) {
+                int32_t kx = kx0 + (int32_t)c * (kw + kg);
+                if (x >= kx && x < kx + kw) {
                     nm_commit();
                     if (nm_insert(NMW_ROWS[r][c]))
                         nm.cur++;
@@ -825,20 +910,21 @@ static int name_touch(uint32_t kind, int32_t x, int32_t y)
     }
 
     /* Bottom action row */
-    if (ry >= 186 && ry < 222) {
+    if (ry >= ay && ry < ay + ah) {
+        int32_t ok_w = hd ? 90 : 48, esc_x = rpx0 + (hd ? 96 : 52), esc_w = hd ? 88 : 40;
         for (i = 0; i < 5u; i++) {
-            if (x >= ACT_X[i] && x < ACT_X[i] + ACT_W[i]) {
+            if (x >= act_x[i] && x < act_x[i] + act_w[i]) {
                 nm_do(ACT_FN[i]);
                 ui.force = 1;
                 return 1;
             }
         }
-        if (x >= NMW_RP_X + 8 && x < NMW_RP_X + 56) {
+        if (x >= rpx0 && x < rpx0 + ok_w) {
             name_ok();
             ui.force = 1;
             return 1;
         }
-        if (x >= NMW_RP_X + 60 && x < NMW_RP_X + 100) {
+        if (x >= esc_x && x < esc_x + esc_w) {
             name_close();
             ui.force = 1;
             return 1;
@@ -847,9 +933,10 @@ static int name_touch(uint32_t kind, int32_t x, int32_t y)
 
     /* Right Panel Symbols */
     for (i = 0; i < 6u; i++) {
-        int32_t sx = NMW_RP_X + 8 + (int32_t)(i % 3u) * 32;
-        int32_t sy = 24 + (int32_t)(i / 3u) * 26;
-        if (x >= sx && x < sx + 28 && ry >= sy && ry < sy + 22) {
+        int32_t sw_s = hd ? 56 : 28, sh_s = hd ? 36 : 22, sx_p = hd ? 62 : 32, sy_p = hd ? 42 : 26;
+        int32_t sx = rpx0 + (int32_t)(i % 3u) * sx_p;
+        int32_t sy = (hd ? 34 : 24) + (int32_t)(i / 3u) * sy_p;
+        if (x >= sx && x < sx + sw_s && ry >= sy && ry < sy + sh_s) {
             nm_commit();
             if (nm_insert(NMW_SYMS[i]))
                 nm.cur++;
@@ -861,25 +948,27 @@ static int name_touch(uint32_t kind, int32_t x, int32_t y)
     /* Right Panel Category / Preset Bank / Sing */
     if (nm.kind <= NK_USER_RENAME) {
         for (i = 0; i < 8u; i++) {
-            int32_t cx = NMW_RP_X + 8 + (int32_t)(i % 2u) * 48;
-            int32_t cy = 100 + (int32_t)(i / 2u) * 20;
-            if (x >= cx && x < cx + 44 && ry >= cy && ry < cy + 17) {
+            int32_t cw_b = hd ? 88 : 44, ch_b = hd ? 34 : 17, cx_p = hd ? 94 : 48, cy_p = hd ? 40 : 20;
+            int32_t cx = rpx0 + (int32_t)(i % 2u) * cx_p;
+            int32_t cy = (hd ? 152 : 100) + (int32_t)(i / 2u) * cy_p;
+            if (x >= cx && x < cx + cw_b && ry >= cy && ry < cy + ch_b) {
                 nm.cat = (uint8_t)i;
                 ui.force = 1;
                 return 1;
             }
         }
-#if FELUCCA_UNLEASHED
     } else if (nm.kind == NK_SING_EDIT) {
-        if (x >= NMW_RP_X + 8 && x < NMW_RP_X + 100 && ry >= 100 && ry < 122) {
+        int32_t bw_l = hd ? 182 : 92, bh_l = hd ? 36 : 22;
+        if (x >= rpx0 && x < rpx0 + bw_l && ry >= (hd ? 152 : 100) && ry < (hd ? 152 : 100) + bh_l) {
             nm_knob(2u, 1);
             ui.force = 1;
             return 1;
         }
         for (i = 0; i < 4u; i++) {
-            int32_t bx = NMW_RP_X + 8 + (int32_t)(i % 2u) * 48;
-            int32_t by = 144 + (int32_t)(i / 2u) * 19;
-            if (x >= bx && x < bx + 44 && ry >= by && ry < by + 16) {
+            int32_t bw_p = hd ? 88 : 44, bh_p = hd ? 34 : 16, bx_p = hd ? 94 : 48, by_p = hd ? 40 : 19;
+            int32_t bx = rpx0 + (int32_t)(i % 2u) * bx_p;
+            int32_t by = (hd ? 226 : 144) + (int32_t)(i / 2u) * by_p;
+            if (x >= bx && x < bx + bw_p && ry >= by && ry < by + bh_p) {
                 nm_commit();
                 str_cpy(nm.s, NMW_SING_TAGS[i], sizeof nm.s);
                 nm.len = nm.cur = (uint8_t)str_len(nm.s);
@@ -887,17 +976,18 @@ static int name_touch(uint32_t kind, int32_t x, int32_t y)
                 return 1;
             }
         }
-#endif
     } else {
-        if (x >= NMW_RP_X + 8 && x < NMW_RP_X + 100 && ry >= 100 && ry < 120) {
+        int32_t bw_r = hd ? 182 : 92, bh_r = hd ? 34 : 20;
+        if (x >= rpx0 && x < rpx0 + bw_r && ry >= (hd ? 152 : 100) && ry < (hd ? 152 : 100) + bh_r) {
             nm_random();
             ui.force = 1;
             return 1;
         }
         for (i = 0; i < 6u; i++) {
-            int32_t bx = NMW_RP_X + 8 + (int32_t)(i % 2u) * 48;
-            int32_t by = 124 + (int32_t)(i / 2u) * 19;
-            if (x >= bx && x < bx + 44 && ry >= by && ry < by + 16) {
+            int32_t bw_p = hd ? 88 : 44, bh_p = hd ? 34 : 16, bx_p = hd ? 94 : 48, by_p = hd ? 40 : 19;
+            int32_t bx = rpx0 + (int32_t)(i % 2u) * bx_p;
+            int32_t by = (hd ? 196 : 124) + (int32_t)(i / 2u) * by_p;
+            if (x >= bx && x < bx + bw_p && ry >= by && ry < by + bh_p) {
                 nm_commit();
                 str_cpy(nm.s, NMW_BANK_TAGS[i], sizeof nm.s);
                 nm.len = nm.cur = (uint8_t)str_len(nm.s);
@@ -907,13 +997,17 @@ static int name_touch(uint32_t kind, int32_t x, int32_t y)
         }
     }
     return 1;
+#else
+    (void)kind; (void)x; (void)y;
+    return 0;
+#endif
 }
 
 static void name_draw(void)
 {
     uint8_t st[8] = {nm.kind, nm.slot, nm.len, nm.cur, nm.num, nm.key, nm.tap, nm.cat};
-    uint32_t sw = ul_lay.scr_w ? ul_lay.scr_w : UI_W;
-    uint32_t sh = ul_lay.scr_h ? ul_lay.scr_h : UI_H;
+    uint32_t sw = UI_W;
+    uint32_t sh = UI_H;
     uint32_t sig = fnv(fnv(2166136261u, st, sizeof st), nm.s, sizeof nm.s) + ux.gen * 7919u +
                    (uint32_t)transport_busy() * 104729u + sw * 65537u + sh * 257u;
 #if FELUCCA_UNLEASHED
@@ -922,8 +1016,10 @@ static void name_draw(void)
 #endif
     if (ui.force) {
         draw_frame();
-        if (FELUCCA_UNLEASHED && sw >= 480u)
-            lcd_fill(0, H_HEAD, sw, sh - H_HEAD, T_BG);
+        if (FELUCCA_UNLEASHED && sw >= 480u) {
+            uint32_t hh = (uint32_t)ul_head_h();
+            lcd_fill(0, hh, sw, sh - hh, T_BG);
+        }
         nm.sig = ~sig;
     }
     draw_head();

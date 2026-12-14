@@ -7,8 +7,10 @@
 
 #include "lv2_abi.h"
 #include "fl_daw_core.h"
+#include "fl_daw_gui.h"
 
 #define FL_LV2_URI       "https://hugelton.org/plugins/frankenlucca"
+#define FL_LV2_UI_URI    "https://hugelton.org/plugins/frankenlucca#ui"
 #define FL_LV2_STATE_KEY "https://hugelton.org/plugins/frankenlucca#state"
 
 enum {
@@ -274,4 +276,153 @@ static const LV2_Descriptor g_lv2_desc = {
 LV2_SYMBOL_EXPORT const LV2_Descriptor *lv2_descriptor(uint32_t index)
 {
     return index == 0u ? &g_lv2_desc : NULL;
+}
+
+/* ============================================================================
+ *  LV2 UI Descriptor (frankenlucca_ui -> WindowsUI / X11UI)
+ * ============================================================================ */
+typedef struct {
+    fl_daw_t            *core;
+    fl_daw_gui_t        *gui;
+    LV2UI_Write_Function write_fn;
+    LV2UI_Controller     controller;
+    const LV2UI_Resize  *resize_feat;
+} fl_lv2_ui_t;
+
+static void fl_lv2_ui_param_cb(void *user, uint32_t param_id, double value)
+{
+    fl_lv2_ui_t *ui = (fl_lv2_ui_t *)user;
+    if (!ui || !ui->write_fn)
+        return;
+    float fv = (float)value;
+    uint32_t port = PORT_COUNT;
+    if (param_id <= FL_DAW_PARAM_MACRO7) {
+        port = PORT_MACRO_0 + param_id;
+    } else if (param_id == FL_DAW_PARAM_TRACK) {
+        port = PORT_TRACK;
+    } else if (param_id == FL_DAW_PARAM_ENGINE) {
+        port = PORT_ENGINE;
+    } else if (param_id == FL_DAW_PARAM_MASTER) {
+        port = PORT_MASTER;
+        fv = (float)(value / 1023.0);
+    }
+    if (port < PORT_COUNT)
+        ui->write_fn(ui->controller, port, sizeof(float), 0u, &fv);
+}
+
+static LV2UI_Handle fl_lv2_ui_instantiate(const LV2UI_Descriptor *descriptor,
+                                          const char *plugin_uri,
+                                          const char *bundle_path,
+                                          LV2UI_Write_Function write_function,
+                                          LV2UI_Controller controller,
+                                          LV2UI_Widget *widget,
+                                          const LV2_Feature *const *features)
+{
+    fl_lv2_ui_t *ui;
+    void *parent = NULL;
+    fl_lv2_t *plug = NULL;
+    const LV2UI_Resize *resize = NULL;
+    int w = FL_DAW_GUI_CANONICAL_W, h = FL_DAW_GUI_CANONICAL_H;
+    (void)descriptor;
+    (void)plugin_uri;
+    (void)bundle_path;
+
+    if (features) {
+        for (int i = 0; features[i]; i++) {
+            if (strcmp(features[i]->URI, LV2_UI__parent) == 0)
+                parent = features[i]->data;
+            else if (strcmp(features[i]->URI, LV2_INSTANCE_ACCESS_URI) == 0)
+                plug = (fl_lv2_t *)features[i]->data;
+            else if (strcmp(features[i]->URI, LV2_UI__resize) == 0)
+                resize = (const LV2UI_Resize *)features[i]->data;
+        }
+    }
+
+    fl_daw_t *core = (plug && plug->core) ? plug->core : fl_daw_active_singleton();
+    if (!core)
+        return NULL;
+
+    ui = (fl_lv2_ui_t *)calloc(1, sizeof *ui);
+    if (!ui)
+        return NULL;
+    ui->core = core;
+    ui->write_fn = write_function;
+    ui->controller = controller;
+    ui->resize_feat = resize;
+    ui->gui = fl_daw_gui_create(core);
+    if (!ui->gui) {
+        free(ui);
+        return NULL;
+    }
+    fl_daw_gui_set_param_cb(ui->gui, fl_lv2_ui_param_cb, ui);
+    fl_daw_gui_get_preferred_size(ui->gui, &w, &h);
+    if (resize && resize->ui_resize)
+        resize->ui_resize(resize->handle, w, h);
+
+    if (parent) {
+#if defined(_WIN32)
+        (void)fl_daw_gui_attach_win32(ui->gui, parent);
+#elif defined(__linux__)
+        (void)fl_daw_gui_attach_x11(ui->gui, (uintptr_t)parent);
+#endif
+        fl_daw_gui_set_size(ui->gui, w, h);
+        fl_daw_gui_set_visible(ui->gui, 1);
+    }
+    if (widget)
+        *widget = fl_daw_gui_native_handle(ui->gui);
+    return ui;
+}
+
+static void fl_lv2_ui_cleanup(LV2UI_Handle handle)
+{
+    fl_lv2_ui_t *ui = (fl_lv2_ui_t *)handle;
+    if (!ui) return;
+    if (ui->gui)
+        fl_daw_gui_destroy(ui->gui);
+    free(ui);
+}
+
+static void fl_lv2_ui_port_event(LV2UI_Handle handle,
+                                 uint32_t port_index,
+                                 uint32_t buffer_size,
+                                 uint32_t format,
+                                 const void *buffer)
+{
+    (void)handle;
+    (void)port_index;
+    (void)buffer_size;
+    (void)format;
+    (void)buffer;
+}
+
+static int fl_lv2_ui_idle(LV2UI_Handle handle)
+{
+    fl_lv2_ui_t *ui = (fl_lv2_ui_t *)handle;
+    if (ui && ui->gui)
+        fl_daw_gui_tick(ui->gui);
+    return 0;
+}
+
+static const LV2UI_Idle_Interface g_lv2_ui_idle = {
+    fl_lv2_ui_idle
+};
+
+static const void *fl_lv2_ui_extension_data(const char *uri)
+{
+    if (uri && strcmp(uri, LV2_UI__idleInterface) == 0)
+        return &g_lv2_ui_idle;
+    return NULL;
+}
+
+static const LV2UI_Descriptor g_lv2_ui_desc = {
+    FL_LV2_UI_URI,
+    fl_lv2_ui_instantiate,
+    fl_lv2_ui_cleanup,
+    fl_lv2_ui_port_event,
+    fl_lv2_ui_extension_data
+};
+
+LV2_SYMBOL_EXPORT const LV2UI_Descriptor *lv2ui_descriptor(uint32_t index)
+{
+    return index == 0u ? &g_lv2_ui_desc : NULL;
 }

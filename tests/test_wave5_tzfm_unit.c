@@ -194,7 +194,7 @@ static void test_metadata_and_memory(void)
     check("ENG_TZFM_LPG name == TZFM-LPG", strcmp(ENG_TZFM_LPG.name, "TZFM-LPG") == 0);
     check("ENG_TZFM_LPG npresets == 24", ENG_TZFM_LPG.npresets == 24u);
     check("Preset 0 is non-INIT", strcmp(TZFM_LPG_PRESETS[0].name, "INIT") != 0 &&
-                                  strcmp(TZFM_LPG_PRESETS[0].name, "BUCHLA PLK") == 0);
+                                  strcmp(TZFM_LPG_PRESETS[0].name, "BUCHLA PLUCK") == 0);
     check("TZFM_LPG_CAT[0] == PLUCK", strcmp(TZFM_LPG_CAT[0], "PLUCK") == 0);
     check("ENG_TZFM_LPG hooks valid", ENG_TZFM_LPG.note_on != NULL && ENG_TZFM_LPG.render != NULL);
 }

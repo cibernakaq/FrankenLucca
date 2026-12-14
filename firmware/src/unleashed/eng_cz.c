@@ -214,7 +214,7 @@ static const char *const N_CZ_MOD[] = {"TONE", "OFF", "RING", "NOISE"};
 static const preset_t CZ_PRESETS[] = {
     /* {TONE, DCW, W.TIM, DTN, A.TIM, LINE, MOD, VIB}, {A D S R}, fenv, mono */
     {"CZ INIT",      {CZT_INIT,   0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0,  0,  0,  0), PAT(6)},
-    {"PD BASS",      {CZT_BASS,   0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 1, FX(0,  0,  0,  6), PAT(2)},
+    {"PHASE DIST BASS",      {CZT_BASS,   0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 1, FX(0,  0,  0,  6), PAT(2)},
     {"RESO SWEEP",   {CZT_RESO,   0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0,  0,  8, 10), PAT(4)},
     {"GLASS BELL",   {CZT_BELL,   0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0, 20,  8, 16), PAT(7)},
     {"WIRE BRASS",   {CZT_BRASS,  0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0, 20,  4, 10), PAT(6)},
@@ -222,10 +222,10 @@ static const preset_t CZ_PRESETS[] = {
     {"NOISE BREATH", {CZT_BREATH, 0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0, 25,  6, 16), PAT(5)},
     {"PULSE KEYS",   {CZT_KEYS,   0, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0, 20,  6, 10), PAT(6)},
     /* Folded PHASE presets */
-    {"PD BRASS",     {CZT_BRASS, -8, 12, 0, 0, 0, 0, 0}, {8, 70, 90, 40}, 0, 0, FX(0, 20, 6, 14), PAT(6)},
-    {"PD ORGAN",     {CZT_KEYS,   8, -8, 0, 0, 3, 1, 0}, {0, 127, 127, 30}, 0, 0, FX(0, 40, 0, 12), PAT(6)},
-    {"PD RESO",      {CZT_RESO,  16, 10, 0, 0, 0, 0, 0}, {0, 70, 30, 60}, 0, 0, FX(0, 0, 10, 14), PAT(1)},
-    {"PD WIRE",      {CZT_BELL,  20,  8, 7, 0, 3, 2, 0}, {10, 80, 80, 60}, 0, 0, FX(15, 30, 8, 14), PAT(4)},
+    {"PHASE DIST BRASS",     {CZT_BRASS, -8, 12, 0, 0, 0, 0, 0}, {8, 70, 90, 40}, 0, 0, FX(0, 20, 6, 14), PAT(6)},
+    {"PHASE DIST ORGAN",     {CZT_KEYS,   8, -8, 0, 0, 3, 1, 0}, {0, 127, 127, 30}, 0, 0, FX(0, 40, 0, 12), PAT(6)},
+    {"PHASE DIST RESO",      {CZT_RESO,  16, 10, 0, 0, 0, 0, 0}, {0, 70, 30, 60}, 0, 0, FX(0, 0, 10, 14), PAT(1)},
+    {"PHASE DIST WIRE",      {CZT_BELL,  20,  8, 7, 0, 3, 2, 0}, {10, 80, 80, 60}, 0, 0, FX(15, 30, 8, 14), PAT(4)},
 };
 
 static const engine_t ENG_CZ = {

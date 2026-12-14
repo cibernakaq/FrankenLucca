@@ -2237,6 +2237,13 @@ static void events_block(uint32_t n)
         uint32_t source = midi_in_source[at] ? midi_in_source[at] : 1u, ms = midi_in_ms[at];
         mi_r++;
         if (status >= 0xF8u) {
+#if FELUCCA_UNLEASHED && defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+            uint32_t ti_ud;
+            for (ti_ud = 0u; ti_ud < NPART; ti_ud++) {
+                if (eng_idx(trk[ti_ud].eng_req) == ENGI_USERDSP && fl_userdsp_wasm_is_loaded(ti_ud))
+                    fl_userdsp_wasm_push_midi(ti_ud, (uint8_t)status, (uint8_t)d1, (uint8_t)d2);
+            }
+#endif
             if (clock_mode == source) {
                 if (status == 0xF8u)
                     midi_clock_pulse(ms);

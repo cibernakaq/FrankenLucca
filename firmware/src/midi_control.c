@@ -903,6 +903,21 @@ static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint3
     if (song.g[G_ROUTE] != 1 && !midi_in_block(ch))
         return;
 #endif
+#if FELUCCA_UNLEASHED && defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+    udsp_in_midi_event = 1u;
+    {
+        uint32_t m_ud = (song.g[G_ROUTE] == ROUTE_MPE) ? (1u << (song.sel % NPART)) : midi_targets(ch);
+        uint32_t ti_ud;
+        uint8_t raw_st = (uint8_t)((st & 0xF0u) | (ch & 0x0Fu));
+        for (ti_ud = 0u; ti_ud < NPART; ti_ud++) {
+            if (((m_ud >> ti_ud) & 1u) &&
+                eng_idx(trk[ti_ud].eng_req) == ENGI_USERDSP &&
+                fl_userdsp_wasm_is_loaded(ti_ud)) {
+                fl_userdsp_wasm_push_midi(ti_ud, raw_st, (uint8_t)d1, (uint8_t)d2);
+            }
+        }
+    }
+#endif
     if (st == 0x90u || st == 0x80u)
         midi_note_event(ch, d1, st == 0x90u ? d2 : 0);
     else if (st == 0xE0u) {
@@ -970,4 +985,7 @@ static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint3
         mpc_io[trk_index(midi_track(ch))] = (uint8_t)(0x80u | d1);
 #endif
     }
+#if FELUCCA_UNLEASHED && defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+    udsp_in_midi_event = 0u;
+#endif
 }

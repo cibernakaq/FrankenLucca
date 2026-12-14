@@ -331,10 +331,21 @@ static void p5u_snapshot(const track_t *t, p5u_snap_t *out)
     }
 }
 
+static int32_t p5u_pane_w(void)
+{
+#ifdef UL_VIEW_H
+    return (cv_w > 0u) ? (int32_t)cv_w : (ul_is_hd() ? (int32_t)ul_half_w() : 240);
+#else
+    return 240;
+#endif
+}
+
 static void p5u_draw_filter_curve(int32_t x, int32_t y, int32_t w, int32_t h,
                                   const p5u_snap_t *s, uint16_t col, uint16_t bg)
 {
-    int32_t gx0 = x + 4, gw = w - 8, gy0 = y + 15, gh = h - 19;
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t top_off = hd_f ? 24 : 15;
+    int32_t gx0 = x + 4, gw = w - 8, gy0 = y + top_off, gh = h - top_off - 4;
     int32_t bot = gy0 + gh, i, px = gx0, py = bot;
     float fc_pos = 0.08f + (float)s->cut * (0.84f / 127.0f);
     float env_pos = clamp((int32_t)((fc_pos + (float)s->env_amt * (0.48f / 127.0f)) * 1000.0f), 80, 960) * 0.001f;
@@ -345,14 +356,16 @@ static void p5u_draw_filter_curve(int32_t x, int32_t y, int32_t w, int32_t h,
     uint16_t fill = ux_mix(bg, col, 22);
     char hdr[20];
 
+    if (gh < 16) gh = 16;
+    bot = gy0 + gh;
     cv_rrect(x, y, w, h, 4, bg, T_SURF);
     cv_frame(x, y, w, h, T_LINE);
-    cv_text_on(x + 5, y + 2, &AF_S, s->flt_tag, T_MID, bg);
+    cv_text_on(x + 6, y + (hd_f ? 4 : 2), &AF_S, s->flt_tag, T_MID, bg);
     str_cpy(hdr, "C:", sizeof hdr);
     fmt_int(hdr + 2, s->cut);
     str_cpy(hdr + str_len(hdr), " R:", sizeof hdr - str_len(hdr));
     fmt_int(hdr + str_len(hdr), s->res);
-    cv_text_r(x + w - 5, y + 2, &AF_S, hdr, col, bg);
+    cv_text_r(x + w - 6, y + (hd_f ? 4 : 2), &AF_S, hdr, col, bg);
 
     /* Log-decade grid lines (100Hz, 1kHz, 10kHz) and 0dB reference */
     cv_rect(gx0 + gw / 4, gy0, 1, gh, T_GRID);
@@ -392,15 +405,18 @@ static void p5u_draw_filter_curve(int32_t x, int32_t y, int32_t w, int32_t h,
 static void p5u_draw_env_dual(int32_t x, int32_t y, int32_t w, int32_t h,
                               const p5u_snap_t *s, uint16_t col, uint16_t bg)
 {
-    int32_t gx0 = x + 4, gw = w - 8, gy0 = y + 16, bot = y + h - 4;
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t top_off = hd_f ? 24 : 16;
+    int32_t gx0 = x + 4, gw = w - 8, gy0 = y + top_off, bot = y + h - 5;
     int32_t eh = bot - gy0;
     int32_t s_list[2][4];
     uint16_t cols[2];
     int pass;
+    if (eh < 12) eh = 12;
     cv_rrect(x, y, w, h, 4, bg, T_SURF);
     cv_frame(x, y, w, h, T_LINE);
-    cv_text_on(x + 5, y + 2, &AF_S, "FLT ENV", col, bg);
-    cv_text_r(x + w - 5, y + 2, &AF_S, "AMP ENV", T_ACCENT, bg);
+    cv_text_on(x + 6, y + (hd_f ? 4 : 2), &AF_S, "FLT ENV", col, bg);
+    cv_text_r(x + w - 6, y + (hd_f ? 4 : 2), &AF_S, "AMP ENV", T_ACCENT, bg);
     cv_rect(gx0, bot, gw, 1, T_LINE);
 
     s_list[0][0] = s->a_atk; s_list[0][1] = s->a_dec; s_list[0][2] = s->a_sus; s_list[0][3] = s->a_rel;
@@ -445,67 +461,92 @@ static void p5u_draw_env_dual(int32_t x, int32_t y, int32_t w, int32_t h,
     }
 }
 
-static void p5u_draw_flow_row(int32_t y, int32_t h, const p5u_snap_t *s, uint16_t col)
+static void p5u_draw_flow_row(int32_t x0, int32_t row_w, int32_t y, int32_t h,
+                              const p5u_snap_t *s, uint16_t col)
 {
     /* VCO A/B -> Mixer -> 4P VCF -> Poly-Mod destination switches */
     char wa[10], wb[10];
-    int32_t bh = (h - 3) / 2;
+    int32_t hd = (row_w >= 320);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t gap = hd ? 10 : 8;
+    int32_t rem = row_w - 3 * gap;
+    int32_t w_vco = (rem * 23) / 100;
+    int32_t w_mix = (rem * 18) / 100;
+    int32_t w_vcf = (rem * 24) / 100;
+    int32_t w_pmd = rem - w_vco - w_mix - w_vcf;
+    int32_t x_vco = x0;
+    int32_t x_mix = x_vco + w_vco + gap;
+    int32_t x_vcf = x_mix + w_mix + gap;
+    int32_t x_pmd = x_vcf + w_vcf + gap;
+    int32_t bh = (h - 4) / 2;
+
     wa[0] = s->saw_a ? 'S' : '-'; wa[1] = s->pul_a ? 'P' : '-';
     wa[2] = s->sync_on ? '*' : ' '; wa[3] = 0;
     wb[0] = s->saw_b ? 'S' : '-'; wb[1] = s->tri_b ? 'T' : '-';
     wb[2] = s->pul_b ? 'P' : '-'; wb[3] = s->low_b ? 'L' : ' '; wb[4] = 0;
 
     /* VCO A & B boxes */
-    cv_rrect(8, y, 50, bh, 3, T_BG, T_SURF);
-    cv_frame(8, y, 50, bh, (s->saw_a || s->pul_a) ? col : T_DIM);
-    cv_text_on(12, y + 1, &AF_S, "VCO A", T_MID, T_BG);
-    cv_text_on(12, y + 13, &AF_S, s->sync_on ? "SYNC" : wa, s->sync_on ? T_ACCENT : T_TEXT, T_BG);
+    cv_rrect(x_vco, y, w_vco, bh, 3, T_BG, T_SURF);
+    cv_frame(x_vco, y, w_vco, bh, (s->saw_a || s->pul_a) ? col : T_DIM);
+    cv_text_on(x_vco + 5, y + (hd_f ? 4 : 1), &AF_S, "VCO A", T_MID, T_BG);
+    cv_text_on(x_vco + 5, y + (hd_f ? 22 : 13), &AF_S, s->sync_on ? "SYNC" : wa, s->sync_on ? T_ACCENT : T_TEXT, T_BG);
 
-    cv_rrect(8, y + bh + 3, 50, bh, 3, T_BG, T_SURF);
-    cv_frame(8, y + bh + 3, 50, bh, (s->saw_b || s->tri_b || s->pul_b) ? col : T_DIM);
-    cv_text_on(12, y + bh + 4, &AF_S, "VCO B", T_MID, T_BG);
-    cv_text_on(12, y + bh + 16, &AF_S, wb, s->low_b ? T_ACCENT : T_TEXT, T_BG);
+    cv_rrect(x_vco, y + bh + 4, w_vco, bh, 3, T_BG, T_SURF);
+    cv_frame(x_vco, y + bh + 4, w_vco, bh, (s->saw_b || s->tri_b || s->pul_b) ? col : T_DIM);
+    cv_text_on(x_vco + 5, y + bh + 4 + (hd_f ? 4 : 1), &AF_S, "VCO B", T_MID, T_BG);
+    cv_text_on(x_vco + 5, y + bh + 4 + (hd_f ? 22 : 13), &AF_S, wb, s->low_b ? T_ACCENT : T_TEXT, T_BG);
 
     /* Connectors -> Mixer */
-    cv_line(58, y + bh / 2, 66, y + h / 2 - 4, col);
-    cv_line(58, y + bh + 3 + bh / 2, 66, y + h / 2 + 4, col);
-    cv_rrect(66, y, 40, h, 3, T_BG, T_SURF);
-    cv_frame(66, y, 40, h, T_LINE);
-    cv_text_in(66, y + 2, 40, &AF_S, "MIX", T_MID, T_BG);
+    cv_line(x_vco + w_vco, y + bh / 2, x_mix, y + h / 2 - 4, col);
+    cv_line(x_vco + w_vco, y + bh + 4 + bh / 2, x_mix, y + h / 2 + 4, col);
+    cv_rrect(x_mix, y, w_mix, h, 3, T_BG, T_SURF);
+    cv_frame(x_mix, y, w_mix, h, T_LINE);
+    cv_text_in(x_mix, y + (hd_f ? 4 : 2), w_mix, &AF_S, "MIX", T_MID, T_BG);
     {
-        int32_t bar_h = h - 22;
-        int32_t ha = clamp(s->lvl_a * bar_h / 127, 2, bar_h);
-        int32_t hb = clamp(s->lvl_b * bar_h / 127, 2, bar_h);
-        int32_t hn = clamp((s->noise ? s->noise : s->sub_lvl) * bar_h / 127, 2, bar_h);
-        cv_rect(72, y + h - 4 - ha, 6, ha, col);
-        cv_rect(83, y + h - 4 - hb, 6, hb, T_ACCENT);
-        cv_rect(94, y + h - 4 - hn, 6, hn, T_MID);
+        int32_t bar_top = y + (hd_f ? 24 : 16);
+        int32_t bar_h = y + h - 5 - bar_top;
+        int32_t bw = hd ? 10 : 6;
+        int32_t bstep = (w_mix - 10) / 3;
+        int32_t bx0 = x_mix + (w_mix - (3 * bstep - (bstep - bw))) / 2;
+        if (bar_h < 6) bar_h = 6;
+        {
+            int32_t ha = clamp(s->lvl_a * bar_h / 127, 2, bar_h);
+            int32_t hb = clamp(s->lvl_b * bar_h / 127, 2, bar_h);
+            int32_t hn = clamp((s->noise ? s->noise : s->sub_lvl) * bar_h / 127, 2, bar_h);
+            cv_rect(bx0, y + h - 5 - ha, bw, ha, col);
+            cv_rect(bx0 + bstep, y + h - 5 - hb, bw, hb, T_ACCENT);
+            cv_rect(bx0 + 2 * bstep, y + h - 5 - hn, bw, hn, T_MID);
+        }
     }
 
     /* Mixer -> 4P VCF */
-    cv_line(106, y + h / 2, 114, y + h / 2, col);
-    cv_rrect(114, y, 52, h, 3, T_BG, T_SURF);
-    cv_frame(114, y, 52, h, col);
-    cv_text_in(114, y + 3, 52, &AF_S, "4P VCF", T_TEXT, T_BG);
-    cv_text_in(114, y + 18, 52, &AF_S, s->curtis ? "CURTIS" : "SSI", col, T_BG);
-    cv_text_in(114, y + h - 16, 52, &AF_S, s->unison ? "UNISON" : "POLY", s->unison ? T_ACCENT : T_MID, T_BG);
+    cv_line(x_mix + w_mix, y + h / 2, x_vcf, y + h / 2, col);
+    cv_rrect(x_vcf, y, w_vcf, h, 3, T_BG, T_SURF);
+    cv_frame(x_vcf, y, w_vcf, h, col);
+    cv_text_in(x_vcf, y + (hd_f ? 6 : 3), w_vcf, &AF_S, "4P VCF", T_TEXT, T_BG);
+    cv_text_in(x_vcf, y + h / 2 - (hd_f ? 8 : 5), w_vcf, &AF_S, s->curtis ? "CURTIS" : "SSI", col, T_BG);
+    cv_text_in(x_vcf, y + h - (hd_f ? 22 : 16), w_vcf, &AF_S, s->unison ? "UNISON" : "POLY", s->unison ? T_ACCENT : T_MID, T_BG);
 
     /* Poly-Mod Destination Switches */
-    cv_line(166, y + h / 2, 174, y + h / 2, (s->pm_env || s->pm_b) ? T_ACCENT : T_DIM);
-    cv_rrect(174, y, 58, h, 3, T_BG, T_SURF);
-    cv_frame(174, y, 58, h, (s->pm_freq || s->pm_pw || s->pm_flt) ? T_ACCENT : T_LINE);
-    cv_text_in(174, y + 1, 58, &AF_S, "P.MOD", T_MID, T_BG);
+    cv_line(x_vcf + w_vcf, y + h / 2, x_pmd, y + h / 2, (s->pm_env || s->pm_b) ? T_ACCENT : T_DIM);
+    cv_rrect(x_pmd, y, w_pmd, h, 3, T_BG, T_SURF);
+    cv_frame(x_pmd, y, w_pmd, h, (s->pm_freq || s->pm_pw || s->pm_flt) ? T_ACCENT : T_LINE);
+    cv_text_in(x_pmd, y + (hd_f ? 4 : 1), w_pmd, &AF_S, "P.MOD", T_MID, T_BG);
     {
         static const char *const PN[3] = {"FRQ A", "PW A", "FILT"};
         int on[3];
         int k;
+        int32_t py0 = y + (hd_f ? 24 : 15);
+        int32_t avail_h = (y + h - 4) - py0;
+        int32_t pstep = avail_h / 3;
+        int32_t ph = pstep > 4 ? (pstep - 2) : 12;
         on[0] = s->pm_freq; on[1] = s->pm_pw; on[2] = s->pm_flt;
         for (k = 0; k < 3; k++) {
-            int32_t sy = y + 15 + k * 14;
+            int32_t sy = py0 + k * pstep;
             uint16_t sbg = on[k] ? T_ACCENT : T_RAISE;
             uint16_t sfg = on[k] ? T_INK : T_MID;
-            cv_rrect(179, sy, 48, 12, 2, sbg, T_BG);
-            cv_text_in(179, sy, 48, &AF_S, PN[k], sfg, sbg);
+            cv_rrect(x_pmd + 5, sy, w_pmd - 10, ph, 2, sbg, T_BG);
+            cv_text_in(x_pmd + 5, sy + (ph - (hd_f ? 16 : 10)) / 2, w_pmd - 10, &AF_S, PN[k], sfg, sbg);
         }
     }
 }
@@ -514,7 +555,13 @@ static void p5u_graph(uint32_t g, uint16_t c)
 {
     uint32_t ti = song.sel % NTRK, i, active_v = 0u;
     const track_t *t = &trk[ti];
-    int32_t h = (int32_t)graph_h();
+    int32_t W = p5u_pane_w();
+    int32_t h = (int32_t)(cv_h ? cv_h : graph_h());
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 8;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 19);
     int32_t tall = (h >= 150);
     uint16_t col = T_TRK(ti) ? T_TRK(ti) : c;
     p5u_snap_t s;
@@ -524,112 +571,165 @@ static void p5u_graph(uint32_t g, uint16_t c)
     for (i = 0u; i < NVOICE; i++)
         if (t->v[i].active) active_v++;
 
-    /* Header (y=3..18) */
-    cv_text_on(8, 3, &AF_S, s.model_tag, col, T_SURF);
-    cv_free_text(68, 3, &AF_S, s.patch_nm[0] ? s.patch_nm : "INIT", T_TEXT, T_SURF, 108);
+    /* Header */
+#ifdef UL_VIEW_H
+    cv_text_on(pad, hd ? 6 : 3, hd ? &AF_M : &AF_S, s.model_tag, col, T_SURF);
+    cv_free_text(pad + (hd ? 94 : 60), hd ? 6 : 3, hd ? &AF_M : &AF_S,
+                 s.patch_nm[0] ? s.patch_nm : "INIT", T_TEXT, T_SURF, inner_w - (hd ? 150 : 108));
+#else
+    cv_text_on(pad, 3, &AF_S, s.model_tag, col, T_SURF);
+    cv_free_text(pad + 60, 3, &AF_S, s.patch_nm[0] ? s.patch_nm : "INIT", T_TEXT, T_SURF, inner_w - 108);
+#endif
     str_cpy(vbuf, "V:", sizeof vbuf);
     fmt_int(vbuf + 2, (int32_t)active_v);
-    cv_text_r(232, 3, &AF_S, vbuf, active_v ? T_ACCENT : T_MID, T_SURF);
+#ifdef UL_VIEW_H
+    cv_text_r(W - pad, hd ? 6 : 3, hd ? &AF_M : &AF_S, vbuf, active_v ? T_ACCENT : T_MID, T_SURF);
+#else
+    cv_text_r(W - pad, 3, &AF_S, vbuf, active_v ? T_ACCENT : T_MID, T_SURF);
+#endif
+    if (hd) cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
     if (tall) {
-        /* Full 240px Prophet-5 / P600 signal-flow schematic */
-        p5u_draw_flow_row(22, 58, &s, col);
-        p5u_draw_filter_curve(8, 84, 224, 70, &s, col, T_BG);
-        p5u_draw_env_dual(8, 158, 166, 58, &s, col, T_BG);
+        int32_t y_flow = hdr_div + 4;
+        int32_t h_flow = hd ? 96 : 58;
+        int32_t y_flt = y_flow + h_flow + (hd ? 8 : 4);
+        int32_t foot_h = hd_f ? 26 : 21;
+        int32_t avail_bot = h - y_flt - foot_h;
+        int32_t h_flt = hd ? ((avail_bot * 53) / 100) : 70;
+        int32_t y_env = y_flt + h_flt + (hd ? 8 : 4);
+        int32_t h_env = h - y_env - foot_h;
+        int32_t gates_w = hd ? 90 : 54;
+        int32_t env_w = inner_w - gates_w - (hd ? 8 : 4);
+        int32_t gx_card = pad + env_w + (hd ? 8 : 4);
+        int32_t gstep_x = (gates_w - 10) / 4;
+        int32_t gw_pill = gstep_x > 4 ? (gstep_x - 3) : 9;
+        int32_t g_top = y_env + (hd_f ? 26 : 19);
+        int32_t gstep_y = (h_env - (hd_f ? 32 : 22)) / 2;
+        int32_t gh_pill = gstep_y > 6 ? (gstep_y - 4) : 13;
 
-        /* Live Voice Gate Strip (x=178..232, y=158..216) */
-        cv_rrect(178, 158, 54, 58, 4, T_BG, T_SURF);
-        cv_frame(178, 158, 54, 58, T_LINE);
-        cv_text_in(178, 160, 54, &AF_S, "GATES", T_MID, T_BG);
+        if (h_env < 48) h_env = 48;
+        p5u_draw_flow_row(pad, inner_w, y_flow, h_flow, &s, col);
+        p5u_draw_filter_curve(pad, y_flt, inner_w, h_flt, &s, col, T_BG);
+        p5u_draw_env_dual(pad, y_env, env_w, h_env, &s, col, T_BG);
+
+        /* Live Voice Gate Strip */
+        cv_rrect(gx_card, y_env, gates_w, h_env, 4, T_BG, T_SURF);
+        cv_frame(gx_card, y_env, gates_w, h_env, T_LINE);
+        cv_text_in(gx_card, y_env + (hd_f ? 4 : 2), gates_w, &AF_S, "GATES", T_MID, T_BG);
         for (i = 0u; i < 8u; i++) {
-            int32_t gx = 183 + (int32_t)(i & 3u) * 12;
-            int32_t gy = 177 + (int32_t)(i >> 2) * 18;
+            int32_t gx = gx_card + 6 + (int32_t)(i & 3u) * gstep_x;
+            int32_t gy = g_top + (int32_t)(i >> 2) * gstep_y;
             int act = t->v[i].active != 0u;
             int gt = t->v[i].gate != 0u;
             uint16_t vc = gt ? T_ACCENT : (act ? col : T_RAISE);
-            cv_rrect(gx, gy, 9, 13, 2, vc, T_BG);
+            cv_rrect(gx, gy, gw_pill, gh_pill, 2, vc, T_BG);
         }
 
-        /* Footer (y=h-17) */
+        /* Footer */
         {
             const char *sec = "PROPHET";
+            int32_t fy = h - (hd_f ? 22 : 17);
             if (p5u_page(g) && p5u_ok()) {
                 uint32_t nrow = 1u;
                 const p5u_row_t *rows = p5u_rows(g, &nrow);
                 sec = rows[p5u_sec[(g - GR_P5OSC) & 3u] % nrow].sec;
             }
-            cv_text_on(8, h - 17, &AF_S, sec, T_MID, T_SURF);
+            cv_text_on(pad, fy, &AF_S, sec, T_MID, T_SURF);
             str_cpy(vbuf, "VNT:", sizeof vbuf);
             fmt_int(vbuf + 4, s.vintage);
-            cv_text_r(232, h - 17, &AF_S, vbuf, s.vintage ? T_ACCENT : T_DIM, T_SURF);
+            cv_text_r(W - pad, fy, &AF_S, vbuf, s.vintage ? T_ACCENT : T_DIM, T_SURF);
         }
         return;
     }
 
     /* Compact 122px layout: focus on the active page */
     if (g == GR_P5FLT) {
-        p5u_draw_filter_curve(8, 20, 224, h - 38, &s, col, T_BG);
+        p5u_draw_filter_curve(pad, hdr_div + 2, inner_w, h - hdr_div - 22, &s, col, T_BG);
     } else if (g == GR_P5ENV) {
-        p5u_draw_env_dual(8, 20, 224, h - 38, &s, col, T_BG);
+        p5u_draw_env_dual(pad, hdr_div + 2, inner_w, h - hdr_div - 22, &s, col, T_BG);
     } else {
-        p5u_draw_flow_row(22, h - 42, &s, col);
+        p5u_draw_flow_row(pad, inner_w, hdr_div + 3, h - hdr_div - 24, &s, col);
     }
-    cv_text_on(8, h - 16, &AF_S, s.flt_tag, T_MID, T_SURF);
-    cv_text_r(232, h - 16, &AF_S, s.unison ? "UNISON" : "POLY", s.unison ? T_ACCENT : T_DIM, T_SURF);
+    cv_text_on(pad, h - (hd_f ? 21 : 16), &AF_S, s.flt_tag, T_MID, T_SURF);
+    cv_text_r(W - pad, h - (hd_f ? 21 : 16), &AF_S, s.unison ? "UNISON" : "POLY", s.unison ? T_ACCENT : T_DIM, T_SURF);
 }
 
 static void p5u_graph_right(uint32_t g, uint16_t c)
 {
     uint32_t ti = song.sel % NTRK, i;
     const track_t *t = &trk[ti];
-    int32_t h = (int32_t)graph_h();
+    int32_t W = p5u_pane_w();
+    int32_t h = (int32_t)(cv_h ? cv_h : graph_h());
+    int32_t hd = (W >= 340);
+    int32_t hd_f = (AF_S.h >= 18);
+    int32_t pad = hd ? 12 : 10;
+    int32_t inner_w = W - 2 * pad;
+    int32_t hdr_div = hd ? 32 : (hd_f ? 26 : 20);
+    int32_t pm_y = hdr_div + 6;
+    int32_t pm_h = hd_f ? 84 : 62;
     uint16_t col = T_TRK(ti) ? T_TRK(ti) : c;
     p5u_snap_t s;
     char buf[24];
     (void)g;
 
     p5u_snapshot(t, &s);
-    cv_text_on(10, 5, &AF_S, "POLY-MOD TELEM", T_THEME, T_SURF);
-    cv_text_r(228, 5, &AF_S, s.model_tag, T_ACCENT, T_SURF);
-    cv_rect(10, 20, 220, 1, T_RAISE);
+#ifdef UL_VIEW_H
+    cv_text_on(pad, hd ? 6 : 5, hd ? &AF_M : &AF_S, "POLY-MOD TELEM", T_THEME, T_SURF);
+    cv_text_r(W - pad, hd ? 6 : 5, hd ? &AF_M : &AF_S, s.model_tag, T_ACCENT, T_SURF);
+#else
+    cv_text_on(pad, 5, &AF_S, "POLY-MOD TELEM", T_THEME, T_SURF);
+    cv_text_r(W - pad, 5, &AF_S, s.model_tag, T_ACCENT, T_SURF);
+#endif
+    cv_rect(pad, hdr_div, inner_w, 1, T_RAISE);
 
     /* Poly-Mod Source & Matrix */
-    cv_rrect(10, 26, 220, 62, 4, T_BG, T_SURF);
-    cv_text_on(16, 29, &AF_S, "POLY-MOD SOURCES", T_MID, T_BG);
+    cv_rrect(pad, pm_y, inner_w, pm_h, 4, T_BG, T_SURF);
+    cv_text_on(pad + 6, pm_y + 4, &AF_S, "POLY-MOD SOURCES", T_MID, T_BG);
     {
-        int32_t w_env = clamp(s.pm_env * 100 / 127, 2, 100);
-        int32_t w_b = clamp(s.pm_b * 100 / 127, 2, 100);
-        cv_text_on(16, 46, &AF_S, "F.ENV", T_TEXT, T_BG);
-        cv_rrect(62, 49, 100, 7, 2, T_RAISE, T_BG);
-        cv_rrect(62, 49, w_env, 7, 2, col, T_RAISE);
+        int32_t bar_x = pad + (hd_f ? 70 : 52);
+        int32_t bar_w = inner_w - (hd_f ? 120 : 94);
+        int32_t w_env = clamp(s.pm_env * bar_w / 127, 2, bar_w);
+        int32_t w_b = clamp(s.pm_b * bar_w / 127, 2, bar_w);
+        int32_t y1 = pm_y + (hd_f ? 28 : 20);
+        int32_t y2 = pm_y + (hd_f ? 54 : 37);
+        cv_text_on(pad + 6, y1, &AF_S, "F.ENV", T_TEXT, T_BG);
+        cv_rrect(bar_x, y1 + (hd_f ? 5 : 3), bar_w, 8, 2, T_RAISE, T_BG);
+        cv_rrect(bar_x, y1 + (hd_f ? 5 : 3), w_env, 8, 2, col, T_RAISE);
         fmt_int(buf, s.pm_env);
-        cv_text_r(222, 46, &AF_S, buf, col, T_BG);
+        cv_text_r(pad + inner_w - 6, y1, &AF_S, buf, col, T_BG);
 
-        cv_text_on(16, 63, &AF_S, "OSC B", T_TEXT, T_BG);
-        cv_rrect(62, 66, 100, 7, 2, T_RAISE, T_BG);
-        cv_rrect(62, 66, w_b, 7, 2, T_ACCENT, T_RAISE);
+        cv_text_on(pad + 6, y2, &AF_S, "OSC B", T_TEXT, T_BG);
+        cv_rrect(bar_x, y2 + (hd_f ? 5 : 3), bar_w, 8, 2, T_RAISE, T_BG);
+        cv_rrect(bar_x, y2 + (hd_f ? 5 : 3), w_b, 8, 2, T_ACCENT, T_RAISE);
         fmt_int(buf, s.pm_b);
-        cv_text_r(222, 63, &AF_S, buf, T_ACCENT, T_BG);
+        cv_text_r(pad + inner_w - 6, y2, &AF_S, buf, T_ACCENT, T_BG);
     }
 
     /* Live Voice Envelope & Drift Meters (8 voices) */
     if (h >= 150) {
-        int32_t my = 94, mh = h - my - 22;
-        cv_rrect(10, my, 220, mh, 4, T_BG, T_SURF);
-        cv_text_on(16, my + 3, &AF_S, "LIVE VOICE ENVELOPES", T_MID, T_BG);
+        int32_t my = pm_y + pm_h + 8;
+        int32_t foot_h = hd_f ? 26 : 22;
+        int32_t mh = h - my - foot_h;
+        int32_t bstep = (inner_w - 16) / 8;
+        int32_t bw = bstep > 8 ? (bstep - (hd ? 10 : 8)) : 14;
+        int32_t bx0 = pad + (inner_w - (8 * bstep - (hd ? 10 : 8))) / 2;
+        int32_t bar_top = my + (hd_f ? 28 : 20);
+        int32_t max_bh = mh - (hd_f ? 52 : 36);
+        if (max_bh < 16) max_bh = 16;
+        cv_rrect(pad, my, inner_w, mh, 4, T_BG, T_SURF);
+        cv_text_on(pad + 6, my + 4, &AF_S, "LIVE VOICE ENVELOPES", T_MID, T_BG);
         for (i = 0u; i < 8u; i++) {
-            int32_t bx = 18 + (int32_t)i * 26;
-            int32_t max_bh = mh - 36;
+            int32_t bx = bx0 + (int32_t)i * bstep;
             int32_t ev = (t->eng_req % NENGINES == ENGI_P5)
                        ? (int32_t)(p5s_voice(t, &t->v[i])->amp.value * (float)max_bh)
                        : (t->v[i].active ? clamp((t->v[i].env_out >> 8) * max_bh / 127, 2, max_bh) : 0);
             int32_t bh = clamp(ev, 2, max_bh);
             int act = t->v[i].active != 0u;
-            cv_rrect(bx, my + 20, 18, max_bh, 2, T_RAISE, T_BG);
-            if (act) cv_rrect(bx, my + 20 + max_bh - bh, 18, bh, 2, t->v[i].gate ? T_ACCENT : col, T_RAISE);
+            cv_rrect(bx, bar_top, bw, max_bh, 2, T_RAISE, T_BG);
+            if (act) cv_rrect(bx, bar_top + max_bh - bh, bw, bh, 2, t->v[i].gate ? T_ACCENT : col, T_RAISE);
             buf[0] = 'V'; buf[1] = (char)('1' + i); buf[2] = 0;
-            cv_text_in(bx, my + mh - 14, 18, &AF_S, buf, act ? T_TEXT : T_DIM, T_BG);
+            cv_text_in(bx, my + mh - (hd_f ? 21 : 14), bw, &AF_S, buf, act ? T_TEXT : T_DIM, T_BG);
         }
-        cv_text_on(10, h - 17, &AF_S, "PW A/B + SYNC + DRIFT", T_DIM, T_SURF);
+        cv_text_on(pad, h - (hd_f ? 22 : 17), &AF_S, "PW A/B + SYNC + DRIFT", T_DIM, T_SURF);
     }
 }

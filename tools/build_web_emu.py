@@ -336,6 +336,7 @@ def generate_headers(root: Path) -> None:
     tools = root / "tools"
     cmds = [
         [tools / "gen_aa_font.py", gen_dir / "ui_fonts.h", "--preset", "inter-tight"],
+        [tools / "gen_aa_font.py", gen_dir / "ui_fonts_hd.h", "--preset", "inter-tight-hd"],
         [tools / "gen_aa_icons.py", gen_dir / "ui_icons.h"],
         [tools / "gen_aa_keycaps.py", gen_dir / "ui_keycaps.h"],
         [tools / "gen_ui_palettes.py", gen_dir / "ui_palettes.h"],

@@ -1659,13 +1659,13 @@ static void track_defaults_steps(track_t *t)
  * SLICE patterns are drum and slice numbers, and SCL TRANS / OCT transpose what plays */
 static uint32_t pat_count(void) { return NPATTERNS + up_pat_count(); }
 
-static void pat_label(uint32_t n, char *tag, char *name)   /* tag: 4 bytes ("01", "U07"), name: 13 */
+static void pat_label(uint32_t n, char *tag, char *name)   /* tag: 4 bytes ("01", "U07"), name: UL_PNAME_MAX */
 {
     if (n < NPATTERNS) {
         tag[0] = (char)('0' + (n + 1u) / 10u);
         tag[1] = (char)('0' + (n + 1u) % 10u);
         tag[2] = 0;
-        str_cpy(name, PATTERNS[n].name, 13);
+        str_cpy(name, PATTERNS[n].name, UL_PNAME_MAX);
     } else {
         uint32_t k = up_pat_nth(n - NPATTERNS);
         up_slot_label(tag, k);
@@ -1702,7 +1702,7 @@ static uint32_t pat_pick(void)                   /* ui.ppick inside the list (us
 /* SAVE > PHRASES LOAD: pattern n into track t, "LOADED 03 MELODY" */
 static void pat_load_ui(track_t *t, uint32_t n)
 {
-    char tag[4], nm[13], b[20];
+    char tag[4], nm[UL_PNAME_MAX], b[40];
     pat_label(n, tag, nm);
     pat_load(t, n);
     str_cpy(b, tag, sizeof b);
@@ -2920,7 +2920,7 @@ static void br_entry_name_cap(uint32_t e, uint32_t k, char *nm, uint32_t cap)
 {
     if (!cap) return;
     if (e == NENGINES) {
-        char ub[16];
+        char ub[UL_PNAME_MAX];
         up_name(k, ub);
         str_cpy(nm, ub, cap);
     } else if (e == NENGINES + 1u) {
@@ -2946,7 +2946,7 @@ static void br_entry_name_cap(uint32_t e, uint32_t k, char *nm, uint32_t cap)
 
 static void br_entry_name(uint32_t e, uint32_t k, char *nm)
 {
-    br_entry_name_cap(e, k, nm, 16u);
+    br_entry_name_cap(e, k, nm, UL_PNAME_MAX);
 }
 
 static uint32_t ul_ext_fav_hash_of(uint32_t idx)
@@ -3048,8 +3048,8 @@ static void br_rebuild(uint32_t all)
         uint32_t k, e = preset_all_at(i, &k);
         if (!list_keep(e, k)) continue;
         if (has_f) {
-            char nm[16];
-            br_entry_name(e, k, nm);
+            char nm[UL_PNAME_MAX];
+            br_entry_name_cap(e, k, nm, sizeof nm);
             if (!br_name_matches(e, k, nm)) continue;
         }
         br_list[br_n++] = (uint16_t)i;

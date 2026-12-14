@@ -670,16 +670,16 @@ static const preset_t SLICE_PRESETS[] = {
     {"HALF TIME",  {0, 1,            0, -7, SLC_ONE,  0, 118,  96}, { 0, 127, 127, 28}, 0, 0, FX(12, 0, 16, 18), PAT(9)},
     {"JUNGLE 16",  {0, SLC_DIV_AUTO, 0,  5, SLC_ONE,  0, 120, 127}, { 0, 127, 127, 18}, 0, 0, FX(12, 0, 22, 14), PAT(11)},
     {"32 GLITCH",  {0, 1,            0, 12, SLC_LOOP, 0,  96, 122}, { 0, 127, 127, 10}, 0, 0, FX(14, 12, 26, 16), PAT(10)},
-    {"REV BREAK",  {0, 1,            0,  0, SLC_ONE,  1, 124, 122}, { 0, 127, 127, 24}, 0, 0, FX(10,  8, 22, 26), PAT(9)},
-    {"LOFI HITS",  {0, SLC_DIV_AUTO, 0, -3, SLC_GATE, 0,  96,  74}, { 0, 118, 118, 16}, 0, 0, FX(22,  0, 12, 20), PAT(10)},
+    {"REVERSE BREAK",  {0, 1,            0,  0, SLC_ONE,  1, 124, 122}, { 0, 127, 127, 24}, 0, 0, FX(10,  8, 22, 26), PAT(9)},
+    {"LO-FI HITS",  {0, SLC_DIV_AUTO, 0, -3, SLC_GATE, 0,  96,  74}, { 0, 118, 118, 16}, 0, 0, FX(22,  0, 12, 20), PAT(10)},
     {"SNARE ROLL", {0, 1,            2,  3, SLC_LOOP, 0, 108, 122}, { 0, 127, 127, 14}, 0, 0, FX(10,  0, 18, 18), PAT(10)},
-    {"CYMBAL REV", {0, 0,            2, 12, SLC_GATE, 1, 114, 124}, { 8, 127, 127, 38}, 0, 0, FX( 0, 24, 34, 52), PAT(5)},
+    {"CYMBAL REVERSE", {0, 0,            2, 12, SLC_GATE, 1, 114, 124}, { 8, 127, 127, 38}, 0, 0, FX( 0, 24, 34, 52), PAT(5)},
     /* Melodic, harmonic & granular cuts (SRC 4 = PIANO) */
     {"PIANO CHOP", {SLC_SRC_PIANO, 0, 0,   0, SLC_ONE,  0, 118, 124}, { 0, 127, 127, 36}, 0, 0, FX(0, 18, 24, 34), PAT(6)},
     {"PIANO DUB",  {SLC_SRC_PIANO, 0, 0,  -5, SLC_GATE, 0, 104,  94}, { 0, 127, 127, 28}, 0, 0, FX(0, 12, 46, 36), PAT(6)},
-    {"REV PIANO",  {SLC_SRC_PIANO, 0, 0,   0, SLC_ONE,  1, 122, 114}, { 6, 127, 127, 46}, 0, 0, FX(0, 26, 32, 48), PAT(5)},
-    {"GRAIN KEYS", {SLC_SRC_PIANO, 1, 0,   0, SLC_LOOP, 0, 104, 104}, {12, 116, 108, 42}, 0, 0, FX(0, 32, 26, 44), PAT(3)},
-    {"SHIMR LOOP", {SLC_SRC_PIANO, 1, 1,  12, SLC_LOOP, 1, 110, 102}, {24, 116, 108, 60}, 0, 0, FX(0, 36, 36, 56), PAT(5)},
+    {"REVERSE PIANO",  {SLC_SRC_PIANO, 0, 0,   0, SLC_ONE,  1, 122, 114}, { 6, 127, 127, 46}, 0, 0, FX(0, 26, 32, 48), PAT(5)},
+    {"GRANULAR KEYS", {SLC_SRC_PIANO, 1, 0,   0, SLC_LOOP, 0, 104, 104}, {12, 116, 108, 42}, 0, 0, FX(0, 32, 26, 44), PAT(3)},
+    {"SHIMMER LOOP", {SLC_SRC_PIANO, 1, 1,  12, SLC_LOOP, 1, 110, 102}, {24, 116, 108, 60}, 0, 0, FX(0, 36, 36, 56), PAT(5)},
     {"SUB DRONE",  {SLC_SRC_PIANO, 0, 0, -12, SLC_LOOP, 0, 127,  78}, {14, 127, 127, 48}, 0, 0, FX(0, 22, 20, 40), PAT(8)},
 #endif
 };

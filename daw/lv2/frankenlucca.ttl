@@ -6,6 +6,7 @@
 @prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix state: <http://lv2plug.in/ns/ext/state#> .
+@prefix ui:    <http://lv2plug.in/ns/extensions/ui#> .
 @prefix urid:  <http://lv2plug.in/ns/ext/urid#> .
 
 <https://hugelton.org/plugins/frankenlucca>
@@ -16,6 +17,7 @@
 	lv2:optionalFeature lv2:hardRTCapable ;
 	lv2:requiredFeature urid:map ;
 	lv2:extensionData state:interface ;
+	ui:ui <https://hugelton.org/plugins/frankenlucca#ui> ;
 	lv2:port [
 		a lv2:AudioPort ,
 			lv2:OutputPort ;
@@ -106,3 +108,10 @@
 		lv2:symbol "in_r" ;
 		lv2:name "In R" ;
 	] .
+
+<https://hugelton.org/plugins/frankenlucca#ui>
+	lv2:optionalFeature ui:parent ,
+		ui:resize ,
+		ui:idleInterface ,
+		<http://lv2plug.in/ns/ext/instance-access> ;
+	lv2:extensionData ui:idleInterface .

@@ -475,7 +475,48 @@ struct IComponentHandler : public FUnknown {
     static constexpr TUID iid = VST3_INLINE_UID(0x93A0BEA3, 0x0BD045DB, 0x8E890B0C, 0xC1E46AC6);
 };
 
+/* ---------- IPlugView / IPlugFrame / ContentScaleSupport ---------- */
+using FIDString = const char8 *;
+static constexpr FIDString kPlatformTypeHWND = "HWND";
+static constexpr FIDString kPlatformTypeX11EmbedWindowID = "X11EmbedWindowID";
+
+struct ViewRect {
+    int32 left{0};
+    int32 top{0};
+    int32 right{0};
+    int32 bottom{0};
+    int32 getWidth() const { return right - left; }
+    int32 getHeight() const { return bottom - top; }
+};
+
 struct IPlugView;
+
+struct IPlugFrame : public FUnknown {
+    virtual tresult VST3_API resizeView(IPlugView *view, ViewRect *newSize) = 0;
+    static constexpr TUID iid = VST3_INLINE_UID(0x367FAF01, 0xAFA94693, 0x8D4AD2A0, 0x16887F4D);
+};
+
+struct IPlugView : public FUnknown {
+    virtual tresult VST3_API isPlatformTypeSupported(FIDString type) = 0;
+    virtual tresult VST3_API attached(void *parent, FIDString type) = 0;
+    virtual tresult VST3_API removed() = 0;
+    virtual tresult VST3_API onWheel(float distance) = 0;
+    virtual tresult VST3_API onKeyDown(char16 key, int16 keyCode, int16 modifiers) = 0;
+    virtual tresult VST3_API onKeyUp(char16 key, int16 keyCode, int16 modifiers) = 0;
+    virtual tresult VST3_API getSize(ViewRect *size) = 0;
+    virtual tresult VST3_API onSize(ViewRect *newSize) = 0;
+    virtual tresult VST3_API onFocus(TBool state) = 0;
+    virtual tresult VST3_API setFrame(IPlugFrame *frame) = 0;
+    virtual tresult VST3_API canResize() = 0;
+    virtual tresult VST3_API checkSizeConstraint(ViewRect *rect) = 0;
+    static constexpr TUID iid = VST3_INLINE_UID(0x5BC32507, 0xD06049EA, 0xA6151B52, 0x2B755B29);
+};
+
+struct IPlugViewContentScaleSupport : public FUnknown {
+    using ScaleFactor = float;
+    virtual tresult VST3_API setContentScaleFactor(ScaleFactor factor) = 0;
+    static constexpr TUID iid = VST3_INLINE_UID(0x65ED9690, 0x8AC44525, 0x8AADEF7A, 0x72EA703F);
+};
 
 struct IEditController : public IPluginBase {
     virtual tresult VST3_API setComponentState(IBStream *state) = 0;

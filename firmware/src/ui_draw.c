@@ -19,6 +19,23 @@ static void name_draw(void);
 /* --------------------------------------------------------- drawing --- */
 #define COL_W CARD_W                                  /* a card: 57 x 44 at x 3 + 59 c, y 28 */
 #define COL_H CARD_H
+#if FELUCCA_UNLEASHED
+#define UI_W      (ul_lay.scr_w ? ul_lay.scr_w : UL_NATIVE_W)
+#define UI_H      (ul_lay.scr_h ? ul_lay.scr_h : UL_NATIVE_H)
+#define UI_FOOT_Y (ul_lay.foot_y ? ul_lay.foot_y : (UL_NATIVE_H - 58u))
+#define UI_HEAD_H (ul_lay.head_h ? (int32_t)ul_lay.head_h : (UI_W >= 640u ? 38 : H_HEAD))
+#define UI_FOOT_H (ul_lay.foot_h ? (int32_t)ul_lay.foot_h : (UI_W >= 640u ? 58 : H_FOOT))
+#define UI_HD     (UI_W >= 640u && UI_H >= 480u)
+#else
+#define UI_W      240u
+#define UI_H      240u
+#define UI_FOOT_Y Y_FOOT
+#define UI_HEAD_H H_HEAD
+#define UI_FOOT_H H_FOOT
+#define UI_HD     0
+#endif
+#define HEAD_SY CAP_IN(S, UI_HEAD_H)
+#define HEAD_MY CAP_IN(M, UI_HEAD_H)
 
 static int32_t batt_level(void)                         /* thresholds 531 / 561 / 591 on ADC ch3 */
 {
@@ -37,7 +54,7 @@ static int32_t batt_shown(void)
 static void draw_rec_mark(int32_t x, uint16_t bg)
 {
     if (song.rec)
-        cv_icon_mid(x, H_HEAD / 2, 16, (song.rec >> song.sel) & 1u ? ICON_X_REC : ICON_X_REC_O, T_REC, bg);
+        cv_icon_mid(x, UI_HEAD_H / 2, 16, (song.rec >> song.sel) & 1u ? ICON_X_REC : ICON_X_REC_O, T_REC, bg);
 }
 
 /* the battery: a 16 px Fukiai icon. The stock thresholds give 0..3 bars of 3; the font has 0..4 bars of 4:
@@ -53,7 +70,7 @@ static uint32_t batt_icon(int32_t lvl)
 static void draw_battery(int32_t bx)
 {
     int32_t lvl = batt_shown();
-    cv_icon_mid(bx, H_HEAD / 2, 24, batt_icon(lvl), lvl == 4 ? T_OK : lvl == 1 ? T_WARN : lvl == 0 ? T_MID : T_THEME, T_BG);   /* 24 px: the glyph is wide and short */
+    cv_icon_mid(bx, UI_HEAD_H / 2, 24, batt_icon(lvl), lvl == 4 ? T_OK : lvl == 1 ? T_WARN : lvl == 0 ? T_MID : T_THEME, T_BG);   /* 24 px: the glyph is wide and short */
 }
 
 /* ---------------------------------------------------- rolling digits --- */
@@ -112,7 +129,7 @@ static int32_t roll_text(uint32_t k, int32_t x, int32_t y, const char *s, uint16
     const aafont_t *f = &AF_M;
     uint32_t e = (uint8_t)(ui.frame - ui.roll[k].t0) + 1u, i, p = 0;
     const char *a = ui.roll[k].from;
-    int32_t cy = k < ROLL_BPM ? ROLL_Y : 0, h = k < ROLL_BPM ? ROLL_H : H_HEAD;
+    int32_t cy = k < ROLL_BPM ? (UI_HD ? 28 : ROLL_Y) : 0, h = k < ROLL_BPM ? (UI_HD ? 27 : ROLL_H) : UI_HEAD_H;
     uint16_t bg = k < ROLL_BPM ? T_SURF : T_BG;
     char t[8], ch[2] = {0, 0};
     if (e >= ROLL_FRAMES)
@@ -162,17 +179,6 @@ static int32_t roll_text(uint32_t k, int32_t x, int32_t y, const char *s, uint16
  * test_head_centres): icons by cv_icon_mid, text by its capitals' band (CAP_IN; the odd row left over above it, as
  * everywhere): M (BPM, the song row, the octave, a message: capitals rows 6..16) from y 2, S (OCT, a key hint: rows 7..15)
  * from y 4 */
-#if FELUCCA_UNLEASHED
-#define UI_W      (ul_lay.scr_w ? ul_lay.scr_w : 480u)
-#define UI_H      (ul_lay.scr_h ? ul_lay.scr_h : 360u)
-#define UI_FOOT_Y (ul_lay.foot_y ? ul_lay.foot_y : (360u - H_FOOT))
-#else
-#define UI_W      (ul_lay.scr_w ? ul_lay.scr_w : 240u)
-#define UI_H      (ul_lay.scr_h ? ul_lay.scr_h : 240u)
-#define UI_FOOT_Y (ul_lay.foot_y ? ul_lay.foot_y : Y_FOOT)
-#endif
-#define HEAD_SY CAP_IN(S, H_HEAD)
-#define HEAD_MY CAP_IN(M, H_HEAD)
 #define HEAD_TRK_X 4                                   /* the track cushion's cell */
 #define HEAD_REC_X 20                                  /* the REC mark's cell (ink 23..33), after the slot letter if any */
 #define HEAD_SLOT_X 23                                 /* the slot letter's pen (ui_draw.c head_slot) */
@@ -190,6 +196,25 @@ static int32_t roll_text(uint32_t k, int32_t x, int32_t y, const char *s, uint16
  * metronome's ink (mx0 .. mx1, past it); the BPM's rolling strip (sx0 .. sx1: between the metronome's cell, either
  * way round, and the lock's) */
 typedef struct { int32_t bx, b[4], mx0, mx1, sx0, sx1, px0, px1, gx0, gx1; } head_geo_t;
+#if FELUCCA_UNLEASHED
+static void head_hd_strings(char *clk_s, char *swg_s, char *key_s)
+{
+    static const char *const ROOT_NM[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    static const char *const CLK_NM[3] = {"INT", "USB", "TRS"};
+    uint32_t clk = (uint32_t)song.g[G_CLOCK] % 3u;
+    uint32_t sc_idx = (uint32_t)clamp(TSEL->p[P_SCALE], 0, TP[P_SCALE].max);
+    const char *sc_nm = TP[P_SCALE].names ? TP[P_SCALE].names[sc_idx] : "";
+    str_cpy(clk_s, CLK_NM[clk], 8);
+    str_cpy(swg_s, "SW ", 4);
+    fmt_int(swg_s + 3, song.g[G_SWING]);
+    str_cpy(swg_s + str_len(swg_s), "%", 2);
+    str_cpy(key_s, ROOT_NM[(uint32_t)clamp(TSEL->p[P_ROOT], 0, 11) % 12u], 16);
+    if (sc_nm[0]) {
+        str_cpy(key_s + str_len(key_s), " ", 2);
+        str_cpy(key_s + str_len(key_s), sc_nm, 16 - str_len(key_s));
+    }
+}
+#endif
 static void head_geo(head_geo_t *g, const char *bpm)
 {
     int32_t ib[4], lb[4], pb[4], c = 16, pw, lw = 0;
@@ -208,7 +233,26 @@ static void head_geo(head_geo_t *g, const char *bpm)
     icon_ink(16, ICON_X_LOCK, lb);
     if (ui_prefs & PREF_BPM_LOCK)
         lw = HEAD_GAP + lb[2] - lb[0];
-    g->gx0 = HALF_UP((int32_t)UI_W - (pw + HEAD_PLAY_GAP + (ib[2] - ib[0]) + HEAD_GAP + (g->b[2] - g->b[0]) + lw));
+    {
+        int32_t grp_w = pw + HEAD_PLAY_GAP + (ib[2] - ib[0]) + HEAD_GAP + (g->b[2] - g->b[0]) + lw;
+#if FELUCCA_UNLEASHED
+        if (UI_HD) {
+            char clk_s[8], swg_s[12], key_s[16];
+            int32_t clk_w, swg_w, key_w, bpm_pill_w = grp_w + 18, tot_w, x0;
+            head_hd_strings(clk_s, swg_s, key_s);
+            clk_w = text_w(&AF_S, clk_s) + 14;
+            swg_w = text_w(&AF_S, swg_s) + 14;
+            key_w = text_w(&AF_S, key_s) + 14;
+            if (key_w > 96) key_w = 96;
+            tot_w = clk_w + 6 + bpm_pill_w + 6 + swg_w + 6 + key_w;
+            x0 = HALF_UP((int32_t)UI_W - tot_w);
+            g->gx0 = x0 + clk_w + 6 + 9;
+        } else
+#endif
+        {
+            g->gx0 = HALF_UP((int32_t)UI_W - grp_w);
+        }
+    }
     g->px0 = g->gx0;
     g->px1 = g->px0 + pw;
     g->mx0 = g->px1 + HEAD_PLAY_GAP;
@@ -220,7 +264,7 @@ static void head_geo(head_geo_t *g, const char *bpm)
 }
 /* the metronome with its ink at x0 (beat: click_beat_now; the 2nd and 4th mirrored, the same ink box; the 1st the
  * accent's). Mirrored by cv_flip: the cell's alpha drawn right to left, no second glyph */
-static void head_metro(int32_t x0, int32_t beat)
+static void head_metro(int32_t x0, int32_t beat, uint16_t bg)
 {
     int32_t ib[4], c = 16;
     uint32_t sz = 16;
@@ -228,7 +272,7 @@ static void head_metro(int32_t x0, int32_t beat)
     if (icon_cell(&sz, ICON_TEMPO) >= 0)
         c = (int32_t)sz;
     cv_flip = (uint8_t)(beat > 0 && (beat & 1));
-    cv_icon_mid(x0 - (cv_flip ? c - ib[2] : ib[0]), H_HEAD / 2, 16, ICON_TEMPO, beat == 0 ? T_ACCENT : T_MID, T_BG);
+    cv_icon_mid(x0 - (cv_flip ? c - ib[2] : ib[0]), UI_HEAD_H / 2, 16, ICON_TEMPO, beat == 0 ? T_ACCENT : T_MID, bg);
     cv_flip = 0;
 }
 /* the width cv_free_hint(x, .., s, .., maxw) draws (its word, keycap and the ellipsised rest) */
@@ -282,15 +326,15 @@ static void head_msg(int32_t x, int32_t maxw)
     if (x < 0)
         x = (int32_t)(UI_W / 2u) - HALF_UP(iw + (big ? text_w(&AF_M, m + icon) : head_hint_w(m + icon, maxw - lw - iw)) + lw);
     if (icon)
-        x += cv_icon_mid(x, H_HEAD / 2, 16, ICON_X_NOFILE, T_ACCENT, T_BG) + KH_GAP;
+        x += cv_icon_mid(x, UI_HEAD_H / 2, 16, ICON_X_NOFILE, T_ACCENT, T_BG) + KH_GAP;
     if (big) {
-        GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
+        GFX_HOOK_ALIGN(0, 0, 0, UI_HEAD_H, AL_V, "header text on its middle");
         x = cv_text(x, HEAD_MY, &AF_M, m + icon, T_TEXT);
     } else {
         x = cv_free_hint(x, HEAD_SY, m + icon, T_TEXT, T_BG, maxw - lw - iw);   /* (may start with a keycap) */
     }
     if (lock)
-        cv_icon_mid(x + 6, H_HEAD / 2, 16, ICON_X_LOCK, T_THEME, T_BG);
+        cv_icon_mid(x + 6, UI_HEAD_H / 2, 16, ICON_X_LOCK, T_THEME, T_BG);
 }
 /* the slot letter after the track's cushion (1.2): the PROJECT slot of the pattern the selected track plays or edits.
  * A song playing: its section's slot for the track ("-" silent there); else the slot the working pattern came from
@@ -325,15 +369,15 @@ static void head_group(void)
         fmt_int(b + str_len(b), (int32_t)(chain.config.count ? chain.config.count : 1u));
 #endif
         x = grp_r - (16 + 4 + text_w(&AF_M, b));
-        x += cv_icon_mid(x, H_HEAD / 2, 16, ICON_X_SONG, T_MID, T_BG);   /* SONG: the disc */
+        x += cv_icon_mid(x, UI_HEAD_H / 2, 16, ICON_X_SONG, T_MID, T_BG);   /* SONG: the disc */
     } else {
         str_cpy(b, song.octave > 0 ? "+" : "", sizeof b);
         fmt_int(b + str_len(b), song.octave);
         x = grp_r - (text_w(&AF_S, "OCT") + 4 + text_w(&AF_M, b));
-        GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
+        GFX_HOOK_ALIGN(0, 0, 0, UI_HEAD_H, AL_V, "header text on its middle");
         x = cv_text(x, HEAD_SY, &AF_S, "OCT", T_MID);
     }
-    GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
+    GFX_HOOK_ALIGN(0, 0, 0, UI_HEAD_H, AL_V, "header text on its middle");
     cv_text(x + 4, HEAD_MY, &AF_M, b, T_THEME);
 }
 static void draw_head(void)
@@ -346,6 +390,14 @@ static void draw_head(void)
     uint32_t rec = (song.rec >> song.sel) & 1u ? 2u : song.rec != 0u;   /* 2 the selected track armed, 1 another */
     char sl[3];
     int slot = head_slot(sl);
+#if FELUCCA_UNLEASHED
+    uint32_t v_act = 0u, vi, ti_hd;
+    if (UI_HD) {
+        for (ti_hd = 0u; ti_hd < NTRK; ti_hd++)
+            for (vi = 0u; vi < NVOICE; vi++)
+                if (trk[ti_hd].v[vi].active) v_act++;
+    }
+#endif
     uint32_t sig = (uint32_t)song.playing * 3u + rec * 5u + (uint32_t)(song.octave + 8) * 11u + song.sel * 13131u +
                    (ui.msg_t ? str_hash(7u, ui.msg) : ui.layer * 7919u + (uint32_t)layer_locked() * 3u) + (uint32_t)song.g[G_BPM] * 101u + (ui.bpm_t != 0) * 31u +
                    (uint32_t)seq_counting() * 7u + (ui_prefs & PREF_BPM_LOCK) * 4099u +
@@ -353,6 +405,9 @@ static void draw_head(void)
                    (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u
 #if FELUCCA_UNLEASHED
                    + (uint32_t)part_off(song.sel) * 99991u + (uint32_t)UI_W * 65537u + play_src_sig() * 19997u
+                   + (UI_HD ? ((uint32_t)song.g[G_SWING] * 3571u + (uint32_t)song.g[G_CLOCK] * 6151u +
+                               (uint32_t)TSEL->p[P_ROOT] * 929u + (uint32_t)TSEL->p[P_SCALE] * 1297u +
+                               (uint32_t)ui.home * 4099u + (uint32_t)ui.page * 7919u + v_act * 1999u) : 0u)
 #endif
                    ;   /* (1.5.5) */
     int msg = ui.msg_t || ui.layer;
@@ -373,23 +428,150 @@ static void draw_head(void)
     head_geo(&g, b);
     if (!ui.force && sig == ui.head_sig) {
         if (ui.roll[ROLL_BPM].from[0] && centre) {     /* rolling: the BPM's strip only */
-            cv_begin((uint32_t)(g.sx1 - g.sx0), H_HEAD, T_BG);
+            cv_begin((uint32_t)(g.sx1 - g.sx0), (uint32_t)UI_HEAD_H, T_BG);
             roll_text(ROLL_BPM, g.bx - g.sx0, HEAD_MY, b, ui.bpm_t ? T_ACCENT : T_THEME);
             cv_blit((uint32_t)g.sx0, Y_HEAD);
         }
         if (metro_x >= 0 && beat != metro_beat) {      /* a beat: the metronome's cell only (either way round) */
             int32_t cx = g.mx0 - (g.sx0 - g.mx1);
             metro_beat = (int8_t)beat;
-            cv_begin((uint32_t)(g.sx0 - cx), H_HEAD, T_BG);
-            head_metro(g.mx0 - cx, beat);
+            cv_begin((uint32_t)(g.sx0 - cx), (uint32_t)UI_HEAD_H, T_BG);
+            head_metro(g.mx0 - cx, beat, T_BG);
             cv_blit((uint32_t)cx, Y_HEAD);
         }
         return;
     }
     ui.head_sig = sig;
     metro_x = -1;
-    cv_begin(UI_W, H_HEAD, T_BG);
-    cv_icon_mid(HEAD_TRK_X, H_HEAD / 2, 16, trk_icon(song.sel, 1),
+    cv_begin(UI_W, (uint32_t)UI_HEAD_H, T_BG);
+#if FELUCCA_UNLEASHED
+    if (UI_HD) {
+        uint16_t trk_c = part_off(song.sel) ? T_DIM : (midi_lit(song.sel) ? T_TEXT : T_TRK(song.sel));
+        int32_t lx = 8;
+        cv_icon_mid(lx, UI_HEAD_H / 2, 24, trk_icon(song.sel, 1), trk_c, T_BG);
+        lx += 28;
+        if (slot && (centre || !msg)) {
+            char l[2] = {sl[0], 0};
+            lx = cv_text(lx, HEAD_MY, &AF_M, l, sl[0] == '-' ? T_MID : T_THEME);
+            if (sl[1])
+                lx = cv_text(lx, HEAD_MY, &AF_M, "*", T_MID);
+            lx += 4;
+        }
+        if (song.rec) {
+            draw_rec_mark(lx, T_BG);
+            lx += 18;
+        }
+        if (!msg) {
+            uint32_t ps = play_src_active();
+            const char *pnm = play_src_name(ps);
+            uint16_t pc = song.playing ? T_ACCENT : (ui.play_src ? T_THEME : T_MID);
+            int32_t pw = text_w(&AF_S, pnm) + 14;
+            const char *mode_t = ui.home ? (home_tracks() ? "TRACKS" : "HOME") : cur_page()->title;
+            int32_t room_left;
+            cv_rrect(lx, 7, pw, 24, 5, T_SURF, T_BG);
+            cv_text_on(lx + 7, 7 + CAP_IN(S, 24), &AF_S, pnm, pc, T_SURF);
+            lx += pw + 8;
+            room_left = 232 - lx;
+            if (room_left > 16)
+                cv_free_text(lx, HEAD_SY, &AF_S, mode_t, T_TEXT, T_BG, room_left);
+        }
+        if (centre) {
+            char clk_s[8], swg_s[12], key_s[16];
+            int32_t ib[4], lx_bpm = g.bx + g.b[2];
+            int32_t clk_w, swg_w, key_w, bpm_pill_x, bpm_pill_w, cx_cur;
+            uint32_t id = song.playing ? (chain.running ? ICON_X_SONG : ICON_X_PLAY) : seq_counting() ? ICON_X_PLAY : ICON_X_STOP;
+            head_hd_strings(clk_s, swg_s, key_s);
+            clk_w = text_w(&AF_S, clk_s) + 14;
+            swg_w = text_w(&AF_S, swg_s) + 14;
+            key_w = text_w(&AF_S, key_s) + 14;
+            if (key_w > 96) key_w = 96;
+            bpm_pill_x = g.gx0 - 9;
+            bpm_pill_w = (g.gx1 - g.gx0) + 18;
+            /* Clock badge on left of BPM */
+            cv_rrect(bpm_pill_x - 6 - clk_w, 7, clk_w, 24, 5, song.g[G_CLOCK] ? T_ACCENT : T_SURF, T_BG);
+            cv_text_in(bpm_pill_x - 6 - clk_w, 7 + CAP_IN(S, 24), clk_w, &AF_S, clk_s,
+                       song.g[G_CLOCK] ? T_INK : T_MID, song.g[G_CLOCK] ? T_ACCENT : T_SURF);
+            /* Play + Metro + BPM (+ Lock) */
+            cv_rrect(bpm_pill_x, 5, bpm_pill_w, 28, 6, T_SURF, T_BG);
+            icon_ink(16, id, ib);
+            cv_icon_mid(g.px1 - ib[2], UI_HEAD_H / 2, 16, id,
+                        song.playing ? T_THEME : seq_counting() ? T_ACCENT : T_MID, T_SURF);
+            head_metro(g.mx0, beat, T_SURF);
+            metro_x = (int16_t)g.mx0;
+            metro_beat = (int8_t)beat;
+            roll_text(ROLL_BPM, g.bx, HEAD_MY, b, ui.bpm_t ? T_ACCENT : T_THEME);
+            if (ui_prefs & PREF_BPM_LOCK) {
+                icon_ink(16, ICON_X_LOCK, ib);
+                cv_icon_mid(lx_bpm + HEAD_GAP - ib[0], UI_HEAD_H / 2, 16, ICON_X_LOCK, T_MID, T_SURF);
+            }
+            if (msg) {
+                int32_t mx = bpm_pill_x + bpm_pill_w + 12;
+                if (mx < 490) mx = 490;
+                head_msg(mx, (int32_t)UI_W - 8 - mx);
+            } else {
+                cx_cur = bpm_pill_x + bpm_pill_w + 6;
+                cv_rrect(cx_cur, 7, swg_w, 24, 5, T_SURF, T_BG);
+                cv_text_in(cx_cur, 7 + CAP_IN(S, 24), swg_w, &AF_S, swg_s,
+                           song.g[G_SWING] != 50 ? T_THEME : T_MID, T_SURF);
+                cx_cur += swg_w + 6;
+                cv_rrect(cx_cur, 7, key_w, 24, 5, T_SURF, T_BG);
+                cv_free_text(cx_cur + 7, 7 + CAP_IN(S, 24), &AF_S, key_s, T_TEXT, T_SURF, key_w - 14);
+            }
+        } else {
+            head_msg(-1, (int32_t)UI_W - 220);
+        }
+        if (!(msg && centre)) {
+            int32_t rx_p = (int32_t)UI_W - 32;
+            char vp[12], tp[16], pp[12];
+            int32_t vw, tw, pw;
+            draw_battery((int32_t)UI_W - 30);
+            if (!msg) {
+                /* Page pill */
+                if (ui.home) {
+                    str_cpy(pp, home_tracks() ? "TRKS" : "HOME", sizeof pp);
+                } else {
+                    str_cpy(pp, "P", sizeof pp);
+                    fmt_int(pp + 1, (int32_t)(ui.page + 1u));
+                }
+                pw = text_w(&AF_S, pp) + 14;
+                rx_p -= pw + 6;
+                cv_rrect(rx_p, 7, pw, 24, 5, T_SURF, T_BG);
+                cv_text_in(rx_p, 7 + CAP_IN(S, 24), pw, &AF_S, pp, T_THEME, T_SURF);
+                /* Track / Octave or Song pill */
+                if (chain.running) {
+                    str_cpy(tp, "S", sizeof tp);
+                    fmt_int(tp + 1, (int32_t)chain.row + 1);
+                    str_cpy(tp + str_len(tp), "/", sizeof tp - str_len(tp));
+                    fmt_int(tp + str_len(tp), (int32_t)(chain.config.count ? chain.config.count : 1u));
+                } else {
+                    tp[0] = 'T';
+                    tp[1] = (char)('1' + (song.sel % NTRK));
+                    str_cpy(tp + 2, song.octave ? " O" : "  ", sizeof tp - 2);
+                    if (song.octave) {
+                        if (song.octave > 0) str_cpy(tp + str_len(tp), "+", 2);
+                        fmt_int(tp + str_len(tp), song.octave);
+                    } else {
+                        str_cpy(tp + 2, "/8", 4);
+                    }
+                }
+                tw = text_w(&AF_S, tp) + 14;
+                rx_p -= tw + 6;
+                cv_rrect(rx_p, 7, tw, 24, 5, T_SURF, T_BG);
+                cv_text_in(rx_p, 7 + CAP_IN(S, 24), tw, &AF_S, tp, T_TRK(song.sel), T_SURF);
+                /* Voices pill */
+                fmt_int(vp, (int32_t)v_act);
+                str_cpy(vp + str_len(vp), "/32v", sizeof vp - str_len(vp));
+                vw = text_w(&AF_S, vp) + 14;
+                rx_p -= vw + 6;
+                cv_rrect(rx_p, 7, vw, 24, 5, T_SURF, T_BG);
+                cv_text_in(rx_p, 7 + CAP_IN(S, 24), vw, &AF_S, vp, v_act ? T_ACCENT : T_MID, T_SURF);
+            }
+        }
+        cv_blit(0, Y_HEAD);
+        return;
+    }
+#endif
+    cv_icon_mid(HEAD_TRK_X, UI_HEAD_H / 2, 16, trk_icon(song.sel, 1),
 #if FELUCCA_UNLEASHED
                 part_off(song.sel) ? T_DIM :
 #endif
@@ -397,7 +579,7 @@ static void draw_head(void)
                                                        * a MIDI IN note into it, #208: lit) */
     if (slot && (centre || !msg)) {                    /* the slot letter (not under a message centred: its room) */
         char l[2] = {sl[0], 0};
-        GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
+        GFX_HOOK_ALIGN(0, 0, 0, UI_HEAD_H, AL_V, "header text on its middle");
         rx = cv_text(HEAD_SLOT_X, HEAD_MY, &AF_M, l, sl[0] == '-' ? T_MID : T_THEME);
         if (sl[1])                                     /* edited since: the mark, up by the letter's top */
             rx = cv_text(rx, HEAD_MY, &AF_M, "*", T_MID);
@@ -409,17 +591,17 @@ static void draw_head(void)
         uint32_t id = song.playing ? (chain.running ? ICON_X_SONG : ICON_X_PLAY) : seq_counting() ? ICON_X_PLAY : ICON_X_STOP;
         icon_ink(16, id, ib);                          /* the play state: the song's disc, play (counting in: the
                                                         * accent's, about to play), stop */
-        cv_icon_mid(g.px1 - ib[2], H_HEAD / 2, 16, id, /* (right-aligned in its slot) */
+        cv_icon_mid(g.px1 - ib[2], UI_HEAD_H / 2, 16, id, /* (right-aligned in its slot) */
                     song.playing ? T_THEME : seq_counting() ? T_ACCENT : T_MID, T_BG);
-        head_metro(g.mx0, beat);
+        head_metro(g.mx0, beat, T_BG);
         metro_x = (int16_t)g.mx0;
         metro_beat = (int8_t)beat;
         if (!ui.roll[ROLL_BPM].from[0])
-            GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
+            GFX_HOOK_ALIGN(0, 0, 0, UI_HEAD_H, AL_V, "header text on its middle");
         roll_text(ROLL_BPM, g.bx, HEAD_MY, b, ui.bpm_t ? T_ACCENT : T_THEME);
         if (ui_prefs & PREF_BPM_LOCK) {                /* BPM LOCK ON (#58): the lock right of the BPM */
             icon_ink(16, ICON_X_LOCK, ib);
-            cv_icon_mid(lx + HEAD_GAP - ib[0], H_HEAD / 2, 16, ICON_X_LOCK, T_MID, T_BG);
+            cv_icon_mid(lx + HEAD_GAP - ib[0], UI_HEAD_H / 2, 16, ICON_X_LOCK, T_MID, T_BG);
             lx += HEAD_GAP + ib[2] - ib[0];
         }
         if (msg) {                                     /* right of the BPM, over the right slot */
@@ -474,6 +656,25 @@ static void gap_rows(uint32_t y0, uint32_t y1)
 static void draw_gaps_at(uint32_t x0, uint32_t y, uint32_t h)
 {
     uint32_t i;
+#if FELUCCA_UNLEASHED
+    if (UI_HD) {
+        uint32_t lpad = (x0 == 0u) ? 8u : 6u;
+        uint32_t blk_w = (x0 == 0u) ? (UI_W / 2u - 1u) : (UI_W - x0);
+        lcd_fill(x0, y, lpad, h, T_BG);
+        for (i = 0; i < 4u; i++) {
+            uint32_t x = x0 + lpad + i * 98u + 92u;
+            uint32_t end = (i < 3u) ? (x0 + lpad + (i + 1u) * 98u) : (x0 + blk_w);
+            uint32_t w = end > x ? end - x : 0u;
+            if (ux.style && i < 3u && w > 0u) {
+                lcd_rule(x, y, 1u, h);
+                if (w > 1u) lcd_fill(x + 1u, y, w - 1u, h, T_BG);
+            } else if (w > 0u) {
+                lcd_fill(x, y, w, h, T_BG);
+            }
+        }
+        return;
+    }
+#endif
     lcd_fill(x0, y, (uint32_t)CARD_X(0), h, T_BG);
     for (i = 0; i < 4u; i++) {                          /* right of each column */
         uint32_t x = x0 + (uint32_t)(CARD_X(i) + CARD_W);
@@ -497,22 +698,22 @@ static void draw_frame(void)
     uint32_t c2h = ul_lay.card2_h, gy = graph_y(), gh = graph_h();
 #if FELUCCA_UNLEASHED
     if (ul_view_wide()) {
-        uint32_t fy = UI_FOOT_Y;
-        lcd_fill(0, H_HEAD, UI_W, fy - H_HEAD, T_BG);
+        uint32_t fy = UI_FOOT_Y, hh = (uint32_t)UI_HEAD_H, rx0 = UI_HD ? 8u : (uint32_t)RULE_X0;
+        lcd_fill(0, hh, UI_W, fy - hh, T_BG);
         if (ux.style) {
-            lcd_rule(RULE_X0, (H_HEAD + cy) / 2u, UI_W - RULE_X0 * 2u, 1);
+            lcd_rule(rx0, (hh + cy) / 2u, UI_W - rx0 * 2u, 1);
             if (gy > cy + ch + 2u)
-                lcd_rule(RULE_X0, (cy + ch + gy) / 2u, UI_W - RULE_X0 * 2u, 1);
+                lcd_rule(rx0, (cy + ch + gy) / 2u, UI_W - rx0 * 2u, 1);
             if (fy > gy + gh + 1u)
-                lcd_rule(RULE_X0, (gy + gh + fy) / 2u, UI_W - RULE_X0 * 2u, 1);
+                lcd_rule(rx0, (gy + gh + fy) / 2u, UI_W - rx0 * 2u, 1);
         }
         draw_gaps_at(ul_lay.card_x, cy, ch);
         if (c2h)
             draw_gaps_at(ul_lay.card2_x, ul_lay.card2_y, c2h);
         if (ui.layer != LAYER_EDIT) {
-            uint32_t div_h = (ul_view_full_panel_graph() && gy > H_HEAD + 4u)
-                             ? (gy - H_HEAD - 4u) : (fy - H_HEAD - 4u);
-            lcd_fill(239, H_HEAD + 2u, 1, div_h, ux.style ? T_RULE : T_LINE);
+            uint32_t div_h = (ul_view_full_panel_graph() && gy > hh + 4u)
+                             ? (gy - hh - 4u) : (fy - hh - 4u);
+            lcd_fill(UI_W / 2u - 1u, hh + 2u, 1, div_h, ux.style ? T_RULE : T_LINE);
         }
         return;
     }
@@ -801,7 +1002,9 @@ static void draw_column_ex(uint32_t cache_idx, uint32_t c, uint32_t cy_box, uint
     uint32_t kind = large_kind();                       /* MENU > LARGE: tall (draw_column_tall), or the label in M */
     uint8_t sig;
     uint16_t lc = hot ? T_ACCENT : T_MID;
-    int32_t compact = (int32_t)(ch_box < COL_H);
+    int32_t compact = (int32_t)(ch_box < (UI_HD ? 74u : (uint32_t)COL_H));
+    int32_t cw = UI_HD ? 92 : COL_W, xpad = UI_HD ? 7 : 5;
+    int32_t roll_y = UI_HD ? 28 : ROLL_Y, roll_h = UI_HD ? 27 : ROLL_H;
 #if FELUCCA_UNLEASHED
     if (!ui.layer && page_track_locked()) {
         vc = T_DIM;
@@ -809,7 +1012,7 @@ static void draw_column_ex(uint32_t cache_idx, uint32_t c, uint32_t cy_box, uint
         lc = T_DIM;
     }
 #endif
-    int32_t x, lx = 5, uw, room = COL_W - 8;
+    int32_t x, lx = xpad, uw, room = cw - (UI_HD ? 14 : 8);
     const aafont_t *vf = &AF_M;
     uint32_t n, kn;
     int32_t kid = kc_tag(val, &kn);
@@ -833,8 +1036,7 @@ static void draw_column_ex(uint32_t cache_idx, uint32_t c, uint32_t cy_box, uint
     key[n + 1] = (char)('A' + ((vc >> 4) & 15u));
     key[n + 2] = (char)('A' + ((vc >> 8) & 15u));
     key[n + 3] = (char)('A' + (vc >> 12));
-    key[n + 4] = (char)(' ' + (ratio < 0 ? 0 : 1 + ratio * (COL_W - 10) / 1000));   /* the gauge's own pixel (as
-                                                        * drawn: gw; ratio / 20 missed a pixel inside a step, #63 soak) */
+    key[n + 4] = (char)(' ' + (ratio < 0 ? 0 : 1 + ratio * (cw - (UI_HD ? 14 : 10)) / 1000));
     key[n + 5] = (char)(icon == ICON_NONE ? '~' : '!' + icon % 90u);
     key[n + 6] = (char)('0' + hot + 2 * mot + 4 * (int)kind + (compact ? 16 : 0));
     key[n + 7] = (char)('A' + (ch_box & 15u));
@@ -855,8 +1057,8 @@ static void draw_column_ex(uint32_t cache_idx, uint32_t c, uint32_t cy_box, uint
     if (strip && !ui.roll[cache_idx].from[0])
         return;
     if (strip) {                                        /* rolling: the value strip only */
-        cv_begin(COL_W, ROLL_H, T_SURF);
-        cv_oy = -ROLL_Y;
+        cv_begin((uint32_t)cw, (uint32_t)roll_h, T_SURF);
+        cv_oy = -roll_y;
     } else {
         char ov[16];                                    /* the value drawn before (in the cache key) */
         const char *k = ui.col[cache_idx];
@@ -876,20 +1078,23 @@ static void draw_column_ex(uint32_t cache_idx, uint32_t c, uint32_t cy_box, uint
             draw_column_tall(c, label, val, unit, vc, ratio, icon, hot, mot, kid, &sp);
             return;
         }
-        cv_begin(COL_W, ch_box, T_BG);
-        cv_rrect(0, 0, COL_W, (int32_t)ch_box, 4, T_SURF, T_BG);
+        cv_begin((uint32_t)cw, ch_box, T_BG);
+        cv_rrect(0, 0, cw, (int32_t)ch_box, UI_HD ? 6 : 4, T_SURF, T_BG);
     }
     if (label[0] || val[0]) {
-        int32_t vy_m = compact ? 13 : 17, vy_s = compact ? 15 : 20, gy = compact ? (int32_t)ch_box - 5 : 38;
+        int32_t vy_m = UI_HD ? 28 : (compact ? 13 : 17);
+        int32_t vy_s = UI_HD ? 32 : (compact ? 15 : 20);
+        int32_t gy = UI_HD ? (int32_t)ch_box - 11 : (compact ? (int32_t)ch_box - 5 : 38);
+        int32_t gh = UI_HD ? 5 : 3;
         if (!strip && label[0]) {
             /* MENU > LARGE on a list / graph page or a layer (LK_LABEL): the label in M where it fits the card */
-            const aafont_t *lf = (!compact && kind == LK_LABEL && 5 + text_w(&AF_M, label) <= COL_W - 2) ? &AF_M : &AF_S;
-            int32_t lw = text_w(lf, label), ix = 5, ly = compact ? 2 : (lf == &AF_M ? 1 : 3);
+            const aafont_t *lf = (!compact && kind == LK_LABEL && xpad + text_w(&AF_M, label) <= cw - 2) ? &AF_M : &AF_S;
+            int32_t lw = text_w(lf, label), ix = xpad, ly = UI_HD ? 6 : (compact ? 2 : (lf == &AF_M ? 1 : 3));
             int32_t cy = ly + (lf == &AF_M ? AF_M_CAP_Y : AF_S_CAP_Y), chh = lf == &AF_M ? AF_M_CAP_H : AF_S_CAP_H;
             uint32_t ic = mot ? ICON_X_MOTION : icon;
-            if (mot && ix + ICON_CELL + ICON_GAP + lw > COL_W - 2)
-                ix = COL_W - 2 - lw - ICON_GAP - ICON_CELL;   /* a long label: MOTION's icon moves left */
-            if (FELUCCA_ICONS && ic != ICON_NONE && ix >= 1 && ix + ICON_CELL + ICON_GAP + lw <= COL_W - 2) {
+            if (mot && ix + ICON_CELL + ICON_GAP + lw > cw - 2)
+                ix = cw - 2 - lw - ICON_GAP - ICON_CELL;   /* a long label: MOTION's icon moves left */
+            if (FELUCCA_ICONS && ic != ICON_NONE && ix >= 1 && ix + ICON_CELL + ICON_GAP + lw <= cw - 2) {
                 GFX_HOOK_ALIGN(ix, cy, ix, cy + chh, AL_V, "card icon on its label's line");
                 lx = ix + cv_icon_in(ix, cy, 0, chh, ICON_CELL, ic,   /* its ink on the label's line */
                                      mot ? (hot ? T_ACCENT : T_THEME) : lc, T_SURF) + ICON_GAP;
@@ -900,44 +1105,48 @@ static void draw_column_ex(uint32_t cache_idx, uint32_t c, uint32_t cy_box, uint
                 int32_t b[4], w;                        /* the chip 2 px round its ink (M: 3 above, 2 below) */
                 text_ink(lf, label, b);
                 w = b[2] - b[0] + 4;
-                if (w > COL_W + 1 - lx - b[0]) w = COL_W + 1 - lx - b[0];
-                cv_rrect(lx + b[0] - 2, cy - 3, w, lf == &AF_M ? chh + 5 : 15, 3, T_ACCENT, T_SURF);
-                GFX_HOOK_ALIGN(lx + b[0] - 2, cy - 3, lx + b[0] - 2 + w, lf == &AF_M ? cy + chh + 2 : 18, AL_HV,
+                if (w > cw + 1 - lx - b[0]) w = cw + 1 - lx - b[0];
+                cv_rrect(lx + b[0] - 2, cy - 3, w, lf == &AF_M ? chh + 5 : (chh + 6), 3, T_ACCENT, T_SURF);
+                GFX_HOOK_ALIGN(lx + b[0] - 2, cy - 3, lx + b[0] - 2 + w, lf == &AF_M ? cy + chh + 2 : cy + chh + 3, AL_HV,
                                "card label chip (MONO hot)");
-                cv_text_fit(lx, ly, lf, label, T_INK, T_ACCENT, COL_W - 2 - lx);
+                cv_text_fit(lx, ly, lf, label, T_INK, T_ACCENT, cw - 2 - lx);
             } else
-                cv_text_fit(lx, ly, lf, label, lc, T_SURF, COL_W - 2 - lx);
+                cv_text_fit(lx, ly, lf, label, lc, T_SURF, cw - 2 - lx);
         }
         if (kid >= 0)                                   /* "[OCT+]": the keycap (accent: it would act; DIM: it would not) */
-            x = cv_keycap(5, vy_s, (uint32_t)kid, vc == T_ACCENT || vc == T_DIM ? vc : T_KEY, T_INK, T_SURF);
+            x = cv_keycap(xpad, vy_s + (UI_HD ? 2 : 0), (uint32_t)kid, vc == T_ACCENT || vc == T_DIM ? vc : T_KEY, T_INK, T_SURF);
         else if (vf == &AF_M) {
             if (!ui.roll[cache_idx].from[0] && val[0])
-                GFX_HOOK_ALIGN(0, ROLL_Y, COL_W, ROLL_Y + ROLL_H, AL_V, "card value in its roll window");
-            x = roll_text(cache_idx, 5, vy_m, val, vc);
+                GFX_HOOK_ALIGN(0, roll_y, cw, roll_y + roll_h, AL_V, "card value in its roll window");
+            x = roll_text(cache_idx, xpad, vy_m, val, vc);
         } else
-            x = cv_text_fit(5, vy_s, vf, val, vc, T_SURF, room - uw);
+            x = cv_text_fit(xpad, vy_s, vf, val, vc, T_SURF, room - uw);
         if (unit[0]) {
+            int32_t uy = vf == &AF_M ? (vy_m + AF_M.asc - AF_S.asc) : vy_s;
             GFX_HOOK_ALIGN(0, 0, 0, vf == &AF_M ? vy_m + AF_M.asc : vy_s + AF_S.asc, AL_B, "card unit on its value's baseline");
-            cv_text_on(x + 3, vy_s, &AF_S, unit, T_MID, T_SURF);     /* on the value's baseline (S) */
+            cv_text_on(x + 3, uy, &AF_S, unit, T_MID, T_SURF);     /* on the value's baseline (S) */
         }
         if (!strip && ratio >= 0) {
-            int32_t gw = COL_W - 10, fx = ratio * gw / 1000;
+            int32_t gw = cw - 2 * xpad, fx = ratio * gw / 1000;
 #if FELUCCA_UNLEASHED
-            if (!sk_theme_gauge(5, gy - 1, gw, ratio, hot)) {
-                cv_rrect(5, gy, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);
-                cv_rrect(5, gy, fx < 3 ? 3 : fx, 3, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
+            if (!sk_theme_gauge(xpad, gy - 1, gw, ratio, hot)) {
+                cv_rrect(xpad, gy, gw, gh, gh / 2, ux.style ? T_LINE : T_BG, T_SURF);
+                cv_rrect(xpad, gy, fx < 3 ? 3 : fx, gh, gh / 2, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
             }
 #else
-            cv_rrect(5, gy, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);   /* (LINE: no card to cut it from) */
-            cv_rrect(5, gy, fx < 3 ? 3 : fx, 3, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
+            cv_rrect(xpad, gy, gw, gh, 1, ux.style ? T_LINE : T_BG, T_SURF);   /* (LINE: no card to cut it from) */
+            cv_rrect(xpad, gy, fx < 3 ? 3 : fx, gh, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
 #endif
         }
 #if FELUCCA_UNLEASHED
-        if (!strip) sk_theme_decorate_card(0, 0, COL_W, (int32_t)ch_box, hot);
+        if (!strip) sk_theme_decorate_card(0, 0, cw, (int32_t)ch_box, hot);
 #endif
     }
     cv_oy = 0;
-    cv_blit(col_dest_x + (uint32_t)CARD_X(c), cy_box + (strip ? ROLL_Y : 0));
+    {
+        uint32_t dx = UI_HD ? (col_dest_x + (col_dest_x ? 6u : 8u) + c * 98u) : (col_dest_x + (uint32_t)CARD_X(c));
+        cv_blit(dx, cy_box + (strip ? (uint32_t)roll_y : 0u));
+    }
 }
 static void draw_column(uint32_t c, const char *label, const char *val, const char *unit, uint16_t vc,
                         int32_t ratio, uint32_t icon)
@@ -991,7 +1200,7 @@ static uint32_t foot_rename(void)
     return 0;
 }
 
-/* the sound's name on the track: a user preset or the engine's preset (b holds 16). FM6 (#309): on a bank slot
+/* the sound's name on the track: a user preset or the engine's preset (b holds UL_PNAME_MAX). FM6 (#309): on a bank slot
  * (B1..B32) the name of the bank voice it plays; on OWN the patch's own name when it is not the name of the factory
  * patch of the track's preset (an edited factory patch keeps the preset's name) */
 static void sound_name(const track_t *t, char *b)
@@ -1004,7 +1213,7 @@ static void sound_name(const track_t *t, char *b)
     }
 #if FELUCCA_UNLEASHED
     if (trk_init_flag[trk_index(t)]) {
-        str_cpy(b, "INIT", 16);
+        str_cpy(b, "INIT", UL_PNAME_MAX);
         return;
     }
     {
@@ -1013,14 +1222,15 @@ static void sound_name(const track_t *t, char *b)
             const ul_lib_meta_t *m = fs1_lib_meta(el);
             const ul_ulp1_rec_t *r = fs1_lib_rec(el);
             if (m && m->full_name[0]) {
-                str_cpy(b, m->full_name, 16);
+                str_cpy(b, m->full_name, UL_PNAME_MAX);
             } else if (r && r->name[0]) {
-                uint32_t i;
-                for (i = 0u; i < 12u && r->name[i]; i++)
+                uint32_t i, lim = UL_PNAME_MAX - 1u;
+                if (lim > 12u) lim = 12u;
+                for (i = 0u; i < lim && r->name[i]; i++)
                     b[i] = r->name[i];
                 b[i] = 0;
             } else {
-                str_cpy(b, "PRESET", 16);
+                str_cpy(b, "PRESET", UL_PNAME_MAX);
             }
             return;
         }
@@ -1044,12 +1254,12 @@ static void sound_name(const track_t *t, char *b)
         }
     }
     if (e->npresets)
-        str_cpy(b, e->presets[t->preset % e->npresets].name, 16);
+        str_cpy(b, e->presets[t->preset % e->npresets].name, UL_PNAME_MAX);
 }
 
 static void draw_foot(void)
 {
-    char s[48], pn[16], ti[20], ln[24];
+    char s[80], pn[UL_PNAME_MAX], ti[20], ln[24];
     const track_t *t = TSEL;
     uint32_t sig;
     const page_t *pg = cur_page();
@@ -1068,8 +1278,8 @@ static void draw_foot(void)
     str_cpy(s, ename, sizeof s);
     s[str_len(s) + 1u] = 0;
     s[str_len(s)] = (char)('1' + song.sel);
-    str_cpy(s + str_len(s), pn, 16);
-    str_cpy(s + str_len(s), ti, sizeof ti);
+    str_cpy(s + str_len(s), pn, sizeof s - str_len(s));
+    str_cpy(s + str_len(s), ti, sizeof s - str_len(s));
     {   /* step markers: the playhead only when it is in the shown bank, the cursor only in SEQ */
         uint32_t ph = song.playing && t->seq_idx / 16u == ui.bank ? t->seq_idx : 0xFFFFu;
         sig = str_hash(0x9E3779B9u, s) + ph * 97u + (song.seq_mode ? ui.cursor : 0xFFFFu) * 3001u + steps_hash(t) +
@@ -1100,7 +1310,111 @@ static void draw_foot(void)
     ui.foot_sig = sig;
     {
         uint32_t sw = UI_W;
-        int32_t ox = (int32_t)(sw - 240u) / 2, rx_r = (int32_t)sw - 8;
+        int32_t ox = (int32_t)(sw - 240u) / 2, rx_r = (int32_t)sw - (UI_HD ? 12 : 8);
+#if FELUCCA_UNLEASHED
+        if (UI_HD) {
+            cv_begin(sw, (uint32_t)UI_FOOT_H, T_BG);
+            if (help) {
+                khint_t kh[3];
+                char hb[48];
+                uint32_t n = help_parse(help, kh, hb, sizeof hb);
+                if (n)
+                    cv_key_row(12, rx_r, 4, kh, n, 7u, T_BG);
+            } else if (act_cols()) {
+                char ha[16], hb[16];
+                khint_t kh[3];
+                uint32_t rn = foot_rename();
+                foot_hint(ha, hb);
+                kh[0] = (khint_t){KC_OCTUP, ha + 5};
+                kh[1] = (khint_t){KC_OCTDN, hb + 5};
+                if (rn) {
+                    kh[2] = kh[1];
+                    kh[1] = (khint_t){KC_EDIT, (cur_page()->graph == GR_EVENTS || cur_page()->graph == GR_FILES) ? "DELETE" : "NAME"};
+                    cv_key_row(12, rx_r, 4, kh, 3, (act_ready() ? 1u : 0u) | (rn == 2u ? 2u : 0u) | 4u, T_BG);
+                } else {
+                    cv_key_row(12, rx_r, 4, kh, 2, act_ready() ? 3u : 2u, T_BG);
+                }
+            } else if (ui.ml.on) {
+                khint_t kh = {KC_OCTUP, "DONE"};
+                int32_t kw = kh_w(KC_OCTUP, "DONE");
+                cv_free_text(12, 2, &AF_S, ln, T_ACCENT, T_BG, rx_r - kw - 24);
+                cv_key_row(rx_r - kw, rx_r, 4, &kh, 1, 1u, T_BG);
+            } else if (grid_on() && !detail_on()) {
+                char b[16];
+                uint32_t len = (uint32_t)t->p[P_SLEN];
+                str_cpy(b, "PAGE ", sizeof b);
+                fmt_int(b + 5, (int32_t)ui.bank + 1);
+                str_cpy(b + str_len(b), "/", 4);
+                fmt_int(b + str_len(b), (int32_t)((len + 15u) / 16u));
+                cv_text(12, 2, &AF_S, b, T_THEME);
+                if (black_held(GK_ACC))
+                    cv_text_r(rx_r, 2, &AF_S, "ACCENT", T_ACCENT, T_BG);
+                else
+                    cv_key_hint(rx_r - kh_w(KC_KEYS, "STEPS"), 4, KC_KEYS, "STEPS", 1, T_BG);
+            } else {
+                uint32_t i;
+                for (i = 0; i < 16u; i++) {
+                    uint32_t si = ui.bank * 16u + i;
+                    int32_t bw = 41;
+                    int32_t sx = 12 + (int32_t)i * 47 + (int32_t)(i / 4u) * 10;
+                    const step_t *st = &seq_steps(t)[si];
+                    if (si >= (uint32_t)t->p[P_SLEN])
+                        continue;
+                    if (step_on(st))
+                        cv_rrect(sx, 2, bw, 14, 3, (st->flags & SF_ACCENT) ? T_ACCENT : T_THEME, T_BG);
+                    else
+                        cv_rrect(sx, 12, bw, 4, 1, st->time == ST_TIE ? T_MID : T_RAISE, T_BG);
+                    if (song.seq_mode && si == ui.cursor)
+                        cv_rect(sx, 18, bw, 3, T_ACCENT);
+                    else if (song.playing && si == t->seq_idx)
+                        cv_rect(sx, 18, bw, 3, T_TEXT);
+                }
+            }
+            {
+                uint32_t pi = ui.home ? ICON_NONE : page_icon(pg), ei = FELUCCA_ICONS ? engine_icon(ename) : ICON_NONE;
+                char trk_tag[4] = {'T', (char)('1' + (song.sel % NTRK)), 0, 0};
+                int32_t row2_y = 26;
+                int32_t tw_r = text_w(&AF_M, ti);
+                int32_t px_icon = 788 - tw_r - (pi != ICON_NONE ? 22 : 0);
+                int32_t pn_max;
+                const char *pn_disp = pn[0] ? pn : "INIT";
+                x = 12;
+                if (FELUCCA_ICONS && ei != ICON_NONE)
+                    x += cv_icon_in(x, row2_y + AF_M_CAP_Y, 0, AF_M_CAP_H, 16, ei, T_MID, T_BG) + 8;
+                cv_rrect(x, row2_y + 3, 28, 20, 4, T_TRK(song.sel), T_BG);
+                cv_text_in(x, row2_y + 3 + CAP_IN(S, 20), 28, &AF_S, trk_tag, T_INK, T_TRK(song.sel));
+                x += 36;
+                x = cv_text_fit(x, row2_y, &AF_M, ename, T_THEME, T_BG, 144);
+                x += 12;
+                pn_max = 548 - x;
+                if (pn_max > 24) {
+                    if (text_w(&AF_M, pn_disp) <= pn_max)
+                        cv_free_text(x, row2_y, &AF_M, pn_disp, T_TEXT, T_BG, pn_max);
+                    else
+                        cv_free_text(x, row2_y + (AF_M.asc - AF_S.asc), &AF_S, pn_disp, T_TEXT, T_BG, pn_max);
+                }
+                if (pi != ICON_NONE && px_icon >= 560)
+                    cv_icon_in(px_icon, row2_y + AF_M_CAP_Y, 0, AF_M_CAP_H, 16, pi, T_MID, T_BG);
+                cv_text_r(788, row2_y, &AF_M, ti, T_MID, T_BG);
+                {
+                    const uint16_t fam_pal[FAM_COUNT] = {
+                        T_THEME, T_TRK(0), T_TRK(3), T_ACCENT, T_TRK(1),
+                        T_THEME, T_OK, ux_mix(T_THEME, T_ACCENT, 50), T_TRK(2),
+                        T_REC, T_TEXT
+                    };
+                    uint16_t base = fam_pal[pg->fam % FAM_COUNT];
+                    uint16_t fc = ui.home ? T_THEME
+                        : (ux.mono || (ux.surf == ux.bg && ux.mid == ux.text))
+                            ? T_THEME
+                            : ux_mix(T_THEME, base, 65);
+                    if (fc == T_BG) fc = T_TEXT;
+                    cv_rect(788 - tw_r, 54, tw_r, 2, fc);
+                }
+            }
+            cv_blit(0, UI_FOOT_Y);
+            return;
+        }
+#endif
         cv_begin(sw, H_FOOT, T_BG);
         if (help) {                                       /* row 1: the hint in place of the steps or the OCT+ / OCT- hint */
             help_row(help, 2);
@@ -1901,10 +2215,11 @@ static void draw_columns(void)
         col_dest_h = 0u;
     } else if (ul_view_wide() && !ui.home && cur_page()->graph == GR_MORPH) {
         uint32_t ti = song.sel % NTRK;
+        uint32_t c2x = ul_lay.card2_x ? ul_lay.card2_x : (UI_W / 2u);
         int undo_ok = ul_mut_undo_avail(ti);
-        draw_gaps_at(240u, ul_lay.card_y ? ul_lay.card_y : Y_LABEL, card_h());
+        draw_gaps_at(c2x, ul_lay.card_y ? ul_lay.card_y : Y_LABEL, card_h());
         col_dest_base = 4u;
-        col_dest_x = 240u;
+        col_dest_x = c2x;
         col_dest_y = ul_lay.card_y ? ul_lay.card_y : Y_LABEL;
         col_dest_h = ul_lay.card_h ? ul_lay.card_h : 0u;
         draw_column(0u, "SECT", UL_MUT_NAMES[ul_mut_sect % UL_MUT_SECT_N], "",
@@ -1920,6 +2235,9 @@ static void draw_columns(void)
     } else if (ul_view_full_panel_graph()) {
         static uint32_t prev_top_sig;
         uint32_t cy = ul_lay.card_y ? ul_lay.card_y : Y_LABEL, ch = card_h(), ti = song.sel % NTRK;
+        uint32_t rx_half = UI_W / 2u;
+        uint32_t rc_x = UI_HD ? (rx_half + 6u) : 243u;
+        uint32_t rc_w = UI_HD ? (UI_W - rc_x - 8u) : 234u;
         const page_t *pg = cur_page();
         const track_t *t = &trk[ti];
         const char *en = ENGINES[t->eng_req % NENGINES]->name;
@@ -1928,7 +2246,7 @@ static void draw_columns(void)
                            (uint32_t)t->user * 257u + (uint32_t)trk_init_flag[ti] * 503u +
                            (uint32_t)trk_ext_lib[ti] * 31337u +
                            (uint32_t)t->p[P_SLEN] * 19u + (uint32_t)ui.cursor * 61u +
-                           (uint32_t)ui.bank * 43u;
+                           (uint32_t)ui.bank * 43u + (uint32_t)UI_W * 65537u;
         char l1[36], l2[36];
         if (!ui.force && top_sig == prev_top_sig) {
             col_dest_x = 0u;
@@ -1937,37 +2255,38 @@ static void draw_columns(void)
             return;
         }
         prev_top_sig = top_sig;
-        draw_gaps_at(240u, cy, ch);
-        cv_begin(234, ch, T_BG);
-        cv_rrect(0, 0, 234, (int32_t)ch, 4, T_SURF, T_BG);
+        draw_gaps_at(rx_half, cy, ch);
+        cv_begin(rc_w, ch, T_BG);
+        cv_rrect(0, 0, (int32_t)rc_w, (int32_t)ch, UI_HD ? 6 : 4, T_SURF, T_BG);
         if (pg->fam == FAM_SEQ) {
             int grp = ul_seq_group(pg->graph);
             uint16_t gc = grp == 3 ? T_OK : (grp == 2 ? T_THEME : T_ACCENT);
-            cv_rrect(6, 5, 114, 15, 3, gc, T_SURF);
-            cv_text_in(6, 7, 114, &AF_S, ul_seq_group_tag(pg->graph), T_INK, gc);
+            int32_t bw = UI_HD ? 140 : 114, bh = UI_HD ? 22 : 15;
+            cv_rrect(8, UI_HD ? 8 : 5, bw, bh, 3, gc, T_SURF);
+            cv_text_in(8, (UI_HD ? 8 : 5) + CAP_IN(S, bh), bw, &AF_S, ul_seq_group_tag(pg->graph), T_INK, gc);
             str_cpy(l1, "T", sizeof l1);
             l1[1] = (char)('1' + ti);
             l1[2] = ' ';
             str_cpy(l1 + 3, en, sizeof l1 - 3);
-            cv_text_r(228, 7, &AF_S, l1, T_TEXT, T_SURF);
+            cv_text_r((int32_t)rc_w - 8, UI_HD ? 9 : 7, UI_HD ? &AF_M : &AF_S, l1, T_TEXT, T_SURF);
             str_cpy(l2, "LEN ", sizeof l2);
             fmt_int(l2 + 4, t->p[P_SLEN]);
             str_cpy(l2 + str_len(l2), "  STEP ", sizeof l2 - str_len(l2));
             fmt_int(l2 + str_len(l2), (int32_t)ui.cursor + 1);
-            cv_text_on(8, 25, &AF_S, l2, T_MID, T_SURF);
-            cv_text_r(228, 25, &AF_S, "[ARP]+K1..4", T_DIM, T_SURF);
+            cv_text_on(8, UI_HD ? 42 : 25, &AF_S, l2, T_MID, T_SURF);
+            cv_text_r((int32_t)rc_w - 8, UI_HD ? 42 : 25, &AF_S, "[ARP]+K1..4", T_DIM, T_SURF);
         } else {
             str_cpy(l1, "T", sizeof l1);
             l1[1] = (char)('1' + ti);
             l1[2] = ' ';
             str_cpy(l1 + 3, en, sizeof l1 - 3);
-            cv_text_on(8, 6, &AF_S, l1, T_THEME, T_SURF);
-            cv_text_r(228, 6, &AF_S, pg->title, T_ACCENT, T_SURF);
+            cv_text_on(10, UI_HD ? 8 : 6, UI_HD ? &AF_M : &AF_S, l1, T_THEME, T_SURF);
+            cv_text_r((int32_t)rc_w - 10, UI_HD ? 8 : 6, UI_HD ? &AF_M : &AF_S, pg->title, T_ACCENT, T_SURF);
             sound_name(t, l2);
-            cv_free_text(8, 24, &AF_S, l2[0] ? l2 : "INIT", T_TEXT, T_SURF, 140);
-            cv_text_r(228, 24, &AF_S, "[GLO+EDIT] HELP", T_DIM, T_SURF);
+            cv_free_text(10, UI_HD ? 40 : 24, UI_HD ? &AF_M : &AF_S, l2[0] ? l2 : "INIT", T_TEXT, T_SURF, (int32_t)rc_w - 140);
+            cv_text_r((int32_t)rc_w - 10, UI_HD ? 44 : 24, &AF_S, "[GLO+EDIT] HELP", T_DIM, T_SURF);
         }
-        cv_blit(243u, cy);
+        cv_blit(rc_x, cy);
         col_dest_x = 0u;
     } else {
         col_dest_x = 0u;
@@ -2030,10 +2349,11 @@ static void draw_uboot(void)
     if (!ui.force && shown == ui.uboot)
         return;
     shown = ui.uboot;
-    lcd_fill(0, H_HEAD, sw, sh - H_HEAD, T_BG);
+    uint32_t hh = (uint32_t)UI_HEAD_H;
+    lcd_fill(0, hh, sw, sh - hh, T_BG);
     ui.head_sig = ~0u;
     if (sw >= 480u) {
-        uint32_t cw = 380u, ch = 180u, dx = (sw - cw) / 2u, dy = H_HEAD + (sh - H_HEAD - ch) / 2u;
+        uint32_t cw = UI_HD ? 460u : 380u, ch = UI_HD ? 210u : 180u, dx = (sw - cw) / 2u, dy = hh + (sh - hh - ch) / 2u;
         uint32_t step = CV_MAX / cw, y0;
         int32_t w = kc_w(KC_OCTDN) + 3 + kh_ink(KC_OCTUP, "LET GO TO CANCEL"), kx = HALF_UP((int32_t)cw - w);
         if (!step) step = 1u;
@@ -2083,7 +2403,8 @@ static void draw_countin(void)
     if (!ui.force && shown == sig)
         return;
     shown = sig;
-    lcd_fill(0, H_HEAD, sw, sh - H_HEAD, T_BG);
+    uint32_t hh = (uint32_t)UI_HEAD_H;
+    lcd_fill(0, hh, sw, sh - hh, T_BG);
     ui.head_sig = ~0u;
     if (total > 4u) {
         str_cpy(sub, "BAR 1 OF 2", sizeof sub);
@@ -2092,7 +2413,7 @@ static void draw_countin(void)
     } else
         str_cpy(sub, "1 BAR", sizeof sub);
     if (sw >= 480u) {
-        uint32_t cw = 400u, ch = 224u, dx = (sw - cw) / 2u, dy = H_HEAD + (sh - H_HEAD - ch) / 2u;
+        uint32_t cw = UI_HD ? 480u : 400u, ch = UI_HD ? 256u : 224u, dx = (sw - cw) / 2u, dy = hh + (sh - hh - ch) / 2u;
         uint32_t step = CV_MAX / cw, y0;
         if (!step) step = 1u;
         for (y0 = 0u; y0 < ch; y0 += step) {
@@ -2104,22 +2425,24 @@ static void draw_countin(void)
             cv_rrect(!!ux.style, !!ux.style, (int32_t)cw - 2 * !!ux.style, (int32_t)ch - 2 * !!ux.style,
                      10 - !!ux.style, T_SURF, ux.style ? T_RULE : T_BG);
             cv_text_in(0, 14, (int32_t)cw, &AF_M, "COUNT-IN", T_TEXT, T_SURF);
-            cv_text_in(0, 36, (int32_t)cw, &AF_S, sub, T_MID, T_SURF);
+            cv_text_in(0, UI_HD ? 44 : 36, (int32_t)cw, &AF_S, sub, T_MID, T_SURF);
             for (j = 0; j < 4u; j++) {
-                int32_t x = 21 + (int32_t)j * 92;
+                int32_t cell_w = UI_HD ? 100 : 82, cell_p = UI_HD ? 112 : 92, x0_c = UI_HD ? 22 : 21;
+                int32_t cy_c = UI_HD ? 70 : 60, ch_c = UI_HD ? 100 : 86;
+                int32_t x = x0_c + (int32_t)j * cell_p;
                 char d[2] = {(char)('4' - j), 0};
                 int now = j == e % 4u, gone = j < e % 4u;
                 uint16_t fill = now ? T_THEME : T_BG;
                 if (ux.style && !now) {
-                    cv_rrect(x, 60, 82, 86, 8, T_RULE, T_SURF);
-                    cv_rrect(x + 1, 61, 80, 84, 7, T_BG, T_RULE);
+                    cv_rrect(x, cy_c, cell_w, ch_c, 8, T_RULE, T_SURF);
+                    cv_rrect(x + 1, cy_c + 1, cell_w - 2, ch_c - 2, 7, T_BG, T_RULE);
                 } else {
-                    cv_rrect(x, 60, 82, 86, 8, fill, T_SURF);
+                    cv_rrect(x, cy_c, cell_w, ch_c, 8, fill, T_SURF);
                 }
-                cv_text_in(x, 60 + CAP_IN(L, 86), 82, &AF_L, d, now ? T_INK : gone ? T_DIM : T_TEXT, fill);
+                cv_text_in(x, cy_c + CAP_IN(L, ch_c), cell_w, &AF_L, d, now ? T_INK : gone ? T_DIM : T_TEXT, fill);
             }
-            cv_text_in(0, 160, (int32_t)cw, &AF_S, "RECORDING STARTS AFTER 1", T_MID, T_SURF);
-            cv_key_hint(HALF_UP((int32_t)cw - kh_ink(KC_PLAY, "STOP")), 186, KC_PLAY, "STOP", 1, T_SURF);
+            cv_text_in(0, UI_HD ? 184 : 160, (int32_t)cw, &AF_S, "RECORDING STARTS AFTER 1", T_MID, T_SURF);
+            cv_key_hint(HALF_UP((int32_t)cw - kh_ink(KC_PLAY, "STOP")), UI_HD ? 216 : 186, KC_PLAY, "STOP", 1, T_SURF);
             cv_oy = 0;
             cv_blit(dx, dy + y0);
         }
@@ -2258,14 +2581,16 @@ static void confirm_text(char *a, char *b)
 }
 static void draw_confirm(void)
 {
-    char a[24], b[24];
+    char a[24], b[36];
     const aafont_t *tf = &AF_M;
     uint32_t sw = UI_W, sh = UI_H, ox = (sw - 240u) / 2u, oy = (sh - 240u) / 2u;
+    uint32_t hh = (uint32_t)UI_HEAD_H;
     confirm_text(a, b);
-    lcd_fill(0, H_HEAD, sw, sh - H_HEAD, T_BG);
+    lcd_fill(0, hh, sw, sh - hh, T_BG);
     ui.head_sig = ~0u;
     if (sw >= 480u) {
-        uint32_t cw = 396u, ch = 184u, dx = (sw - cw) / 2u, dy = H_HEAD + (sh - H_HEAD - ch) / 2u;
+        uint32_t cw = UI_HD ? 480u : 396u, ch = UI_HD ? 216u : 184u, dx = (sw - cw) / 2u, dy = hh + (sh - hh - ch) / 2u;
+        int32_t bw = UI_HD ? 210 : 172, bh_b = UI_HD ? 50 : 44, bx2 = (int32_t)cw - 20 - bw, by = UI_HD ? 140 : 116;
         uint32_t step = CV_MAX / cw, y0;
         if (!step) step = 1u;
         for (y0 = 0u; y0 < ch; y0 += step) {
@@ -2284,16 +2609,16 @@ static void draw_confirm(void)
             if (b[0]) {
                 char f[32];
                 text_fit(f, sizeof f, b, &AF_M, (int32_t)cw - 32);
-                cv_text_in(0, 70, (int32_t)cw, &AF_M, f, T_MID, T_SURF);
+                cv_text_in(0, UI_HD ? 78 : 70, (int32_t)cw, &AF_M, f, T_MID, T_SURF);
             }
-            cv_rect(18, 102, (int32_t)cw - 36, 1, T_RAISE);
-            cv_rrect(18, 116, 172, 44, 7, T_RAISE, T_SURF);
-            cv_key_hint(18 + HALF_UP(172 - kh_ink(KC_OCTDN, "NO")), 116 + HALF_UP(44 - KC_H), KC_OCTDN, "NO", 1, T_RAISE);
-            cv_rrect(206, 116, 172, 44, 7, T_THEME, T_SURF);
+            cv_rect(20, UI_HD ? 120 : 102, (int32_t)cw - 40, 1, T_RAISE);
+            cv_rrect(20, by, bw, bh_b, 7, T_RAISE, T_SURF);
+            cv_key_hint(20 + HALF_UP(bw - kh_ink(KC_OCTDN, "NO")), by + HALF_UP(bh_b - KC_H), KC_OCTDN, "NO", 1, T_RAISE);
+            cv_rrect(bx2, by, bw, bh_b, 7, T_THEME, T_SURF);
             {
-                int32_t kx = 206 + HALF_UP(172 - kh_ink(KC_OCTUP, "YES"));
-                kx = cv_keycap(kx, 116 + HALF_UP(44 - KC_H), KC_OCTUP, T_INK, T_THEME, T_THEME);
-                cv_text_on(kx + KH_GAP, 116 + HALF_UP(44 - KC_H) - 1, &AF_S, "YES", T_INK, T_THEME);
+                int32_t kx = bx2 + HALF_UP(bw - kh_ink(KC_OCTUP, "YES"));
+                kx = cv_keycap(kx, by + HALF_UP(bh_b - KC_H), KC_OCTUP, T_INK, T_THEME, T_THEME);
+                cv_text_on(kx + KH_GAP, by + HALF_UP(bh_b - KC_H) - 1, &AF_S, "YES", T_INK, T_THEME);
             }
             cv_oy = 0;
             cv_blit(dx, dy + y0);
@@ -2348,13 +2673,14 @@ static void draw_wide_aux(void)
     h = UI_FOOT_Y - y0 - 4u;
     sig = y0 * 131u + h * 17u + (uint32_t)song.sel * 997u + (uint32_t)ul_lay.comp_page * 7919u +
           (uint32_t)ui.home * 313u + (uint32_t)ui.page * 509u + (uint32_t)(ul_lay.card2_h > 0u) * 173u +
-          (uint32_t)ui.trk_bank * 27449u +
+          (uint32_t)ui.trk_bank * 27449u + (uint32_t)perf_solo * 4099u + (uint32_t)song.rec * 92821u +
           (uint32_t)song.g[G_BPM] * 61u + ((uint32_t)(song.octave + 8) << 20) + ((uint32_t)song.playing << 24) +
           play_src_sig() * 131u + (uint32_t)TSEL->p[P_ROOT] * 19u + (uint32_t)TSEL->p[P_SCALE] * 37u +
-          (uint32_t)song.g[G_CLOCK] * 83u;
+          (uint32_t)song.g[G_CLOCK] * 83u + (uint32_t)song.g[G_SWING] * 193u + (uint32_t)UI_W * 65537u;
     for (c = 0; c < NTRK; c++) {
-        int32_t m = (trk[c].p[P_MUTE] || part_off(c)) ? 0 : trk[c].peak * 52 / 32768;
-        if (m > 52) m = 52;
+        int32_t max_m = UI_HD ? 60 : 52;
+        int32_t m = (trk[c].p[P_MUTE] || part_off(c)) ? 0 : trk[c].peak * max_m / 32768;
+        if (m > max_m) m = max_m;
         if (m < (int32_t)meters[c] - 2) m = (int32_t)meters[c] - 2;
         meters[c] = (uint8_t)(m < 0 ? 0 : m);
         sig = (sig * 33u) ^ (uint32_t)(trk[c].p[P_LEVEL] + (trk[c].eng_req << 8) + (trk[c].p[P_MUTE] << 16) +
@@ -2363,6 +2689,155 @@ static void draw_wide_aux(void)
     if (!ui.force && sig == prev_sig)
         return;
     prev_sig = sig;
+    if (UI_HD) {
+        uint32_t ax = ul_aux_x(), aw = ul_aux_w();
+        if (!ul_lay.card2_h) {
+            uint32_t cy = ul_lay.card_y ? ul_lay.card_y : 42u, ch = card_h();
+            uint32_t rx_half = UI_W / 2u;
+            draw_gaps_at(rx_half, cy, ch);
+            for (c = 0; c < 4u; c++) {
+                uint32_t ti = ui_bank_trk(c);
+                int sel = ti == song.sel, muted = trk[ti].p[P_MUTE] || part_off(ti);
+                uint16_t tc = muted ? T_DIM : T_TRK(ti);
+                const char *en = ENGINES[trk[ti].eng_req % NENGINES]->name;
+                char lb[6];
+                int32_t lv = clamp(trk[ti].p[P_LEVEL], 0, 127), gw = 78, fx = lv * gw / 127;
+                lb[0] = 'T'; lb[1] = (char)('1' + ti); lb[2] = 0;
+                cv_begin(92u, ch, T_BG);
+                cv_rrect(0, 0, 92, (int32_t)ch, 6, T_SURF, T_BG);
+                if (!muted)
+                    cv_rect(6, 2, 80, 3, tc);
+                cv_text_on(7, 8, &AF_S, lb, sel ? T_ACCENT : tc, T_SURF);
+                if (muted)
+                    cv_text_r(85, 8, &AF_S, part_off(ti) ? "OFF" : "M", T_DIM, T_SURF);
+                cv_free_text(7, 32, &AF_S, en, muted ? T_DIM : T_TEXT, T_SURF, 78);
+                cv_rrect(7, (int32_t)ch - 11, gw, 5, 2, ux.style ? T_LINE : T_BG, T_SURF);
+                cv_rrect(7, (int32_t)ch - 11, fx < 3 ? 3 : fx, 5, 2, tc, T_BG);
+                cv_blit(rx_half + 6u + c * 98u, cy);
+            }
+        }
+        cv_begin(aw, h, T_BG);
+        cv_rrect(0, 0, (int32_t)aw, (int32_t)h, 6, T_SURF, T_BG);
+        if (ul_lay.card2_h) {
+            const char *ct = ui.home ? (home_levels() ? "HOME KNOBS" : "MIXER LEVELS")
+                                     : (ul_lay.comp_page < NPAGES ? PAGES[ul_lay.comp_page].title : "COMPANION");
+            str_cpy(hdr, "[ARP]+K1..4: ", sizeof hdr);
+            str_cpy(hdr + str_len(hdr), ct, sizeof hdr - str_len(hdr));
+        } else {
+            str_cpy(hdr, "8-TRACK LIVE CONSOLE", sizeof hdr);
+        }
+        cv_free_text(10, 6, &AF_S, hdr, T_THEME, T_SURF, (int32_t)aw - 106);
+        {
+            char rt[16];
+            rt[0] = 'T'; rt[1] = (char)('1' + (song.sel % NTRK)); rt[2] = ' ';
+            str_cpy(rt + 3, TSEL->p[P_VOICE] ? "MONO" : "POLY", sizeof rt - 3);
+            cv_text_r((int32_t)aw - 10, 6, &AF_S, rt, T_ACCENT, T_SURF);
+        }
+        cv_rect(8, 29, (int32_t)aw - 16, 1, T_RAISE);
+        {
+            uint32_t footer_sp = h >= 390u ? 48u : 28u;
+            uint32_t row_pitch = (h - 34u - footer_sp) / NTRK;
+            if (row_pitch > 42u) row_pitch = 42u;
+            if (row_pitch < 28u) row_pitch = 28u;
+            for (c = 0; c < NTRK; c++) {
+                int32_t ry = 33 + (int32_t)(c * row_pitch);
+                int32_t rh = (int32_t)row_pitch - 2;
+                int sel = (c == song.sel);
+                int off = part_off(c);
+                int muted = (trk[c].p[P_MUTE] != 0) || off;
+                int solo = !off && (((perf_solo >> c) & 1u) != 0u);
+                int armed = !off && (((song.rec >> c) & 1u) != 0u);
+                uint16_t tc = muted ? T_DIM : T_TRK(c);
+                uint16_t rbg = sel ? T_RAISE : T_BG;
+                uint16_t st_bg, st_fg;
+                const char *st_s;
+                char tag[4] = {'T', (char)('1' + c), 0, 0};
+                const char *en = ENGINES[trk[c].eng_req % NENGINES]->name;
+                int32_t rw_in = (int32_t)aw - 16;
+                cv_rrect(8, ry, rw_in, rh, 5, rbg, T_SURF);
+                cv_rect(9, ry + 4, 3, rh - 8, sel ? T_ACCENT : tc);
+                /* Row 1: Track badge, Engine name, Status pill, Level bar, Peak meter */
+                cv_rrect(16, ry + 3, 28, 16, 3, sel ? tc : T_SURF, rbg);
+                cv_text_in(16, ry + 3 + CAP_IN(S, 16), 28, &AF_S, tag, sel ? T_INK : tc, sel ? tc : T_SURF);
+                cv_free_text(49, ry + 1, &AF_S, en, muted ? T_DIM : T_TEXT, rbg, 108);
+                if (off) {
+                    st_s = "OFF"; st_bg = T_SURF; st_fg = T_DIM;
+                } else if (trk[c].p[P_MUTE]) {
+                    st_s = "MUTE"; st_bg = T_WARN; st_fg = T_INK;
+                } else if (solo) {
+                    st_s = "SOLO"; st_bg = T_ACCENT; st_fg = T_INK;
+                } else if (armed) {
+                    st_s = song.playing ? "REC" : "ARM"; st_bg = T_REC; st_fg = T_INK;
+                } else {
+                    st_s = "ON"; st_bg = tc; st_fg = T_INK;
+                }
+                cv_rrect(161, ry + 3, 42, 16, 3, st_bg, rbg);
+                cv_text_in(161, ry + 3 + CAP_IN(S, 16), 42, &AF_S, st_s, st_fg, st_bg);
+                /* Level bar */
+                cv_rrect(209, ry + 7, 94, 7, 2, T_SURF, rbg);
+                {
+                    int32_t lv_w = clamp(trk[c].p[P_LEVEL], 0, 127) * 94 / 127;
+                    if (lv_w > 0)
+                        cv_rrect(209, ry + 7, lv_w < 3 ? 3 : lv_w, 7, 2, tc, T_SURF);
+                }
+                /* Peak meter */
+                cv_rrect(309, ry + 7, 60, 7, 2, T_SURF, rbg);
+                if (meters[c] > 0)
+                    cv_rrect(309, ry + 7, meters[c] < 3 ? 3 : (int32_t)meters[c], 7, 2, T_ACCENT, T_SURF);
+                /* Row 2: FULL Preset Name + Pan bar + Pan text */
+                if (rh >= 34) {
+                    char sname[UL_PNAME_MAX], info[16];
+                    int32_t pan = clamp(trk[c].p[P_PAN], -64, 63);
+                    int32_t p_cx = 309, p_hw = 19, p_dx = pan * p_hw / 64;
+                    sound_name(&trk[c], sname);
+                    cv_free_text(49, ry + 19, &AF_S, sname[0] ? sname : "INIT", muted ? T_DIM : T_MID, rbg, 232);
+                    /* Pan center-zero bar */
+                    cv_rrect(p_cx - p_hw, ry + 25, p_hw * 2 + 1, 5, 2, T_SURF, rbg);
+                    cv_rect(p_cx, ry + 24, 1, 7, T_DIM);
+                    if (p_dx < 0)
+                        cv_rect(p_cx + p_dx, ry + 25, -p_dx, 5, muted ? T_DIM : tc);
+                    else if (p_dx > 0)
+                        cv_rect(p_cx + 1, ry + 25, p_dx, 5, muted ? T_DIM : tc);
+                    if (muted)
+                        str_cpy(info, part_off(c) ? "OFF" : "MUTE", sizeof info);
+                    else if (pan == 0)
+                        str_cpy(info, "C", sizeof info);
+                    else {
+                        info[0] = pan < 0 ? 'L' : 'R';
+                        fmt_int(info + 1, pan < 0 ? -pan : pan);
+                    }
+                    cv_text_r(370, ry + 19, &AF_S, info, muted ? T_DIM : T_MID, rbg);
+                }
+            }
+            if (h >= 390u) {
+                static const char *const ROOT_NM[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+                char ps_s[24], sc_s[28], st_s[24];
+                uint32_t ps = play_src_active();
+                uint32_t sc_idx = (uint32_t)clamp(TSEL->p[P_SCALE], 0, TP[P_SCALE].max);
+                const char *sc_nm = TP[P_SCALE].names ? TP[P_SCALE].names[sc_idx] : "";
+                const char *clk_nm = GP[G_CLOCK].names ? GP[G_CLOCK].names[song.g[G_CLOCK] % 3] : "";
+                int32_t sy_b = (int32_t)h - 46;
+                cv_rect(8, sy_b, (int32_t)aw - 16, 1, T_RAISE);
+                str_cpy(ps_s, "PLAY: ", sizeof ps_s);
+                str_cpy(ps_s + 6, play_src_name(ps), sizeof ps_s - 6);
+                cv_text_on(10, sy_b + 3, &AF_S, ps_s, song.playing ? T_ACCENT : T_THEME, T_SURF);
+                str_cpy(sc_s, ROOT_NM[(uint32_t)clamp(TSEL->p[P_ROOT], 0, 11) % 12u], sizeof sc_s);
+                str_cpy(sc_s + str_len(sc_s), " ", sizeof sc_s - str_len(sc_s));
+                str_cpy(sc_s + str_len(sc_s), sc_nm, sizeof sc_s - str_len(sc_s));
+                cv_free_text(146, sy_b + 3, &AF_S, sc_s, T_TEXT, T_SURF, 130);
+                cv_text_r((int32_t)aw - 10, sy_b + 3, &AF_S, clk_nm, T_MID, T_SURF);
+                str_cpy(st_s, "OCT ", sizeof st_s);
+                fmt_int(st_s + 4, song.octave);
+                str_cpy(st_s + str_len(st_s), "  SWG ", sizeof st_s - str_len(st_s));
+                fmt_int(st_s + str_len(st_s), song.g[G_SWING]);
+                str_cpy(st_s + str_len(st_s), "%", sizeof st_s - str_len(st_s));
+                cv_text_on(10, sy_b + 23, &AF_S, st_s, T_MID, T_SURF);
+                cv_text_r((int32_t)aw - 10, sy_b + 23, &AF_S, "800x600 HD", T_DIM, T_SURF);
+            }
+        }
+        cv_blit(ax, (uint32_t)y0);
+        return;
+    }
     if (!ul_lay.card2_h) {
         uint32_t cy = ul_lay.card_y ? ul_lay.card_y : Y_LABEL, ch = card_h();
         draw_gaps_at(240u, cy, ch);
@@ -2432,10 +2907,10 @@ static void draw_wide_aux(void)
             if (meters[c] > 0)
                 cv_rrect(176, ry + 5, meters[c] < 3 ? 3 : (int32_t)meters[c], 6, 2, T_ACCENT, T_BG);
             if (row_h >= 30u) {
-                char sname[16], info[16];
+                char sname[UL_PNAME_MAX], info[16];
                 int32_t pan = clamp(trk[c].p[P_PAN], -64, 63);
                 sound_name(&trk[c], sname);
-                cv_free_text(30, ry + 17, &AF_S, sname[0] ? sname : "--", muted ? T_DIM : T_MID, T_SURF, 118);
+                cv_free_text(30, ry + 17, &AF_S, sname[0] ? sname : "--", muted ? T_DIM : T_MID, T_SURF, 155);
                 if (muted)
                     str_cpy(info, part_off(c) ? "OFF" : "MUTE", sizeof info);
                 else if (pan == 0)
@@ -2603,9 +3078,10 @@ static void ui_draw_page(uint32_t counting)
     if (!ul_view_full_panel_graph())
         draw_wide_aux();
     if (ul_view_wide()) {
-        uint32_t div_h = (ul_view_full_panel_graph() && graph_y() > H_HEAD + 4u)
-                         ? (graph_y() - H_HEAD - 4u) : (UI_FOOT_Y - H_HEAD - 4u);
-        lcd_fill(239, H_HEAD + 2u, 1, div_h, ux.style ? T_RULE : T_LINE);
+        uint32_t hh = (uint32_t)UI_HEAD_H;
+        uint32_t div_h = (ul_view_full_panel_graph() && graph_y() > hh + 4u)
+                         ? (graph_y() - hh - 4u) : (UI_FOOT_Y - hh - 4u);
+        lcd_fill(UI_W / 2u - 1u, hh + 2u, 1, div_h, ux.style ? T_RULE : T_LINE);
     }
 #endif
     if (ui.msg_t && !--ui.msg_t && ui.msg2[0]) {     /* the second message (ui_notices) */

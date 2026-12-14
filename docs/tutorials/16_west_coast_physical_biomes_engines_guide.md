@@ -18,7 +18,7 @@ Prev: [15 — Plugdata (`hvcc`) & Faust WASM](15_plugdata_hvcc_faust_wasm_guide.
 | **74** | **`BRASS-LIP`** | Bidirectional lip-reed pressure ODE + conical flare (`26`) | `PRESSURE`, `LIP TENS`, `BORE SHP`, `BELL FLR` | `MUTE`, `BREATH`, `OVERBLOW`, `HALL W` | `FRENCH HORN`, `SYMP TRUMPET`, `VELVET FLUGL` |
 | **77** | **`CHEBYSHEV`** | Bandlimited Chebyshev $T_n(x)$ polynomial shaper (`26`) | `BANK`, `MORPH`, `DRIVE`, `ODD/EVEN` | `TILT`, `ENV->DRV`, `DETUNE`, `STEREO W` | `POLY BELL`, `CHEBY BRASS`, `EP TINES` |
 | **79** | **`LPC-BEND`** | Linear Predictive Coding vocal formant filter bank (`26`) | `WORD/PHN`, `SPEED`, `BEND`, `FORMANT` | `UNVOICED`, `BUZZ SHP`, `BITGLITCH`, `SPACE W` | `RETRO TALK`, `TUVAN THRT`, `TALKBOX LD` |
-| **82** | **`PLATE-2D`** | Bilinear 2D FDTD Kirchhoff plate percussion & gong (`26`) | `MATERIAL`, `STIFFNESS`, `DAMPING`, `STRIKE POS` | `MALLET HRD`, `INHARMON`, `PICKUP`, `STEREO W` | `BURMESE GNG`, `STEELPAN`, `HANG HANDPN` |
+| **82** | **`PLATE-2D`** | Bilinear 2D FDTD Kirchhoff plate (`10` materials incl. **`WOODBX` Cajon & `RATTLE` Quijada**, `34` presets incl. `8` Afro-Peruvian) | `MATERIAL`, `STIFFNESS`, `DAMPING`, `STRIKE POS` | `MALLET HRD`, `INHARMON`, `PICKUP`, `STEREO W` | `BURMESE GONG`, `HANG HANDPAN`, `Peruvian Cajon Bordon`, `Quijada de Mula Scrape` |
 
 ---
 
@@ -34,8 +34,9 @@ Prev: [15 — Plugdata (`hvcc`) & Faust WASM](15_plugdata_hvcc_faust_wasm_guide.
 ## 3. Acoustic Physical Models (`#72 WIND-BOW`, `#74 BRASS-LIP`, `#82 PLATE-2D`)
 
 - **`#72 WIND-BOW` & `#74 BRASS-LIP`:** Start on `ANDEAN QUENA` or `FRENCH HORN`. Use `Mod Wheel` (`CC 1`), Aftertouch, or `PRESS` / `PRESSURE` to transition smoothly from airy sub-tone breath (`BREATH` / `TURB`) into bright overblown resonance (`OVERBLOW`, `BELL FLR`). Engage `MUTE` on `#74 BRASS-LIP` for classic Harmon/straight jazz trumpet colors (`MUTED JAZZ`).
-- **`#82 PLATE-2D` + `XYZ 3D`:** On Android **FrankenLucca Studio**, open the **`XYZ`** surface and pick **`PLATE-2D`** to sweep `STRIKE POS` (`X`), `MALLET HRD` (`Y`), and `DAMPING` (`Z`) directly across the capacitive 2D plate while auditioning `HANG HANDPN` or `BURMESE GNG`.
+- **`#82 PLATE-2D` + `XYZ 3D` + Afro-Peruvian Materials:** Pick **`Peruvian Cajon Dry`**, **`Peruvian Cajon Bordon`** (`MATERIAL = WOODBX`), or **`Quijada de Mula Golpe` / `Scrape`** (`MATERIAL = RATTLE`), or on Android **FrankenLucca Studio**, open the **`XYZ`** surface and pick **`PLATE-2D`** to sweep `STRIKE POS` (`X`), `MALLET HRD` (`Y`), and `DAMPING` (`Z`) directly across the capacitive 2D plate.
 
+![Engine #82 PLATE-2D Afro-Peruvian](../images/fw_plate2d.png)
 ![XYZ 3D Capacitive Surface](../images/tablet_xyz_3d.png)
 
 ---

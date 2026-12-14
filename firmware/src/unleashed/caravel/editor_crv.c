@@ -84,8 +84,14 @@ static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
             rc = 1u;
         } else {
             char pb[4] = {(char)('1' + a[2]), 0, 0, 0};
-            track_select(a[2]);
-            ui_say("PART ", pb);
+            if (part_off(a[2])) {
+                parts_set_off(a[2], 0);
+                track_select(a[2]);
+                ui_say("PART ON ", pb);
+            } else {
+                track_select(a[2]);
+                ui_say("PART ", pb);
+            }
         }
         break;
     }
@@ -125,7 +131,7 @@ static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
         if (dir == 0) {
             rc = 1u;
         } else {
-            char sn[20];
+            char sn[36];
             eng_list_step(dir);
 #ifdef UL_WS_TELEM_HASH_DEFINED
             sound_name(TSEL, sn);

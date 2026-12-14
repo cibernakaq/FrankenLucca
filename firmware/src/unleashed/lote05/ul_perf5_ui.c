@@ -161,12 +161,14 @@ static void ul_perf5_ui_graph(uint32_t g, uint32_t c)
     const ul_xyz_trk_t *xc = &ul_xyz_cfg[ti];
     const ul_voc_trk_t *vc = &ul_voc_cfg[ti];
     uint16_t tc = T_TRK(ti);
+    int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t h = (int32_t)graph_h();
+    int32_t hd_y = (h >= 280);
     (void)c;
     cv_oy = 0;
 
     if (g == GR_XYZ || g == GR_XYZ_MAP) {
-        int32_t px0 = 24, py0 = 20, pw = 192, ph = h - 30;
+        int32_t px0 = 24, py0 = hd_y ? 30 : 20, pw = gw - 48, ph = h - py0 - 14;
         int32_t cx = px0 + ((int32_t)(xc->x_off + 64) * pw) / 127;
         int32_t cy = py0 + ph - (((int32_t)(xc->y_off + 64) * ph) / 127);
         cv_text(8, 4, &AF_S, xc->hold ? "XYZ MATRIX [HOLD]" : "XYZ TOUCH MATRIX", tc);
@@ -175,24 +177,28 @@ static void ul_perf5_ui_graph(uint32_t g, uint32_t c)
         cv_line(px0, py0 + ph / 2, px0 + pw, py0 + ph / 2, T_DIM);
         cv_line(cx, py0, cx, py0 + ph, tc);
         cv_line(px0, cy, px0 + pw, cy, tc);
-        int32_t r = 4 + ((int32_t)xc->z * 10 / 127);
+        int32_t r = (hd_y ? 6 : 4) + ((int32_t)xc->z * (hd_y ? 14 : 10) / 127);
         cv_rrect(cx - r, cy - r, r * 2, r * 2, r, T_ACCENT, tc);
         return;
     }
 
     if (g == GR_VOCOD) {
+        int32_t fx = 14, fy = hd_y ? 30 : 24, fw = gw - 28, fh = h - fy - 10;
+        int32_t b_stride = (fw - 8) / 20, bw = b_stride > 4 ? b_stride - 3 : 7;
+        int32_t x0 = fx + (fw - b_stride * 20) / 2;
+        int32_t max_h = fh - 12;
         cv_text(8, 4, &AF_S, "MI 20-BAND VOCODER", tc);
-        cv_frame(14, 24, 212, h - 34, T_DIM);
+        cv_frame(fx, fy, fw, fh, T_DIM);
         int32_t pk = (int32_t)ul_voc_telem[ti];
         for (i = 0u; i < 20u; i++) {
-            int32_t bx = 18 + (int32_t)i * 10;
+            int32_t bx = x0 + (int32_t)i * b_stride;
             int32_t mb = (int32_t)ul_voc_mod_bands[ti][i];
-            int32_t wv = mb ? (mb * (h - 46) / 127)
-                            : (((pk * (int32_t)(16u - (i > 10u ? (i - 10u) : (10u - i)))) / 16) * (h - 46) / 32767);
+            int32_t wv = mb ? (mb * max_h / 127)
+                            : (((pk * (int32_t)(16u - (i > 10u ? (i - 10u) : (10u - i)))) / 16) * max_h / 32767);
             if (!vc->src) wv = 2;
             if (wv < 2) wv = 2;
-            if (wv > h - 46) wv = h - 46;
-            cv_rrect(bx, h - 14 - wv, 7, wv, 1, vc->src ? T_ACCENT : T_DIM, vc->src ? tc : T_SURF);
+            if (wv > max_h) wv = max_h;
+            cv_rrect(bx, fy + fh - 4 - wv, bw, wv, 1, vc->src ? T_ACCENT : T_DIM, vc->src ? tc : T_SURF);
         }
     }
 }
