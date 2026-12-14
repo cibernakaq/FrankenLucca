@@ -13,24 +13,24 @@
 
 ## 2. 10-Pillar Pro Workstation Scorecard
 
-| # | Pillar | Current Status (v3.0 Baseline) |
+| # | Pillar | Current Status (`v5.10 / Studio 5.1.0` Baseline) |
 |---|---|---|
-| 1 | **Engine Breadth & Focus** | **55 consolidated engines** in 7 Flagship-First families (15 redundant engines folded with 0 compatibility loss) |
-| 2 | **Circuit & Analog Modeling** | `REV-5` (SSM/CEM + Poly-Mod), `POLY-600` (16-voice lift), `J-106` (Dual-BBD), `VA PRO` (7 WDF/ZDF models), `SVF-ANALOG`, `BASS-DRIVE`, `BS-MONO` (OTA/Diode + poly) |
-| 3 | **Spectral & Wavetable Synthesis** | `SURGE` (XT + `.u1p`/`.wt`), `VITALIS` (256-pt Real IFFT + Dual-Warp + Audio->WT), `SPECTRA` (24-partial SMS + additive), `WAVE` (WT+), `HYPER8` (8-op PM/FM + K-FOLD/HYPR) |
-| 4 | **Physical & Bio-Acoustic Modeling** | `FRODHES` (tines/mallets), `TONEWHEEL` (B3 + key-click de-click + Leslie), `RINGS`, `ELEM`, `PHYS 2` (waveguide), `SCANNED`, `PULSAR`, `FAUNA` (bird/frog/cicada/wolf/whale ODEs) |
-| 5 | **Granular, Sampling & Vocal DSP** | `GRNSM` (WSOLA/cloud/freeze/live-in + `SFZ1`), `BEADS`, `SAMPLE` (`SF2` streaming + 12-bit/lo-fi crush), `SLICE`, `GRIMM`, `VOX PRO` (7 tracts), `VOX SING` (ES/EN G2P), 20-band Vocoder |
-| 6 | **Serial FX & Mastering Chain** | 50 serial inserts (3 slots/track) + Dual BBD Chorus + `TAPE ECHO 3H` (3-head echo) + Shimmer/Cloud/Afterburner Reverbs + Master Glue Compressor & Lookahead Limiter |
-| 7 | **Modulation & Expressive Surfaces** | 40-slot Mod Matrix, MSEG, audio-rate `Tides2`, `KOMPLEX` LFO Shaper, Dual-Engine `ENG B` (`Warps` XMOD), `MPE` (±96 st) + Poly-AT, Android 4×4 RGB Pads, Dual Keys, RibbonStrip |
-| 8 | **Sequencing & Generative Lab** | 3-Group workflow: `Skiff` (512 steps, flam/nudge/ties/ratchet), `Tessera` (13 generative engines, 61 microtonal scales), `GEN` / `SCENE MATRIX 4×4` |
-| 9 | **Open User Extensibility** | `USER DSP` (`wasm3` pre-compiled `.wasm` for Faust `.dsp` & Plugdata `hvcc`), `NEURAL` DDSP & Hexagon NPU acceleration |
-| 10 | **Cross-Platform Workstation Parity** | Android `NATIVE MC` (`arm64-v8a` multi-core), `VST3`/`CLAP`/`LV2`, WebAssembly `/demo/`, 1:1 Android roster & SysEx parity |
+| 1 | **Engine Breadth & Focus** | **69 consolidated Flagship-First engines** (`NENGINES = 85` alias-compatible) across **8 families** + zero-fork `ENG_LOFI_UL` |
+| 2 | **Circuit & Analog Modeling** | `P5` (SSM/CEM + Poly-Mod), `POLY-600` (`16v`), `J-106` (Dual-BBD), `VA PRO` Tri-VCO (`8` WDF filters), `SVF-ANALOG`, `BASS-DRIVE`, `BS-MONO` (OTA/Diode + poly) |
+| 3 | **Spectral & Wavetable Synthesis** | `SURGE XT v2` (`2,460` audited + `3,563` Surge pack), `VITALIS` (256-pt IFFT + Dual-Warp + Audio->WT), `SPECTRA` (SMS), `WAVE` (WT+), `HYPER8 v2` (`96` waves, `32` morphable algos, `13` DAHDSR) |
+| 4 | **Physical & Bio-Acoustic Modeling** | `FRODHES`, `TONEWHEEL` (de-click + Leslie), `RINGS`, `ELEM`, `PHYS 2`, `SCANNED`, `PULSAR`, `BRASS-LIP`, `WIND-BOW`, **`#82 PLATE-2D`** (`WOODBX`/`RATTLE`), `FAUNA` + `MYTHOS` |
+| 5 | **Granular, Sampling & Vocal DSP** | `GRNSM` (`SFZ1`), `BEADS`, `SAMPLE` (`SF2`), `SLICE`, `GRIMM`, `TEXTURA`, **`VOX PRO v2`** (`AUTO-SATB`, 5 registers, 7 VOTs, melismas), `VOX SING`, `LPC-BEND`, `20`-band Vocoder |
+| 6 | **Serial FX & Mastering Chain** | `50` serial inserts (`3` slots/track), `PRESET FX = AUTHENTIC/FULL/DRY`, Dual-BBD, `RE-201`, Shimmer/Cloud/Convl/MB-Split/NN-Amp, **Zero-THD Master Bus (`<= -0.5 dBTP`)** |
+| 7 | **Modulation & Expressive Surfaces** | `SMAT 40`, `MSEG`, `13` per-voice `DAHDSR`, `LFO Chaos` (`PATH 2D`), `STEP8` Step-LFO, `XYZ 3D` (`9` targets), non-return Mod Wheel, `4×4 RGB Pads`, `NOTE LOCK v2` |
+| 8 | **Sequencing & Generative Lab** | **3-Group `SEQ`** (`G1:STEP 1024` + `ARP -> STEP ×1..×8/FILL` | `G2:TESSERA PRO` | `G3:GEN LAB` 18 modes), **`LINEAR MIDI TRACK PLAYER`** (`EXTRACT A–B -> STEP`), `AI SEQ` LiteRT, `Basic Pitch` |
+| 9 | **Open User Extensibility** | **`UserDspWasm` (`wasm3` v0.5.0) 3-ABI** (`fl_dsp`/`hvcc`/Faust, `1V–16V`, `MPE Bend`, `CC`/`LRN`, `UserDspSafScanner`), `#84 RAVE-AI` (`LiteRT` Hexagon NPU), `4`-col `.f12` / `ULP3` meta-presets |
+| 10 | **Cross-Platform Workstation Parity** | **Native `800×600` HD UI** (`32`-char preset names), Android `WS`-only (`1.50×`) + **Geometry A `4:3` Center-LCD `DECK` + Floating Deep Drawers**, **Pure Native C++ Direct2D & X11/Cairo DAW GUI (`VST3`/`CLAP`/`LV2`)**, `800×600` Wasm `/demo/` |
 
 ---
 
 ## 3. Phased Release Roadmap
 
-### v3.0 — Consolidation, Legal Hardening & Quality Milestone *(Current)*
+### v3.0 — Consolidation, Legal Hardening & Quality Milestone *(Shipped)*
 - **Engine Consolidation (`70 -> 55` selectable engines):** Retired 15 redundant/overlapping engines (`PHASE`, `VOICE`, `TRIO`, `GRAIN`, `PHYS`, `NOISE`, `ADPCM`, `SUPER`, `PROPHET`, `PL:LIT`, `ACID`, `STRETCH`, `ADDTV`, `ENSEMB`, `DWAVE`) while folding their standout presets and synthesis modes into their Flagship/Pro parents (`<= 128` presets/engine).
 - **Flagship-First 7-Family Ordering:** Identical ordering across firmware (`engines.c`, `ui.c`), `480×360` touch/layer UI (`ui_layer.c`, `ul_touch.c`), and Android (`FaceplateState.kt`, `PresetCatalog.kt`, `factory_catalog.json`).
 - **Tier-1 Trademark Hygiene:** Renamed commercial references to clean descriptive equivalents (`REV-5`, `POLY-600`, `J-106`, `CS-POLY`, `SVF-ANALOG`, `BASS-DRIVE`, `TONEWHEEL`, `TAPE ECHO 3H`) while preserving all open-source upstream engine names (`FRODHES`, `SURGE`, `VITALIS`, `PLAITS`, `BRAIDS`, `RINGS`, `ELEM`, `BEADS`, etc.).
@@ -46,8 +46,23 @@
 - **Wave 5 Synthesis Engines (`55 -> 58` Engines, `NENGINES = 74`):** `#71 TZFM-LPG` (`24` presets), `#72 WIND-BOW` (`28` presets), and `#73 TEXTURA` (`32` presets), RMS- and melody/poly-audited across all `58` engines (`2,104` presets, `0` failures).
 - **Disableable 8-Track Scaling (`NTRK = 8`, `0%` Idle DSP Cost):** Boots with `T1..T4` ON and `T5..T8` OFF (`0xF0u`), toggling live over `ED_CRV op 87 ns=4 sub=1` and banked `4+4` track controls (`test_ntrk8_scaling`: `44/44`, Tier 2 peak `32.5%`, `0` xruns).
 
-### v4.0 — Frontier Synthesis, Global Calibration, 18-Mode `GEN LAB` & Neural Groove/Timbre *(Current — `v4.00 / Studio 4.0.0`)*
+### v4.0 — Frontier Synthesis, Global Calibration, 18-Mode `GEN LAB` & Neural Groove/Timbre *(Shipped in `v4.00 / Studio 4.0.0`)*
 - **Global Loudness Calibration & DC-Free Bus (`preset_trim_lut.h`):** Standardized master preset trims and 2-pole stereo DC rejection audited across all `69` selectable engines (`2,401` preset slots, `0` NaNs, `0` clipping, `0` chord saturation).
 - **Wave 6 (`#74..#80`) & Wave 7 (`#81..#84`) Synthesis (`58 -> 69` Engines / `8` Families, `NENGINES = 85`):** Adds **`#74 BRASS-LIP`**, **`#75 SUBHARM`**, **`#76 GENDYN`**, **`#77 CHEBYSHEV`**, **`#78 GLISSON`**, **`#79 LPC-BEND`**, **`#80 BYTEBEAT`**, **`#81 PHASE-VOC`**, **`#82 PLATE-2D`**, **`#83 WAVELET`**, and **`#84 RAVE-AI`** (with live 16-D `LiteRT` latent injection & SAF `.tflite` import in `Sound Lab › DSP/AI`).
 - **Deep `G3:GEN LAB` (`18` Modes Across `4` `FAM_SEQ` Pages + `.f12` `"GENL"`):** Adds `TONNETZ`, `L-SYSTEM`, `TINTIN`, `SIEVES`, `MESSIAEN`, `VOICELDR`, `LIFE 2D`, `PENDULUM`, `BOIDS`, `RUNGLER`, and `GENETIC`, paired with Android interactive `GenLabInteractiveCard` and extended `9`-target `XYZ 3D` (`TONNETZ`/`BOIDS`/`PLATE-2D`).
 - **Neural Symbolic Sequencer (`Sound Lab › AI SEQ`):** `SymbolicGrooveEngine` (`GROOVE2G` humanization & `INPAINT` masked filler) backed by quantized `symbolic_groove_int8.tflite` (`LiteRT`, `72 µs` on OPD2514).
+
+### v4.10 — Expressive Synthesis, 1024-Step Sequencing, Linear MIDI & Audio Quality Control *(Shipped in `v4.10 / Studio 4.1.0`)*
+- **`#52 VOX PRO v2` & `#55 HYPER8 v2`:** Added polyphonic `AUTO-SATB` singing, 5 vocal registers (`CHEST`, `MIXED`, `HEAD`, `FALS`, `FRY`), 7 consonant VOTs, 7 diphthongs, and onset/release melismas; upgraded `HYPER8 v2` with `96` waveforms, `7` mod modes, dual voice filter, `13` per-voice `DAHDSR` envelopes, and programmable `STEP8` Step-LFO (`Tutorials 19a–21d`).
+- **Sequencing, Smart Mutation & Non-Return Controls:** Expanded `Skiff` to `NSTEP = 1024` (`64×16`) + `ARP -> STEP ×1..×8 / FILL`, added unlimited-length **`LINEAR MIDI TRACK PLAYER`** (`EXTRACT A–B -> STEP`), **`MutateConfigPopover`** (`8` target groups + guardrails + `4`-step undo), hardware non-return Mod Wheel, **`PRESET FX = AUTHENTIC`**, and **Zero-THD Master Bus** (`<= -0.5 dBTP`).
+
+### v5.00 & v5.01 — `800×600` HD UI, Pure C++ DAW GUI, Afro-Peruvian Physical Percussion & `UserDspWasm` (`1V–16V`) *(Shipped)*
+- **Native `800×600` HD & Obsidian Hardware Cockpit:** Upgraded core framebuffer to `800×600` (`AF_S=16/AF_M=21/AF_L=38` fonts, simultaneous `T1..T8` HOME console, `32`-char readable preset names), migrated Android to unified **`WS`-only (`1.50×`)** + 1-tap **`DECK`** toggle with zero Material3 sliders/switches left, and shipped **Pure Native C++ Shared DAW GUI** (`VST3`/`CLAP`/`LV2` Win32 Direct2D & Linux X11/Cairo).
+- **Cultural Physical Modeling & Clean Modular Architecture:** Added **Afro-Peruvian Percussion** (`#82 PLATE-2D` `WOODBX`/`RATTLE` + `#10 DRUM` `AFROPR`), cleanly decoupled `ENG_LOFI_UL` outside `firmware/engines`, expanded **`UserDspWasm`** (`1V–16V`, configurable `MPE Bend`, direct `LRN`/`CC`, `UserDspSafScanner`), and calibrated all `2,460` presets under **Audio QC v5** (`0` sat/clip/NaN).
+
+### v5.10 — Geometry A Exact `4:3` Center-LCD Studio Deck & Floating Popup Deep Drawers *(Current — `v5.10 / Studio 5.1.0`)*
+- **Exact `4:3` Zero-Sidebar Center LCD + Externalized Utility Strip:** Anchors the live `800×600` LCD at center-stage with strict `4:3` proportions (`edgeToEdge = true` on Android; `{378, 58, 604, 454}` in C++ DAW GUI), moves `LCD`, `MANUAL`, `Q1..Q4`, `SAVE`, `MUTATE`, `UNDO`, and `RST` outside the screen bezel, and pairs invariant **`FIXED CORE NAV`** (`MASTER`/`SELECT`/`PRESETS`/`ALGO` + `PG`/`PR`), symmetrical wings, `E1..E8` Context/Macro strip, and bidirectional **`LCD SYNC`**.
+- **Spacious Floating Popup Deep Drawers (`90% × 86%`):** Opens `VOX PRO v2`, `HYPER8 v2`, `SEEDS`, `VITALIS`, `SURGE XT`, `VA/JN-80`, `PARAM 8`, `LINEAR MIDI`, `SCENES`, `DSP/AI`, `AUDIO→MIDI`, and `AI SEQ` inside generous floating modals (`deck-floating-drawer`) while keeping stage (`WS`) and cockpit (`DECK`) strictly separated and mirrored 1:1 in `daw/gui/fl_daw_gui_shared.hpp`.
+
+### 2027+ Next Horizon — Physical ARM64 SBC & DIY Hardware Stage Synth
+- **Hardware Port (`docs/SBC-ARM64-PORT-2027.md`):** Deferred solely until target ARM64 SBC test hardware (`Raspberry Pi 5 / CM5` + rotary encoder/LCD carrier) is on the bench — building directly atop the invariant `FIXED CORE NAV` Geometry A cockpit already proven across Android `5.1.0` and native C++ DAW `v5.10`.
