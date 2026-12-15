@@ -2012,7 +2012,8 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
                 voice_apply_int32_chain(t, v, e, ti % NTRK, i, &m, dcut, dual_on, ar_fm, ar_ring,
                                         d, ar, du, vtmp, mod_sig, n);
             }
-            voice_dc_clamp_block(ti % NTRK, i, vtmp, n);
+            if (t->engine != ENGI_P5 || chain_on)
+                voice_dc_clamp_block(ti % NTRK, i, vtmp, n);
             for (ci = 0u; ci < n; ci++) {
                 float mf = (float)vtmp[ci] * (1.0f / 32768.0f);
                 vf_dst[ci] += mf;
@@ -2059,7 +2060,8 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
             if (d->f2_type != F2_OFF)
                 duell_f2_block_ar(t, v, vtmp, ar_fm ? mod_sig : 0, ar_fm, n, &m, dcut);
         }
-        voice_dc_clamp_block(ti % NTRK, i, vtmp, n);
+        if (t->engine != ENGI_P5 || chain_on)
+            voice_dc_clamp_block(ti % NTRK, i, vtmp, n);
         for (ci = 0; ci < n; ci++) {
             vdst[ci] += vtmp[ci];
             if (vpan && !T_SPREAD(t))

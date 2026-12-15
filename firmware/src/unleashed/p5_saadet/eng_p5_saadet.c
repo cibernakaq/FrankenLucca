@@ -238,11 +238,12 @@ static inline float p5s_softclip(float x)
 }
 
 static inline int32_t p5s_val(const uint8_t *p, uint32_t k) { return p[k] > 127u ? 127 : (int32_t)p[k]; }
-#define P5S_ENV_END (1.0f / 1024.0f)   /* ~-60 dB */
+#define P5S_ENV_FADE_START (1.0f / 512.0f)              /* ~-54 dB: begin smooth linear tail taper */
+#define P5S_ENV_FADE_STEP  (P5S_ENV_FADE_START / 64.0f) /* ~46 ms zero-click landing to exact 0.0f */
 
 static float p5s_env_tick(p5s_env_t *e, int gate, const uint8_t *p,
                           uint32_t a, uint32_t d, uint32_t s, uint32_t r,
-                          int32_t variation, const uint8_t *value, int ssm)
+                          int32_t variation, const uint8_t *value, int ssm, int is_amp)
 {
     float target = (float)value[s] * (1.0f / 127.0f);
     float scale = 1.0f + (float)variation * (1.0f / 32768.0f);
@@ -250,10 +251,21 @@ static float p5s_env_tick(p5s_env_t *e, int gate, const uint8_t *p,
     if (!gate && e->stage != 0u)
         e->stage = 3;
     if (e->stage == 1u) {
-        e->value += P5S_ENV_ATK[value[a]] * scale;
+        float atk_step = P5S_ENV_ATK[value[a]] * scale;
+        float atk_cap = is_amp ? 0.16f : 0.22f; /* >= ~4.5 ms amp / ~3.3 ms filter de-click floor */
+        if (atk_step > atk_cap)
+            atk_step = atk_cap;
+        e->value += atk_step;
         if (e->value >= 1.0f) {
             e->value = 1.0f;
             e->stage = 2;
+        }
+    } else if (e->stage == 3u && e->value <= P5S_ENV_FADE_START) {
+        float fstep = (rel < 40u) ? (P5S_ENV_FADE_START / 8.0f) : P5S_ENV_FADE_STEP;
+        e->value -= fstep;
+        if (e->value <= 0.0f) {
+            e->value = 0.0f;
+            e->stage = 0;
         }
     } else if (ssm && e->stage >= 2u) {
         float step = P5S_ENV_SSM[e->stage == 2u ? value[d] : rel] * scale;
@@ -264,10 +276,6 @@ static float p5s_env_tick(p5s_env_t *e, int gate, const uint8_t *p,
         e->value += (target - e->value) * fm_minf(P5S_ENV_EXP[value[d]] * scale, 1.0f);
     } else if (e->stage == 3u) {
         e->value -= e->value * fm_minf(P5S_ENV_EXP[rel] * scale, 1.0f);
-    }
-    if (e->stage == 3u && e->value < P5S_ENV_END) {
-        e->value = 0.0f;
-        e->stage = 0;
     }
     return e->value;
 }
@@ -310,7 +318,7 @@ static void p5s_note_on(track_t *t, voice_t *v)
 static int p5s_done(track_t *t, voice_t *v)
 {
     p5s_voice_t *s = p5s_voice(t, v);
-    return !v->gate && s->amp.stage == 0u;
+    return !v->gate && s->amp.stage == 0u && s->amp_prev <= 0.0f;
 }
 
 static inline float p5s_lfo_wave(uint32_t phase, const uint8_t *p)
@@ -550,7 +558,7 @@ static void p5s_samples(p5s_voice_t *__restrict s, const uint8_t *__restrict p,
     float coupling = s->coupling;
     uint32_t fixed_pw_b = p5s_pw(c->pwm_b), i, os;
     for (i = 0; i < n; i++) {
-        float time = (float)i * (1.0f / CTL);
+        float time = (float)(i + 1u) * (1.0f / (float)n);
         float fe = c->f0 + (c->f1 - c->f0) * time;
         float ae = c->a0 + (c->a1 - c->a0) * time;
         float sum = 0.0f, gain, amp;
@@ -649,9 +657,9 @@ static void p5s_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     a0 = s->amp_prev;
     curtis = !!p[P5S_FILTER_REV];
     f1 = p5s_env_tick(&s->filter, v->gate, p, P5S_ATTACK_FILTER, P5S_DECAY_FILTER,
-                      P5S_SUSTAIN_FILTER, P5S_RELEASE_FILTER, s->env_drift, q, !curtis);
+                      P5S_SUSTAIN_FILTER, P5S_RELEASE_FILTER, s->env_drift, q, !curtis, 0);
     a1 = p5s_env_tick(&s->amp, v->gate, p, P5S_ATTACK_AMP, P5S_DECAY_AMP,
-                      P5S_SUSTAIN_AMP, P5S_RELEASE_AMP, s->env_drift, q, 0);
+                      P5S_SUSTAIN_AMP, P5S_RELEASE_AMP, s->env_drift, q, 0, 1);
     s->filter_prev = f1;
     s->amp_prev = a1;
 

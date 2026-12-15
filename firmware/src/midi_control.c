@@ -18,7 +18,12 @@ typedef struct {
 } midi_channel_t;
 static midi_channel_t midi_ch[16];
 /* Low bits: track + 1. High bit: key released, held by its channel's pedal. */
+/* Compact 2-byte midi_notes[ch][note] (1-byte when NTRK <= 4): bits 0..7 = active tracks T1..T8, bits 8..15 = pedal-held tracks. */
+#if FELUCCA_UNLEASHED
+static uint16_t midi_sel_on[16][128];
+#else
 static uint8_t midi_sel_on[16][128];
+#endif
 #define midi_notes midi_sel_on
 static uint16_t midi_owners[NTRK];           /* avoids rescanning all 2048 entries for CC123 */
 #define MIDI_PEDAL_NOTE 0x80u
@@ -109,13 +114,13 @@ static int midi_local_held(const track_t *t, uint32_t note)
 }
 
 #if FELUCCA_UNLEASHED
-/* Compact 1-byte midi_notes[ch][note]: bits 0..3 = active tracks T1..T4, bits 4..7 = pedal-held tracks T1..T4. */
+/* 16-bit midi_notes[ch][note]: bits 0..7 = active tracks T1..T8, bits 8..15 = pedal-held tracks T1..T8. */
 static void midi_release_mask(uint32_t ch, uint32_t note, uint32_t rmask)
 {
-    uint32_t held = midi_notes[ch][note] & 0x0Fu & rmask, ti;
+    uint32_t held = midi_notes[ch][note] & 0xFFu & rmask, ti;
     if (!held)
         return;
-    midi_notes[ch][note] &= (uint8_t)~(held | (held << 4));
+    midi_notes[ch][note] &= (uint16_t)~(held | (held << 8));
     for (ti = 0; ti < NTRK; ti++) {
         uint32_t id = ti + 1u, n = 1, i;
         mchord_t *m;
@@ -145,7 +150,7 @@ static void midi_release_mask(uint32_t ch, uint32_t note, uint32_t rmask)
 
 static void midi_release(uint32_t ch, uint32_t note)
 {
-    midi_release_mask(ch, note, 0x0Fu);
+    midi_release_mask(ch, note, 0xFFu);
 }
 #else
 static void midi_release(uint32_t ch, uint32_t note)
@@ -209,7 +214,7 @@ static void midi_note_event(uint32_t ch, uint32_t note, uint32_t vel)
 {
     midi_channel_t *c = midi_channel(ch);
 #if FELUCCA_UNLEASHED
-    uint32_t owned = midi_notes[ch][note] & 0x0Fu, ti;
+    uint32_t owned = midi_notes[ch][note] & 0xFFu, ti;
     if (vel) {
         uint32_t mask = midi_mask(ch, (int32_t)note);
         duell_duck_midi(ch, note);
@@ -230,7 +235,7 @@ static void midi_note_event(uint32_t ch, uint32_t note, uint32_t vel)
             c->targets |= (uint8_t)(1u << ti);
             v = duell_xfade_vel(mask, ti, vel);
             midi_play(t, ch, note, v);
-            midi_notes[ch][note] |= (uint8_t)(1u << ti);
+            midi_notes[ch][note] |= (uint16_t)(1u << ti);
             midi_owners[ti]++;
             c->owned[ti]++;
         }
@@ -240,7 +245,7 @@ static void midi_note_event(uint32_t ch, uint32_t note, uint32_t vel)
             if (!((owned >> ti) & 1u))
                 continue;
             if (c->pedal && !drum_track(&trk[ti]))
-                midi_notes[ch][note] |= (uint8_t)(1u << (4u + ti));
+                midi_notes[ch][note] |= (uint16_t)(1u << (8u + ti));
             else
                 rel |= 1u << ti;
         }
@@ -278,8 +283,8 @@ static void midi_pedal_up(uint32_t ch)
     midi_channel(ch)->pedal = 0;
     for (note = 0; note < 128u; note++)
 #if FELUCCA_UNLEASHED
-        if (midi_notes[ch][note] & 0xF0u)
-            midi_release_mask(ch, note, midi_notes[ch][note] >> 4);
+        if (midi_notes[ch][note] & 0xFF00u)
+            midi_release_mask(ch, note, midi_notes[ch][note] >> 8);
 #else
         if (midi_notes[ch][note] & MIDI_PEDAL_NOTE)
             midi_release(ch, note);
@@ -323,7 +328,7 @@ static void __attribute__((noinline)) midi_forget_track(uint32_t track)
             continue;
         for (note = 0; note < 128u; note++)
 #if FELUCCA_UNLEASHED
-            midi_notes[ch][note] &= (uint8_t)~((1u << track) | (1u << (4u + track)));
+            midi_notes[ch][note] &= (uint16_t)~((1u << track) | (1u << (8u + track)));
 #else
             if ((midi_notes[ch][note] & 0x7Fu) == track + 1u)
                 midi_notes[ch][note] = 0;
