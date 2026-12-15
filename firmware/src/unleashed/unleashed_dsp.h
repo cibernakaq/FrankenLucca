@@ -148,5 +148,6 @@ static uint32_t beat_samples(void);
 static uint32_t voices_busy(void);
 static void ul_duck_hit(void);
 static uint32_t ul_blk_id;
+static uint8_t ul_in_steal_fade;
 
 #endif /* UNLEASHED_DSP_H */

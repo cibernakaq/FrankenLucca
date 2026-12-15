@@ -19,7 +19,7 @@
  *     - DC blocker, adaptive RMS leveling, ADAA1 tanh soft limiter & clean headroom
  *
  *   Zero heap allocations, zero libm calls (uses dsp_float.h), NaN/denormal guarded,
- *   native ENG_RENDER_F32 float32 + legacy int32 .render wrapper, sizeof(plate_2d_part_t) <= 28672 B.
+ *   native ENG_RENDER_F32 float32 + legacy int32 .render wrapper, sizeof(plate_2d_part_t) <= 34816 B.
  */
 #ifndef UNLEASHED_ENG_PLATE_2D_C
 #define UNLEASHED_ENG_PLATE_2D_C
@@ -37,7 +37,7 @@
 #define P2D_MODES         4u
 #define P2D_POLY          NVOICE
 #define P2D_MAT_N         10u
-#define N_PLATE_2D_PRESETS 36u
+#define N_PLATE_2D_PRESETS 44u
 
 enum {
     P2D_MAT_STEEL = 0,
@@ -86,10 +86,13 @@ typedef struct {
     float   bordon_s1, bordon_s2;
     float   bordon_env;
     float   rattle_env;
+    float   fade_l, fade_r;
+    float   last_l, last_r;
     uint16_t scrape_left;
     uint16_t scrape_cd;
+    uint8_t fade_rem;
     uint8_t inited;
-    uint8_t rsv[3];
+    uint8_t rsv[2];
 } plate_2d_vst_t;
 
 typedef struct {
@@ -112,19 +115,24 @@ typedef struct {
     float           rms_env;
     float           env_gate;
     float           max_amp_blk;
+    float           plate_fade_l, plate_fade_r;
+    float           last_plate_l, last_plate_r;
     float           dc_xl, dc_yl;
     float           dc_xr, dc_yr;
     float           adaa_l_x1, adaa_l_F1;
     float           adaa_r_x1, adaa_r_F1;
     uint32_t        rendered_mask;
+    uint32_t        last_blk_id;
     uint32_t        rng;
     uint8_t         last_vi;
     uint8_t         voice_cnt;
     uint8_t         voice_cnt_acc;
+    uint8_t         plate_fade_rem;
+    uint8_t         lead_vi;
     uint8_t         inited;
 } plate_2d_part_t;
 
-_Static_assert(sizeof(plate_2d_part_t) <= 28672u, "PLATE-2D state over 28672 B");
+_Static_assert(sizeof(plate_2d_part_t) <= 34816u, "PLATE-2D state over 34816 B");
 #ifdef ENG_MEM_FITS
 ENG_MEM_FITS("PLATE-2D", sizeof(plate_2d_part_t));
 #endif
@@ -216,8 +224,11 @@ static void p2d_inject_strike(plate_2d_part_t *pm, uint32_t mat,
     float norm = amp / fm_sqrtf(energy > 1e-4f ? energy : 1e-4f);
     for (ix = 1u; ix < P2D_NX - 1u; ix++) {
         for (iy = 1u; iy < P2D_NY - 1u; iy++) {
-            if (w[ix][iy] > 0.0f)
-                pm->u[ix][iy] = p2d_clampf(pm->u[ix][iy] + w[ix][iy] * norm, -4.0f, 4.0f);
+            if (w[ix][iy] > 0.0f) {
+                float dv = w[ix][iy] * norm;
+                pm->u[ix][iy]  = p2d_clampf(pm->u[ix][iy]  + 0.35f * dv, -4.0f, 4.0f);
+                pm->u1[ix][iy] = p2d_clampf(pm->u1[ix][iy] - 0.65f * dv, -4.0f, 4.0f);
+            }
         }
     }
 }
@@ -329,6 +340,8 @@ static void plate_2d_note_on(track_t *t, voice_t *v)
         memset(pm, 0, sizeof *pm);
         pm->inited = 1u;
         pm->rng = 0x50324432u ^ (ti * 2654435761u);
+        pm->last_blk_id = ul_blk_id - 1u;
+        pm->lead_vi = (uint8_t)vi;
         pm->lead_dt = 261.63f / (float)FS;
         ul_tpt_smooth_snap(&pm->sm_stiff,  (float)clamp(p[P_E1], 0, 127) * (1.0f / 127.0f));
         ul_tpt_smooth_snap(&pm->sm_damp,   (float)clamp(p[P_E2], 0, 127) * (1.0f / 127.0f));
@@ -338,17 +351,30 @@ static void plate_2d_note_on(track_t *t, voice_t *v)
         ul_tpt_smooth_snap(&pm->sm_pickup, (float)clamp(p[P_E6], 0, 127) * (1.0f / 127.0f));
         ul_tpt_smooth_snap(&pm->sm_wid,    (float)clamp(p[P_E7], 0, 127) * (1.0f / 127.0f));
     }
+    pm->lead_vi = (uint8_t)vi;
 
     vs = &pm->v[vi];
     if (!vs->inited) {
         memset(vs, 0, sizeof *vs);
         vs->inited = 1u;
+        vs->fade_rem = 0u;
     } else {
         uint32_t k;
+        vs->fade_l = vs->last_l;
+        vs->fade_r = vs->last_r;
+        vs->fade_rem = 64u;
         for (k = 0u; k < P2D_MODES; k++) {
-            vs->s1[k] *= 0.40f;
-            vs->s2[k] *= 0.40f;
+            vs->s1[k] = 0.0f;
+            vs->s2[k] = 0.0f;
         }
+        vs->helm_s1 = 0.0f;
+        vs->helm_s2 = 0.0f;
+        vs->bordon_s1 = 0.0f;
+        vs->bordon_s2 = 0.0f;
+        vs->adaa_l_x1 = 0.0f;
+        vs->adaa_l_F1 = 0.0f;
+        vs->adaa_r_x1 = 0.0f;
+        vs->adaa_r_F1 = 0.0f;
     }
 
     uint32_t mat   = (uint32_t)clamp(p[P_E0], 0, (int)P2D_MAT_N - 1);
@@ -364,7 +390,37 @@ static void plate_2d_note_on(track_t *t, voice_t *v)
 
     uint32_t b_inc = pitch_inc((uint32_t)clamp(v->pitch_cur, 0, 2047));
     vs->dt = p2d_clampf((float)b_inc * (1.0f / 4294967296.0f), 1e-5f, 0.42f);
-    pm->lead_dt = vs->dt;
+    {
+        float dt_mesh = p2d_clampf(vs->dt, 0.0005f, 0.16f);
+        uint32_t other_held = 0u;
+        uint32_t k;
+        for (k = 0u; k < P2D_POLY; k++) {
+            if (k != vi && t->v[k].active && t->v[k].stage != 0u && t->v[k].gate)
+                other_held++;
+        }
+        if (pm->plate_energy < 1e-4f) {
+            pm->lead_dt = dt_mesh;
+        } else {
+            int is_mono = (p[P_VOICE] == V_MONO || p[P_VOICE] == V_LEGATO);
+            int staccato_retrig = (other_held == 0u);
+            int big_jump = (dt_mesh > pm->lead_dt * 1.12f) || (pm->lead_dt > dt_mesh * 1.12f);
+            if (staccato_retrig || is_mono || big_jump) {
+                uint32_t gx, gy;
+                pm->plate_fade_l = pm->last_plate_l;
+                pm->plate_fade_r = pm->last_plate_r;
+                pm->plate_fade_rem = 64u;
+                for (gx = 0u; gx < P2D_NX; gx++) {
+                    for (gy = 0u; gy < P2D_NY; gy++) {
+                        pm->u[gx][gy]    *= 0.35f;
+                        pm->u1[gx][gy]   *= 0.35f;
+                        pm->lap1[gx][gy] *= 0.35f;
+                    }
+                }
+                pm->plate_energy *= 0.1225f;
+                pm->lead_dt = dt_mesh;
+            }
+        }
+    }
 
     vs->vel01 = vel01;
     vs->exc_env = 1.0f;
@@ -404,6 +460,7 @@ static void plate_2d_note_on(track_t *t, voice_t *v)
         strike_amp /= (1.0f + 0.04f * (float)(p[P_ATK] - 20));
     if (pm->voice_cnt >= 4u)
         strike_amp *= 0.80f;
+    pm->rendered_mask = 0u;
     p2d_inject_strike(pm, mat, vs->px, vs->py, hard01, strike_amp);
 }
 
@@ -457,15 +514,30 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
                        mat == P2D_MAT_WOODBX || mat == P2D_MAT_RATTLE);
 
     /* Detect new audio block across active voices */
-    int new_block = (pm->rendered_mask == 0u) ||
-                    ((pm->rendered_mask & (1u << vi)) != 0u) ||
-                    (vi <= pm->last_vi);
+    int new_block = (!ul_in_steal_fade) &&
+                    ((pm->rendered_mask == 0u) ||
+                     (pm->last_blk_id != ul_blk_id) ||
+                     ((pm->rendered_mask & (1u << vi)) != 0u));
 
     if (new_block) {
         pm->rendered_mask = 0u;
+        pm->last_blk_id = ul_blk_id;
         pm->voice_cnt = pm->voice_cnt_acc > 0u ? pm->voice_cnt_acc : 1u;
         pm->voice_cnt_acc = 0u;
-        pm->lead_dt = dt_v;
+        {
+            float lead_dt_v = dt_v;
+            if (pm->lead_vi != vi && pm->lead_vi < P2D_POLY && t->v[pm->lead_vi].active && pm->v[pm->lead_vi].inited) {
+                uint32_t l_inc = pitch_inc((uint32_t)clamp(t->v[pm->lead_vi].pitch_cur, 0, 2047));
+                if (l_inc == 0u)
+                    l_inc = 1u;
+                lead_dt_v = p2d_clampf((float)l_inc * (1.0f / 4294967296.0f), 1e-5f, 0.42f);
+            }
+            float dt_target = p2d_clampf(lead_dt_v, 0.0005f, 0.16f);
+            if (pm->plate_energy < 1e-4f)
+                pm->lead_dt = dt_target;
+            else
+                pm->lead_dt += 0.008f * (dt_target - pm->lead_dt);
+        }
 
         float g_sm = ul_tpt_smooth_G(90.0f, fs / (float)n);
         float stiff_c  = ul_tpt_smooth_step(&pm->sm_stiff,  stiff_tgt,  g_sm);
@@ -520,11 +592,13 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
 
             float sq = 0.5f * (sl * sl + sr * sr);
             pm->rms_env += 0.0012f * (sq - pm->rms_env);
-            float rms_cur = fm_sqrtf(pm->rms_env > 1e-6f ? pm->rms_env : 1e-6f);
-            float agc_g = p2d_clampf(0.62f / (0.06f + rms_cur), 0.78f, 4.20f);
+            if (pm->rms_env < 0.045f)
+                pm->rms_env = 0.045f;
+            float rms_cur = fm_sqrtf(pm->rms_env);
+            float agc_g = p2d_clampf(0.62f / (0.06f + rms_cur), 0.75f, 1.85f);
 
-            float in_l = sl * agc_g * (0.20f + 0.80f * pm->env_gate);
-            float in_r = sr * agc_g * (0.20f + 0.80f * pm->env_gate);
+            float in_l = sl * agc_g;
+            float in_r = sr * agc_g;
 
             float dcl = in_l - pm->dc_xl + 0.9960f * pm->dc_yl;
             pm->dc_xl = in_l;
@@ -533,11 +607,21 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
             pm->dc_xr = in_r;
             pm->dc_yr = dcr;
 
-            float sat_l = fm_tanh_adaa1(dcl * 1.95f, &pm->adaa_l_x1, &pm->adaa_l_F1);
-            float sat_r = fm_tanh_adaa1(dcr * 1.95f, &pm->adaa_r_x1, &pm->adaa_r_F1);
+            float sat_l = fm_tanh_adaa1(dcl * 1.20f, &pm->adaa_l_x1, &pm->adaa_l_F1);
+            float sat_r = fm_tanh_adaa1(dcr * 1.20f, &pm->adaa_r_x1, &pm->adaa_r_F1);
 
-            pm->blk_l[i] = sat_l;
-            pm->blk_r[i] = sat_r;
+            float out_s_l = sat_l * pm->env_gate;
+            float out_s_r = sat_r * pm->env_gate;
+            if (pm->plate_fade_rem > 0u) {
+                float a = (float)pm->plate_fade_rem * (1.0f / 64.0f);
+                out_s_l = out_s_l * (1.0f - a) + pm->plate_fade_l * a;
+                out_s_r = out_s_r * (1.0f - a) + pm->plate_fade_r * a;
+                pm->plate_fade_rem--;
+            }
+            pm->blk_l[i] = out_s_l;
+            pm->blk_r[i] = out_s_r;
+            pm->last_plate_l = out_s_l;
+            pm->last_plate_r = out_s_r;
         }
 
         pm->dc_xl = p2d_flushf(pm->dc_xl);
@@ -548,11 +632,13 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         pm->env_gate = p2d_flushf(pm->env_gate);
     }
 
-    pm->rendered_mask |= (1u << vi);
-    pm->last_vi = (uint8_t)vi;
-    pm->voice_cnt_acc++;
-    if (amp1 > pm->max_amp_blk) pm->max_amp_blk = amp1;
-    if (amp0 > pm->max_amp_blk) pm->max_amp_blk = amp0;
+    if (!ul_in_steal_fade) {
+        pm->rendered_mask |= (1u << vi);
+        pm->last_vi = (uint8_t)vi;
+        pm->voice_cnt_acc++;
+        if (amp1 > pm->max_amp_blk) pm->max_amp_blk = amp1;
+        if (amp0 > pm->max_amp_blk) pm->max_amp_blk = amp0;
+    }
 
     /* Polyphonic shared-plate headroom compensation (1.00 for 1V, ~0.62 for 4V chord) */
     uint32_t active_n = pm->voice_cnt > 0u ? pm->voice_cnt : 1u;
@@ -731,11 +817,22 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         float ml = fm_tanh_adaa1(mod_sum * (1.0f + pan_s) * 0.95f, &vs->adaa_l_x1, &vs->adaa_l_F1);
         float mr = fm_tanh_adaa1(mod_sum * (1.0f - pan_s) * 0.95f, &vs->adaa_r_x1, &vs->adaa_r_F1);
 
-        float y_l = (new_block ? (pm->blk_l[i] * plate_mix) : 0.0f) + ml * modal_mix * poly_norm;
-        float y_r = (new_block ? (pm->blk_r[i] * plate_mix) : 0.0f) + mr * modal_mix * poly_norm;
+        float v_l = p2d_clampf(ml * modal_mix * poly_norm * g_voice, -0.40f, 0.40f);
+        float v_r = p2d_clampf(mr * modal_mix * poly_norm * g_voice, -0.40f, 0.40f);
+        if (vs->fade_rem > 0u) {
+            float a = (float)vs->fade_rem * (1.0f / 64.0f);
+            v_l = v_l * (1.0f - a) + vs->fade_l * a;
+            v_r = v_r * (1.0f - a) + vs->fade_r * a;
+            vs->fade_rem--;
+        }
+        vs->last_l = v_l;
+        vs->last_r = v_r;
 
-        out_l[i] += p2d_clampf(y_l * g_voice, -0.40f, 0.40f);
-        out_r[i] += p2d_clampf(y_r * g_voice, -0.40f, 0.40f);
+        float p_l = new_block ? p2d_clampf(pm->blk_l[i] * plate_mix * vfs_scale_out, -0.40f, 0.40f) : 0.0f;
+        float p_r = new_block ? p2d_clampf(pm->blk_r[i] * plate_mix * vfs_scale_out, -0.40f, 0.40f) : 0.0f;
+
+        out_l[i] += p2d_clampf(p_l + v_l, -0.42f, 0.42f);
+        out_r[i] += p2d_clampf(p_r + v_r, -0.42f, 0.42f);
     }
 
     for (k = 0u; k < P2D_MODES; k++) {
@@ -777,7 +874,7 @@ static void plate_2d_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         ul_voice_side_commit();
 }
 
-/* 34 Curated World Percussion, Melodic Plate, Physical Membrane & Afro-Peruvian Presets (ZERO "INIT"):
+/* 44 Curated World Percussion, Melodic Plate, Physical Membrane, Afro-Peruvian & Andean Presets (ZERO "INIT"):
  * {MATERIAL, STIFFNESS, DAMPING, STRIKE_POS, MALLET_HRD, INHARMON, PICKUP, STEREO_W}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t PLATE_2D_PRESETS[N_PLATE_2D_PRESETS] = {
     { "BURMESE GONG", { P2D_MAT_GONG,     54,  28,  72,  46,  68,  84, 108 }, {  2, 96,  92, 86 }, 16, 0, FX(0, 26, 36, 86), PAT(8)  },
@@ -819,7 +916,17 @@ static const preset_t PLATE_2D_PRESETS[N_PLATE_2D_PRESETS] = {
     { "Zapateo Criollo Wood",    { P2D_MAT_WOODBX,  66,  44,  52,  92,  42,  54,  66 }, {  0, 90,  80, 42 }, 24, 0, FX(2,  8, 18, 42), PAT(12) },
     /* 34..35 (+2): Cosmic Horror / Eldritch Monster Presets */
     { "COSMIC:SUNKEN MONOLITH",  { P2D_MAT_GONG,    14,  10,  22,  36, 108,  34, 116 }, { 38, 98, 120, 92 }, 16, 0, FX(4, 34, 42, 82), PAT(5)  },
-    { "COSMIC:CIPACTLI",         { P2D_MAT_BRONZE,  22,  14,  32,  44, 118,  48, 120 }, { 42, 98, 122, 94 }, 18, 0, FX(6, 36, 44, 84), PAT(13) }
+    { "COSMIC:CIPACTLI",         { P2D_MAT_BRONZE,  22,  14,  32,  44, 118,  48, 120 }, { 42, 98, 122, 94 }, 18, 0, FX(6, 36, 44, 84), PAT(13) },
+    /* 36..39 (+4): Pre-Columbian Andean Percussion Presets */
+    { "WANKAR CEREMONIAL",       { P2D_MAT_TAKO,    16,  38,  22,  30,  48,  40,  68 }, {  0, 94,  82, 60 }, 24, 0, FX(2, 12, 22, 62), PAT(12) },
+    { "TINYA RITUAL DRUM",       { P2D_MAT_CALFSKIN, 24, 54,  48,  64,  34,  46,  62 }, {  0, 88,  72, 42 }, 22, 0, FX(0,  8, 16, 48), PAT(12) },
+    { "SICAN TUMBAGA BELL",      { P2D_MAT_BRONZE,  62,  20,  58,  92,  56,  70,  98 }, {  0, 96,  94, 80 }, 18, 0, FX(0, 22, 32, 78), PAT(7)  },
+    { "CHAJCHAS RATTLE",         { P2D_MAT_RATTLE,  78,  62,  58,  96,  86,  80,  96 }, {  0, 82,  66, 36 }, 20, 0, FX(0, 14, 24, 52), PAT(12) },
+    /* 40..43 (+4): Contemporary Traditional Andean Percussion Presets */
+    { "BOMBO LEGUERO",           { P2D_MAT_CALFSKIN, 10, 26,  16,  22,  20,  32,  52 }, {  0, 96,  86, 68 }, 26, 1, FX(2,  8, 16, 56), PAT(12) },
+    { "CAJA CHAYERA",            { P2D_MAT_WOODBX,  34,  50,  74,  72,  58,  56,  64 }, {  0, 86,  74, 44 }, 24, 0, FX(2, 10, 18, 48), PAT(12) },
+    { "BOMBO ANDINO ARO",        { P2D_MAT_WOODBX,  58,  46,  26, 114,  16,  50,  60 }, {  0, 88,  76, 46 }, 24, 0, FX(2,  8, 16, 46), PAT(12) },
+    { "RONCADORA CAJA",          { P2D_MAT_WOODBX,  22,  28, 108,  56,  96,  66,  78 }, {  0, 94,  88, 58 }, 22, 0, FX(4, 10, 20, 54), PAT(12) }
 };
 
 static const char *const PLATE_2D_CAT[N_PLATE_2D_PRESETS] = {
@@ -828,7 +935,9 @@ static const char *const PLATE_2D_CAT[N_PLATE_2D_PRESETS] = {
     "BASS",  "PAD",   "KEYS",  "PLUCK", "FX",    "PERC",  "PAD",   "PERC",
     "BASS",  "KEYS",  "PERC",  "PAD",
     "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",
-    "PAD",   "FX"
+    "PAD",   "FX",
+    "PERC",  "PERC",  "KEYS",  "PERC",
+    "PERC",  "PERC",  "PERC",  "PERC"
 };
 _Static_assert(NELEM(PLATE_2D_CAT) == NELEM(PLATE_2D_PRESETS), "PLATE_2D_CAT matches presets");
 

@@ -20,7 +20,7 @@
  *     and Vibrato (m->inc / m->fine)
  *   - Direct float32 stereo render (wind_bow_render_f32 for ENG_RENDER_F32) plus
  *     int32/int16 fallback wrapper (wind_bow_render via ul_voice_side_ptr())
- *   - 28 curated factory presets calibrated in the 0.12-0.24 RMS pocket
+ *   - 40 curated factory presets (incl. Pre-Columbian & Living Andean winds) in the 0.12-0.24 RMS pocket
  *
  * Zero heap allocations, zero libm calls (uses dsp_float.h), NaN/denormal guarded,
  * sizeof(wind_bow_part_t) <= 34816u.
@@ -40,7 +40,7 @@
 #define WB_DL_A            288u
 #define WB_DL_B            144u
 #define WB_BODY_MODES      3u
-#define N_WIND_BOW_PRESETS 28u
+#define N_WIND_BOW_PRESETS 40u
 
 enum {
     WB_MOD_JET = 0,
@@ -766,7 +766,7 @@ static void wind_bow_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         ul_voice_side_commit();
 }
 
-/* 28 Expressive Multi-Cultural Wind, Brass & Bowed String Presets (ZERO "INIT"):
+/* 40 Expressive Multi-Cultural Wind, Brass & Bowed String Presets (ZERO "INIT"):
  * {MODEL, PRESS, BORE, POS, DISP, TONE, BODY, TURB}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t WIND_BOW_PRESETS[N_WIND_BOW_PRESETS] = {
     /* AIR JET (0..6) */
@@ -803,15 +803,34 @@ static const preset_t WIND_BOW_PRESETS[N_WIND_BOW_PRESETS] = {
     { "NYCKELHARPA",   { WB_MOD_BOW,    90, 118,  24,  34,  94, 112,  46 }, { 16, 86, 118, 50 }, 22, 0, FX(0, 22, 26, 56), PAT(3) },
     { "DOUBLE BASS",   { WB_MOD_BOW,    92,  16,  42,  16,  68, 104,  36 }, { 24, 86, 116, 46 }, 18, 1, FX(4,  8, 10, 34), PAT(8) },
     { "CHAMBER STRINGS", { WB_MOD_BOW,    82,  28,  44,  24,  86,  92,  68 }, { 34, 92, 120, 68 }, 16, 0, FX(0, 34, 24, 68), PAT(5) },
-    { "SUL PONTICELLO", { WB_MOD_BOW,    94,  36,   6,  44, 108,  88,  52 }, { 28, 90, 118, 62 }, 24, 0, FX(0, 26, 32, 66), PAT(5) }
+    { "SUL PONTICELLO", { WB_MOD_BOW,    94,  36,   6,  44, 108,  88,  52 }, { 28, 90, 118, 62 }, 24, 0, FX(0, 26, 32, 66), PAT(5) },
+
+    /* PRE-COLUMBIAN ANDEAN ARCHAEOACOUSTIC (28..33) */
+    { "CARAL CONDOR FLUTE",  { WB_MOD_JET,  94,  14,  24,  34, 104,  62,  54 }, {  6, 82, 110, 44 }, 22, 1, FX(0, 10, 34, 68), PAT(4) },
+    { "NASCA CERAMIC ANTARA",{ WB_MOD_JET,  80,  68,  48,  26,  78,  88,  42 }, { 10, 84, 114, 46 }, 16, 0, FX(0, 18, 30, 58), PAT(3) },
+    { "TARKA SONIDO RAJADO", { WB_MOD_REED,106,  38,  26,  42,  92,  82,  68 }, {  4, 80, 112, 34 }, 26, 1, FX(4, 14, 24, 52), PAT(4) },
+    { "PINKILLO RAIN FLUTE", { WB_MOD_JET,  72,  44,  64,  14,  72,  70,  74 }, { 14, 86, 112, 50 }, 14, 0, FX(0, 22, 32, 64), PAT(5) },
+    { "SICAN WHISTLE VESSEL",{ WB_MOD_JET,  76, 124,  74,   8,  64, 108,  36 }, { 20, 88, 116, 58 }, 12, 0, FX(0, 26, 40, 74), PAT(5) },
+    { "SIKU HOCKETING",      { WB_MOD_JET,  88,  52,  34,  24,  90,  64,  56 }, {  3, 76, 102, 32 }, 20, 0, FX(0, 14, 38, 52), PAT(3) },
+
+    /* LIVING TRADITIONAL ANDEAN (34..39) */
+    { "QUENACHO WOOD",       { WB_MOD_JET,  78,  36,  60,  18,  62,  94,  52 }, { 16, 86, 116, 50 }, 16, 1, FX(0, 12, 26, 62), PAT(5) },
+    { "QUENA DE BONE",       { WB_MOD_JET,  98,  12,  30,  30, 112,  50,  38 }, {  5, 82, 112, 36 }, 24, 1, FX(0,  8, 28, 56), PAT(4) },
+    { "MOHOCENO BASS FLUTE", { WB_MOD_JET,  86,  48,  78,  22,  48, 104,  64 }, { 24, 90, 118, 56 }, 14, 1, FX(2, 10, 18, 54), PAT(8) },
+    { "TOYO GIANT SIKU",     { WB_MOD_JET,  92,  82,  68,  28,  52, 112,  82 }, { 18, 88, 116, 60 }, 18, 1, FX(2, 16, 28, 66), PAT(8) },
+    { "RONDADOR CHORD PIPE", { WB_MOD_JET,  76,  62,  42,  16,  96,  78,  48 }, { 14, 86, 116, 54 }, 18, 0, FX(0, 32, 34, 68), PAT(5) },
+    { "ERKENCHO REED HORN",  { WB_MOD_REED,102, 104,  22,  36, 102,  92,  46 }, {  4, 82, 114, 38 }, 28, 1, FX(4, 10, 26, 58), PAT(4) }
 };
 
-static const char *const WIND_BOW_CAT[N_WIND_BOW_PRESETS] = {
+static const char *const WIND_BOW_CAT[] = {
     "WIND", "WIND", "WIND", "WIND", "WIND", "BASS", "LEAD",
     "WIND", "WIND", "WIND", "WIND", "LEAD", "BASS", "BASS",
     "BRASS", "BRASS", "BRASS", "BRASS", "BRASS", "BASS",
-    "STRING", "STRING", "STRING", "STRING", "STRING", "BASS", "PAD", "PAD"
+    "STRING", "STRING", "STRING", "STRING", "STRING", "BASS", "PAD", "PAD",
+    "WIND", "WIND", "LEAD", "WIND", "FX", "WIND",
+    "WIND", "LEAD", "BASS", "BASS", "PAD", "LEAD"
 };
+_Static_assert(NELEM(WIND_BOW_CAT) == NELEM(WIND_BOW_PRESETS), "WIND_BOW_CAT matches presets");
 
 static const engine_t ENG_WIND_BOW = {
     .name       = "WIND-BOW",

@@ -68,3 +68,5 @@ Try designing a brand-new mythical creature in 45 seconds:
 2. Set **`SPECIES B = 24 (MYTH:KRKN)`** and bring **`MORPH` to `48%`** (`~61`) so haunting barn-owl shrieks warp into subterranean tentacle sub-harmonics.
 3. Dial **`TRACT = 104`** (cathedral-sized skull), **`SUBHARM = 92`**, **`CHAOS = 54`**, **`CLICK = 68`** (chitinous beak snaps), **`FORM Q = 86`**, and **`STEREO = 84`**.
 4. Save the result into a **`U-PRST`** or **Meta-Preset** (`21a`) with Cathedral Reverb — you now have an expressive cinematic creature playable across 6 octaves!
+
+**Next:** [23a — `TAPE-TRON` Analog Tape Replay](23a-tapetron-analog-tape-replay.md) — Blend dual multi-head tape strips with authentic `8S STOP` run-out and capstan wow/flutter.

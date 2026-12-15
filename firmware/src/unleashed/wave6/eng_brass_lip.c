@@ -41,7 +41,7 @@
 
 #define BL_DL            346u
 #define BL_HAAS          28u
-#define N_BRASS_PRESETS  26u
+#define N_BRASS_PRESETS  34u
 
 enum {
     BL_MUTE_OPEN = 0,
@@ -631,7 +631,7 @@ static void brass_lip_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
         ul_voice_side_commit();
 }
 
-/* 26 Curated World & Symphonic Brass Presets (ZERO "INIT"):
+/* 34 Curated World, Andean & Symphonic Brass Presets (ZERO "INIT"):
  * {PRESSURE, LIP_TENS, BORE_SHP, BELL_FLR, MUTE, BREATH, OVERBLOW, HALL_W}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t BRASS_LIP_PRESETS[N_BRASS_PRESETS] = {
     { "FRENCH HORN",  {  84,  -6,  72,  68, BL_MUTE_OPEN,     22,  24,  68 }, { 14, 88, 118, 46 }, 22, 0, FX(0, 14, 24, 62), PAT(5) },
@@ -661,14 +661,28 @@ static const preset_t BRASS_LIP_PRESETS[N_BRASS_PRESETS] = {
     { "PLUNGER WAH",  {  92,   4,  36,  88, BL_MUTE_PLUNGER,  32,  42,  46 }, {  6, 82, 112, 34 }, 34, 1, FX(2, 14, 22, 46), PAT(1) },
     { "BUCKET MUTE VELVET", {  80, -10,  70,  56, BL_MUTE_BUCKET,   22,  20,  54 }, { 12, 88, 116, 44 }, 18, 0, FX(0, 18, 22, 56), PAT(5) },
     { "STRAIGHT MUTE", {  94,  12,  20, 102, BL_MUTE_STRAIGHT, 28,  48,  48 }, {  4, 82, 112, 32 }, 26, 1, FX(0, 12, 20, 48), PAT(4) },
-    { "OPHICLEIDE",   {  90, -14,  98,  64, BL_MUTE_OPEN,     28,  30,  52 }, { 10, 86, 116, 40 }, 22, 1, FX(2, 10, 14, 42), PAT(8) }
+    { "OPHICLEIDE",   {  90, -14,  98,  64, BL_MUTE_OPEN,     28,  30,  52 }, { 10, 86, 116, 40 }, 22, 1, FX(2, 10, 14, 42), PAT(8) },
+
+    /* PRE-COLUMBIAN ANDEAN ARCHAEOACOUSTIC (26..30) */
+    { "CHAVIN PUTUTU CONCH", {  96, -14, 104,  68, BL_MUTE_ALPHORN,  66,  48, 112 }, { 18, 92, 118, 66 }, 22, 1, FX(2, 16, 38, 86), PAT(5) },
+    { "MOCHE CLAY TRUMPET",  {  92,   6,  48,  82, BL_MUTE_CUP,      44,  52,  54 }, {  6, 84, 114, 38 }, 24, 1, FX(2, 10, 22, 48), PAT(4) },
+    { "TIWANAKU BONE HORN",  { 100,  16,  26, 106, BL_MUTE_STRAIGHT, 50,  78,  68 }, {  4, 82, 112, 42 }, 28, 1, FX(4, 12, 28, 60), PAT(4) },
+    { "PARACAS SHELL CALL",  {  84,  -2,  80,  92, BL_MUTE_OPEN,     62,  32,  98 }, { 14, 90, 118, 60 }, 20, 0, FX(0, 24, 36, 78), PAT(5) },
+    { "INCA QQUEPA CONCH",   { 106,  -8,  86,  94, BL_MUTE_DIDG,     54,  68,  88 }, {  6, 86, 116, 48 }, 26, 1, FX(4, 14, 30, 70), PAT(4) },
+
+    /* LIVING TRADITIONAL ANDEAN (31..33) */
+    { "WAQRAPUKU SPIRAL",    {  98,  10,  62,  88, BL_MUTE_HARMON,   48,  64,  94 }, {  8, 86, 116, 52 }, 26, 1, FX(2, 18, 34, 74), PAT(4) },
+    { "ERKE GIANT HORN",     { 104, -26, 116,  52, BL_MUTE_BUCKET,   56,  44, 100 }, { 20, 92, 120, 64 }, 18, 1, FX(4, 14, 32, 76), PAT(8) },
+    { "CLARIN CAJAMARCA",    { 108,  20,  16, 114, BL_MUTE_OPEN,     40,  84,  96 }, {  4, 84, 116, 46 }, 30, 1, FX(2, 16, 38, 76), PAT(4) }
 };
 
-static const char *const BRASS_LIP_CAT[N_BRASS_PRESETS] = {
+static const char *const BRASS_LIP_CAT[] = {
     "BRASS", "BRASS", "BRASS", "BRASS", "BRASS", "BASS",  "BRASS", "BASS",
     "WIND",  "WIND",  "WIND",  "BASS",  "WIND",  "LEAD",  "WIND",  "BRASS",
     "PAD",   "PAD",   "BASS",  "LEAD",  "BRASS", "PAD",   "LEAD",  "BRASS",
-    "BRASS", "BASS"
+    "BRASS", "BASS",
+    "WIND",  "BRASS", "LEAD",  "PAD",   "BRASS",
+    "BRASS", "BASS",  "LEAD"
 };
 _Static_assert(NELEM(BRASS_LIP_CAT) == NELEM(BRASS_LIP_PRESETS), "BRASS_LIP_CAT matches presets");
 

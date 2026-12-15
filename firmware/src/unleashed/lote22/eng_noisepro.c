@@ -567,7 +567,7 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
     }
 }
 
-/* 24 Curated, Level-Matched Presets (ZERO "INIT"):
+/* 64 Curated, Level-Matched Presets (ZERO "INIT"):
  * {ALGO, COLOR, DENS, CUT, RES, TRK, TURB, SPACE}, {A,D,S,R}, fenv, mono, FX(dst,cho,dly,rev), PAT */
 static const preset_t NOISEPRO_PRESETS[] = {
     { "VELVET AIR",   { NP_VELVET,  88, 112, 104,  18,  48,  34,  46 }, { 42, 90, 118, 82 }, 12, 0, FX(0, 32, 24, 72), PAT(5)  },
@@ -601,6 +601,44 @@ static const preset_t NOISEPRO_PRESETS[] = {
     { "RAIN DUST",  { NP_DUST3D,  30, 105,  88,  80,  64,  40,  52 }, { 10, 90, 127, 70 }, 14, 0, FX(0,  0, 20, 70), PAT(5)  },
     { "ARCADE 7-BIT",  { NP_BITGLCH, 16, 112, 118,  24, 127,  84,  28 }, {  0, 80,   0, 50 }, 24, 0, FX(0,  0, 10, 20), PAT(3)  },
     { "METAL NOISE",  { NP_RESO3,   24,  44, 100,  48, 100,  36,  38 }, {  0, 75,  40, 60 }, 20, 0, FX(0, 20, 30, 45), PAT(7)  },
+    /* T2-D Bizarre, Sci-Fi, Psychoacoustic & Experimental Foley Expansion (28..47) */
+    { "NUMBERS STATION",    { NP_BITGLCH,  58,  34,  76,  78, 120, 110,  72 }, {  4, 84, 108, 52 }, 18, 1, FX(0, 14, 42, 68), PAT(3)  },
+    { "ALIEN CICADA HIVE",  { NP_RESO3,   118, 102,  96,  94, 108,  92,  68 }, {  2, 76, 112, 54 }, 28, 0, FX(0, 34, 28, 64), PAT(7)  },
+    { "ESCHER VORTEX",      { NP_SHPRD,    96, 116,  82,  70,  96,  68,  40 }, { 46, 96, 112, 86 }, 24, 0, FX(0, 34, 32, 74), PAT(5)  },
+    { "MRI MAGNETRON",      { NP_RESO3,    38,  66,  52,  84,  88,  46,  62 }, {  0, 82, 118, 44 }, 20, 0, FX(0, 18, 22, 62), PAT(1)  },
+    { "GLACIER FRACTURE",   { NP_CRACKL,   42,  46,  64,  76,  36,  82,  54 }, { 16, 98,  96, 102 }, 22, 0, FX(0, 22, 36, 90), PAT(8)  },
+    { "EVP SHORTWAVE",      { NP_WDFNZ,    52,  78,  70,  96,  74,  58,  68 }, { 22, 88, 108, 74 }, 16, 0, FX(0, 28, 44, 78), PAT(5)  },
+    { "TESLA PLASMA ARC",   { NP_BITGLCH, 106, 112, 114,  44,  96, 122,  76 }, {  0, 72, 106, 38 }, 26, 0, FX(4, 24, 18, 48), PAT(1)  },
+    { "BIOMECH HEARTBEAT",  { NP_PERLIN,   18,  20,  50,  78,  64, 112,  84 }, {  4, 72, 108, 64 }, 36, 1, FX(0, 12, 24, 58), PAT(12) },
+    { "ZERO-G GLASS SHARD", { NP_DUST3D,   24,  78, 116,  76, 118,  92,  98 }, {  0, 84, 102, 88 }, 24, 0, FX(0, 42, 46, 86), PAT(7)  },
+    { "MODEM HANDSHAKE",    { NP_BITGLCH, 122,  72, 102,  86, 127,  88,  58 }, {  0, 64, 102, 28 }, 30, 1, FX(0,  8, 16, 28), PAT(3)  },
+    { "ABYSSAL HYDROPHONE", { NP_PERLIN,   10,  26,  40,  62,  42,  94,  72 }, { 74, 98, 122, 98 }, 14, 0, FX(0, 38, 36, 88), PAT(8)  },
+    { "GEIGER DRONE",       { NP_CRACKL,   98,  62, 104, 102,  86,  24,  38 }, { 10, 86, 118, 68 }, 12, 0, FX(0, 16, 28, 66), PAT(6)  },
+    { "MARTIAN DUST DEVIL", { NP_DUST3D,   86, 118,  66,  76,  54, 122,  86 }, { 54, 94, 118, 88 }, 20, 0, FX(0, 46, 38, 82), PAT(5)  },
+    { "QUANTUM STATIC",     { NP_VELVET,  124,  82, 120,  68,  92,  12,  62 }, {  6, 74,  96, 56 }, 18, 0, FX(0, 32, 34, 70), PAT(7)  },
+    { "STEAM VALVE HISS",   { NP_VELVET,   96, 126, 100,  26,  28,  98,  78 }, {  2, 78, 116, 52 }, 32, 0, FX(0, 10, 14, 54), PAT(12) },
+    { "NEURAL FEEDBACK",    { NP_SHPRD,    46,  14,  60,  74, 108, 104,  42 }, { 38, 96, 110, 92 }, 26, 0, FX(0, 30, 34, 74), PAT(5)  },
+    { "RADIO JUPITER",      { NP_WDFNZ,    22, 114,  54, 104, 112, 116,  88 }, { 38, 94, 120, 86 }, 22, 0, FX(0, 36, 40, 84), PAT(5)  },
+    { "INSECT MANDIBLES",   { NP_CRACKL,  120, 102, 112,  58,  48,  92,  74 }, {  0, 72,  86, 38 }, 28, 0, FX(0,  8, 18, 36), PAT(12) },
+    { "SONAR PING VOID",    { NP_RESO3,    16,  42,  84,  96, 127,  58,  86 }, {  0, 86,  88, 94 }, 20, 0, FX(0, 26, 56, 94), PAT(6)  },
+    { "SOLAR WIND CORONA",  { NP_DUST3D,  114,  90,  94,  48,  76, 106, 110 }, { 62, 98, 124, 96 }, 14, 0, FX(0, 48, 42, 90), PAT(5)  },
+    /* T2-A Natural Phenomena & Atmospheric Expansion (48..63) */
+    { "ARCTIC WHITEOUT",    { NP_PERLIN,   78,  88,  90,  92,  72, 108,  66 }, { 52, 96, 122, 94 }, 18, 0, FX(0, 38, 34, 86), PAT(5)  },
+    { "HAIL ON GLASS",      { NP_CRACKL,  108,  86, 106, 104,  96,  44,  42 }, {  0, 74,  88, 62 }, 22, 0, FX(0, 22, 32, 72), PAT(7)  },
+    { "TORNADO FUNNEL",     { NP_SHPRD,    36,  90,  62,  88,  54, 112,  78 }, { 44, 96, 120, 92 }, 26, 0, FX(4, 34, 36, 84), PAT(8)  },
+    { "SAHARA SIROCCO",     { NP_PERLIN,   56,  66,  76,  76,  84,  96,  58 }, { 64, 94, 118, 90 }, 16, 0, FX(0, 32, 38, 82), PAT(5)  },
+    { "VOLCANIC FISSURE",   { NP_WDFNZ,    12,  48,  46,  62,  24,  88, 112 }, { 32, 96, 122, 94 }, 24, 1, FX(10, 14, 28, 84), PAT(8) },
+    { "GEYSER ERUPTION",    { NP_VELVET,   96,  94, 106,  32,  36,  96,  94 }, {  4, 86, 108, 76 }, 30, 0, FX(4, 18, 24, 74), PAT(12) },
+    { "WATERFALL MIST",     { NP_DUST3D,   64, 114,  84,  34,  42,  68,  96 }, { 42, 94, 122, 88 }, 12, 0, FX(0, 36, 32, 84), PAT(5)  },
+    { "STALACTITE DRIPS",   { NP_RESO3,    78,  46,  86,  98, 112,  48,  86 }, {  0, 82,  96, 84 }, 14, 0, FX(0, 16, 48, 92), PAT(7)  },
+    { "ALPINE AVALANCHE",   { NP_CRACKL,   24,  74,  58,  52,  28, 116,  78 }, { 28, 98, 118, 98 }, 26, 1, FX(8, 16, 26, 86), PAT(8)  },
+    { "OCEAN SQUALL",       { NP_PERLIN,   42,  52,  68,  64,  56, 118,  74 }, { 68, 98, 120, 96 }, 22, 0, FX(0, 34, 34, 88), PAT(5)  },
+    { "LIGHTNING CRACK",    { NP_CRACKL,   68,  56,  78,  62,  18, 104,  88 }, {  0, 42,  48, 108 }, 38, 0, FX(10, 12, 38, 92), PAT(12) },
+    { "TROPICAL MONSOON",   { NP_VELVET,   62,  76,  96,  24,  32,  94,  82 }, { 24, 92, 124, 82 }, 10, 0, FX(0, 30, 28, 80), PAT(5)  },
+    { "POLAR AURORA HISS",  { NP_DUST3D,  102,  92,  96,  48,  96,  86, 114 }, { 58, 96, 122, 94 }, 16, 0, FX(0, 46, 44, 90), PAT(5)  },
+    { "CANYON WIND SHEAR",  { NP_SHPRD,    72,  46,  84, 106,  94, 114,  58 }, { 48, 94, 116, 88 }, 20, 0, FX(0, 34, 42, 86), PAT(5)  },
+    { "WILDFIRE UPDRAFT",   { NP_WDFNZ,    48,  98,  80,  54,  42,  96,  98 }, { 24, 92, 120, 84 }, 24, 0, FX(6, 18, 22, 72), PAT(8)  },
+    { "TECTONIC TREMOR",    { NP_PERLIN,    6,  14,  36,  52,  16, 102,  82 }, { 36, 98, 124, 96 }, 18, 1, FX(8, 10, 20, 78), PAT(8)  },
 };
 
 static const engine_t ENG_NOISEPRO = {

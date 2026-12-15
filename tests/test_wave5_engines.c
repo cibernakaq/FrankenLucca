@@ -240,9 +240,9 @@ int main(void)
           ul_efam_of_eng(ENGI_TZFM_LPG) == UL_EFAM_FM &&
           ul_efam_of_eng(ENGI_WIND_BOW) == UL_EFAM_PHY &&
           ul_efam_of_eng(ENGI_TEXTURA)  == UL_EFAM_BIO);
-    check("PRESET_CAT lengths match npresets (24, 28, 32)",
+    check("PRESET_CAT lengths match npresets (24, 40, 32)",
           strlen(PRESET_CAT[ENGI_TZFM_LPG]) == ENG_TZFM_LPG.npresets && ENG_TZFM_LPG.npresets == 24u &&
-          strlen(PRESET_CAT[ENGI_WIND_BOW]) == ENG_WIND_BOW.npresets && ENG_WIND_BOW.npresets == 28u &&
+          strlen(PRESET_CAT[ENGI_WIND_BOW]) == ENG_WIND_BOW.npresets && ENG_WIND_BOW.npresets == 40u &&
           strlen(PRESET_CAT[ENGI_TEXTURA])  == ENG_TEXTURA.npresets  && ENG_TEXTURA.npresets  == 32u);
     check("UL_HELP_ENG[71..73] populated",
           UL_HELP_ENG[ENGI_TZFM_LPG].method[0] && UL_HELP_ENG[ENGI_TZFM_LPG].character[0] &&

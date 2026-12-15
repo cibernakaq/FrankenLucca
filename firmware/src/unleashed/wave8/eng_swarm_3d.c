@@ -47,7 +47,7 @@
 #define SWARM3D_ITD_MASK     (SWARM3D_ITD_LEN - 1u)
 #define SWARM3D_MOT_N        6u
 #define SWARM3D_TMB_N        6u
-#define N_SWARM_3D_PRESETS   32u
+#define N_SWARM_3D_PRESETS   40u
 
 enum {
     SW3D_MOT_ORBIT = 0,
@@ -1035,7 +1035,7 @@ static void swarm_3d_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         ul_voice_side_commit();
 }
 
-/* 32 Curated Binaural 3D Spatial Particle Swarm Presets (ZERO "INIT"):
+/* 40 Curated Binaural 3D Spatial Particle Swarm Presets (ZERO "INIT"):
  * {MOTION, TIMBRE, DENSITY, SCALE 3D, DOPPLER, AIR ABS, MIC MOVE, STEREO 3D}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t SWARM_3D_PRESETS[N_SWARM_3D_PRESETS] = {
     { "COSMIC:DEITY SCALE", { SW3D_MOT_ORBIT,   SW3D_TMB_CHOIRCLD, 120, 108,  48,  36,  52, 118 }, { 34, 96, 122, 88 }, 14, 0, FX(0, 32, 38, 86), PAT(5)  },
@@ -1076,13 +1076,23 @@ static const preset_t SWARM_3D_PRESETS[N_SWARM_3D_PRESETS] = {
     { "FLOCK BRASS CHORD",  { SW3D_MOT_FLOCK,   SW3D_TMB_SUBMASS,   98,  46,  40,  24,  36, 108 }, { 10, 90, 116, 62 }, 16, 0, FX(2, 28, 30, 68), PAT(6)  },
     { "RAIN CATHEDRAL CHD", { SW3D_MOT_RAIN3D,  SW3D_TMB_VOXFORM,  112,  70,  26,  38,  32, 118 }, { 16, 94, 120, 74 }, 12, 0, FX(0, 32, 40, 84), PAT(6)  },
     { "STARFIELD CHORD 3D", { SW3D_MOT_FLYTHRU, SW3D_TMB_FLUIDDRP, 104,  86,  82,  42,  58, 122 }, { 14, 92, 118, 72 }, 14, 0, FX(0, 34, 44, 80), PAT(6)  },
+
+    { "3D THUNDERCELL",       { SW3D_MOT_VORTEX,  SW3D_TMB_SUBMASS,  120, 112,  84,  74,  68, 120 }, { 18, 98, 114, 92 }, 20, 0, FX(2, 34, 44, 86), PAT(13) },
+    { "3D BLIZZARD SWIRL",    { SW3D_MOT_FLYTHRU, SW3D_TMB_CHITIN,   118,  88, 112,  54,  76, 122 }, { 14, 94, 116, 80 }, 18, 0, FX(4, 28, 40, 78), PAT(13) },
+    { "3D WATERFALL CAVE",    { SW3D_MOT_RAIN3D,  SW3D_TMB_FLUIDDRP, 126,  94,  24,  62,  22, 116 }, { 10, 96, 120, 86 }, 12, 0, FX(0, 34, 48, 88), PAT(7)  },
+    { "3D AURORA CURTAIN",    { SW3D_MOT_ORBIT,   SW3D_TMB_CHOIRCLD, 112,  98,  32,  18,  44, 122 }, { 42, 98, 124, 96 }, 12, 0, FX(0, 38, 44, 90), PAT(5)  },
+    { "3D DUST STORM",        { SW3D_MOT_FLOCK,   SW3D_TMB_CHITIN,   116, 102,  72,  68,  58, 114 }, { 28, 94, 114, 84 }, 16, 0, FX(2, 26, 38, 76), PAT(13) },
+    { "3D OCEAN DEPTHS",      { SW3D_MOT_ABYSSAL, SW3D_TMB_SUBMASS,  104, 118,  22,  88,  34, 108 }, { 46, 100,126, 98 }, 10, 0, FX(0, 30, 36, 86), PAT(5)  },
+    { "3D METEOR SHOWER",     { SW3D_MOT_FLYTHRU, SW3D_TMB_METALFM,  116, 114, 126,  36,  64, 126 }, {  6, 92, 104, 78 }, 22, 0, FX(2, 32, 52, 82), PAT(13) },
+    { "3D RAINFOREST CANOPY", { SW3D_MOT_RAIN3D,  SW3D_TMB_FLUIDDRP, 108,  82,  28,  48,  38, 118 }, { 30, 96, 118, 88 }, 14, 0, FX(0, 32, 42, 86), PAT(5)  },
 };
 
 static const char *const SWARM_3D_CAT[N_SWARM_3D_PRESETS] = {
     "PAD",   "FX",    "FX",    "VOCAL", "PAD",   "FX",    "FX",    "FX",
     "BASS",  "BASS",  "BASS",  "BASS",  "VOCAL", "VOCAL", "VOCAL", "VOCAL",
     "KEYS",  "KEYS",  "KEYS",  "KEYS",  "PLUCK", "PLUCK", "PLUCK", "PLUCK",
-    "LEAD",  "LEAD",  "LEAD",  "LEAD",  "CHORD", "CHORD", "CHORD", "CHORD"
+    "LEAD",  "LEAD",  "LEAD",  "LEAD",  "CHORD", "CHORD", "CHORD", "CHORD",
+    "FX",    "FX",    "FX",    "PAD",   "FX",    "PAD",   "FX",    "PAD"
 };
 _Static_assert(NELEM(SWARM_3D_CAT) == NELEM(SWARM_3D_PRESETS), "SWARM_3D_CAT matches presets");
 

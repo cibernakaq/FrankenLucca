@@ -110,6 +110,7 @@ static int32_t lfo_perlin_wave(uint32_t ti, uint32_t ph)
 #if FELUCCA_UNLEASHED
 #if !defined(__PI32V2__) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA)
 #define UL_ENG_RENDER_F32_INIT \
+    [ENGI_PULSAR]    = pulsar_render_f32, \
     [ENGI_TZFM_LPG]  = tzfm_lpg_render_f32, \
     [ENGI_WIND_BOW]  = wind_bow_render_f32, \
     [ENGI_TEXTURA]   = textura_render_f32, \
@@ -1521,6 +1522,7 @@ static void voice_steal_fade(track_t *t, voice_t *v, uint32_t n)
             if (saved_dr_sd)
                 memcpy(saved_dr_side, dm->side, sizeof(int32_t) * n);
         }
+        ul_in_steal_fade = 1u;
         for (blk = 0u; blk < 2u; blk++) {
             uint32_t off = blk * n;
             if (is_drone)
@@ -1560,6 +1562,7 @@ static void voice_steal_fade(track_t *t, voice_t *v, uint32_t n)
                 has_dp = 1;
             }
         }
+        ul_in_steal_fade = 0u;
         if (is_drone) {
             drone_mem_t *dm = &drone_st[ti % NPART];
             dm->sd = saved_dr_sd;
@@ -1717,6 +1720,10 @@ static uint32_t eng_caps(const engine_t *e)
         || e == &ENG_MOSAIC
         || e == &ENG_COLLIDE_NL
         || e == &ENG_SWARM_3D
+        || e == &ENG_PHASE_VOC
+        || e == &ENG_PLATE_2D
+        || e == &ENG_RAVE_AI
+        || e == &ENG_NEURAL
 #endif
     )
         c |= ENG_CAP_NO_PAR_VOICES;

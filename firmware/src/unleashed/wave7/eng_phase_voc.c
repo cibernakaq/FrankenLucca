@@ -80,8 +80,12 @@ typedef struct {
     float    f2_s2;
     float    tr_env;
     float    vel01;
+    float    fade_l;
+    float    fade_r;
+    uint8_t  fade_rem;
     uint8_t  inited;
-    uint8_t  rsv[3];
+    uint8_t  muted;
+    uint8_t  rsv;
 } pvoc_vst_t;
 
 typedef struct {
@@ -111,21 +115,26 @@ typedef struct {
     float           sc_env;
     float           max_amp_blk;
     float           frz_peak_rms;
+    float           makeup_sm;
+    float           last_out_l, last_out_r;
+    float           fade_l, fade_r;
     float           dc_xl, dc_yl;
     float           dc_xr, dc_yr;
     float           adaa_l_x1, adaa_l_F1;
     float           adaa_r_x1, adaa_r_F1;
     uint32_t        rendered_mask;
+    uint32_t        last_blk_id;
     uint32_t        rng;
     uint16_t        in_pos;
     uint16_t        ola_pos;
     uint16_t        hop_cnt;
-    uint8_t         last_vi;
+    uint8_t         fade_rem;
+    uint8_t         last_note;
+    uint8_t         prime_vi;
     uint8_t         frz_captured;
     uint8_t         frz_cnt;
     uint8_t         primed;
     uint8_t         inited;
-    uint8_t         rsv;
 } phase_voc_part_t;
 
 _Static_assert(sizeof(phase_voc_part_t) <= 28672u, "PHASE-VOC state over 28672 B");
@@ -925,8 +934,12 @@ static void pv_process_frame(phase_voc_part_t *pm, uint32_t src,
         e_after += (double)(mag_w[k] * mag_w[k]);
     }
     if (e_after > 1e-9 && e_before > 1e-9) {
-        float makeup = pv_clampf(fm_sqrtf((float)(e_before / e_after)), 0.70f, 2.25f);
-        float blend_m = 1.0f + 0.65f * (makeup - 1.0f);
+        float makeup_raw = pv_clampf(fm_sqrtf((float)(e_before / e_after)), 0.80f, 1.40f);
+        float target_m = 1.0f + 0.65f * (makeup_raw - 1.0f);
+        if (pm->makeup_sm <= 0.0f)
+            pm->makeup_sm = 1.0f;
+        pm->makeup_sm += 0.25f * (target_m - pm->makeup_sm);
+        float blend_m = pv_clampf(pm->makeup_sm, 0.80f, 1.40f);
         for (k = 1u; k < PVOC_BINS; k++)
             mag_w[k] *= blend_m;
     }
@@ -987,6 +1000,53 @@ static void pv_process_frame(phase_voc_part_t *pm, uint32_t src,
         pm->ola_r[(wpos + k) & (PVOC_N - 1u)] += out_t[k] * pv_hann(k) * ola_norm;
 }
 
+static __attribute__((noinline)) void pv_prime_ring(phase_voc_part_t *pm, const pvoc_vst_t *src_vs,
+                                                    uint32_t src_idx, float prime_dt, float prime_amp, float fs)
+{
+    pvoc_vst_t tmp_vs = *src_vs;
+    uint32_t warm_rng = pm->rng ^ 0xA55A1234u;
+    float w_buf[PVOC_N], w_re[PVOC_BINS], w_im[PVOC_BINS];
+    uint32_t wi;
+
+    for (wi = 0u; wi < PVOC_N; wi++) {
+        float ramp = (wi < PVOC_HOP)
+                   ? (0.5f * (1.0f - pv_cos_turns((float)wi * (0.5f / (float)PVOC_HOP))))
+                   : 1.0f;
+        float amp_w = ramp * prime_amp;
+        if (src_idx < PV_SRC_MORPH_VOX_ICE) {
+            pm->in_ring[pm->in_pos] = pv_exc_sample(&tmp_vs, src_idx, prime_dt, fs, &warm_rng) * amp_w;
+        } else {
+            float sa = 0.0f, sb = 0.0f;
+            pv_exc_morph_sample(&tmp_vs, src_idx, prime_dt, fs, &warm_rng, &sa, &sb);
+            pm->in_ring[pm->in_pos] = sa * amp_w;
+            pm->in_ring_b[pm->in_pos] = pv_f2s16(sb * amp_w);
+        }
+        pm->in_pos = (uint16_t)((pm->in_pos + 1u) & (PVOC_N - 1u));
+    }
+
+    for (wi = 0u; wi < PVOC_N; wi++)
+        w_buf[wi] = pm->in_ring[(pm->in_pos + wi) & (PVOC_N - 1u)] * pv_hann(wi);
+    pv_rfft1024_fwd(w_buf, w_re, w_im);
+    for (wi = 0u; wi < PVOC_BINS; wi++) {
+        float re = w_re[wi], im = w_im[wi];
+        pm->prev_phi[wi] = pv_atan2_turns(im, re);
+        pm->syn_phi[wi]  = pm->prev_phi[wi];
+        pm->blur_mag[wi] = fm_sqrtf(re * re + im * im) * 0.65f;
+    }
+
+    for (wi = 0u; wi < PVOC_HOP; wi++) {
+        if (src_idx < PV_SRC_MORPH_VOX_ICE) {
+            pm->in_ring[pm->in_pos] = pv_exc_sample(&tmp_vs, src_idx, prime_dt, fs, &warm_rng) * prime_amp;
+        } else {
+            float sa = 0.0f, sb = 0.0f;
+            pv_exc_morph_sample(&tmp_vs, src_idx, prime_dt, fs, &warm_rng, &sa, &sb);
+            pm->in_ring[pm->in_pos] = sa * prime_amp;
+            pm->in_ring_b[pm->in_pos] = pv_f2s16(sb * prime_amp);
+        }
+        pm->in_pos = (uint16_t)((pm->in_pos + 1u) & (PVOC_N - 1u));
+    }
+}
+
 static void phase_voc_note_on(track_t *t, voice_t *v)
 {
     uint32_t ti = (uint32_t)(t - trk);
@@ -1006,6 +1066,11 @@ static void phase_voc_note_on(track_t *t, voice_t *v)
         pm->inited = 1u;
         pm->rng = 0x50564F43u ^ (ti * 2654435761u);
         pm->hop_cnt = PVOC_HOP - CTL;
+        pm->last_blk_id = ul_blk_id - 1u;
+        pm->rms_env = 0.08f;
+        pm->makeup_sm = 1.0f;
+        pm->last_note = v->note;
+        pm->prime_vi = (uint8_t)vi;
         ul_tpt_smooth_snap(&pm->sm_frz,  (float)clamp(p[P_E1], 0, 127) * (1.0f / 127.0f));
         ul_tpt_smooth_snap(&pm->sm_blur, (float)clamp(p[P_E2], 0, 127) * (1.0f / 127.0f));
         ul_tpt_smooth_snap(&pm->sm_form, (float)clamp(p[P_E3], -64, 63) * (24.0f / 63.0f));
@@ -1013,12 +1078,85 @@ static void phase_voc_note_on(track_t *t, voice_t *v)
         ul_tpt_smooth_snap(&pm->sm_robo, (float)clamp(p[P_E5], 0, 127) * (1.0f / 127.0f));
         ul_tpt_smooth_snap(&pm->sm_tilt, (float)clamp(p[P_E6], -64, 63) * (1.0f / 63.0f));
         ul_tpt_smooth_snap(&pm->sm_wid,  (float)clamp(p[P_E7], 0, 127) * (1.0f / 127.0f));
+    } else {
+        uint32_t k, other_active = 0u, other_held = 0u;
+        for (k = 0u; k < PVOC_POLY; k++) {
+            if (k == vi)
+                continue;
+            if (t->v[k].active && t->v[k].stage != 0u) {
+                other_active++;
+                if (t->v[k].gate)
+                    other_held++;
+            }
+        }
+        int frz_on = (p[P_E1] > 2);
+        int mono_mode = (p[P_VOICE] != V_POLY);
+        int pitch_changed = (v->note != pm->last_note);
+        int from_silence = (other_active == 0u && v->env == 0);
+        int staccato_retrig = (other_held == 0u && v->env == 0 && (pitch_changed || frz_on));
+        int mono_note_chg = (mono_mode && pitch_changed);
+
+        if (from_silence || staccato_retrig || mono_note_chg || (frz_on && pitch_changed)) {
+            pm->frz_captured = 0u;
+            pm->frz_cnt = 0u;
+            pm->frz_peak_rms = 0.0f;
+        }
+
+        if (from_silence || staccato_retrig || mono_note_chg) {
+            pm->fade_l = pm->last_out_l;
+            pm->fade_r = pm->last_out_r;
+            pm->fade_rem = 64u;
+
+            memset(pm->in_ring, 0, sizeof pm->in_ring);
+            memset(pm->in_ring_b, 0, sizeof pm->in_ring_b);
+            memset(pm->ola_l, 0, sizeof pm->ola_l);
+            memset(pm->ola_r, 0, sizeof pm->ola_r);
+            memset(pm->prev_phi, 0, sizeof pm->prev_phi);
+            memset(pm->syn_phi, 0, sizeof pm->syn_phi);
+            memset(pm->blur_mag, 0, sizeof pm->blur_mag);
+            memset(pm->exc_acc, 0, sizeof pm->exc_acc);
+            memset(pm->exc_b_acc, 0, sizeof pm->exc_b_acc);
+            pm->dc_xl = pm->dc_yl = 0.0f;
+            pm->dc_xr = pm->dc_yr = 0.0f;
+            pm->adaa_l_x1 = pm->adaa_l_F1 = 0.0f;
+            pm->adaa_r_x1 = pm->adaa_r_F1 = 0.0f;
+            pm->in_pos = 0u;
+            pm->ola_pos = 0u;
+            pm->hop_cnt = PVOC_HOP - CTL;
+            pm->primed = 0u;
+            pm->env_gate = 0.0f;
+            pm->sc_env = 0.0f;
+            pm->makeup_sm = 1.0f;
+            if (pm->rms_env < 0.08f)
+                pm->rms_env = 0.08f;
+            pm->max_amp_blk = 0.0f;
+
+            for (k = 0u; k < PVOC_POLY; k++) {
+                if (k != vi && (!t->v[k].gate || mono_mode))
+                    pm->v[k].muted = 1u;
+            }
+        } else if (frz_on && pitch_changed) {
+            for (k = 0u; k < PVOC_BINS; k++)
+                pm->blur_mag[k] *= 0.35f;
+        }
+        pm->last_note = v->note;
+        pm->prime_vi = (uint8_t)vi;
     }
+
+    pm->rendered_mask = 0u;
 
     vs = &pm->v[vi];
     if (!vs->inited) {
         memset(vs, 0, sizeof *vs);
         vs->inited = 1u;
+    } else {
+        vs->fade_l = pm->last_out_l;
+        vs->fade_r = pm->last_out_r;
+        vs->fade_rem = (pm->fade_rem > 0u) ? 0u : 64u;
+        vs->f1_s1 = 0.0f;
+        vs->f1_s2 = 0.0f;
+        vs->f2_s1 = 0.0f;
+        vs->f2_s2 = 0.0f;
     }
 
     /* Deterministic per-voice initial phase decorrelation for clean 4-note chords */
@@ -1029,6 +1167,7 @@ static void phase_voc_note_on(track_t *t, voice_t *v)
     vs->ph5 = pv_wrap01(vs->ph + 0.789f);
     vs->tr_env = 1.0f;
     vs->vel01 = pv_clampf((float)v->vel * (1.0f / 127.0f), 0.14f, 1.0f);
+    pm->v[vi].muted = 0u;
 }
 
 static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)
@@ -1043,6 +1182,8 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
 
     if (!out_l || !out_r || n == 0u || n > CTL || vi >= PVOC_POLY)
         return;
+    if (ul_in_steal_fade)
+        return;
     if (ti >= NPART)
         ti %= NPART;
 
@@ -1050,6 +1191,8 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     vs = &pm->v[vi];
     if (!pm->inited || !vs->inited)
         phase_voc_note_on(t, v);
+    if (vs->muted)
+        return;
 
     uint32_t src_idx = (uint32_t)clamp(p[P_E0], 0, (int)PVOC_SRC_N - 1);
     float cut_mod    = m ? ((float)m->cutoff * (1.0f / (127.0f * 256.0f))) : 0.0f;
@@ -1072,35 +1215,30 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     float amp1 = m ? ((float)m->amp1 * (1.0f / 32768.0f)) : 1.0f;
     float d_amp = (amp1 - amp0) / (float)n;
 
-    /* Detect new audio block across polyphonic voices */
+    /* Deterministic audio-tick + voice-bitmask block guard (independent of voice allocation order) */
     int new_block = (pm->rendered_mask == 0u) ||
-                    ((pm->rendered_mask & (1u << vi)) != 0u) ||
-                    (vi <= pm->last_vi);
+                    (pm->last_blk_id != ul_blk_id) ||
+                    ((pm->rendered_mask & (1u << vi)) != 0u);
 
     if (new_block) {
         pm->rendered_mask = 0u;
+        pm->last_blk_id = ul_blk_id;
 
-        /* Pre-warm STFT analysis buffer on the very first sounding block so attack has zero gap */
+        /* Pre-warm STFT analysis buffer with exact 2-frame (1280-sample) continuous priming */
         if (!pm->primed && (amp1 > 0.01f || amp0 > 0.01f)) {
-            pvoc_vst_t tmp_vs = *vs;
-            uint32_t warm_rng = pm->rng ^ 0xA55A1234u;
-            uint32_t wi;
-            for (wi = 0u; wi < PVOC_HALF; wi++) {
-                float ramp = 0.5f * (1.0f - pv_cos_turns((float)wi * (0.5f / (float)PVOC_HALF)));
-                float amp_w = ramp * fm_maxf(amp1, 0.15f);
-                if (src_idx < PV_SRC_MORPH_VOX_ICE) {
-                    float s = pv_exc_sample(&tmp_vs, src_idx, dt, fs, &warm_rng) * amp_w;
-                    pm->in_ring[pm->in_pos] = s;
-                } else {
-                    float sa = 0.0f, sb = 0.0f;
-                    pv_exc_morph_sample(&tmp_vs, src_idx, dt, fs, &warm_rng, &sa, &sb);
-                    pm->in_ring[pm->in_pos] = sa * amp_w;
-                    pm->in_ring_b[pm->in_pos] = pv_f2s16(sb * amp_w);
-                }
-                pm->in_pos = (uint16_t)((pm->in_pos + 1u) & (PVOC_N - 1u));
-            }
+            uint32_t pvi = (pm->prime_vi < PVOC_POLY && pm->v[pm->prime_vi].inited &&
+                            t->v[pm->prime_vi].active && !pm->v[pm->prime_vi].muted)
+                         ? (uint32_t)pm->prime_vi : vi;
+            uint32_t prime_inc = (pvi == vi) ? base_inc : pitch_inc((uint32_t)clamp(t->v[pvi].pitch_cur, 0, 2047));
+            if (prime_inc == 0u)
+                prime_inc = 1u;
+            float prime_dt = pv_clampf((float)prime_inc * (1.0f / 4294967296.0f), 1e-5f, 0.42f);
+            float prime_amp = (pvi == vi)
+                            ? fm_maxf(amp1, 0.15f)
+                            : fm_maxf((float)t->v[pvi].env * (1.0f / 16777216.0f), 0.15f);
+            pv_prime_ring(pm, &pm->v[pvi], src_idx, prime_dt, prime_amp, fs);
             pm->primed = 1u;
-            pm->hop_cnt = PVOC_HOP - n;
+            pm->hop_cnt = PVOC_HOP - (uint16_t)n;
         }
 
         /* Step smoothers once per block at block rate */
@@ -1143,7 +1281,7 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         /* Read synthesized OLA samples, apply adaptive RMS leveler, DC blocker & ADAA1 soft limiter */
         float env_tgt = fm_maxf(pm->max_amp_blk, fm_maxf(amp0, amp1));
         pm->max_amp_blk = 0.0f;
-        float vfs_scale = (float)VOICE_FS * (1.0f / 32768.0f) * 0.50f;
+        float vfs_scale = (float)VOICE_FS * (1.0f / 32768.0f) * 0.84f;
 
         for (i = 0u; i < n; i++) {
             uint16_t rp = pm->ola_pos;
@@ -1159,8 +1297,10 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
 
             float sq = 0.5f * (sl * sl + sr * sr);
             pm->rms_env += 0.00085f * (sq - pm->rms_env);
-            float rms_cur = fm_sqrtf(pm->rms_env > 1e-6f ? pm->rms_env : 1e-6f);
-            float agc_g = pv_clampf(0.58f / (0.06f + rms_cur), 0.72f, 3.85f);
+            if (pm->rms_env < 0.08f)
+                pm->rms_env = 0.08f;
+            float rms_cur = fm_sqrtf(pm->rms_env);
+            float agc_g = pv_clampf(0.58f / (0.06f + rms_cur), 0.75f, 1.65f);
 
             float in_l = sl * agc_g * (0.20f + 0.80f * pm->env_gate);
             float in_r = sr * agc_g * (0.20f + 0.80f * pm->env_gate);
@@ -1172,11 +1312,21 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
             pm->dc_xr = in_r;
             pm->dc_yr = dcr;
 
-            float sat_l = fm_tanh_adaa1(dcl * 1.95f, &pm->adaa_l_x1, &pm->adaa_l_F1);
-            float sat_r = fm_tanh_adaa1(dcr * 1.95f, &pm->adaa_r_x1, &pm->adaa_r_F1);
+            float sat_l = fm_tanh_adaa1(dcl * 1.15f, &pm->adaa_l_x1, &pm->adaa_l_F1);
+            float sat_r = fm_tanh_adaa1(dcr * 1.15f, &pm->adaa_r_x1, &pm->adaa_r_F1);
 
-            pm->blk_l[i] = pv_clampf(sat_l * vfs_scale, -0.43f, 0.43f);
-            pm->blk_r[i] = pv_clampf(sat_r * vfs_scale, -0.43f, 0.43f);
+            float out_s_l = pv_clampf(sat_l * vfs_scale, -0.43f, 0.43f);
+            float out_s_r = pv_clampf(sat_r * vfs_scale, -0.43f, 0.43f);
+            if (pm->fade_rem > 0u) {
+                float a = (float)(64u - pm->fade_rem) * (1.0f / 64.0f);
+                out_s_l = pm->fade_l + a * (out_s_l - pm->fade_l);
+                out_s_r = pm->fade_r + a * (out_s_r - pm->fade_r);
+                pm->fade_rem--;
+            }
+            pm->blk_l[i] = out_s_l;
+            pm->blk_r[i] = out_s_r;
+            pm->last_out_l = out_s_l;
+            pm->last_out_r = out_s_r;
         }
 
         pm->dc_xl = pv_flushf(pm->dc_xl);
@@ -1184,12 +1334,13 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         pm->dc_xr = pv_flushf(pm->dc_xr);
         pm->dc_yr = pv_flushf(pm->dc_yr);
         pm->rms_env = pv_flushf(pm->rms_env);
+        if (pm->rms_env < 0.08f)
+            pm->rms_env = 0.08f;
         pm->env_gate = pv_flushf(pm->env_gate);
         pm->sc_env = pv_flushf(pm->sc_env);
     }
 
     pm->rendered_mask |= (1u << vi);
-    pm->last_vi = (uint8_t)vi;
 
     /* Accumulate this voice's pitch-tracked excitation for the STFT */
     if (amp1 > pm->max_amp_blk) pm->max_amp_blk = amp1;
@@ -1197,12 +1348,20 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     if (src_idx < PV_SRC_MORPH_VOX_ICE) {
         for (i = 0u; i < n; i++) {
             float amp_cur = amp0 + d_amp * (float)i;
+            if (vs->fade_rem > 0u) {
+                amp_cur *= 1.0f - (float)vs->fade_rem * (1.0f / 64.0f);
+                vs->fade_rem--;
+            }
             float exc = pv_exc_sample(vs, src_idx, dt, fs, &pm->rng);
             pm->exc_acc[i] += exc * amp_cur;
         }
     } else {
         for (i = 0u; i < n; i++) {
             float amp_cur = amp0 + d_amp * (float)i;
+            if (vs->fade_rem > 0u) {
+                amp_cur *= 1.0f - (float)vs->fade_rem * (1.0f / 64.0f);
+                vs->fade_rem--;
+            }
             float exc_a = 0.0f, exc_b = 0.0f;
             pv_exc_morph_sample(vs, src_idx, dt, fs, &pm->rng, &exc_a, &exc_b);
             pm->exc_acc[i]   += exc_a * amp_cur;

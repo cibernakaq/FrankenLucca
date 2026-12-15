@@ -569,7 +569,7 @@ int main(void)
 
     check("BRASS-LIP memory <= 24576 B", sizeof(brass_lip_part_t) <= 24576u);
     check("SUBHARM memory <= 16384 B", sizeof(subharm_part_t) <= 16384u);
-    check("BRASS-LIP npresets == 26", ENG_BRASS_LIP.npresets == 26u);
+    check("BRASS-LIP npresets == 34", ENG_BRASS_LIP.npresets == 34u);
     check("SUBHARM npresets == 26", ENG_SUBHARM.npresets == 26u);
 
     audit_engine("#74 BRASS-LIP", &ENG_BRASS_LIP, ENGI_BRASS_LIP, brass_lip_render_f32, BRASS_LIP_CAT, 0u, 0);

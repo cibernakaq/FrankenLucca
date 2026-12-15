@@ -242,8 +242,8 @@ static void test_metadata_and_memory(void)
     check("ENG_GLISSON metadata valid (26 presets, no INIT)",
           strcmp(ENG_GLISSON.name, "GLISSON") == 0 && ENG_GLISSON.npresets == 26u &&
           strcmp(GLISSON_PRESETS[0].name, "INIT") != 0 && ENG_GLISSON.note_on && ENG_GLISSON.render);
-    check("ENG_LPC_BEND metadata valid (26 presets, no INIT)",
-          strcmp(ENG_LPC_BEND.name, "LPC-BEND") == 0 && ENG_LPC_BEND.npresets == 26u &&
+    check("ENG_LPC_BEND metadata valid (30 presets, no INIT)",
+          strcmp(ENG_LPC_BEND.name, "LPC-BEND") == 0 && ENG_LPC_BEND.npresets == 30u &&
           strcmp(LPC_BEND_PRESETS[0].name, "INIT") != 0 && ENG_LPC_BEND.note_on && ENG_LPC_BEND.render);
     check("ENG_BYTEBEAT metadata valid (26 presets, no INIT)",
           strcmp(ENG_BYTEBEAT.name, "BYTEBEAT") == 0 && ENG_BYTEBEAT.npresets == 26u &&
@@ -252,8 +252,10 @@ static void test_metadata_and_memory(void)
     uint32_t i;
     for (i = 0u; i < 26u; i++) {
         check("GLISSON preset non-INIT", strcmp(GLISSON_PRESETS[i].name, "INIT") != 0);
-        check("LPC-BEND preset non-INIT", strcmp(LPC_BEND_PRESETS[i].name, "INIT") != 0);
         check("BYTEBEAT preset non-INIT", strcmp(BYTEBEAT_PRESETS[i].name, "INIT") != 0);
+    }
+    for (i = 0u; i < ENG_LPC_BEND.npresets; i++) {
+        check("LPC-BEND preset non-INIT", strcmp(LPC_BEND_PRESETS[i].name, "INIT") != 0);
     }
 }
 

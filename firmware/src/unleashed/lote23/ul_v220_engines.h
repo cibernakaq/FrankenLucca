@@ -28,7 +28,7 @@ extern "C" {
 #define ENGI_NEURAL  67u
 #endif
 
-#define N_PULSAR_PRESETS  24u
+#define N_PULSAR_PRESETS  40u
 #define N_SCANNED_PRESETS 24u
 #define N_NEURAL_PRESETS  28u
 
@@ -40,11 +40,13 @@ enum {
     PLS_STOCH_MASK,
     PLS_GLISS,
     PLS_DUAL_FORM,
+    PLS_VOWEL_3F,
+    PLS_BURST_SUB,
     PLS_MODE_N
 };
 
 static const char *const N_PULSAR_MODE[PLS_MODE_N] = {
-    "PULSAR", "FOF", "VOSIM", "STOCH", "GLISS", "DUAL-F"
+    "PULSAR", "FOF", "VOSIM", "STOCH", "GLISS", "DUAL-F", "VOWEL-3F", "BURST-SUB"
 };
 
 /* ---- #66 ENG_SCANNED Topologies ---- */
@@ -416,7 +418,16 @@ static void ul_pulsar_draw_left(const track_t *t, uint16_t c, int32_t h)
                 float win = 0.5f - 0.5f * fm_cosf(FM_TWO_PI * u);
                 if (shp01 > 0.5f)
                     win = win * (1.0f - (shp01 - 0.5f) * 0.7f) + fm_expf(-4.0f * u) * fm_sin_turns(u * 0.5f) * ((shp01 - 0.5f) * 1.4f);
-                y_val = fm_sin_turns(u * frm) * win;
+                if (mode == PLS_VOWEL_3F) {
+                    y_val = (0.55f * fm_sin_turns(u * (1.6f + frm * 0.25f)) +
+                             0.30f * fm_sin_turns(u * (3.2f + frm * 0.35f)) +
+                             0.18f * fm_sin_turns(u * 6.5f)) * win;
+                } else if (mode == PLS_BURST_SUB) {
+                    float ph_c = u * frm + 0.35f * shp01 * fm_sin_turns(u * frm * (1.0f + 2.0f * shp01));
+                    y_val = fm_sin_turns(ph_c) * win;
+                } else {
+                    y_val = fm_sin_turns(u * frm) * win;
+                }
             } else {
                 y_val = 0.0f;
             }
@@ -443,10 +454,19 @@ static void ul_pulsar_draw_left(const track_t *t, uint16_t c, int32_t h)
         }
     }
 
-    str_cpy(hdr, "DTY:", sizeof hdr);
-    fmt_int(hdr + 4, (int32_t)(duty * 100.0f + 0.5f));
-    str_cpy(hdr + str_len(hdr), "%  FRM:", sizeof hdr - str_len(hdr));
-    fmt_int(hdr + str_len(hdr), (int32_t)(frm * 10.0f + 0.5f));
+    if (mode == PLS_VOWEL_3F) {
+        static const char *const VOW_LBL[5] = {"A", "E", "I", "O", "U"};
+        uint32_t vi_lbl = (uint32_t)clamp((int32_t)((float)clamp(t->p[P_E2], 0, 127) * (4.0f / 127.0f) + 0.5f), 0, 4);
+        str_cpy(hdr, "DTY:", sizeof hdr);
+        fmt_int(hdr + 4, (int32_t)(duty * 100.0f + 0.5f));
+        str_cpy(hdr + str_len(hdr), "%  VOW:", sizeof hdr - str_len(hdr));
+        str_cpy(hdr + str_len(hdr), VOW_LBL[vi_lbl], sizeof hdr - str_len(hdr));
+    } else {
+        str_cpy(hdr, "DTY:", sizeof hdr);
+        fmt_int(hdr + 4, (int32_t)(duty * 100.0f + 0.5f));
+        str_cpy(hdr + str_len(hdr), "%  FRM:", sizeof hdr - str_len(hdr));
+        fmt_int(hdr + str_len(hdr), (int32_t)(frm * 10.0f + 0.5f));
+    }
     cv_text_on(pad + 2, h - (hd_f ? 22 : 16), &AF_S, hdr, T_MID, T_SURF);
     cv_text_r(W - pad - 2, h - (hd_f ? 22 : 16), &AF_S, pv->active ? "LIVE" : "IDLE", pv->active ? T_OK : T_DIM, T_SURF);
 }
@@ -457,6 +477,7 @@ static void ul_pulsar_draw_right(const track_t *t, uint16_t c, int32_t h)
     const ul_pulsar_vis_t *pv = &ul_pulsar_vis[ti % NPART];
     uint32_t mode = (uint32_t)clamp(t->p[P_E0], 0, PLS_MODE_N - 1);
     float frm01 = (float)clamp(t->p[P_E2], 0, 127) / 127.0f;
+    float shp01 = (float)clamp(t->p[P_E3], 0, 127) / 127.0f;
     float drv01 = (float)clamp(t->p[P_E7], 0, 127) / 127.0f;
     int32_t W = ul_v220_pane_w();
     int32_t hd = (W >= 340), hd_f = (AF_S.h >= 18);
@@ -487,10 +508,36 @@ static void ul_pulsar_draw_right(const track_t *t, uint16_t c, int32_t h)
         float lvl;
         if (pv->active) {
             lvl = fm_clampf(pv->spec[i], 0.04f, 1.0f);
+        } else if (mode == PLS_VOWEL_3F) {
+            static const float VF[5][3] = {
+                { 730.0f, 1090.0f, 2440.0f },
+                { 530.0f, 1840.0f, 2480.0f },
+                { 270.0f, 2290.0f, 3010.0f },
+                { 570.0f,  840.0f, 2410.0f },
+                { 300.0f,  870.0f, 2240.0f },
+            };
+            float vp = frm01 * 4.0f;
+            uint32_t v0 = (uint32_t)vp;
+            if (v0 >= 4u) v0 = 3u;
+            float vf = vp - (float)v0;
+            float tr = 0.84f + 0.34f * shp01;
+            float f1 = (VF[v0][0] + vf * (VF[v0 + 1u][0] - VF[v0][0])) * tr;
+            float f2 = (VF[v0][1] + vf * (VF[v0 + 1u][1] - VF[v0][1])) * tr;
+            float f3 = (VF[v0][2] + vf * (VF[v0 + 1u][2] - VF[v0][2])) * tr;
+            float b1 = fm_clampf(fm_log2f(f1 / 180.0f) * 1.507f, 0.2f, 7.2f);
+            float b2 = fm_clampf(fm_log2f(f2 / 180.0f) * 1.507f, 0.2f, 7.2f);
+            float b3 = fm_clampf(fm_log2f(f3 / 180.0f) * 1.507f, 0.2f, 7.2f);
+            float d1 = (float)i - b1, d2 = (float)i - b2, d3 = (float)i - b3;
+            float e = fm_expf(-1.25f * d1 * d1) + 0.72f * fm_expf(-1.15f * d2 * d2) + 0.46f * fm_expf(-1.05f * d3 * d3);
+            lvl = fm_clampf(0.06f + 0.90f * e, 0.04f, 1.0f);
         } else {
             float center = 1.0f + frm01 * 6.2f;
             float d = (float)i - center;
             lvl = fm_expf(-0.35f * d * d) * 0.85f + 0.10f / (float)(i + 1u);
+            if (mode == PLS_BURST_SUB) {
+                float sb = 0.22f * (shp01 + drv01) * fm_expf(-0.18f * (d - 1.5f) * (d - 1.5f));
+                lvl = fm_clampf(lvl + sb, 0.04f, 1.0f);
+            }
         }
         int32_t bh = clamp((int32_t)(lvl * (float)(sh - 22)), 4, sh - 22);
         int32_t bx = bx0 + (int32_t)i * bstep;

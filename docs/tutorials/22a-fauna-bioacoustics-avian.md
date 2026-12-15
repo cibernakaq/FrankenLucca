@@ -4,7 +4,7 @@ Prev: [21d — Meta-Presets & Live Sets](21d-metapresets-live-sets-export.md) | 
 
 **Learning Goal:** Understand how `#62 FAUNA` models biological vocal tracts rather than static samples, distinguish the dedicated avian species (`SONGBIRD`, `AYAYMAMA`, `OWL HOOT`, `BARN OWL`, `MACAW`, `ROOSTER`, `DUCK`, `GOOSE`, `HEN`), and switch effortlessly between `BIO-CALL` phrases and chromatic `TUNED` instruments.
 
-**`#62 FAUNA`** is a physical bioacoustic synthesizer (`float32`, up to `6` voices) combining nonlinear myoelastic-aerodynamic source models (`RK2` vocal-fold/syrinx limit cycles and avian labia) with a multi-stage vocal-tract resonant filter (`F1 / F2 / F3`), tracheal reflection tube, and articulated call-contour state machines across **`37` distinct species** and **`67` factory presets**.
+**`#62 FAUNA`** is a physical bioacoustic synthesizer (`float32`, up to `6` voices) combining nonlinear myoelastic-aerodynamic source models (`RK2` vocal-fold/syrinx limit cycles and avian labia) with a multi-stage vocal-tract resonant filter (`F1 / F2 / F3`), tracheal reflection tube, and articulated call-contour state machines across **`47` distinct species** and **`86` factory presets**.
 
 > **Try this right now (Compare a Real Rooster Crow against Duck & Hen):**
 > 1. Select **`#62 FAUNA`** and load preset **`52: GALLO`** (`SP = ROOSTER`, `PLAY = BIO-CALL`). Hold **C4** (`60`) for 2 seconds: you will hear a crisp `5`-syllable *"ki-ki-ri-KIII!"* rising phrasing followed by a falling tail vibrato.

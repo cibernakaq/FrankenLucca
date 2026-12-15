@@ -433,7 +433,7 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
             float slip = fm_sin_turns(bow_ph)
                        + 0.28f * fm_sin_turns(bow_ph * 2.0f)
                        + 0.10f * fm_sin_turns(bow_ph * 3.0f)
-                       + 0.06f * n_tap;
+                       + 0.025f * n_lp;
             bow_f = bow_gain * slip;
         }
 
@@ -545,7 +545,8 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
         }
 
         /* 5. Stereo Modal Pickup Dispersion, Contact Micro-Buzz Pickup, DC Blocker & ADAA1 Limiter */
-        float contact_buzz = col_c * pen_norm * (0.08f * n_lp + 0.08f * fm_tanhf(F_cpl / (k_ref + 1e-6f)));
+        /* pen_norm is > 0 strictly during unilateral barrier penetration/rattle; rest/clean sustain stays 0 */
+        float contact_buzz = col_c * pen_norm * (0.075f * n_lp + 0.08f * fm_tanhf(F_cpl / (k_ref + 1e-6f)));
         float mono_sig = s_A_even + s_A_odd + 0.50f * (s_B_l + s_B_r)
                        + contact_buzz + 0.06f * sc_c * sc_in;
         float side_sig = wid_c * (0.42f * (s_A_odd - 0.30f * s_A_even) + 0.58f * (s_B_l - s_B_r)

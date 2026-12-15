@@ -2,13 +2,13 @@
 
 [Manual Hub](../../MANUAL.md) | **Cookbook Hub** | Next: [Vol 1A — VA Polysynths](01a_va_polysynths_cookbook.md)
 
-Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—`260+` progressive recipes across **all `72` consolidated Flagship-First engines (`8` families, `NENGINES = 88` compatibility)** and **`3,063` calibrated factory presets (w/ `32`-char readable names) + up to `3,563` Surge XT `.fxp` patches**. Every engine section builds from a 10-second musical patch to studio-polished modulation and multi-track architectures.
+Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—`260+` progressive recipes across **all `72` consolidated Flagship-First engines (`8` families, `NENGINES = 88` compatibility)** and **`3,197` calibrated factory presets (`3,260` audited slots, w/ `32`-char readable names) + up to `3,563` Surge XT `.fxp` patches**. Every engine section builds from a 10-second musical patch to studio-polished modulation and multi-track architectures.
 
 > **Try this right now:** Pick any track (`T1..T8` — tapping `T5..T8` auto-enables it!), load a starting preset in `PRST` / `SAVE > PRESETS` (or `< ENG | ENGINE | ENG >`), and toggle **`Compare A/B`** (`op 114`) anytime while sculpting—press **`[ENV] + [HOME]`** (`RST`) to reset the active page cleanly.
 
 ---
 
-## 1. All 11 Cookbook Volumes (`69` Flagship Engines + Legacy Aliases × `3` Levels)
+## 1. All 11 Cookbook Volumes (`72` Flagship Engines + Legacy Aliases × `3` Levels)
 
 | Volume | Sonic Family & Focus | Engines Covered |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ Welcome to the **FrankenLucca Unleashed Sound Design Cookbook**—`260+` progres
 | **[Vol 7 — West Coast, Physical & Biomes](07_modern_physical_westcoast_biomes_cookbook.md)** | `Modern Physical, West Coast & Biomes` | **`TZFM-LPG` (`#71`)**, **`WIND-BOW` (`#72`)**, **`TEXTURA` (`#73`)**, **`BRASS-LIP` (`#74`)**, **`CHEBYSHEV` (`#77`)**, **`PLATE-2D` (`#82`, `WOODBX` / `RATTLE`)**, **`COLLIDE-NL` (`#86`)** |
 | **[Vol 8 — Spectral, Experimental & Neural AI](08_spectral_experimental_ai_cookbook.md)** | `Spectral, Corpus, Chaos & LiteRT AI` | **`MOSAIC v2` (`#68`)**, **`ATTRACTOR` (`#69`)**, **`SPECTRA` (`#70`)**, **`SUBHARM` (`#75`)**, **`GENDYN` (`#76`)**, **`GLISSON` (`#78`)**, **`LPC-BEND` (`#79`)**, **`BYTEBEAT` (`#80`)**, **`PHASE-VOC v2` (`#81`)**, **`WAVELET` (`#83`)**, **`RAVE-AI v2` (`#84`)**, **`SWARM-3D` (`#87`)** |
 
-> **Companion Reference Guides:** [Complete User Manual](../../MANUAL.md) | [Engine Spec Guide](../../ENGINE-SPEC-GUIDE.md) | [Tutorials 16–18 (New Engines, GEN LAB & AI SEQ)](../18_genlab_18_modes_and_ai_seq_guide.md) | [Sound Sculpting](../03_sound_sculpting_filters_mod.md) | [Effects Signal Chain](../04_effects_audio_chain.md)
+> **Companion Reference Guides:** [Complete User Manual](../../MANUAL.md) | [Engine Spec Guide](../../ENGINE-SPEC-GUIDE.md) | [Tutorials 16–24c (New Engines, FAUNA v2, Frontier & Soundscapes)](../23a-tapetron-analog-tape-replay.md) | [Sound Sculpting](../03_sound_sculpting_filters_mod.md) | [Effects Signal Chain](../04_effects_audio_chain.md)
 
 ---
 

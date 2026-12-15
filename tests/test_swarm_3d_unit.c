@@ -613,7 +613,7 @@ int main(void)
     printf("=== #87 SWARM-3D Standalone Verification Suite ===\n");
     printf("sizeof(swarm_3d_part_t) = %u B (limit 28672 B)\n", (unsigned)sizeof(swarm_3d_part_t));
     check("SWARM-3D memory <= 28672 B", sizeof(swarm_3d_part_t) <= 28672u);
-    check("SWARM-3D npresets == 32", ENG_SWARM_3D.npresets == 32u);
+    check("SWARM-3D npresets == 40", ENG_SWARM_3D.npresets == 40u);
 
     test_motions_and_timbres();
     test_binaural_spatial_separation();

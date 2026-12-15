@@ -337,8 +337,8 @@ int main(void)
            (unsigned)sizeof(wind_bow_part_t), (unsigned)ENG_MEM_PART);
 
     check("sizeof(wind_bow_part_t) <= 34816", sizeof(wind_bow_part_t) <= 34816u);
-    check("ENG_WIND_BOW.npresets in 24..32",
-          ENG_WIND_BOW.npresets >= 24u && ENG_WIND_BOW.npresets <= 32u);
+    check("ENG_WIND_BOW.npresets in 24..40",
+          ENG_WIND_BOW.npresets >= 24u && ENG_WIND_BOW.npresets <= 40u);
     check("Slot 0 is not INIT", strcmp(ENG_WIND_BOW.presets[0].name, "INIT") != 0);
     check("ENG_WIND_BOW.poly == 16", ENG_WIND_BOW.poly == 16u);
     check("ENG_WIND_BOW.mem == sizeof(wind_bow_part_t)",

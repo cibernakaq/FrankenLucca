@@ -330,7 +330,9 @@ static const char *const PRESET_CAT[] = {
     "OPPPPUKPBBPUKPPPPP"         /* 50 GRNSM (24 + 16 = 40 total) */
     "PPPPFP"
     "PKPLLPKBBFUPPLFP",
-    "OLPPPUUUPPPPUKUUUPPPUPPUPP",     /* 51 PHYS 2 (24 + 2 UL, 0=INIT) */
+    "OLPPPUUUPPPPUKUUUPPPUPPUPP"
+    "LLBLPLLLLLLLLL"
+    "LLLLLKLBBLPUUUUUUUUUUUUUKKKLLL", /* 51 PHYS 2 (70 presets, 0=INIT) */
     "OPPPPKLLPLBPPKPPLPPPKPPLPPLPPPBLPPPFF", /* 52 VOX PRO (26 + 11 Lote B = 37, 0=INIT) */
     "OBLPUKBLLBPUKPLPPPUBKBFPPLPP"
     "LLLLLLLLLLLLBBBBBBBBBBBBPPPPPPPPPPPPUUUUUUUUUUUUPPPPPPPPPPPPKKKKKKKKPPPPPPPPPPPPPFFFPPPLLLDD"
@@ -361,58 +363,72 @@ static const char *const PRESET_CAT[] = {
     "FPFPFFFPFFPFFKUFUFLLLLLLLPPPPPPPFUF"
     "LFFFBLFFFBFPBPFLPPP",       /* 62 FAUNA (86 presets) */
     "KLPLBUPFKLUBPFOK",          /* 63 USER DSP (16 presets) */
-    "PFFUFFFPDPPUFFFPDPLFPDLP",  /* 64 NOISE PRO (24 presets) */
-    "PPPPKLFUPPKBPLKUPPKPFUBP",  /* 65 PULSAR (24 presets) */
+    "PFFUFFFPDPPUFFFPDPLFPDLPFFFF"
+    "FFPFFFLDUFPPPFFPBDUP"
+    "PFFPBFPFFPFPFPFB",           /* 64 NOISE PRO (64 presets) */
+    "PPPPKLFUPPKBPLKUPPKPFUBP"
+    "PPPPBBBLKFPBLFFK",          /* 65 PULSAR (40 presets) */
     "KLPBFPKLPBFPKLPBFPUKKPLB",  /* 66 SCANNED (24 presets) */
     "KKLPBFPKUPBFPKLPBFPUKLLB",  /* 67 NEURAL (24 presets) */
     "KLLPBPFKUPBFPKLPBFPUKLLBPFPFFUBP", /* 68 MOSAIC (32 presets) */
     "PKLPBFUPPKBPLKLPBFUPPLKBFB", /* 69 ATTRACTOR (26 presets) */
     "KLPUBPFKKLUPBFOKLPBFPUKB",  /* 70 SPECTRA (24 presets) */
     "UBDKLPFDBUBPKULKULDKPFKP",  /* 71 TZFM-LPG (24 presets) */
-    "LLLLLBLLLLLLBBLLLLLBLLLLLBPP", /* 72 WIND-BOW (28 presets) */
-    "FFPFFPBPFFPLFFPUFUKPFBPFFUPPFBPK", /* 73 TEXTURA (32 presets) */
-    "LLLLLBLBLLLBLLLLPPBLLPLLLB",       /* 74 BRASS-LIP (26 presets) */
+    "LLLLLBLLLLLLBBLLLLLBLLLLLBPP"
+    "LLLLFLLLBBPL",                /* 72 WIND-BOW (40 presets) */
+    "FFPFFPBPFFPLFFPUFUKPFBPFFUPPFBPK"
+    "FFFFBPPFPKFF",                     /* 73 TEXTURA (44 presets) */
+    "LLLLLBLBLLLBLLLLPPBLLPLLLB"
+    "LLLPLLBL",                         /* 74 BRASS-LIP (34 presets) */
     "LOLBUFKKPBUUOBPFPLLKLUPKBO",       /* 75 SUBHARM (26 presets) */
     "LLPBLKKLFLUFFLOBKLPKDUBLKO",       /* 76 GENDYN (26 presets) */
     "KLKLOKLKLBPBDUULOPKULLBDLK",       /* 77 CHEBYSHEV (26 presets) */
     "PPFUFKULFLOKPUPFPBLKLFPKPU",       /* 78 GLISSON (26 presets) */
-    "OOFOOLDLFOPDFLOOFBFBPKLKBF",       /* 79 LPC-BEND (26 presets) */
+    "OOFOOLDLFOPDFLOOFBFBPKLKBF"
+    "OPOP",                             /* 79 LPC-BEND (30 presets) */
     "LLBFLFPKLBKPDLKFBULBFPKFPL",       /* 80 BYTEBEAT (26 presets) */
     "POKFLFOOPLUKKBLPBUFLPLPOKPFOBPFPF", /* 81 PHASE-VOC (33 presets) */
     "FDDDKFDKKFPDDKBPKUFDPDBKDPDDDDDDDD"
-    "PF",                               /* 82 PLATE-2D (36 presets) */
+    "PFDDKDDDDD",                       /* 82 PLATE-2D (44 presets) */
     "KPBULBOKDLUKFPLKLBLKLPULDO",       /* 83 WAVELET (26 presets) */
     "LLKDUULOBLFKLLOPBLBULPUBKKPFFDOB", /* 84 RAVE-AI (32 presets) */
     "PLPPPLPKLUPLPLKUPPLPLPLPFPFKBLUP", /* 85 TAPE-TRON (32 presets) */
     "DKKDDBPPFPFFPDUBUKDDLLBKBDUKLUPF", /* 86 COLLIDE-NL (32 presets) */
-    "PFFOPFFFBBBBOOOOKKKKUUUULLLLPPPP", /* 87 SWARM-3D (32 presets) */
+    "PFFOPFFFBBBBOOOOKKKKUUUULLLLPPPP"
+    "FFFPFPFP",                         /* 87 SWARM-3D (40 presets) */
 #endif
 };
 #if FELUCCA_UNLEASHED
 _Static_assert(sizeof(PRESET_CAT) / sizeof(PRESET_CAT[0]) == NENGINES, "PRESET_CAT matches NENGINES");
-_Static_assert(sizeof("PPPPKLFUPPKBPLKUPPKPFUBP") - 1u == 24u, "PULSAR category string == 24 presets");
+_Static_assert(sizeof("PPPPKLFUPPKBPLKUPPKPFUBPPPPPBBBLKFPBLFFK") - 1u == 40u, "PULSAR category string == 40 presets");
 _Static_assert(sizeof("KLPBFPKLPBFPKLPBFPUKKPLB") - 1u == 24u, "SCANNED category string == 24 presets");
 _Static_assert(sizeof("KKLPBFPKUPBFPKLPBFPUKLLB") - 1u == 24u, "NEURAL category string == 24 presets");
 _Static_assert(sizeof("KLLPBPFKUPBFPKLPBFPUKLLBPFPFFUBP") - 1u == 32u, "MOSAIC category string == 32 presets");
 _Static_assert(sizeof("PKLPBFUPPKBPLKLPBFUPPLKBFB") - 1u == 26u, "ATTRACTOR category string == 26 presets");
 _Static_assert(sizeof("KLPUBPFKKLUPBFOKLPBFPUKB") - 1u == 24u, "SPECTRA category string == 24 presets");
 _Static_assert(sizeof("UBDKLPFDBUBPKULKULDKPFKP") - 1u == 24u, "TZFM-LPG category string == 24 presets");
-_Static_assert(sizeof("LLLLLBLLLLLLBBLLLLLBLLLLLBPP") - 1u == 28u, "WIND-BOW category string == 28 presets");
-_Static_assert(sizeof("FFPFFPBPFFPLFFPUFUKPFBPFFUPPFBPK") - 1u == 32u, "TEXTURA category string == 32 presets");
-_Static_assert(sizeof("LLLLLBLBLLLBLLLLPPBLLPLLLB") - 1u == 26u, "BRASS-LIP category string == 26 presets");
+_Static_assert(sizeof("LLLLLBLLLLLLBBLLLLLBLLLLLBPP"
+                      "LLLLFLLLBBPL") - 1u == 40u, "WIND-BOW category string == 40 presets");
+_Static_assert(sizeof("FFPFFPBPFFPLFFPUFUKPFBPFFUPPFBPK"
+                      "FFFFBPPFPKFF") - 1u == 44u, "TEXTURA category string == 44 presets");
+_Static_assert(sizeof("LLLLLBLBLLLBLLLLPPBLLPLLLB"
+                      "LLLPLLBL") - 1u == 34u, "BRASS-LIP category string == 34 presets");
 _Static_assert(sizeof("LOLBUFKKPBUUOBPFPLLKLUPKBO") - 1u == 26u, "SUBHARM category string == 26 presets");
 _Static_assert(sizeof("LLPBLKKLFLUFFLOBKLPKDUBLKO") - 1u == 26u, "GENDYN category string == 26 presets");
 _Static_assert(sizeof("KLKLOKLKLBPBDUULOPKULLBDLK") - 1u == 26u, "CHEBYSHEV category string == 26 presets");
 _Static_assert(sizeof("PPFUFKULFLOKPUPFPBLKLFPKPU") - 1u == 26u, "GLISSON category string == 26 presets");
-_Static_assert(sizeof("OOFOOLDLFOPDFLOOFBFBPKLKBF") - 1u == 26u, "LPC-BEND category string == 26 presets");
+_Static_assert(sizeof("OOFOOLDLFOPDFLOOFBFBPKLKBF"
+                      "OPOP") - 1u == 30u, "LPC-BEND category string == 30 presets");
 _Static_assert(sizeof("LLBFLFPKLBKPDLKFBULBFPKFPL") - 1u == 26u, "BYTEBEAT category string == 26 presets");
 _Static_assert(sizeof("POKFLFOOPLUKKBLPBUFLPLPOKPFOBPFPF") - 1u == 33u, "PHASE-VOC category string == 33 presets");
-_Static_assert(sizeof("FDDDKFDKKFPDDKBPKUFDPDBKDPDDDDDDDDPF") - 1u == 36u, "PLATE-2D category string == 36 presets");
+_Static_assert(sizeof("OLPPPUUUPPPPUKUUUPPPUPPUPPLLBLPLLLLLLLLLLLLLLKLBBLPUUUUUUUUUUUUUKKKLLL") - 1u == 70u, "PHYS 2 category string == 70 presets");
+_Static_assert(sizeof("FDDDKFDKKFPDDKBPKUFDPDBKDPDDDDDDDDPFDDKDDDDD") - 1u == 44u, "PLATE-2D category string == 44 presets");
 _Static_assert(sizeof("KPBULBOKDLUKFPLKLBLKLPULDO") - 1u == 26u, "WAVELET category string == 26 presets");
 _Static_assert(sizeof("LLKDUULOBLFKLLOPBLBULPUBKKPFFDOB") - 1u == 32u, "RAVE-AI category string == 32 presets");
 _Static_assert(sizeof("PLPPPLPKLUPLPLKUPPLPLPLPFPFKBLUP") - 1u == 32u, "TAPE-TRON category string == 32 presets");
 _Static_assert(sizeof("DKKDDBPPFPFFPDUBUKDDLLBKBDUKLUPF") - 1u == 32u, "COLLIDE-NL category string == 32 presets");
-_Static_assert(sizeof("PFFOPFFFBBBBOOOOKKKKUUUULLLLPPPP") - 1u == 32u, "SWARM-3D category string == 32 presets");
+_Static_assert(sizeof("PFFOPFFFBBBBOOOOKKKKUUUULLLLPPPP"
+                      "FFFPFPFP") - 1u == 40u, "SWARM-3D category string == 40 presets");
 _Static_assert(sizeof("PUBLKFPLUBKFPLUBKFPLUBKF") - 1u == 24u, "SEEDS base category string == 24 presets");
 _Static_assert(sizeof("KKKKKKKKKKKKKKKKKKKKBKKKKKKKKKKK") - 1u == 32u, "WHEEL B3 category string == 32 presets");
 _Static_assert(sizeof("KKKKKKKKKKKKKKKUUUUUUUUK") - 1u == 24u, "FRODHES category string == 24 presets");
@@ -424,7 +440,9 @@ _Static_assert(sizeof("FLFLFUFKFBFPFBFLFLFFKFLFBFPFKFUF"
                       "LFFFBLFFFBFPBPFLPPP") - 1u == 86u, "FAUNA category string == 86 presets");
 _Static_assert(sizeof("KLPLBUPFKLUBPFOK") - 1u == 16u, "USER DSP category string == 16 presets");
 _Static_assert(sizeof("FFFFPFFPFFFPPUFD") - 1u == 16u, "NOISE category string == 16 presets");
-_Static_assert(sizeof("PFFUFFFPDPPUFFFPDPLFPDLP") - 1u == 24u, "NOISE PRO category string == 24 presets");
+_Static_assert(sizeof("PFFUFFFPDPPUFFFPDPLFPDLPFFFF"
+                      "FFPFFFLDUFPPPFFPBDUP"
+                      "PFFPBFPFFPFPFPFB") - 1u == 64u, "NOISE PRO category string == 64 presets");
 _Static_assert(sizeof("PLBFPPPPPPPPPPPPPPPPPPPLLLLLLLLLPPPPFF") - 1u == 38u, "VOICE category string == 38 presets");
 _Static_assert(sizeof("OPPPPKLLPLBPPKPPLPPPKPPLPPLPPPBLPPPFF") - 1u == 37u, "VOX PRO category string == 37 presets");
 _Static_assert(sizeof("OPPPPOOPPPPPPPFF") - 1u == 16u, "VOX SING category string == 16 presets");

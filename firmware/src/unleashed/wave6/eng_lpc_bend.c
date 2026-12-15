@@ -35,7 +35,7 @@
 #define LPC_PHONEME_N     20u
 #define LPC_ORDER         10u
 #define LPC_DLY_LEN       32u
-#define N_LPC_BEND_PRESETS 26u
+#define N_LPC_BEND_PRESETS 30u
 
 enum {
     PH_SIL = 0, PH_AA, PH_AE, PH_EH, PH_IY, PH_IH, PH_OW, PH_UW, PH_ER, PH_AH,
@@ -437,7 +437,7 @@ static void lpc_bend_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         ul_voice_side_commit();
 }
 
-/* 26 Curated TMS-Style LPC Speech & Circuit-Bend Presets (ZERO "INIT"):
+/* 30 Curated TMS-Style LPC Speech, Clean Vocal & Circuit-Bend Presets (ZERO "INIT"):
  * {WORD/PHN, SPEED, BEND, FORMANT, UNVOICED, BUZZ_SHP, BITGLITCH, SPACE_W}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t LPC_BEND_PRESETS[N_LPC_BEND_PRESETS] = {
     { "RETRO TALK",  {  4,  54,   6,   0,  18,  64,  28,  68 }, {  2, 84, 114, 42 }, 18, 0, FX(0, 18, 28, 56), PAT(4)  },
@@ -466,14 +466,21 @@ static const preset_t LPC_BEND_PRESETS[N_LPC_BEND_PRESETS] = {
     { "TECHNO VOX",  {  8,  92,  20,   8,  28, 106,  46,  72 }, {  0, 82, 112, 34 }, 26, 0, FX(6, 18, 26, 46), PAT(1)  },
     { "GLASS VOWEL",  {  1,  34,   4,  26,  12,  32,  12,  98 }, { 12, 94, 114, 74 }, 18, 0, FX(0, 30, 36, 80), PAT(6)  },
     { "SUB THROAT",  {  9,  16,   8, -36,   6,  78,  16,  42 }, {  6, 86, 116, 44 }, 20, 1, FX(6, 12, 16, 38), PAT(8)  },
-    { "ZAP SPEECH",  { 15,  96,  84,  18,  36, 102,  68,  92 }, {  0, 84, 108, 42 }, 28, 0, FX(6, 22, 36, 56), PAT(13) }
+    { "ZAP SPEECH",  { 15,  96,  84,  18,  36, 102,  68,  92 }, {  0, 84, 108, 42 }, 28, 0, FX(6, 22, 36, 56), PAT(13) },
+
+    /* CLEAN SMOOTH VOCAL & FORMANT PRESETS (26..29) */
+    { "CLEAN VOWEL",  {  0,  22,   0,   2,   4,  16,   0,  84 }, { 10, 90, 118, 56 }, 14, 0, FX(0, 24, 28, 68), PAT(4)  },
+    { "SOFT FORMANT", { 12,  32,   0, -12,   8,  34,   2,  96 }, { 26, 94, 120, 78 }, 16, 0, FX(0, 34, 34, 78), PAT(5)  },
+    { "WARM SPEECH",  {  6,  54,   0,  -6,  10,  52,   4,  64 }, {  4, 86, 116, 40 }, 18, 1, FX(0, 14, 24, 54), PAT(4)  },
+    { "SILK CHOIR",   {  1,  14,   0,  10,   6,   6,   0, 112 }, { 36, 98, 122, 86 }, 12, 0, FX(0, 42, 36, 86), PAT(5)  }
 };
 
-static const char *const LPC_BEND_CAT[N_LPC_BEND_PRESETS] = {
+static const char *const LPC_BEND_CAT[] = {
     "VOCAL", "VOCAL", "FX",    "VOCAL", "VOCAL", "LEAD",  "PERC",  "LEAD",
     "FX",    "VOCAL", "PAD",   "PERC",  "FX",    "LEAD",
     "VOCAL", "VOCAL", "FX",    "BASS",  "FX",    "BASS",  "PAD",   "KEYS",
-    "LEAD",  "KEYS",  "BASS",  "FX"
+    "LEAD",  "KEYS",  "BASS",  "FX",
+    "VOCAL", "PAD",   "VOCAL", "PAD"
 };
 _Static_assert(NELEM(LPC_BEND_CAT) == NELEM(LPC_BEND_PRESETS), "LPC_BEND_CAT matches presets");
 

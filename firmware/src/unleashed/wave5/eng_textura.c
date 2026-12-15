@@ -24,7 +24,7 @@
  *                bandpass resonators with biome-specific & pitch-tracked modes (RESO)
  *   - Direct float32 stereo render (textura_render_f32 for ENG_RENDER_F32) plus
  *     int32/int16 fallback wrapper (textura_render via ul_voice_side_ptr())
- *   - 32 curated factory presets calibrated in the 0.12-0.24 RMS pocket
+ *   - 44 curated factory presets calibrated in the 0.12-0.24 RMS pocket
  *
  * Zero heap allocations, zero libm calls (uses dsp_float.h), NaN/denormal guarded,
  * sizeof(textura_part_t) <= 34816u.
@@ -43,7 +43,7 @@
 #define TEXTURA_POLY       16u
 #define TX_EV_SLOTS         6u
 #define TX_MODES            6u
-#define N_TEXTURA_PRESETS  32u
+#define N_TEXTURA_PRESETS  44u
 
 enum {
     TX_BIOME_RAIN = 0,
@@ -68,7 +68,11 @@ enum {
     TX_EV_SNAP,
     TX_EV_LEAF_TIN,
     TX_EV_THUMP,
-    TX_EV_CHIME
+    TX_EV_CHIME,
+    TX_EV_GUST,
+    TX_EV_FOAM,
+    TX_EV_HUM,
+    TX_EV_SHIMMER
 };
 
 typedef struct {
@@ -259,7 +263,7 @@ static const tx_biome_cfg_t TX_BIOMES[TX_BIOME_N] = {
     },
     /* 2: WIND — aerodynamic sweeping gusts + resonant pine/canyon formants */
     {
-        .bed_pink_w   = 0.80f, .bed_brown_w = 0.38f, .bed_velvet_w = 0.12f,
+        .bed_pink_w   = 0.80f, .bed_brown_w = 0.38f, .bed_velvet_w = 0.0f,
         .shear1_hz    = 280.0f, .shear1_span = 620.0f, .shear1_k = 0.64f,
         .shear2_hz    = 1100.0f, .shear2_span = 2400.0f, .shear2_k = 0.55f,
         .gust_hz      = 0.36f, .swell_hz = 0.16f, .swell_depth = 0.48f,
@@ -286,7 +290,7 @@ static const tx_biome_cfg_t TX_BIOMES[TX_BIOME_N] = {
     },
     /* 5: OCEAN — rhythmic deep surf swells + foam hiss + undertow resonance */
     {
-        .bed_pink_w   = 0.64f, .bed_brown_w = 0.62f, .bed_velvet_w = 0.22f,
+        .bed_pink_w   = 0.64f, .bed_brown_w = 0.62f, .bed_velvet_w = 0.0f,
         .shear1_hz    = 145.0f, .shear1_span = 420.0f, .shear1_k = 0.95f,
         .shear2_hz    = 1380.0f, .shear2_span = 2600.0f, .shear2_k = 1.05f,
         .gust_hz      = 0.22f, .swell_hz = 0.13f, .swell_depth = 0.52f,
@@ -295,7 +299,7 @@ static const tx_biome_cfg_t TX_BIOMES[TX_BIOME_N] = {
     },
     /* 6: FOREST — dappled air + leaves, twigs & pentatonic bamboo wind chimes */
     {
-        .bed_pink_w   = 0.66f, .bed_brown_w = 0.34f, .bed_velvet_w = 0.24f,
+        .bed_pink_w   = 0.66f, .bed_brown_w = 0.34f, .bed_velvet_w = 0.03f,
         .shear1_hz    = 320.0f, .shear1_span = 380.0f, .shear1_k = 1.00f,
         .shear2_hz    = 1700.0f, .shear2_span = 1600.0f, .shear2_k = 0.82f,
         .gust_hz      = 0.30f, .swell_hz = 0.15f, .swell_depth = 0.30f,
@@ -304,7 +308,7 @@ static const tx_biome_cfg_t TX_BIOMES[TX_BIOME_N] = {
     },
     /* 7: URBAN — subway tunnel hum, tin drizzle, industrial fan & glass shimmer */
     {
-        .bed_pink_w   = 0.60f, .bed_brown_w = 0.52f, .bed_velvet_w = 0.28f,
+        .bed_pink_w   = 0.60f, .bed_brown_w = 0.52f, .bed_velvet_w = 0.015f,
         .shear1_hz    = 160.0f, .shear1_span = 300.0f, .shear1_k = 0.78f,
         .shear2_hz    = 1950.0f, .shear2_span = 2400.0f, .shear2_k = 0.72f,
         .gust_hz      = 0.25f, .swell_hz = 0.18f, .swell_depth = 0.28f,
@@ -326,15 +330,22 @@ static void textura_spawn_event(textura_vst_t *vs, uint32_t biome, float f0_hz, 
 {
     uint32_t i, slot = 0u;
     float min_env = 1e9f;
+    int found_free = 0;
     for (i = 0u; i < TX_EV_SLOTS; i++) {
         if (vs->ev[i].type == TX_EV_NONE || vs->ev[i].env < 1e-4f) {
             slot = i;
+            found_free = 1;
             break;
         }
         if (vs->ev[i].env < min_env) {
             min_env = vs->ev[i].env;
             slot = i;
         }
+    }
+    if (!found_free && min_env > 0.03f &&
+        (biome == TX_BIOME_WIND || biome == TX_BIOME_OCEAN ||
+         biome == TX_BIOME_FOREST || biome == TX_BIOME_URBAN)) {
+        return;
     }
 
     textura_ev_t *e = &vs->ev[slot];
@@ -352,7 +363,7 @@ static void textura_spawn_event(textura_vst_t *vs, uint32_t biome, float f0_hz, 
         etype = (r_type < 0.40f) ? TX_EV_LEAF_TIN : (r_type < 0.65f ? TX_EV_BUBBLE : (r_type < 0.85f ? TX_EV_SNAP : TX_EV_THUMP));
         break;
     case TX_BIOME_WIND:
-        etype = (r_type < 0.45f) ? TX_EV_LEAF_TIN : (r_type < 0.80f ? TX_EV_SNAP : TX_EV_CHIME);
+        etype = (r_type < 0.72f) ? TX_EV_GUST : (r_type < 0.90f ? TX_EV_SHIMMER : TX_EV_CHIME);
         break;
     case TX_BIOME_FIRE:
         etype = (r_type < 0.62f) ? TX_EV_CRACKLE : (r_type < 0.90f ? TX_EV_SNAP : TX_EV_THUMP);
@@ -361,13 +372,13 @@ static void textura_spawn_event(textura_vst_t *vs, uint32_t biome, float f0_hz, 
         etype = (r_type < 0.66f) ? TX_EV_BUBBLE : (r_type < 0.90f ? TX_EV_LEAF_TIN : TX_EV_SNAP);
         break;
     case TX_BIOME_OCEAN:
-        etype = (r_type < 0.42f) ? TX_EV_BUBBLE : (r_type < 0.76f ? TX_EV_LEAF_TIN : TX_EV_THUMP);
+        etype = (r_type < 0.58f) ? TX_EV_FOAM : (r_type < 0.86f ? TX_EV_THUMP : TX_EV_BUBBLE);
         break;
     case TX_BIOME_FOREST:
-        etype = (r_type < 0.38f) ? TX_EV_LEAF_TIN : (r_type < 0.64f ? TX_EV_CHIME : (r_type < 0.85f ? TX_EV_BUBBLE : TX_EV_SNAP));
+        etype = (r_type < 0.48f) ? TX_EV_SHIMMER : (r_type < 0.76f ? TX_EV_CHIME : (r_type < 0.90f ? TX_EV_BUBBLE : TX_EV_GUST));
         break;
     default: /* TX_BIOME_URBAN */
-        etype = (r_type < 0.44f) ? TX_EV_LEAF_TIN : (r_type < 0.68f ? TX_EV_CHIME : (r_type < 0.85f ? TX_EV_THUMP : TX_EV_CRACKLE));
+        etype = (r_type < 0.52f) ? TX_EV_HUM : (r_type < 0.76f ? TX_EV_CHIME : (r_type < 0.90f ? TX_EV_THUMP : TX_EV_GUST));
         break;
     }
 
@@ -429,6 +440,42 @@ static void textura_spawn_event(textura_vst_t *vs, uint32_t biome, float f0_hz, 
         e->att = 0.015f;
         e->dec = fm_expf(-1.0f / (dur_s / inv_fs));
         e->amp = 0.78f * r_amp;
+    } else if (etype == TX_EV_GUST) {
+        float f_nat = (180.0f + 620.0f * r_pitch) * bright_scale;
+        float f_use = f_nat + tone_trk * (tx_clampf(f_mus, 110.0f, 2400.0f) - f_nat);
+        float dur_s = 0.14f + 0.24f * tx_uni(&vs->rng_l);
+        e->inc = tx_clampf(f_use * inv_fs, 0.002f, 0.18f);
+        e->dinc = 1.0f + (0.14f * tx_bipo(&vs->rng_r)) * inv_fs / dur_s;
+        e->att = 0.01f;
+        e->dec = fm_expf(-1.0f / (dur_s / inv_fs));
+        e->amp = 0.36f * r_amp;
+    } else if (etype == TX_EV_FOAM) {
+        float f_nat = (280.0f + 920.0f * r_pitch) * bright_scale;
+        float f_use = f_nat + tone_trk * (tx_clampf(f_mus * 1.5f, 140.0f, 3200.0f) - f_nat);
+        float dur_s = 0.16f + 0.28f * tx_uni(&vs->rng_l);
+        e->inc = tx_clampf(f_use * inv_fs, 0.003f, 0.22f);
+        e->dinc = 1.0f - 0.16f * inv_fs / dur_s;
+        e->att = 0.01f;
+        e->dec = fm_expf(-1.0f / (dur_s / inv_fs));
+        e->amp = 0.32f * r_amp;
+    } else if (etype == TX_EV_HUM) {
+        float f_nat = (90.0f + 240.0f * r_pitch) * (0.75f + 0.50f * bright01);
+        float f_use = f_nat + tone_trk * (tx_clampf(f_mus, 65.0f, 1600.0f) - f_nat);
+        float dur_s = 0.14f + 0.24f * tx_uni(&vs->rng_l);
+        e->inc = tx_clampf(f_use * inv_fs, 0.0012f, 0.12f);
+        e->dinc = 1.0f;
+        e->att = 0.008f;
+        e->dec = fm_expf(-1.0f / (dur_s / inv_fs));
+        e->amp = 0.36f * r_amp;
+    } else if (etype == TX_EV_SHIMMER) {
+        float f_nat = (480.0f + 1250.0f * r_pitch) * bright_scale;
+        float f_use = f_nat + tone_trk * (tx_clampf(f_mus * 2.0f, 220.0f, 4200.0f) - f_nat);
+        float dur_s = 0.11f + 0.20f * tx_uni(&vs->rng_l);
+        e->inc = tx_clampf(f_use * inv_fs, 0.004f, 0.24f);
+        e->dinc = 1.0f + (0.08f * tx_bipo(&vs->rng_r)) * inv_fs / dur_s;
+        e->att = 0.01f;
+        e->dec = fm_expf(-1.0f / (dur_s / inv_fs));
+        e->amp = 0.34f * r_amp;
     } else { /* TX_EV_CHIME */
         float f_nat = (380.0f + 980.0f * r_pitch) * bright_scale;
         float f_use = f_nat + tone_trk * (tx_clampf(f_mus * 2.0f, 160.0f, 5200.0f) - f_nat);
@@ -489,7 +536,7 @@ static void textura_note_on(track_t *t, voice_t *v)
         vs->halo_ph[k] = tx_uni(&vs->rng_l) * 0.25f;
 
     /* Pre-seed one subtle initial event on note-on for responsive attack */
-    {
+    if (vs->sm_dens.y > 0.005f) {
         float f0_hz = 440.0f * fm_exp2f(((float)v->note - 69.0f) * (1.0f / 12.0f));
         textura_spawn_event(vs, vs->biome, f0_hz, vs->sm_tone.y, vs->sm_bright.y, vs->sm_spread.y, 1.0f / fs);
     }
@@ -731,6 +778,27 @@ static void textura_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
                 /* Smooth zero-click onset shaping */
                 float shape_env = e->env * (1.0f - e->env * e->env * (1.0f - e->att));
                 sig = (osc + over) * shape_env * e->amp;
+            } else if (e->type == TX_EV_HUM) {
+                float bell = 2.598f * e->env * (1.0f - e->env * e->env);
+                float osc = fm_sin_turns(e->ph) + 0.32f * fm_sin_turns(e->ph * 2.0f);
+                sig = osc * bell * e->amp;
+            } else if (e->type == TX_EV_GUST || e->type == TX_EV_FOAM || e->type == TX_EV_SHIMMER) {
+                /* Smooth, non-clicky aerodynamic / surf / leaf-shimmer swell */
+                float bell = 2.598f * e->env * (1.0f - e->env * e->env);
+                float nz = tx_bipo(&vs->rng_l) * bell;
+                float f_ev = e->inc * fs;
+                float ea1, ea2, ea3, elp, ebp;
+                float k_svf = (e->type == TX_EV_GUST) ? 0.28f : ((e->type == TX_EV_FOAM) ? 0.72f : 0.55f);
+                tx_svf_coef(f_ev, k_svf, inv_fs, &ea1, &ea2, &ea3);
+                tx_svf_step(nz, ea1, ea2, ea3, &e->bp_s1, &e->bp_s2, &elp, &ebp);
+                if (e->type == TX_EV_FOAM) {
+                    sig = (elp * 0.55f + ebp * 0.45f) * e->amp;
+                } else if (e->type == TX_EV_SHIMMER) {
+                    float shim = 0.22f * fm_sin_turns(e->ph) * bell;
+                    sig = (ebp * 0.75f + elp * 0.20f + shim) * e->amp;
+                } else { /* TX_EV_GUST */
+                    sig = (ebp * 0.85f + elp * 0.20f) * e->amp;
+                }
             } else {
                 /* Crackle, snap, leaf/tin impulse: noise burst shaped by damped resonant SVF */
                 float nz = tx_bipo(&vs->rng_l);
@@ -748,8 +816,9 @@ static void textura_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         ev_r *= bc->ev_gain;
 
         /* Layer 3: 6-Mode Resonant Canopy / Space Filterbank */
-        float exc_l = bed_l * 0.50f + ev_l * 0.90f + pink_l * 0.14f;
-        float exc_r = bed_r * 0.50f + ev_r * 0.90f + pink_r * 0.14f;
+        float ev_exc = tx_clampf(dens * 1.6f, 0.0f, 1.0f);
+        float exc_l = bed_l * 0.50f + ev_l * (0.90f * ev_exc) + pink_l * 0.14f;
+        float exc_r = bed_r * 0.50f + ev_r * (0.90f * ev_exc) + pink_r * 0.14f;
         float can_l = 0.0f, can_r = 0.0f;
         for (k = 0u; k < TX_MODES; k++) {
             float mlp_l, mbp_l, mlp_r, mbp_r;
@@ -764,7 +833,7 @@ static void textura_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
 
         /* Balanced 3-layer mix + TONE_TRACK blend */
         float bed_mix  = (0.42f + 0.58f * atmos) * (1.0f - 0.32f * tone);
-        float ev_mix   = (0.38f + 0.72f * (0.35f + 0.65f * dens)) * (1.0f - 0.22f * tone);
+        float ev_mix   = dens * (0.45f + 0.55f * dens) * (1.0f - 0.22f * tone);
         float res_mix  = 0.26f + 0.96f * reso;
         float halo_mix = tone * (0.76f + 0.24f * atmos);
 
@@ -837,7 +906,7 @@ static void textura_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         ul_voice_side_commit();
 }
 
-/* 32 Expressive Biome, Nature, Foley & Harmonic Soundscape Presets (ZERO "INIT"):
+/* 44 Expressive Biome, Nature, Foley & Harmonic Soundscape Presets (ZERO "INIT"):
  * {BIOME, DENS, TONETRK, ATMOS, BODY, RESO, MOTION, SPREAD}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t TEXTURA_PRESETS[N_TEXTURA_PRESETS] = {
     /* RAIN (0..3) */
@@ -886,7 +955,21 @@ static const preset_t TEXTURA_PRESETS[N_TEXTURA_PRESETS] = {
     { "SUBWAY DRIZZLE", { TX_BIOME_URBAN,  68,   0,  84,  56,  72,  46,  80 }, { 10, 92, 114, 62 },  0, 0, FX(0, 16, 28, 74), PAT(4) },
     { "VENTILATION HUM", { TX_BIOME_URBAN,  24,  76,  90,  44,  86,  32,  68 }, { 14, 96, 118, 60 },  6, 1, FX(4, 20, 18, 62), PAT(2) },
     { "NEON RAINPAD",  { TX_BIOME_URBAN,  62, 120,  78,  78,  74,  54,  94 }, { 24, 96, 118, 80 }, 14, 0, FX(0, 36, 36, 82), PAT(5) },
-    { "FROSTED GLASS", { TX_BIOME_URBAN,  54,  92,  68,  92,  88,  58,  96 }, {  6, 92, 108, 72 }, 16, 0, FX(0, 30, 38, 80), PAT(6) }
+    { "FROSTED GLASS", { TX_BIOME_URBAN,  54,  92,  68,  92,  88,  58,  96 }, {  6, 92, 108, 72 }, 16, 0, FX(0, 30, 38, 80), PAT(6) },
+
+    /* NATURAL PHENOMENA & ATMOSPHERIC (32..43) */
+    { "ANDEAN PUNA WIND",   { TX_BIOME_WIND,   44,  36,  84,  74,  76,  86,  92 }, { 20, 96, 116, 78 },  8, 0, FX(0, 24, 32, 74), PAT(5) },
+    { "ARCTIC BLIZZARD",    { TX_BIOME_STORM,  82,  18,  98,  94,  78,  96,  94 }, { 16, 96, 118, 80 }, 10, 0, FX(0, 28, 30, 76), PAT(5) },
+    { "HAILSTORM TENT",     { TX_BIOME_RAIN,  122,   0,  68, 104,  64,  76,  86 }, {  1, 86, 108, 42 },  0, 0, FX(0, 14, 18, 52), PAT(4) },
+    { "TROPICAL WATERFALL", { TX_BIOME_STREAM,118,   0, 108,  86,  36,  78,  96 }, { 12, 96, 120, 72 },  0, 0, FX(0, 20, 22, 70), PAT(5) },
+    { "CALDERA FUMAROLE",   { TX_BIOME_FIRE,   46,  48, 104,  32,  84,  60,  66 }, { 14, 94, 118, 64 },  6, 1, FX(5, 14, 20, 64), PAT(2) },
+    { "COASTAL FOG & SURF", { TX_BIOME_OCEAN,  38,  86,  92,  54,  68,  48,  94 }, { 34, 98, 120, 88 },  8, 0, FX(0, 38, 36, 86), PAT(5) },
+    { "CICADA TWILIGHT",    { TX_BIOME_FOREST,110,  74,  78,  80,  74,  68,  96 }, { 22, 96, 118, 80 }, 10, 0, FX(0, 32, 34, 78), PAT(5) },
+    { "SUBTERRANEAN RIVER", { TX_BIOME_STREAM, 78,  12,  96,  44,  90,  52,  92 }, { 14, 94, 116, 74 },  0, 0, FX(0, 22, 42, 88), PAT(5) },
+    { "DESERT NIGHT WIND",  { TX_BIOME_WIND,   26, 112,  76,  72,  70,  42,  98 }, { 28, 98, 120, 88 }, 12, 0, FX(0, 36, 40, 86), PAT(5) },
+    { "SPRING THAW BROOK",  { TX_BIOME_STREAM, 90, 104,  60,  98,  86,  64,  90 }, {  2, 90, 104, 64 }, 14, 0, FX(0, 28, 34, 76), PAT(6) },
+    { "MOUNTAIN LIGHTNING", { TX_BIOME_STORM, 104,   0,  88,  78,  68,  94,  98 }, {  0, 90, 112, 74 }, 10, 0, FX(3, 18, 44, 86), PAT(4) },
+    { "BAMBOO MONSOON",     { TX_BIOME_FOREST,116,  30,  92,  70,  94,  74,  94 }, {  4, 92, 114, 64 },  6, 0, FX(0, 22, 30, 74), PAT(5) }
 };
 
 static const char *const TEXTURA_CAT[N_TEXTURA_PRESETS] = {
@@ -897,7 +980,10 @@ static const char *const TEXTURA_CAT[N_TEXTURA_PRESETS] = {
     "FX", "PLUCK", "KEYS", "PAD",
     "FX", "BASS", "PAD", "FX",
     "FX", "PLUCK", "PAD", "PAD",
-    "FX", "BASS", "PAD", "KEYS"
+    "FX", "BASS", "PAD", "KEYS",
+    "FX", "FX", "FX", "FX",
+    "BASS", "PAD", "PAD", "FX",
+    "PAD", "KEYS", "FX", "FX"
 };
 
 static const engine_t ENG_TEXTURA = {

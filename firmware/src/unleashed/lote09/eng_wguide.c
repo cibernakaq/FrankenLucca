@@ -34,7 +34,7 @@ typedef struct {
     int32_t lp_z, dc_x, dc_y;
     int32_t jet_lp;
     int32_t bar_s1[WG_BAR_MODES], bar_s2[WG_BAR_MODES];
-    int32_t bow_vel;
+    int32_t nz_lp, nz_hp;
     uint32_t wp, ex_rem, rng;
     uint32_t oca_age, oca_vib_ph;
     int32_t oca_scoop;
@@ -110,7 +110,7 @@ static void wg_note_on(track_t *t, voice_t *v)
             int32_t symp = clamp(t->p[P_E7], 0, 127);
             st->bar_s1[1] = (seed * symp) >> 9;
         }
-        st->bow_vel = 0;
+        st->nz_lp = st->nz_hp = 0;
         st->ex_rem = 0u;
         st->oca_age = 0u;
         st->oca_vib_ph = wg_rng(&st->rng);
@@ -143,8 +143,15 @@ static void wg_note_on(track_t *t, voice_t *v)
     st->th_s1 = st->th_s2 = st->body_shelf = 0.0f;
 #endif
 
-    st->ex_rem = (model == WG_PLK) ? ex_len : (model == WG_BAR ? clamp(128 - t->p[P_E1], 16, 160) : 64u);
-    st->bow_vel = 0;
+    if (model == WG_PLK)
+        st->ex_rem = ex_len;
+    else if (model == WG_BAR)
+        st->ex_rem = (uint32_t)clamp(128 - t->p[P_E1], 16, 160);
+    else if (model == WG_JET)
+        st->ex_rem = (uint16_t)(2800u + (uint32_t)clamp(t->p[P_E1], 0, 127) * 16u);
+    else
+        st->ex_rem = 64u;
+    st->nz_lp = st->nz_hp = 0;
     st->oca_age = 0u;
     st->oca_vib_ph = 0u;
     st->oca_scoop = 0;
@@ -421,6 +428,12 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     }
 
     uint32_t bridge_tap_q8 = (uint32_t)clamp((int32_t)((d_q8 * (uint32_t)(16 + pos_p)) >> 8), 2 << 8, ((int32_t)WG_DLEN - 4) << 8);
+    /* WG_JET: pitch-tracked bandpass (~1.8x-2.8x f0) & 2-stage TIMB-scaled breath; WG_BOW: soft rosin LP */
+    int32_t jet_hp_g = clamp((int32_t)((inc >> 15) + (inc >> 17)), 96, 7800);
+    int32_t jet_lp_g = clamp((int32_t)(((inc >> 14) * (8 + (timb >> 5))) >> 3), 180, 11800);
+    int32_t jet_t_curve = 6 + ((timb * timb) >> 7) + (timb >> 3);
+    int32_t jet_nz_g = ((40 + exct) * jet_t_curve) >> 5;
+    int32_t bow_lp_g = clamp(6000 + timb * 36 + exct * 12, 5600, 11800);
     uint32_t wp = st->wp;
 
     for (i = 0; i < n; i++) {
@@ -499,7 +512,14 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
             if (v->gate) {
                 int32_t amp_tgt = 6500 + exct * 110;
                 int32_t drv = 10 + (exct >> 3) + (timb >> 4);
-                ex = wg_bow_pump(y_pick, amp_tgt, drv) + ((nz * (20 + timb)) >> 11);
+                st->nz_lp += ((nz - st->nz_lp) * bow_lp_g) >> 14;
+                st->nz_hp += ((st->nz_lp - st->nz_hp) * bow_lp_g) >> 14;
+                int32_t rosin_nz = (st->nz_hp * (30 + timb + (exct >> 2))) >> 11;
+                if (st->ex_rem > 0u) {
+                    st->ex_rem--;
+                    rosin_nz += (st->nz_lp * (16 + (exct >> 2))) >> 11;
+                }
+                ex = wg_bow_pump(y_pick, amp_tgt, drv) + rosin_nz;
             }
             loop_s = softclip_adaa1(clamp(loop_s + ex, -48000, 48000), &st->adaa_loop);
         } else if (model == WG_JET) {
@@ -508,7 +528,16 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 int32_t inv_loop = -((loop_s * 15950) >> 14);
                 st->jet_lp += ((inv_loop - st->jet_lp) * 7200) >> 14;
                 int32_t drv = 14 + (exct >> 3) + (disp >> 4);
-                ex = wg_bow_pump(st->jet_lp, amp_tgt, drv) + ((nz * (48 + exct * 2)) >> 10);
+                st->nz_lp += ((nz - st->nz_lp) * jet_lp_g) >> 14;
+                st->nz_hp += ((st->nz_lp - st->nz_hp) * jet_hp_g) >> 14;
+                int32_t nz_bp = st->nz_lp - st->nz_hp;
+                int32_t breath = (nz_bp * jet_nz_g) >> 10;
+                if (st->ex_rem > 0u) {
+                    st->ex_rem--;
+                    int32_t chiff_env = (int32_t)(st->ex_rem > 2048u ? 2048u : st->ex_rem);
+                    breath += (breath * chiff_env) >> 11;
+                }
+                ex = wg_bow_pump(st->jet_lp, amp_tgt, drv) + breath;
                 loop_s = softclip_adaa1(clamp(inv_loop + ex, -48000, 48000), &st->adaa_loop);
             } else {
                 loop_s = softclip_adaa1(clamp(-((loop_s * 15400) >> 14), -48000, 48000), &st->adaa_loop);
@@ -661,8 +690,8 @@ static const preset_t PHYS2_PRESETS[] = {
     {"SOLO CELLO", {WG_BOW, 88,  18, 26, 78,  42,  96, 36}, {32, 86, 118, 48}, 18, 1, FX(0, 14, 16, 44), PAT(4)},
     {"VIOLIN BOWED", {WG_BOW, 96,  22, 20, 94,  58,  84, 28}, {28, 84, 116, 42}, 22, 0, FX(0, 18, 18, 48), PAT(4)},
     {"ERHU SILK", {WG_BOW, 92,  30, 18, 88,  72,  76, 40}, {24, 80, 120, 44}, 24, 1, FX(0, 16, 28, 52), PAT(4)},
-    {"SHAKUHACHI FLUTE", {WG_JET, 94,  34, 48, 82,  68,  62, 20}, {18, 78, 112, 38}, 20, 1, FX(0, 10, 32, 58), PAT(4)},
-    {"CONCERT FLUTE", {WG_JET, 84,  24, 40, 92,  44,  54, 18}, {14, 76, 116, 36}, 16, 0, FX(0, 12, 22, 46), PAT(3)},
+    {"SHAKUHACHI FLUTE", {WG_JET, 94,  34, 48, 82,  76,  62, 20}, {18, 78, 112, 38}, 20, 1, FX(0, 10, 32, 58), PAT(4)},
+    {"CONCERT FLUTE", {WG_JET, 84,  24, 40, 92,  26,  54, 18}, {14, 76, 116, 36}, 16, 0, FX(0, 12, 22, 46), PAT(3)},
     {"BAMBOO PANPIPE", {WG_JET, 78,  42, 60, 72,  80,  88, 32}, {10, 74, 108, 34}, 14, 0, FX(0, 18, 28, 44), PAT(6)},
     {"NYLON GUITAR", {WG_PLK, 68,  14, 44, 74,  36,  92, 22}, { 0, 68,  32, 42}, 18, 0, FX(0,  8, 18, 36), PAT(3)},
     {"12-STRING", {WG_PLK, 86,  38, 28, 98,  64,  78, 72}, { 0, 74,  28, 48}, 24, 0, FX(0, 26, 20, 38), PAT(3)},
@@ -677,12 +706,12 @@ static const preset_t PHYS2_PRESETS[] = {
     {"TUBULAR BELL", {WG_BAR, 112, 62, 32, 104, 108, 38, 60}, { 0, 88,  12, 74}, 24, 0, FX(0, 18, 32, 64), PAT(7)},
     {"KALIMBA 2", {WG_BAR, 78,  22, 38, 80,  30,  94, 28}, { 0, 52,  10, 32}, 14, 0, FX(0, 12, 24, 40), PAT(3)},
     {"HURDY GURDY DRONE", {WG_BOW, 102, 46, 20, 84,  78,  86, 86}, {16, 88, 122, 46}, 20, 0, FX(8, 22, 18, 42), PAT(5)},
-    {"GLASS FLUTE",  {WG_JET, 88,  48, 36, 106, 56,  40, 56}, {24, 86, 112, 62}, 16, 0, FX(0, 26, 36, 62), PAT(5)},
+    {"GLASS FLUTE",  {WG_JET, 88,  48, 36, 106, 32,  40, 56}, {24, 86, 112, 62}, 16, 0, FX(0, 26, 36, 62), PAT(5)},
     {"PEDAL STEEL", {WG_PLK, 76,  32, 42, 88,  40,  72, 68}, {12, 84,  68, 52}, 18, 0, FX(0, 30, 32, 54), PAT(4)},
     {"BOTTLE BLOW", {WG_JET, 70,  16, 64, 68,  34,  90, 24}, {10, 74, 110, 38}, 14, 0, FX(0, 10, 26, 48), PAT(6)},
     {"ICE CELESTA", {WG_BAR, 88,  42, 26, 108, 92,  32, 48}, { 0, 74,  14, 64}, 22, 0, FX(0, 22, 34, 60), PAT(7)},
     {"HELMHOLTZ RESO", {WG_BOW, 96,  28, 22, 94,  68,  96, 68}, {24, 88, 118, 56}, 20, 0, FX(0, 26, 30, 62), PAT(5)},
-    {"SHAKUHACHI CLOUD", {WG_JET, 94,  38, 42, 88,  72,  76, 48}, {20, 86, 116, 54}, 18, 0, FX(0, 24, 32, 64), PAT(4)},
+    {"SHAKUHACHI CLOUD", {WG_JET, 94,  38, 42, 88,  78,  76, 48}, {20, 86, 116, 54}, 18, 0, FX(0, 24, 32, 64), PAT(4)},
     {"ALTO C OCARINA", {WG_OCARINA, 82, 24, 52,  92, 42,  68,  0}, {10, 74, 114, 34}, 14, 0, FX(0,  8, 18, 42), PAT(3)},
     {"SOPRANO OCARINA", {WG_OCARINA, 88, 20, 74, 108, 30,  44,  0}, { 6, 70, 116, 28}, 16, 0, FX(0,  6, 16, 38), PAT(3)},
     {"BASS C OCARINA", {WG_OCARINA, 76, 28, 30,  68, 78,  96, 12}, {18, 82, 112, 44}, 12, 1, FX(0, 10, 20, 46), PAT(4)},
@@ -691,14 +720,50 @@ static const preset_t PHYS2_PRESETS[] = {
     {"FAIRY WIND OCARINA", {WG_OCARINA, 78, 34, 62, 102, 24,  58, 28}, {16, 84, 118, 58}, 14, 0, FX(0, 24, 38, 74), PAT(5)},
 
     /* 32..39: World Musical Traditions Wind & Bowed Pack */
-    {"ANDEAN QUENA FLUTE", {WG_JET, 86, 26, 44, 88, 58, 78, 22}, {12, 76, 114, 38}, 18, 0, FX(0, 12, 26, 54), PAT(4)},
-    {"ANDEAN ZAMPONA",   {WG_JET, 92, 32, 52, 84, 64, 82, 38}, {10, 74, 112, 42}, 16, 0, FX(0, 16, 30, 58), PAT(5)},
+    {"ANDEAN QUENA FLUTE", {WG_JET, 86, 26, 44, 88, 54, 78, 22}, {12, 76, 114, 38}, 18, 0, FX(0, 12, 26, 54), PAT(4)},
+    {"ANDEAN ZAMPONA",   {WG_JET, 92, 32, 52, 84, 62, 82, 38}, {10, 74, 112, 42}, 16, 0, FX(0, 16, 30, 58), PAT(5)},
     {"TARKA REED",{WG_JET, 96, 46, 34, 80, 82, 86, 30}, { 8, 76, 114, 36}, 20, 0, FX(2, 14, 24, 48), PAT(6)},
-    {"NEY REED",  {WG_JET, 94, 38, 56, 82, 74, 72, 28}, {16, 80, 116, 46}, 18, 0, FX(0, 14, 32, 62), PAT(4)},
-    {"BANSURI FLUTE",{WG_JET, 82, 22, 46, 86, 50, 80, 24}, {18, 78, 116, 44}, 16, 0, FX(0, 12, 28, 58), PAT(5)},
+    {"NEY REED",  {WG_JET, 94, 38, 56, 82, 76, 72, 28}, {16, 80, 116, 46}, 18, 0, FX(0, 14, 32, 62), PAT(4)},
+    {"BANSURI FLUTE",{WG_JET, 82, 22, 46, 86, 34, 80, 24}, {18, 78, 116, 44}, 16, 0, FX(0, 12, 28, 58), PAT(5)},
     {"ERHU TWO-STRING", {WG_BOW, 90, 28, 20, 90, 68, 84, 44}, {22, 82, 118, 46}, 22, 0, FX(0, 18, 28, 56), PAT(4)},
-    {"SHAKUHACHI MURA",{WG_JET, 96, 40, 50, 84, 76, 68, 24}, {14, 78, 114, 42}, 20, 0, FX(0, 14, 34, 64), PAT(5)},
+    {"SHAKUHACHI MURA",{WG_JET, 96, 40, 50, 84, 84, 68, 24}, {14, 78, 114, 42}, 20, 0, FX(0, 14, 34, 64), PAT(5)},
     {"DUDUK REED",{WG_BOW, 84, 18, 32, 74, 48, 96, 32}, {26, 84, 118, 50}, 16, 0, FX(0, 16, 26, 58), PAT(5)},
+
+    /* 40..45: Pre-Columbian Andean Archaeoacoustic (6) */
+    {"CARAL BONE FLUTE",    {WG_JET,     98, 52, 22, 104, 64,  46, 14}, { 6, 70, 108, 30}, 24, 1, FX(0,  8, 22, 56), PAT(4)},
+    {"NASCA CLAY ANTARA",   {WG_JET,     80, 18, 66,  70, 42, 108, 42}, {16, 78, 114, 44}, 14, 0, FX(0, 12, 26, 62), PAT(5)},
+    {"MOCHE WATER WHISTLE", {WG_OCARINA, 92, 64, 82,  78, 86, 116, 56}, {28, 84, 112, 54}, 16, 1, FX(0, 18, 34, 72), PAT(5)},
+    {"ANDEAN PINKUYLLU",    {WG_JET,    106, 68, 18,  96, 78,  74, 24}, { 4, 72, 116, 28}, 22, 1, FX(4, 10, 20, 50), PAT(6)},
+    {"SIKU IRA-ARKA",       {WG_JET,     88, 28, 42,  78, 66,  92, 76}, { 8, 76, 110, 36}, 18, 0, FX(0, 20, 36, 58), PAT(5)},
+    {"SICAN BRONZE BELL",   {WG_BAR,    116, 78, 20, 112, 118, 42, 72}, { 0, 94,  22, 84}, 26, 0, FX(0, 16, 28, 66), PAT(7)},
+
+    /* 46..55: Living Contemporary Traditional Andean (10) */
+    {"QUENACHO DEEP FLUTE", {WG_JET,     90, 22, 58,  64, 66, 114, 30}, {24, 82, 114, 48}, 14, 1, FX(0, 14, 30, 64), PAT(4)},
+    {"MOHOCENO ALTIPLANO",  {WG_JET,     74, 14, 76,  52, 30, 120, 48}, {30, 86, 116, 52}, 10, 1, FX(0, 12, 24, 60), PAT(4)},
+    {"TOYO BASS ZAMPONA",   {WG_JET,    104, 46, 86,  44, 84, 124, 54}, {26, 84, 108, 50}, 12, 1, FX(2, 10, 22, 56), PAT(8)},
+    {"ZANKA SIKU",          {WG_JET,     86, 30, 30,  82, 60,  86, 62}, {10, 74, 112, 34}, 18, 0, FX(0, 22, 28, 52), PAT(5)},
+    {"RONDADOR ECUADOR",    {WG_JET,     82, 36, 48,  94, 52,  76, 116}, { 4, 72, 110, 40}, 20, 0, FX(0, 26, 34, 58), PAT(5)},
+    {"CHARANGO TREMOLO",    {WG_PLK,     96, 32, 24, 104, 72,  84, 82}, { 0, 54,  14, 26}, 26, 0, FX(0, 22, 18, 36), PAT(3)},
+    {"RONROCO BARITONE",    {WG_PLK,     78, 20, 56,  72, 46, 114, 88}, { 0, 78,  28, 46}, 18, 0, FX(0, 18, 22, 46), PAT(3)},
+    {"BANDURRIA CUSQUENA",  {WG_PLK,    114, 58, 14, 116, 84,  66, 74}, { 0, 66,  18, 34}, 32, 0, FX(2, 28, 20, 40), PAT(13)},
+    {"ARPA ANDINA PERU",    {WG_PLK,     70, 10, 48,  86, 36, 118, 66}, { 2, 86,  36, 64}, 16, 0, FX(0, 16, 28, 54), PAT(4)},
+    {"CHILLADOR CHARANGO",  {WG_PLK,    120, 66, 10, 122, 96,  52, 72}, { 0, 58,  16, 30}, 34, 0, FX(4, 24, 16, 34), PAT(13)},
+
+    /* 56..69: Global Traditional Instruments (14) */
+    {"ARABIC OUD",          {WG_PLK,     74,  8, 62,  66, 34, 122, 38}, { 2, 74,  28, 44}, 14, 1, FX(0,  8, 20, 44), PAT(4)},
+    {"WEST AFRICAN KORA",   {WG_PLK,     84, 16, 38,  92, 48, 110, 78}, { 0, 84,  30, 54}, 20, 0, FX(0, 14, 26, 48), PAT(3)},
+    {"TSUGARU SHAMISEN",    {WG_PLK,    124, 74, 18, 102, 92,  98, 46}, { 0, 54,  14, 28}, 34, 1, FX(8,  6, 14, 32), PAT(13)},
+    {"CHINESE GUZHENG",     {WG_PLK,     94, 44, 26, 106, 68,  88, 94}, { 0, 88,  34, 62}, 26, 0, FX(0, 18, 28, 52), PAT(3)},
+    {"TURKISH SAZ BAGLAMA", {WG_PLK,    104, 52, 16, 110, 78,  74, 80}, { 0, 68,  20, 38}, 28, 1, FX(2, 16, 26, 46), PAT(4)},
+    {"GREEK BOUZOUKI",      {WG_PLK,    110, 40, 22, 114, 74,  80, 66}, { 0, 66,  22, 38}, 28, 0, FX(0, 24, 18, 38), PAT(3)},
+    {"CELTIC HARP",         {WG_PLK,     76, 12, 42,  96, 30,  94, 68}, { 4, 90,  40, 70}, 16, 0, FX(0, 20, 30, 62), PAT(4)},
+    {"PERSIAN SANTOOR",     {WG_BAR,     98, 48, 28, 112, 68,  76, 104}, { 0, 86,  18, 66}, 24, 0, FX(0, 20, 32, 56), PAT(7)},
+    {"MANDE BALAFON",       {WG_BAR,     80, 14, 60,  70, 14, 118, 44}, { 0, 62,  14, 38}, 14, 0, FX(2,  8, 18, 36), PAT(6)},
+    {"SHONA MBIRA",         {WG_BAR,     90, 50, 34,  88, 82, 104, 68}, { 0, 74,  16, 54}, 20, 0, FX(2, 14, 24, 48), PAT(6)},
+    {"GAMELAN GENDER",      {WG_BAR,     72, 64, 36, 108, 106, 68, 92}, { 2, 96,  24, 82}, 18, 0, FX(0, 28, 30, 64), PAT(7)},
+    {"MONGOLIAN MORIN KHUUR", {WG_BOW,   94, 24, 30,  70, 62, 112, 64}, {34, 88, 120, 52}, 18, 1, FX(0, 12, 24, 58), PAT(4)},
+    {"CHINESE XIAO FLUTE",  {WG_JET,     76, 20, 54,  68, 40,  72, 26}, {22, 80, 116, 46}, 14, 1, FX(0, 10, 28, 66), PAT(4)},
+    {"IRISH TIN WHISTLE",   {WG_JET,     94, 16, 28, 114, 18,  38, 16}, { 4, 70, 118, 24}, 20, 0, FX(0, 12, 20, 44), PAT(5)},
 };
 
 static const engine_t ENG_PHYS2 = {

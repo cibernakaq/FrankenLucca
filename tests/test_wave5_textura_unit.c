@@ -214,11 +214,11 @@ static void test_metadata(void)
            (unsigned)sizeof(textura_part_t), (unsigned)ENG_MEM_PART);
     check("sizeof(textura_part_t) <= 34816u", sizeof(textura_part_t) <= 34816u);
     check("ENG_TEXTURA.name == TEXTURA", strcmp(ENG_TEXTURA.name, "TEXTURA") == 0);
-    check("ENG_TEXTURA.npresets == 32", ENG_TEXTURA.npresets == 32u);
+    check("ENG_TEXTURA.npresets == 44", ENG_TEXTURA.npresets == 44u);
     check("ENG_TEXTURA.poly == 16", ENG_TEXTURA.poly == 16u);
     check("ENG_TEXTURA.mem == sizeof(textura_part_t)", ENG_TEXTURA.mem == (uint16_t)sizeof(textura_part_t));
     check("ENG_TEXTURA hooks non-null", ENG_TEXTURA.note_on != NULL && ENG_TEXTURA.render != NULL);
-    check("NELEM(TEXTURA_CAT) == 32", NELEM(TEXTURA_CAT) == 32u);
+    check("NELEM(TEXTURA_CAT) == 44", NELEM(TEXTURA_CAT) == 44u);
     check("ENG_TEXTURA.edit[0] == BIOME", strcmp(ENG_TEXTURA.edit[0].label, "BIOME") == 0);
     check("ENG_TEXTURA.edit[1] == DENS", strcmp(ENG_TEXTURA.edit[1].label, "DENS") == 0);
     check("ENG_TEXTURA.edit[2] == TONETRK", strcmp(ENG_TEXTURA.edit[2].label, "TONETRK") == 0);
