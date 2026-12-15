@@ -342,6 +342,9 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/wave7/eng_plate_2d.c"        /* 82 PLATE-2D: 2D Kirchhoff Stiff Plate & Membrane FDTD Model */
 #include "unleashed/wave7/eng_wavelet.c"         /* 83 WAVELET: Dyadic Haar/DB4/Sym4/Morlet Wavelet Packet Synth */
 #include "unleashed/wave7/eng_rave_ai.c"         /* 84 RAVE-AI: Clean-Room 8D Neural Latent Timbre Decoder */
+#include "unleashed/wave8/eng_tapetron.c"        /* 85 TAPE-TRON: Clean-Room Mechanical Tape-Replay Synthesizer */
+#include "unleashed/wave8/eng_collide_nl.c"      /* 86 COLLIDE-NL: Nonlinear Collision & Cubic Duffing Physics */
+#include "unleashed/wave8/eng_swarm_3d.c"        /* 87 SWARM-3D: Binaural 3D Spatial Particle Swarm Synth */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -464,6 +467,9 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_PLATE_2D,               /* 82 (ENGI_PLATE_2D) */
     &ENG_WAVELET,                /* 83 (ENGI_WAVELET) */
     &ENG_RAVE_AI,                /* 84 (ENGI_RAVE_AI) */
+    &ENG_TAPETRON,               /* 85 (ENGI_TAPETRON) */
+    &ENG_COLLIDE_NL,             /* 86 (ENGI_COLLIDE_NL) */
+    &ENG_SWARM_3D,               /* 87 (ENGI_SWARM_3D) */
 #endif
 };
 
@@ -553,13 +559,15 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_CHEBYSHEV,              /* CHEBYSHEV */
     ENGI_TZFM_LPG,               /* TZFM-LPG */
     ENGI_ATTRACTOR,              /* ATTRACTOR */
-    /* Family 4: Physical Modeling, Winds, Keys & Organs (11) */
+    /* Family 4: Physical Modeling, Winds, Keys & Organs (13) */
     ENGI_FRODHES,                /* FRODHES */
     7,                           /* TONEWHEEL */
+    ENGI_TAPETRON,               /* TAPE-TRON */
     ENGI_PHYS2,                  /* PHYS 2 */
     ENGI_WIND_BOW,               /* WIND-BOW */
     ENGI_BRASS_LIP,              /* BRASS-LIP */
     ENGI_PLATE_2D,               /* PLATE-2D */
+    ENGI_COLLIDE_NL,             /* COLLIDE-NL */
     ENGI_RINGS,                  /* RINGS */
     ENGI_ELEM,                   /* ELEM */
     ENGI_MACRO,                  /* BRAIDS */
@@ -588,13 +596,14 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_NEURAL,                 /* NEURAL */
     ENGI_RAVE_AI,                /* RAVE-AI */
     ENGI_USERDSP,                /* USER DSP */
-    /* Family 8: Experimental, Spectral & Microsound (6) */
+    /* Family 8: Experimental, Spectral & Microsound (7) */
     ENGI_SUBHARM,                /* SUBHARM */
     ENGI_GENDYN,                 /* GENDYN */
     ENGI_GLISSON,                /* GLISSON */
     ENGI_BYTEBEAT,               /* BYTEBEAT */
     ENGI_PHASE_VOC,              /* PHASE-VOC */
     ENGI_WAVELET,                /* WAVELET */
+    ENGI_SWARM_3D,               /* SWARM-3D */
 #else
     0,                           /* ANALOG */
     12,                          /* FM6 */

@@ -69,7 +69,7 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 70 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 73 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define PRESET_INIT_SLOT 0xFFFEu
 #define ENGI_WHEEL   7u
@@ -143,10 +143,13 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #define ENGI_PHASE_VOC 81u
 #define ENGI_PLATE_2D  82u
 #define ENGI_WAVELET   83u
-#define ENGI_RAVE_AI   84u
+#define ENGI_RAVE_AI    84u
+#define ENGI_TAPETRON   85u
+#define ENGI_COLLIDE_NL 86u
+#define ENGI_SWARM_3D   87u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #if FELUCCA_UNLEASHED
-#define NENG_SHOWN (69u + FELUCCA_FM4)         /* 69 consolidated engines (+ DIGITAL with FELUCCA_FM4) */
+#define NENG_SHOWN (72u + FELUCCA_FM4)         /* 72 consolidated engines (+ DIGITAL with FELUCCA_FM4) */
 #else
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
@@ -718,6 +721,59 @@ static volatile int16_t ul_master_pot_sync = -1; /* ED_CRV op 85 sub 0 -> master
 #include "unleashed/lote12/ul_l45_state.h"
 #include "unleashed/lote17/ul_wave3_fx.h"
 #include "unleashed/lote18/ul_waypoints.h"
+
+/* Inter-track float32 sidechain & Live Audio-In helper bus (zero heap, 1 KiB static) */
+static float   ul_trk_sc_ring[NTRK][CTL];
+static uint8_t ul_trk_sc_valid[NTRK];
+
+static inline float ul_sc_sanitize_f32(float x)
+{
+    if (!(x >= -1.0f && x <= 1.0f))
+        return (x > 1.0f) ? 1.0f : (x < -1.0f ? -1.0f : 0.0f);
+    return x;
+}
+
+static inline void ul_sc_write_block(uint32_t ti, const float *bf, uint32_t n)
+{
+    uint32_t t = ti % NTRK, i;
+    uint32_t cnt = (n <= CTL) ? n : CTL;
+    if (!bf) {
+        ul_trk_sc_valid[t] = 0u;
+        return;
+    }
+    for (i = 0u; i < cnt; i++)
+        ul_trk_sc_ring[t][i] = ul_sc_sanitize_f32(bf[i]);
+    for (; i < CTL; i++)
+        ul_trk_sc_ring[t][i] = 0.0f;
+    ul_trk_sc_valid[t] = 1u;
+}
+
+static inline float ul_sc_read_ain(uint32_t i)
+{
+    uint32_t idx = (ul_ain_w - CTL + (i < CTL ? i : 0u)) & (UL_AIN_LEN - 1u);
+    return (float)ul_ain_ring[idx] * (1.0f / 32768.0f);
+}
+
+/* src_mode: 0 = auto (prefer active other track, fallback LIVE AIN), 1 = LIVE AIN only, 2..9 = specific track 0..7 */
+static inline float ul_sc_read_sample(uint32_t self_ti, uint32_t src_mode, uint32_t i)
+{
+    uint32_t s_i = (i < CTL) ? i : (CTL - 1u);
+    uint32_t st = self_ti % NTRK;
+    if (src_mode == 1u)
+        return ul_sc_read_ain(s_i);
+    if (src_mode >= 2u && src_mode < 2u + NTRK) {
+        uint32_t tr = src_mode - 2u;
+        if (tr != st && ul_trk_sc_valid[tr])
+            return ul_trk_sc_ring[tr][s_i];
+        return ul_sc_read_ain(s_i);
+    }
+    for (uint32_t off = 1u; off < NTRK; off++) {
+        uint32_t tr = (st + NTRK - off) % NTRK;
+        if (ul_trk_sc_valid[tr])
+            return ul_trk_sc_ring[tr][s_i];
+    }
+    return ul_sc_read_ain(s_i);
+}
 #endif
 
 /* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer

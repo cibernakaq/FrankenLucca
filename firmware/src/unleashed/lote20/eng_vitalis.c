@@ -40,6 +40,7 @@
 #ifndef UNLEASHED_UL_WT_CACHE_H
 #include "../lote11/ul_wt_cache.h"
 #endif
+#include "../../generated/vitalis_ext_wt.h"
 
 #ifndef ENGI_VITALIS
 #define ENGI_VITALIS 61u
@@ -165,6 +166,7 @@ typedef struct {
     uint8_t dual_osc_mix;  /* 0..127 Osc2 layer blend */
     int8_t  dual_osc_semi; /* -24..+24 semitone offset for Osc2 */
     uint8_t dual_osc_det;  /* 0..127 Osc2 detune & stereo width */
+    uint8_t ext_bank;      /* 0=built-in VTL_WT_BANK[8], 1..VTL_EXT_NBANK=VTL_WT_BANK_EXT */
 } vtl_trk_cfg_t;
 
 static vtl_usr_slot_t vtl_usr_slots[VTL_USR_SLOTS] __attribute__((section(".pool")));
@@ -172,6 +174,8 @@ static uint16_t       vtl_usr_ver[VTL_USR_SLOTS];
 static vtl_trk_cfg_t  vtl_trk_cfg[NTRK];
 static float          vtl_side_svf[NTRK][VITALIS_POLY][2];
 static float          vtl_osc2_ph[NTRK][VITALIS_POLY] __attribute__((section(".pool")));
+static uint8_t        vtl_q_ext_bank[NTRK][VITALIS_POLY];
+static uint8_t        vtl_vis_ext_bank[NTRK];
 
 static inline float vtl_u16_01(uint16_t v) { return (float)v * (1.0f / 65535.0f); }
 static inline uint16_t vtl_01_u16(float x)
@@ -1066,6 +1070,43 @@ static void vitalis_eval_bank_ex(float frame01, int smooth_cubic,
     }
 }
 
+static void vitalis_eval_bank_ext(uint32_t ext_bank_1_to_n, float frame01, int smooth_cubic,
+                                  float in_re[VITALIS_HARM + 1u], float in_im[VITALIS_HARM + 1u])
+{
+    uint32_t b = (ext_bank_1_to_n >= 1u && ext_bank_1_to_n <= VTL_EXT_NBANK) ? (ext_bank_1_to_n - 1u) : 0u;
+    float pos = vtl_clampf(frame01, 0.0f, 1.0f) * 7.0f;
+    uint32_t f0 = (uint32_t)pos;
+    if (f0 > 6u) f0 = 6u;
+    float frac = pos - (float)f0;
+    uint32_t f1 = f0 + 1u;
+    uint32_t h;
+    const float inv_q14 = 1.0f / 16384.0f;
+
+    in_re[0] = 0.0f;
+    in_im[0] = 0.0f;
+    if (smooth_cubic) {
+        uint32_t fm1 = (f0 > 0u) ? (f0 - 1u) : 0u;
+        uint32_t fp2 = (f0 + 2u <= 7u) ? (f0 + 2u) : 7u;
+        for (h = 0u; h < VITALIS_HARM; h++) {
+            in_re[h + 1u] = vtl_catmull(
+                (float)VTL_WT_BANK_EXT[b][fm1][h][0], (float)VTL_WT_BANK_EXT[b][f0][h][0],
+                (float)VTL_WT_BANK_EXT[b][f1][h][0],  (float)VTL_WT_BANK_EXT[b][fp2][h][0], frac) * inv_q14;
+            in_im[h + 1u] = vtl_catmull(
+                (float)VTL_WT_BANK_EXT[b][fm1][h][1], (float)VTL_WT_BANK_EXT[b][f0][h][1],
+                (float)VTL_WT_BANK_EXT[b][f1][h][1],  (float)VTL_WT_BANK_EXT[b][fp2][h][1], frac) * inv_q14;
+        }
+        return;
+    }
+    for (h = 0u; h < VITALIS_HARM; h++) {
+        float r0 = (float)VTL_WT_BANK_EXT[b][f0][h][0];
+        float i0 = (float)VTL_WT_BANK_EXT[b][f0][h][1];
+        float r1 = (float)VTL_WT_BANK_EXT[b][f1][h][0];
+        float i1 = (float)VTL_WT_BANK_EXT[b][f1][h][1];
+        in_re[h + 1u] = (r0 + frac * (r1 - r0)) * inv_q14;
+        in_im[h + 1u] = (i0 + frac * (i1 - i0)) * inv_q14;
+    }
+}
+
 static void vitalis_eval_bank(float frame01, float in_re[VITALIS_HARM + 1u], float in_im[VITALIS_HARM + 1u])
 {
     vitalis_eval_bank_ex(frame01, 0, in_re, in_im);
@@ -1186,7 +1227,107 @@ static void vitalis_eval_bank_trk(uint32_t ti, float frame01,
             return;
         }
     }
+    if (cfg->ext_bank >= 1u && cfg->ext_bank <= VTL_EXT_NBANK) {
+        vitalis_eval_bank_ext(cfg->ext_bank, frame01, smooth_cubic, in_re, in_im);
+        return;
+    }
     vitalis_eval_bank_ex(frame01, smooth_cubic, in_re, in_im);
+}
+
+/* Preset-driven bank/osc selection: 0..63 use built-in VTL_WT_BANK, 64..98 use VTL_WT_BANK_EXT[1..12] */
+static const uint8_t VTL_PRESET_EXT_BANK[35] = {
+    /* 64..71: 8 World Instruments (banks 4=Andean Panpipe, 5=Gamelan Bronze, 9=Sitar Drone, 3=Crystal Glass) */
+    4u, 4u, 5u, 5u, 9u, 9u, 3u, 4u,
+    /* 72..79: Neuro Reese, Sub Dark Drone, Vocal Choir, Crystal Glass */
+    1u, 1u, 11u, 11u, 2u, 2u, 2u, 3u,
+    /* 80..87: Crystal Glass, Acid Fold PWM, Hyper Supersaw, Organ Drawbar */
+    3u, 6u, 6u, 6u, 7u, 7u, 7u, 8u,
+    /* 88..95: Organ Drawbar, Morpher Brass, Glisson Sparkle */
+    8u, 8u, 10u, 10u, 10u, 12u, 12u, 12u,
+    /* 96..98: Cosmic Horror / Eldritch Monster (Vocal Choir, Sub Dark Drone, Gamelan Bronze) */
+    2u, 11u, 5u
+};
+
+typedef struct {
+    uint8_t mod_mode;
+    uint8_t mod_amt;
+    uint8_t ratio_q4;
+    uint8_t dual_osc_mode;
+    uint8_t dual_osc_mix;
+    int8_t  dual_osc_semi;
+    uint8_t dual_osc_det;
+} vtl_preset_layer_t;
+
+static const vtl_preset_layer_t VTL_PRESET_LAYER[35] = {
+    /* 64..71: World Instruments */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 34u,  12, 18u }, /* 64 ANDEAN ZAMPONA */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 65 QUENA BREATH */
+    { VTL_MOD_RM_OSC, 28u, 24u, VTL_D2_OFF,    0u,   0,  0u }, /* 66 GAMELAN PELOG */
+    { VTL_MOD_FM_OSC, 32u, 22u, VTL_D2_OFF,    0u,   0,  0u }, /* 67 BRONZE KEMPUL */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 40u,   0, 16u }, /* 68 SITAR JAWARI */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 58u,   7, 22u }, /* 69 TANPURA FIFTH */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 36u,   0, 14u }, /* 70 KOTO SPECTRAL */
+    { VTL_MOD_FM_OSC, 16u, 16u, VTL_D2_OFF,    0u,   0,  0u }, /* 71 SHAKUHACHI AIR */
+    /* 72..79 */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_SUB,   64u, -12, 12u }, /* 72 REESE MONSTER */
+    { VTL_MOD_FM_OSC, 24u, 32u, VTL_D2_OFF,    0u,   0,  0u }, /* 73 NEURO TWIST */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_SUB,   72u, -12,  6u }, /* 74 SUB ABYSS */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 52u, -12, 28u }, /* 75 DARK DRONE */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 44u,   0, 24u }, /* 76 CHOIR CATHEDRAL */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 38u,  12, 26u }, /* 77 ANGELIC VOX */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 78 FORMANT MORPH */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 79 PRISM CRYSTAL */
+    /* 80..87 */
+    { VTL_MOD_RM_OSC, 24u, 32u, VTL_D2_OFF,    0u,   0,  0u }, /* 80 ICE BELLS */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 81 ACID FOLD 303 */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 82 PWM SCREAMER */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_SUB,   48u, -12,  4u }, /* 83 FOLDED SQUELCH */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 84 HYPER TRANCE */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 46u,  12, 36u }, /* 85 SUPERSAW ANTHEM */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 50u,   7, 30u }, /* 86 STADIUM STACK */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 87 DRAWBAR B3 WT */
+    /* 88..95 */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 36u,  12, 12u }, /* 88 JAZZ ORGAN WT */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_SUB,   42u, -12, 14u }, /* 89 GOSPEL PIPES */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 90 MORPHER HORNS */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 42u,   0, 24u }, /* 91 ANALOG FANFARE */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 48u,   0, 20u }, /* 92 BRASS SWELL */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 93 GLISSON CHIME */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 50u,  12, 30u }, /* 94 SPARKLE CLOUD */
+    { VTL_MOD_FM_OSC, 28u, 24u, VTL_D2_OFF,    0u,   0,  0u }, /* 95 SPECTRAL COMET */
+    /* 96..98: Cosmic Horror / Eldritch Monster */
+    { VTL_MOD_FM_OSC, 34u, 23u, VTL_D2_SUB,   74u, -12, 18u }, /* 96 COSMIC:CTHULHU VOX */
+    { VTL_MOD_FM_OSC, 38u, 45u, VTL_D2_SUB,   82u, -24, 14u }, /* 97 COSMIC:JORMUNGANDR */
+    { VTL_MOD_RM_OSC, 36u, 44u, VTL_D2_SUB,   68u, -12, 24u }, /* 98 COSMIC:APOPHIS */
+};
+
+static void vtl_apply_preset(uint32_t ti, uint32_t pi)
+{
+    vtl_trk_cfg_t *cfg = &vtl_trk_cfg[ti % NTRK];
+    cfg->usr_bank = 0u;
+    cfg->usr_morph = 0u;
+    cfg->cache_slot_p1 = 0u;
+    if (pi >= 64u && pi < 99u) {
+        uint32_t idx = pi - 64u;
+        const vtl_preset_layer_t *ly = &VTL_PRESET_LAYER[idx];
+        cfg->ext_bank      = VTL_PRESET_EXT_BANK[idx];
+        cfg->mod_mode      = ly->mod_mode;
+        cfg->mod_amt       = ly->mod_amt;
+        cfg->ratio_q4      = ly->ratio_q4;
+        cfg->dual_osc_mode = ly->dual_osc_mode;
+        cfg->dual_osc_mix  = ly->dual_osc_mix;
+        cfg->dual_osc_semi = ly->dual_osc_semi;
+        cfg->dual_osc_det  = ly->dual_osc_det;
+    } else {
+        cfg->ext_bank = (pi >= 64u) ? (uint8_t)(((pi - 64u) % VTL_EXT_NBANK) + 1u) : 0u;
+        cfg->mod_mode = 0u;
+        cfg->mod_amt  = 0u;
+        cfg->ratio_q4 = 0u;
+        cfg->dual_osc_mode = VTL_D2_OFF;
+        cfg->dual_osc_mix  = 0u;
+        cfg->dual_osc_semi = 0;
+        cfg->dual_osc_det  = 0u;
+    }
 }
 
 /* Helper: select built-in (0) or USR1..USR4 (1..4) and optional morph toward built-in (0..127) */
@@ -2049,6 +2190,7 @@ static void ul_vitalis_vis_spec(uint32_t ti, uint8_t bins32[32], uint8_t wave64[
         vm->vis_p[4] == t->p[P_E4] &&
         vm->vis_usr_sel == tcfg->usr_bank &&
         vm->vis_usr_mix == tcfg->usr_morph &&
+        vtl_vis_ext_bank[ti % NTRK] == tcfg->ext_bank &&
         vm->vis_usr_ver == cur_ver &&
         vm->vis_dual_sig == dual_sig) {
         if (bins32) {
@@ -2085,6 +2227,7 @@ static void ul_vitalis_vis_spec(uint32_t ti, uint8_t bins32[32], uint8_t wave64[
         for (i = 0u; i < 5u; i++) vm->vis_p[i] = t->p[P_E0 + i];
         vm->vis_usr_sel = tcfg->usr_bank;
         vm->vis_usr_mix = tcfg->usr_morph;
+        vtl_vis_ext_bank[ti % NTRK] = tcfg->ext_bank;
         vm->vis_usr_ver = cur_ver;
         vm->vis_dual_sig = dual_sig;
         vm->vis_valid = 1u;
@@ -2116,6 +2259,7 @@ static void vitalis_note_on(track_t *t, voice_t *v)
     vs->q_spct   = -1;
     vs->q_spct_m = 255u;
     vs->q_max_h  = 0u;
+    vtl_q_ext_bank[p][vi] = 255u;
     vs->q_flags  = 0x0Fu; /* q_usr_sel=15 (invalid), buf_cur=0, inited=0 */
     vs->rms_sq   = 0.050f;
     vs->agc_g16  = vtl_agc_u16(1.85f);
@@ -2197,6 +2341,7 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     const vtl_trk_cfg_t *tcfg = &vtl_trk_cfg[p_idx];
     uint8_t usr_sel = tcfg->cache_slot_p1 ? (uint8_t)(16u + (tcfg->cache_slot_p1 & 15u)) : tcfg->usr_bank;
     uint8_t usr_mix = tcfg->usr_morph;
+    uint8_t ext_bank = tcfg->ext_bank;
     uint16_t usr_ver = tcfg->cache_slot_p1
         ? (uint16_t)(tcfg->cache_slot_p1 * 257u + ul_wt_cache[tcfg->cache_slot_p1 - 1u].lru_tick)
         : ((tcfg->usr_bank >= 1u && tcfg->usr_bank <= VTL_USR_SLOTS) ? vtl_usr_ver[tcfg->usr_bank - 1u] : 0u);
@@ -2221,7 +2366,7 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     uint8_t prev_buf = buf_cur;
 
     if (!inited || qf != vs->q_frame || qs != vs->q_spct || spct_m != vs->q_spct_m || max_h != vs->q_max_h ||
-        usr_sel != q_usr_sel || usr_mix != vs->q_usr_mix || usr_ver != vs->q_usr_ver ||
+        usr_sel != q_usr_sel || usr_mix != vs->q_usr_mix || ext_bank != vtl_q_ext_bank[p_idx][vi] || usr_ver != vs->q_usr_ver ||
         dual_sig != vs->q_dual_sig) {
         float in_re[VITALIS_HARM + 1u], in_im[VITALIS_HARM + 1u];
         float spec_re[VITALIS_FFT_M], spec_im[VITALIS_FFT_M];
@@ -2250,6 +2395,7 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         vs->q_spct_m  = (uint8_t)spct_m;
         vs->q_max_h   = max_h;
         vs->q_usr_mix = usr_mix;
+        vtl_q_ext_bank[p_idx][vi] = ext_bank;
         vs->q_usr_ver = usr_ver;
         vs->q_dual_sig = dual_sig;
         vs->q_flags   = (uint8_t)((usr_sel & 0x0Fu) | ((buf_cur & 1u) << 4) | ((inited & 1u) << 5));
@@ -2259,6 +2405,7 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             for (u = 0u; u < 5u; u++) vm->vis_p[u] = p[P_E0 + u];
             vm->vis_usr_sel = usr_sel;
             vm->vis_usr_mix = usr_mix;
+            vtl_vis_ext_bank[p_idx] = ext_bank;
             vm->vis_usr_ver = usr_ver;
             vm->vis_dual_sig = dual_sig;
             vm->vis_valid = 1u;
@@ -2555,10 +2702,10 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 }
 
 /* ---------------------------------------------------------------------------
- * 64 Rich, Diverse Factory Presets (Preset 0 = showcase "SPEC GLASS", zero "INIT")
+ * 96 Rich, Diverse Factory Presets (0..63 built-in, 64..95 VTL_WT_BANK_EXT[1..12])
  * {FRAME, SPCT M, SPCT %, WARP M, WARP %, UNISON, CUT, RES}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
-static const preset_t VITALIS_PRESETS[64] = {
+static const preset_t VITALIS_PRESETS[99] = {
     { "SPECTRAL GLASS", {  38, VTL_SPCT_PHASE,   72, VTL_WARP_NONE,    0, 4, 112, 24 }, {  0,  86,  72,  66 }, 18, 0, FX( 0, 24, 34, 52), PAT(6)  },
     { "VITAL SAW",  {   0, VTL_SPCT_NONE,     0, VTL_WARP_NONE,    0, 6, 104, 20 }, {  2,  76, 116,  42 }, 24, 0, FX( 0, 22, 24, 36), PAT(4)  },
     { "VOCODER CHOIR", {  22, VTL_SPCT_VOCODE,  84, VTL_WARP_BEND,   32, 5,  96, 28 }, { 24,  92, 118,  78 }, 20, 0, FX( 4, 32, 28, 56), PAT(5)  },
@@ -2638,6 +2785,50 @@ static const preset_t VITALIS_PRESETS[64] = {
     { "NEURONAL",   { 120, VTL_SPCT_PADSNT,  88, VTL_WARP_FM_OSC, 58, 6,  92, 46 }, { 12,  88, 106,  68 }, 28, 0, FX( 6, 30, 34, 54), PAT(13) },
     { "CHIME CLOUD",  {  52, VTL_SPCT_INHARM,  72, VTL_WARP_BEND,   34, 6, 110, 22 }, {  4,  90,  88,  72 }, 18, 0, FX( 0, 28, 36, 58), PAT(7)  },
     { "VITALIS FINALE",  {  94, VTL_SPCT_SHEPRD,  86, VTL_WARP_FM_SLF, 42, 7, 100, 28 }, { 20,  94, 114,  82 }, 22, 0, FX( 0, 38, 36, 62), PAT(5)  },
+
+    /* 64..71: Extended-Bank World Instruments (Andean Panpipe, Gamelan Bronze, Sitar Drone, Crystal Glass) */
+    { "ANDEAN ZAMPONA",  {  36, VTL_SPCT_FORMNT,  54, VTL_WARP_BEND,   18, 3,  92, 18 }, { 12,  82, 108,  52 }, 20, 0, FX( 0, 18, 28, 52), PAT(6)  },
+    { "QUENA BREATH",    {  72, VTL_SPCT_VOCODE,  48, VTL_WARP_NONE,    0, 2,  98, 24 }, {  8,  78, 112,  46 }, 24, 1, FX( 0, 14, 26, 48), PAT(4)  },
+    { "GAMELAN PELOG",   {  24, VTL_SPCT_INHARM,  62, VTL_WARP_FM_SLF, 24, 3, 114, 20 }, {  0,  88,  58,  66 }, 16, 0, FX( 0, 22, 30, 54), PAT(7)  },
+    { "BRONZE KEMPUL",   {  96, VTL_SPCT_INHARM,  84, VTL_WARP_BEND,   34, 4, 104, 28 }, {  2,  96,  68,  78 }, 22, 0, FX( 4, 24, 34, 60), PAT(13) },
+    { "SITAR JAWARI",    {  58, VTL_SPCT_FORMNT,  74, VTL_WARP_SYNC,   42, 2, 108, 36 }, {  0,  84,  72,  44 }, 34, 1, FX( 6, 16, 28, 44), PAT(3)  },
+    { "TANPURA FIFTH",   {  88, VTL_SPCT_PHASE,   66, VTL_WARP_SQUEEZ, 28, 4,  94, 26 }, { 18,  94, 118,  82 }, 18, 0, FX( 0, 30, 32, 58), PAT(5)  },
+    { "KOTO SPECTRAL",   {  44, VTL_SPCT_HARM,    46, VTL_WARP_BEND,   48, 2, 112, 24 }, {  0,  76,  34,  42 }, 28, 0, FX( 0, 18, 24, 42), PAT(3)  },
+    { "SHAKUHACHI AIR",  { 104, VTL_SPCT_SMEAR,   52, VTL_WARP_FM_SLF, 18, 2,  90, 30 }, { 16,  86, 108,  62 }, 26, 1, FX( 0, 16, 32, 56), PAT(6)  },
+
+    /* 72..79: Extended-Bank Neuro Bass, Dark Drone, Vocal Choir & Crystal Keys */
+    { "REESE MONSTER",   {  64, VTL_SPCT_SMEAR,   48, VTL_WARP_BEND,   36, 6,  78, 32 }, {  2,  82, 116,  30 }, 36, 1, FX(12, 24, 10, 18), PAT(2)  },
+    { "NEURO TWIST",     { 108, VTL_SPCT_FORMNT,  82, VTL_WARP_FM_SLF, 52, 4,  82, 54 }, {  0,  76, 106,  26 }, 46, 1, FX(14, 18, 12, 14), PAT(2)  },
+    { "SUB ABYSS",       {  20, VTL_SPCT_NONE,     0, VTL_WARP_SQUEEZ, 22, 2,  66, 20 }, {  0,  74, 118,  28 }, 24, 1, FX(10,  0,  0, 12), PAT(8)  },
+    { "DARK DRONE",      {  88, VTL_SPCT_SHEPRD,  78, VTL_WARP_PWM,    42, 5,  76, 38 }, { 24,  96, 116,  88 }, 22, 0, FX( 4, 32, 38, 62), PAT(13) },
+    { "CHOIR CATHEDRAL", {  48, VTL_SPCT_VOCODE,  72, VTL_WARP_NONE,    0, 6,  96, 22 }, { 22,  94, 118,  86 }, 18, 0, FX( 0, 40, 32, 68), PAT(5)  },
+    { "ANGELIC VOX",     {  96, VTL_SPCT_PADSNT,  84, VTL_WARP_BEND,   20, 7, 104, 18 }, { 20,  92, 116,  84 }, 16, 0, FX( 0, 44, 36, 64), PAT(5)  },
+    { "FORMANT MORPH",   {  16, VTL_SPCT_FORMNT,  92, VTL_WARP_SQUEEZ, 38, 3,  92, 42 }, {  4,  80, 110,  44 }, 32, 1, FX( 6, 26, 28, 38), PAT(4)  },
+    { "PRISM CRYSTAL",   {  82, VTL_SPCT_PHASE,   68, VTL_WARP_NONE,    0, 4, 114, 18 }, {  0,  86,  68,  56 }, 20, 0, FX( 0, 28, 32, 54), PAT(6)  },
+
+    /* 80..87: Extended-Bank Bells, Acid Fold PWM, Hyper Supersaw & Drawbar Organ */
+    { "ICE BELLS",       { 116, VTL_SPCT_INHARM,  64, VTL_WARP_QUANT,  24, 3, 118, 22 }, {  0,  84,  42,  64 }, 18, 0, FX( 0, 24, 34, 58), PAT(7)  },
+    { "ACID FOLD 303",   {  54, VTL_SPCT_PHASE,   52, VTL_WARP_BEND,   62, 1,  70, 86 }, {  0,  74,  92,  20 }, 56, 1, FX(14,  8, 12, 10), PAT(1)  },
+    { "PWM SCREAMER",    {  94, VTL_SPCT_HARM,    58, VTL_WARP_PWM,    76, 4,  98, 44 }, {  0,  78, 114,  34 }, 34, 1, FX(12, 24, 26, 28), PAT(4)  },
+    { "FOLDED SQUELCH",  {  24, VTL_SPCT_VOCODE,  64, VTL_WARP_SYNC,   58, 2,  74, 78 }, {  0,  72,  98,  22 }, 50, 1, FX(12, 14, 10, 12), PAT(1)  },
+    { "HYPER TRANCE",    {  36, VTL_SPCT_PHASE,   44, VTL_WARP_SQUEEZ, 28, 8, 106, 24 }, {  0,  78, 116,  42 }, 28, 0, FX( 4, 36, 30, 48), PAT(4)  },
+    { "SUPERSAW ANTHEM", {  84, VTL_SPCT_SMEAR,   38, VTL_WARP_NONE,    0, 8, 100, 20 }, {  8,  88, 118,  66 }, 24, 0, FX( 4, 42, 32, 56), PAT(5)  },
+    { "STADIUM STACK",   { 112, VTL_SPCT_PADSNT,  52, VTL_WARP_BEND,   26, 7,  94, 22 }, { 12,  90, 118,  72 }, 22, 0, FX( 6, 38, 28, 52), PAT(5)  },
+    { "DRAWBAR B3 WT",   {  32, VTL_SPCT_HARM,    42, VTL_WARP_NONE,    0, 2, 108, 16 }, {  0,  64, 127,  26 }, 10, 0, FX( 8, 34, 12, 34), PAT(6)  },
+
+    /* 88..95: Extended-Bank Organ, Morpher Brass & Glisson Sparkle */
+    { "JAZZ ORGAN WT",   {  68, VTL_SPCT_VOCODE,  36, VTL_WARP_BEND,   18, 2, 102, 20 }, {  0,  72, 118,  30 }, 14, 0, FX( 6, 30, 10, 30), PAT(6)  },
+    { "GOSPEL PIPES",    { 106, VTL_SPCT_PHASE,   48, VTL_WARP_PWM,    22, 4, 106, 18 }, {  2,  74, 122,  42 }, 12, 0, FX( 6, 36, 18, 48), PAT(6)  },
+    { "MORPHER HORNS",   {  28, VTL_SPCT_FORMNT,  46, VTL_WARP_BEND,   38, 5,  90, 26 }, { 14,  80, 110,  44 }, 36, 0, FX( 4, 28, 22, 40), PAT(6)  },
+    { "ANALOG FANFARE",  {  76, VTL_SPCT_HARM,    38, VTL_WARP_SYNC,   32, 6,  96, 24 }, { 10,  82, 112,  48 }, 32, 0, FX( 4, 30, 24, 44), PAT(6)  },
+    { "BRASS SWELL",     { 112, VTL_SPCT_SMEAR,   52, VTL_WARP_SQUEEZ, 28, 6,  86, 22 }, { 28,  92, 116,  76 }, 28, 0, FX( 0, 36, 28, 54), PAT(5)  },
+    { "GLISSON CHIME",   {  36, VTL_SPCT_INHARM,  62, VTL_WARP_QUANT,  22, 3, 114, 20 }, {  0,  84,  48,  60 }, 18, 0, FX( 0, 24, 36, 56), PAT(7)  },
+    { "SPARKLE CLOUD",   {  84, VTL_SPCT_PADSNT,  88, VTL_WARP_NONE,    0, 6, 108, 24 }, { 18,  94, 114,  84 }, 16, 0, FX( 0, 40, 38, 64), PAT(5)  },
+    { "SPECTRAL COMET",  { 120, VTL_SPCT_SHEPRD,  96, VTL_WARP_FM_SLF, 44, 5, 104, 38 }, { 12,  90, 102,  74 }, 26, 0, FX( 6, 34, 42, 62), PAT(13) },
+    /* 96..98 (+3): Cosmic Horror / Eldritch Monster */
+    { "COSMIC:CTHULHU VOX", {  46, VTL_SPCT_FORMNT,  94, VTL_WARP_FM_OSC, 42, 6,  74, 44 }, { 44,  98, 122,  92 }, 22, 0, FX( 6, 36, 40, 74), PAT(5)  },
+    { "COSMIC:JORMUNGANDR", {  92, VTL_SPCT_SMEAR,   86, VTL_WARP_BEND,   56, 7,  64, 52 }, { 38,  98, 122,  90 }, 24, 1, FX( 8, 32, 38, 70), PAT(2)  },
+    { "COSMIC:APOPHIS",     { 108, VTL_SPCT_INHARM, 102, VTL_WARP_RM_OSC, 48, 5,  82, 46 }, { 40,  96, 118,  92 }, 20, 0, FX( 6, 38, 44, 76), PAT(13) },
 };
 
 static const engine_t ENG_VITALIS = {

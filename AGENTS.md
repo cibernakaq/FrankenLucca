@@ -60,6 +60,8 @@ Whenever any synthesis engine, preset, or audio DSP bus/FX path is added or modi
 1. **Mandatory Master Quality Control Audit:** Compile and run `tests/test_audio_quality_master_qc.c` across all `NENG_SHOWN` (`69`) selectable engines and all built-in presets on every DSP, preset, or audio bus change.
 2. **Distortion, Headroom & Integrity Thresholds:** Verify balanced LUFS/RMS, `0%` unrequested soft-clip/distortion on single notes (`< 0.5%` on 4-note chords), `0` clipping, `0` NaN, and DC offset `< 0.005`.
 3. **Spectral Brightness & Dry/Wet Fidelity:** Verify healthy spectral centroid (Hz) and 4-band energy distribution (catching dullness/opacity or harshness regressions) alongside authentic Dry/Wet fidelity on classic engines under `PRESET FX = AUTHENTIC`.
+4. **Mandatory All-69 Preset Distinctness Audit:** Compile and run `tests/test_all69_preset_distinctness.c` across all `69` engines (sampling up to `8` presets/engine) verifying every preset renders non-silent, distinct audio (`failed_engines=0`, avoiding silent/duplicate collapse such as `#12 FM6` envelope regression).
+5. **Mandatory All-69 No-Click, Legato, Staccato & Chord-Steal Audit:** Compile and run `tests/test_all69_noclick_poly_seq.c` across all `69` engines exercising clean onset, legato overlap, rapid staccato retriggers, and 6+ note chord/steal phases (`0` NaNs, `0` clipping, click-free sustain & block boundaries).
 
 # FrankenLucca Studio Exhaustive UI Controls Test Policy
 

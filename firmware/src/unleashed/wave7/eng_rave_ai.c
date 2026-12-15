@@ -1,23 +1,25 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
  *
- * #84 RAVE-AI (ENG_RAVE_AI, ENGI_RAVE_AI = 84u):
+ * #84 RAVE-AI v2 (ENG_RAVE_AI, ENGI_RAVE_AI = 84u):
  *   Clean-Room Neural Latent-Space Timbre Synthesizer (float32, zero heap allocations)
  *
  *   DSP Architecture:
  *     1. 8-D Continuous Latent Space z = [z_0 .. z_7] & Trajectory Encoders:
- *        - 8 curated neural timbre archetypes (MODEL: VIOLIN, TENOR, GLASS, TAKO,
- *          SYNTH, GUITAR, BRASS, CHOIR)
+ *        - 12 curated neural timbre archetypes (MODEL: VIOLIN, TENOR, GLASS, TAKO,
+ *          SYNTH, GUITAR, BRASS, CHOIR, ABYSS H2O, SCRAP MTL, CHITIN, ELDRITCH)
  *        - Smooth LATENT X / LATENT Y manifold morphing + Ornstein-Uhlenbeck
  *          Brownian neural jitter (DIFFUSION / TEMP)
+ *        - Live Timbre Transfer (LIVE AIN / Inter-Track Sidechain via ul_sc_read_sample):
+ *          block-rate RMS, ZCR brightness centroid, and spectral flux tracking
  *        - Real-time External LiteRT Hook API: ul_rave_inject_latent() /
  *          ul_rave_read_latent() with lock-free seqlock & [-3.0, 3.0] NaN guard
  *     2. Fixed-Weight Quantized-Inspired Tanh-MLP Neural Decoder (10 -> 12 -> 21):
- *        - Decodes (z[0..7], pitch, velocity) -> 16 spectral harmonic weights,
- *          4 PQMF-style filtered-noise resonator gains, and allpass phase dispersion
- *     3. Audio-Rate 16-Harmonic Complex-Phasor Bank + 4-Band SVF Noise Exciter
- *        + Formant Spectral Shaping + 2-Stage Allpass Dispersion + ADAA2 Limiter
- *        + 18 Hz DC Blocker (calibrated ~ -16.5 LUFS, solo C4 peak <= 0.44).
+ *        - Decodes (z[0..7], pitch, velocity) + v2 archetype biases -> 16 spectral
+ *          harmonic weights, 4 PQMF-style filtered-noise resonator gains, and dispersion
+ *     3. Audio-Rate 16-Harmonic Complex-Phasor Bank + Inharmonic Metal/Chitin Modes
+ *        + 4-Band SVF Noise/Impulse Exciter + Dual Formant Shaping + 2-Stage Allpass
+ *        Dispersion + ADAA2 Limiter + 18 Hz DC Blocker.
  */
 #ifndef UNLEASHED_ENG_RAVE_AI_C
 #define UNLEASHED_ENG_RAVE_AI_C
@@ -38,13 +40,13 @@
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #endif
 
-#define RAVE_MODELS        8u
+#define RAVE_MODELS        12u
 #define RAVE_LATENT_DIM    8u
 #define RAVE_MLP_IN        10u
 #define RAVE_MLP_HID       12u
 #define RAVE_HARMONICS     16u
 #define RAVE_NOISE_BANDS   4u
-#define N_RAVE_AI_PRESETS  26u
+#define N_RAVE_AI_PRESETS  32u
 
 enum {
     RAVE_VIOLIN = 0,
@@ -54,11 +56,16 @@ enum {
     RAVE_SYNTH,
     RAVE_GUITAR,
     RAVE_BRASS,
-    RAVE_CHOIR
+    RAVE_CHOIR,
+    RAVE_ABYSS_H2O,
+    RAVE_SCRAP_MTL,
+    RAVE_CHITIN,
+    RAVE_ELDRITCH
 };
 
 static const char *const N_RAVE_MODEL[RAVE_MODELS] = {
-    "VIOLIN", "TENOR", "GLASS", "TAKO", "SYNTH", "GUITAR", "BRASS", "CHOIR"
+    "VIOLIN", "TENOR", "GLASS", "TAKO", "SYNTH", "GUITAR", "BRASS", "CHOIR",
+    "ABYSS H2O", "SCRAP MTL", "CHITIN", "ELDRITCH"
 };
 
 /* ---------------------------------------------------------------------------
@@ -135,18 +142,45 @@ static uint32_t ul_rave_read_latent(uint32_t track, float *out_z8)
     return s2;
 }
 
-/* 8 Curated 8-D Neural Archetypes:
+/* 12 Curated 8-D Neural Archetypes:
  * [0] brightness, [1] odd/even parity, [2] formant focus, [3] dispersion/glass,
  * [4] noise exciter, [5] body notch/comb, [6] transient bloom, [7] warmth/width */
 static const float RAVE_MODEL_Z[RAVE_MODELS][RAVE_LATENT_DIM] = {
-    /* 0: VIOLIN */ {  0.65f,  0.85f,  0.45f, -0.30f,  0.55f,  0.40f, -0.45f,  0.35f },
-    /* 1: TENOR  */ {  0.25f, -0.80f,  0.70f, -0.40f,  0.65f, -0.55f,  0.15f, -0.15f },
-    /* 2: GLASS  */ {  0.90f,  0.20f, -0.25f,  1.25f, -0.55f,  0.75f,  0.60f,  0.80f },
-    /* 3: TAKO   */ { -0.55f, -0.35f, -0.85f,  0.85f,  1.05f, -0.70f,  1.25f, -0.60f },
-    /* 4: SYNTH  */ {  0.80f,  1.05f, -0.15f, -0.60f, -0.80f,  0.15f,  0.30f,  0.50f },
-    /* 5: GUITAR */ {  0.10f,  0.40f, -0.35f, -0.20f,  0.25f, -0.95f,  0.85f,  0.15f },
-    /* 6: BRASS  */ {  0.75f,  0.95f,  0.35f, -0.45f,  0.20f,  0.55f,  0.45f, -0.25f },
-    /* 7: CHOIR  */ { -0.10f,  0.15f,  1.20f,  0.10f,  0.50f,  0.25f, -0.70f,  1.10f },
+    /*  0: VIOLIN    */ {  0.65f,  0.85f,  0.45f, -0.30f,  0.55f,  0.40f, -0.45f,  0.35f },
+    /*  1: TENOR     */ {  0.25f, -0.80f,  0.70f, -0.40f,  0.65f, -0.55f,  0.15f, -0.15f },
+    /*  2: GLASS     */ {  0.90f,  0.20f, -0.25f,  1.25f, -0.55f,  0.75f,  0.60f,  0.80f },
+    /*  3: TAKO      */ { -0.55f, -0.35f, -0.85f,  0.85f,  1.05f, -0.70f,  1.25f, -0.60f },
+    /*  4: SYNTH     */ {  0.80f,  1.05f, -0.15f, -0.60f, -0.80f,  0.15f,  0.30f,  0.50f },
+    /*  5: GUITAR    */ {  0.10f,  0.40f, -0.35f, -0.20f,  0.25f, -0.95f,  0.85f,  0.15f },
+    /*  6: BRASS     */ {  0.75f,  0.95f,  0.35f, -0.45f,  0.20f,  0.55f,  0.45f, -0.25f },
+    /*  7: CHOIR     */ { -0.10f,  0.15f,  1.20f,  0.10f,  0.50f,  0.25f, -0.70f,  1.10f },
+    /*  8: ABYSS H2O */ { -0.90f, -0.45f, -0.95f,  0.55f,  0.65f,  0.75f, -0.70f,  1.35f },
+    /*  9: SCRAP MTL */ {  1.15f, -0.55f,  0.45f,  1.45f,  1.10f, -1.05f,  1.05f, -0.75f },
+    /* 10: CHITIN    */ {  0.95f, -0.90f,  0.65f,  0.95f,  1.35f,  1.15f,  1.45f, -0.95f },
+    /* 11: ELDRITCH  */ { -0.45f, -0.75f,  1.35f,  0.65f,  0.75f, -0.85f, -0.35f,  1.15f },
+};
+
+/* Clean-room calibrated MLP layer-2 spectral & noise biases for v2 archetypes (8..11) */
+static const float RAVE_V2_H_BIAS[4][RAVE_HARMONICS] = {
+    /* ABYSS H2O: deep sub-abyssal pressure + steep upper rolloff */
+    {  0.85f,  0.45f, -0.15f, -0.55f, -0.85f, -1.05f, -1.20f, -1.30f,
+      -1.35f, -1.40f, -1.45f, -1.50f, -1.55f, -1.60f, -1.65f, -1.70f },
+    /* SCRAP MTL: scraped inharmonic metal comb peaks */
+    { -0.10f, -0.45f,  0.55f, -0.35f,  0.70f, -0.25f,  0.85f, -0.20f,
+       0.90f,  0.10f,  0.85f,  0.15f,  0.75f,  0.20f,  0.65f,  0.15f },
+    /* CHITIN: high brittle chitin comb resonances */
+    { -0.25f, -0.55f,  0.20f,  0.45f, -0.40f,  0.65f,  0.75f, -0.35f,
+       0.80f,  0.85f, -0.30f,  0.75f,  0.70f, -0.25f,  0.60f,  0.55f },
+    /* ELDRITCH: hollow low throat vocal formants */
+    {  0.60f,  0.25f,  0.75f, -0.20f,  0.55f, -0.45f,  0.30f, -0.60f,
+      -0.40f, -0.75f, -0.65f, -0.85f, -0.90f, -1.00f, -1.05f, -1.10f },
+};
+
+static const float RAVE_V2_N_BIAS[4][RAVE_NOISE_BANDS] = {
+    /* ABYSS H2O */ {  0.95f,  0.25f, -0.65f, -0.95f },
+    /* SCRAP MTL */ { -0.35f,  0.35f,  0.90f,  0.80f },
+    /* CHITIN    */ { -0.50f,  0.15f,  0.95f,  1.15f },
+    /* ELDRITCH  */ {  0.75f,  0.85f,  0.15f,  0.25f },
 };
 
 /* Clean-room quantized-inspired MLP Decoder Layer 1: [12 x 10] weights + [12] bias */
@@ -207,6 +241,9 @@ static const float RAVE_B2_N[RAVE_NOISE_BANDS] = {
 
 typedef struct {
     float           ph;
+    float           ph_inh;
+    float           imp_env;
+    float           lfo_ph;
     float           z_jit[RAVE_LATENT_DIM];
     float           hw_cur[RAVE_HARMONICS];
     float           nw_cur[RAVE_NOISE_BANDS];
@@ -239,7 +276,14 @@ typedef struct {
 
 typedef struct {
     rave_ai_vst_t v[NVOICE];
+    float         sc_rms;
+    float         sc_zcr;
+    float         sc_flux;
+    float         sc_prev_x;
+    float         sc_prev_rms;
+    float         sc_lfo_ph;
     uint8_t       inited;
+    uint8_t       rsv_p[3];
 } rave_ai_part_t;
 
 #ifdef ENG_MEM_FITS
@@ -294,6 +338,15 @@ static void rave_ai_note_on(track_t *t, voice_t *v)
         return;
 
     pm = (rave_ai_part_t *)ENG_MEM(ti);
+    if (!pm->inited) {
+        pm->sc_rms = 0.0f;
+        pm->sc_zcr = 0.0f;
+        pm->sc_flux = 0.0f;
+        pm->sc_prev_x = 0.0f;
+        pm->sc_prev_rms = 0.0f;
+        pm->sc_lfo_ph = 0.0f;
+        pm->inited = 1u;
+    }
     vs = &pm->v[vi];
     vel01 = rv_clampf((float)v->vel * (1.0f / 127.0f), 0.10f, 1.0f);
 
@@ -313,12 +366,15 @@ static void rave_ai_note_on(track_t *t, voice_t *v)
     }
 
     vs->ph = rv_wrap01((float)(vi & 7u) * 0.125f);
+    vs->ph_inh = rv_wrap01((float)(vi & 7u) * 0.19f);
+    vs->lfo_ph = rv_wrap01((float)(vi & 3u) * 0.25f);
     vs->rng = (v->age * 2654435761u) ^ (vi * 2246822519u) ^ 0xA511E9B3u;
     if (vs->rng == 0u) vs->rng = 0x13572468u;
     for (k = 0u; k < RAVE_LATENT_DIM; k++)
         vs->z_jit[k] *= 0.25f;
     vs->vel01 = vel01;
     vs->atk_burst = 0.65f + 0.35f * vel01;
+    vs->imp_env = ((uint32_t)clamp(p[P_E0], 0, (int)RAVE_MODELS - 1) == RAVE_CHITIN) ? (0.75f + 0.25f * vel01) : 0.0f;
 }
 
 static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)
@@ -366,6 +422,55 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     float noise_cur = rv_clampf(ul_tpt_smooth_step(&vs->sm_noise, noise_tgt, g_sm),  0.0f, 1.0f);
     float fmt_cur   = rv_clampf(ul_tpt_smooth_step(&vs->sm_fmt,   fmt_tgt,   g_sm), -1.0f, 1.0f);
 
+    /* Count active voices & find first active voice for per-block sidechain analysis */
+    uint32_t n_act = 0u, vi_k;
+    uint32_t first_vi = NVOICE;
+    for (vi_k = 0u; vi_k < NVOICE; vi_k++) {
+        if (t->v[vi_k].active) {
+            if (first_vi >= NVOICE)
+                first_vi = vi_k;
+            n_act++;
+        }
+    }
+
+    if (vi == first_vi || first_vi >= NVOICE) {
+        pm->sc_lfo_ph = rv_wrap01(pm->sc_lfo_ph + (float)n * inv_fs * 0.37f);
+#if defined(NTRK) && defined(UL_AIN_LEN) && FELUCCA_UNLEASHED
+        {
+            float sum_sq = 0.0f;
+            float zcr_cnt = 0.0f;
+            float flux_acc = 0.0f;
+            float prev_x = pm->sc_prev_x;
+            float inv_n = 1.0f / (float)n;
+            uint32_t si;
+            for (si = 0u; si < n; si++) {
+                float sx = ul_sc_read_sample(ti, 0u, si);
+                if (!(sx >= -2.0f && sx <= 2.0f))
+                    sx = 0.0f;
+                sum_sq += sx * sx;
+                if ((sx >= 0.0f && prev_x < 0.0f) || (sx < 0.0f && prev_x >= 0.0f))
+                    zcr_cnt += 1.0f;
+                flux_acc += fm_fabsf(sx - prev_x);
+                prev_x = sx;
+            }
+            pm->sc_prev_x = rv_flushf(prev_x);
+            float blk_rms = fm_sqrtf(sum_sq * inv_n);
+            float blk_zcr = rv_clampf(zcr_cnt * inv_n * 2.0f, 0.0f, 1.0f);
+            float blk_diff = fm_fabsf(blk_rms - pm->sc_prev_rms);
+            float blk_flux = rv_clampf((flux_acc * inv_n) * 1.4f + blk_diff * 4.5f, 0.0f, 1.0f);
+            pm->sc_prev_rms = rv_flushf(blk_rms);
+            float a_rms = (blk_rms > pm->sc_rms) ? 0.35f : 0.12f;
+            pm->sc_rms  = rv_flushf(pm->sc_rms  + a_rms * (blk_rms  - pm->sc_rms));
+            pm->sc_zcr  = rv_flushf(pm->sc_zcr  + 0.22f * (blk_zcr  - pm->sc_zcr));
+            pm->sc_flux = rv_flushf(pm->sc_flux + 0.28f * (blk_flux - pm->sc_flux));
+        }
+#endif
+    }
+
+    vs->lfo_ph = rv_wrap01(vs->lfo_ph + (float)n * inv_fs * 0.42f);
+    float lfo_s = fm_sin_turns(rv_wrap01(vs->lfo_ph + pm->sc_lfo_ph * 0.5f));
+    float lfo_c = fm_sin_turns(rv_wrap01(vs->lfo_ph + pm->sc_lfo_ph * 0.5f + 0.25f));
+
     /* Update Brownian thermal diffusion in 8-D latent space */
     uint32_t j, k;
     float jit_step = diff_01 * diff_01 * 0.14f;
@@ -375,6 +480,7 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
 
     /* Assemble 8-D latent vector z[0..7] from MODEL / External LiteRT hook + X/Y + DIFFUSION */
     float z_vec[RAVE_LATENT_DIM];
+    float v2_w[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     uint32_t ext_tr = ti % NTRK;
     if (ul_rave_ext[ext_tr].active) {
         ul_rave_read_latent(ext_tr, z_vec);
@@ -385,6 +491,10 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     } else {
         uint32_t m_nb = (lx_cur >= 0.0f) ? ((model + 1u) % RAVE_MODELS) : ((model + RAVE_MODELS - 1u) % RAVE_MODELS);
         float lx_a = fm_fabsf(lx_cur);
+        if (model >= 8u)
+            v2_w[model - 8u] += (1.0f - lx_a);
+        if (m_nb >= 8u)
+            v2_w[m_nb - 8u] += lx_a;
         for (j = 0u; j < RAVE_LATENT_DIM; j++) {
             float z_base = RAVE_MODEL_Z[model][j] + lx_a * (RAVE_MODEL_Z[m_nb][j] - RAVE_MODEL_Z[model][j]);
             float y_axis = 0.0f;
@@ -396,6 +506,28 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
             z_vec[j] = rv_clampf(z_base + y_axis + vs->z_jit[j], -3.0f, 3.0f);
         }
     }
+
+    /* Live Timbre Transfer (LIVE AIN / Inter-Track Sidechain) when sc_rms > 0.008f */
+    float sc_env = 0.0f;
+    float xfer = 0.0f;
+    if (pm->sc_rms > 0.008f) {
+        sc_env = rv_clampf((pm->sc_rms - 0.008f) * 3.2f, 0.0f, 1.0f);
+        float xfer_boost = (p[P_E3] >= 40 || model >= 8u) ? 1.35f : 0.78f;
+        xfer = rv_clampf(sc_env * (0.45f + 0.65f * diff_01) * xfer_boost, 0.0f, 1.35f);
+        z_vec[0] = rv_clampf(z_vec[0] + xfer * (pm->sc_zcr * 2.2f - 0.55f), -3.0f, 3.0f);
+        z_vec[1] = rv_clampf(z_vec[1] + xfer * ((pm->sc_zcr - 0.25f) * 1.1f), -3.0f, 3.0f);
+        z_vec[2] = rv_clampf(z_vec[2] + xfer * ((pm->sc_zcr - 0.18f) * 1.65f + pm->sc_flux * 0.45f), -3.0f, 3.0f);
+        z_vec[3] = rv_clampf(z_vec[3] + xfer * (pm->sc_flux * 1.25f), -3.0f, 3.0f);
+        z_vec[4] = rv_clampf(z_vec[4] + xfer * (pm->sc_flux * 1.40f + pm->sc_zcr * 0.65f), -3.0f, 3.0f);
+        z_vec[5] = rv_clampf(z_vec[5] + xfer * ((0.35f - pm->sc_zcr) * 0.85f), -3.0f, 3.0f);
+        z_vec[6] = rv_clampf(z_vec[6] + xfer * (pm->sc_flux * 1.35f), -3.0f, 3.0f);
+        z_vec[7] = rv_clampf(z_vec[7] + xfer * (sc_env * 0.90f - pm->sc_zcr * 0.55f), -3.0f, 3.0f);
+    }
+
+    float abyss_w  = v2_w[0];
+    float metal_w  = v2_w[1];
+    float chitin_w = v2_w[2];
+    float eld_w    = v2_w[3];
 
     /* Fixed-weight quantized-inspired 2-layer Tanh-MLP Decoder (block rate) */
     float env_01 = m ? rv_clampf((float)m->envq15 * (1.0f / 32768.0f), 0.0f, 1.0f) : 1.0f;
@@ -417,9 +549,18 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
 
     /* Decode 16 spectral harmonic weights + Formant spectral resonance + Nyquist tapering */
     float h_tgt[RAVE_HARMONICS];
-    float fmt_center_hz = f0_hz * fm_exp2f(1.6f + fmt_cur * 2.2f + z_vec[2] * 0.65f);
-    fmt_center_hz = rv_clampf(fmt_center_hz, f0_hz * 1.1f, 9500.0f);
+    float sc_fmt_shift = xfer * (pm->sc_zcr - 0.20f) * 0.75f;
+    float fmt_center_hz = f0_hz * fm_exp2f(1.6f + fmt_cur * 2.2f + z_vec[2] * 0.65f + sc_fmt_shift);
+    if (abyss_w > 0.001f)
+        fmt_center_hz *= (1.0f - 0.42f * abyss_w) * fm_exp2f(0.28f * abyss_w * lfo_s);
+    if (eld_w > 0.001f)
+        fmt_center_hz *= (1.0f - 0.35f * eld_w) * fm_exp2f(0.55f * eld_w * lfo_s);
+    fmt_center_hz = rv_clampf(fmt_center_hz, f0_hz * 1.05f, 9500.0f);
+    float fmt2_hz = rv_clampf(f0_hz * fm_exp2f(2.15f + fmt_cur * 1.35f + 0.65f * lfo_c), 160.0f, 2400.0f);
+
     float harm_bloom = 0.25f + 1.05f * harm_cur * (0.65f + 0.35f * env_01);
+    if (xfer > 0.001f)
+        harm_bloom += xfer * (0.25f * pm->sc_zcr + 0.20f * pm->sc_flux);
     float h_sq = 0.0f;
 
     for (k = 0u; k < RAVE_HARMONICS; k++) {
@@ -428,11 +569,19 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         float acc = RAVE_B2_H[k];
         for (j = 0u; j < RAVE_MLP_HID; j++)
             acc += RAVE_W2_H[k][j] * h_hid[j];
+        for (j = 0u; j < 4u; j++) {
+            if (v2_w[j] > 0.0001f)
+                acc += v2_w[j] * RAVE_V2_H_BIAS[j][k];
+        }
         float raw = 0.5f * (1.0f + fm_tanhf(acc));
-        /* Formant spectral envelope around fmt_center_hz */
+        /* Formant spectral envelope around fmt_center_hz (+ secondary throat formant for ELDRITCH) */
         float fk_hz = (float)(k + 1u) * f0_hz;
         float oct_d = fm_log2f((fk_hz + 1.0f) / (fmt_center_hz + 1.0f));
         float fmt_bump = 0.72f + 0.78f * fm_expf(-0.95f * oct_d * oct_d);
+        if (eld_w > 0.001f) {
+            float oct_d2 = fm_log2f((fk_hz + 1.0f) / (fmt2_hz + 1.0f));
+            fmt_bump += 0.52f * eld_w * fm_expf(-1.25f * oct_d2 * oct_d2);
+        }
         float w = raw * fmt_bump * aa;
         if (k == 0u) {
             /* Solid fundamental anchor across pitch/latent space */
@@ -452,37 +601,55 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     /* Decode 4 PQMF-style noise resonator band gains */
     float n_tgt[RAVE_NOISE_BANDS];
     float noise_scale = (0.04f + 0.62f * noise_cur * noise_cur) * (0.45f + 0.55f * vs->atk_burst);
+    if (xfer > 0.001f)
+        noise_scale = rv_clampf(noise_scale * (1.0f + xfer * (0.35f * sc_env + 0.95f * pm->sc_flux)), 0.0f, 0.95f);
     for (k = 0u; k < RAVE_NOISE_BANDS; k++) {
         float acc = RAVE_B2_N[k];
         for (j = 0u; j < RAVE_MLP_HID; j++)
             acc += RAVE_W2_N[k][j] * h_hid[j];
+        for (j = 0u; j < 4u; j++) {
+            if (v2_w[j] > 0.0001f)
+                acc += v2_w[j] * RAVE_V2_N_BIAS[j][k];
+        }
         float raw = 0.5f * (1.0f + fm_tanhf(acc));
         n_tgt[k] = raw * noise_scale;
     }
 
     /* Allpass dispersion coefficient from hidden neuron H9 + stereo width */
-    float disp_c = rv_clampf(0.12f + 0.36f * (0.5f * (1.0f + h_hid[9])) + 0.14f * stereo01, 0.05f, 0.62f);
+    float disp_c = rv_clampf(0.12f + 0.36f * (0.5f * (1.0f + h_hid[9])) + 0.14f * stereo01 + 0.12f * metal_w, 0.05f, 0.66f);
 
-    /* 4-band SVF noise resonator coefficients shifted by FORMANT */
+    /* 4-band SVF noise resonator coefficients shifted by FORMANT & v2 archetypes */
     static const float NOISE_BASE_HZ[RAVE_NOISE_BANDS] = { 290.0f, 880.0f, 2400.0f, 5800.0f };
-    float fmt_mul = fm_exp2f(fmt_cur * 1.1f);
+    float fmt_mul = fm_exp2f(fmt_cur * 1.1f + sc_fmt_shift * 0.6f);
+    if (abyss_w > 0.001f)
+        fmt_mul *= (1.0f - 0.45f * abyss_w);
+    if (eld_w > 0.001f)
+        fmt_mul *= (1.0f - 0.28f * eld_w * (0.5f + 0.5f * lfo_c));
+    float qk_res = rv_clampf(0.32f - 0.16f * chitin_w - 0.10f * metal_w, 0.14f, 0.35f);
     float svf_a1[RAVE_NOISE_BANDS], svf_a2[RAVE_NOISE_BANDS], svf_a3[RAVE_NOISE_BANDS];
     for (k = 0u; k < RAVE_NOISE_BANDS; k++) {
         float fc = rv_clampf(NOISE_BASE_HZ[k] * fmt_mul, 80.0f, fs * 0.40f);
         float g  = fm_tanf(FM_PI * fc * inv_fs);
-        float qk = 0.32f; /* musical Q ~ 3.1 */
-        float a1 = 1.0f / (1.0f + g * (g + qk));
+        float a1 = 1.0f / (1.0f + g * (g + qk_res));
         svf_a1[k] = a1;
         svf_a2[k] = g * a1;
         svf_a3[k] = g * svf_a2[k];
     }
 
+    /* Inharmonic metallic / chitin modal ratios (strictly Nyquist-tapered) */
+    float v2_m_sum = metal_w + chitin_w;
+    float inh_ratio = (v2_m_sum > 0.001f) ? ((1.41421356f * metal_w + 2.319f * chitin_w) / v2_m_sum) : 1.41421356f;
+    float dt_inh = dt_1x * inh_ratio;
+    float inh_aa1 = (dt_inh >= 0.45f) ? 0.0f : (dt_inh > 0.34f ? (0.45f - dt_inh) * (1.0f / 0.11f) : 1.0f);
+    float dt_inh2 = dt_1x * 2.0f;
+    float inh_aa2 = (dt_inh2 >= 0.45f) ? 0.0f : (dt_inh2 > 0.34f ? (0.45f - dt_inh2) * (1.0f / 0.11f) : 1.0f);
+    float metal_blend = (metal_w * 0.46f + chitin_w * 0.18f) * (0.28f + 0.58f * harm_cur);
+    float eld_growl_depth = 0.16f * eld_w;
+
+    float imp_dec = fm_expf(-inv_fs / 0.0038f);
+    float click_thr = rv_clampf(0.9965f - 0.015f * diff_01 - 0.008f * noise_cur - 0.006f * xfer, 0.960f, 0.998f);
+
     /* Polyphony headroom guard */
-    uint32_t n_act = 0u, vi_k;
-    for (vi_k = 0u; vi_k < NVOICE; vi_k++) {
-        if (t->v[vi_k].active)
-            n_act++;
-    }
     float poly_comp = (n_act > 1u) ? fm_rsqrtf(1.0f + 0.85f * (float)(n_act - 1u)) : 1.0f;
     float vel_gain  = 0.28f + 0.72f * vs->vel01;
 
@@ -499,8 +666,11 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     float pan_sgn = (vi & 1u) ? 1.0f : -1.0f;
     float atk_dec = fm_expf(-inv_fs / 0.045f);
     float smooth_s = 1.0f - fm_expf(-inv_fs / 0.006f);
+    float exc_mod = 1.0f + xfer * (0.35f * sc_env + 0.65f * pm->sc_flux);
 
     float ph = vs->ph;
+    float ph_inh = vs->ph_inh;
+    float imp_env = vs->imp_env;
     float ap1 = vs->ap1, ap2 = vs->ap2;
     float dc_xl = vs->dc_xl, dc_yl = vs->dc_yl;
     float dc_xr = vs->dc_xr, dc_yr = vs->dc_yr;
@@ -534,14 +704,36 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
             }
         }
 
-        /* 4-band SVF filtered noise exciter */
+        /* Optional inharmonic metallic mode & eldritch throat modulation for v2 models */
+        float s_inh1 = 0.0f;
+        if (v2_m_sum > 0.001f) {
+            ph_inh = rv_wrap01(ph_inh + dt_inh);
+            s_inh1 = fm_sin_turns(ph_inh) * inh_aa1;
+            float s_inh2 = fm_sin_turns(rv_wrap01(ph * 2.0f + s_inh1 * 0.22f)) * inh_aa2;
+            float m_sig = (s_inh1 * 0.62f + s_inh2 * 0.38f) * metal_blend;
+            sum_mid = sum_mid * (1.0f - 0.22f * metal_w) + m_sig;
+            sum_side += m_sig * 0.65f * side_w * pan_sgn;
+        }
+        if (eld_growl_depth > 0.001f)
+            sum_mid *= (1.0f + eld_growl_depth * lfo_s * s1);
+
+        /* 4-band SVF filtered noise & chitin impulse exciter */
         float wn = rv_rand_bi(&vs->rng);
+        float wn_exc = wn * exc_mod;
+        if (metal_w > 0.001f)
+            wn_exc *= (1.0f - 0.45f * metal_w) + 0.85f * metal_w * fm_fabsf(s_inh1);
+        if (chitin_w > 0.001f) {
+            imp_env *= imp_dec;
+            if (wn > click_thr)
+                imp_env = 0.72f + 0.28f * vs->vel01;
+            wn_exc += (wn >= 0.0f ? 1.0f : -1.0f) * imp_env * chitin_w * (0.65f + 0.70f * noise_cur);
+        }
         float n_sum = 0.0f;
         float n_side = 0.0f;
         for (k = 0u; k < RAVE_NOISE_BANDS; k++) {
             float nw = vs->nw_cur[k] + smooth_s * (n_tgt[k] - vs->nw_cur[k]);
             vs->nw_cur[k] = nw;
-            float v3 = wn - vs->noise_s2[k];
+            float v3 = wn_exc - vs->noise_s2[k];
             float v1 = svf_a1[k] * vs->noise_s1[k] + svf_a2[k] * v3;
             float v2 = vs->noise_s2[k] + svf_a2[k] * vs->noise_s1[k] + svf_a3[k] * v3;
             vs->noise_s1[k] = rv_clampf(2.0f * v1 - vs->noise_s1[k], -4.0f, 4.0f);
@@ -592,6 +784,8 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     }
 
     vs->ph = ph;
+    vs->ph_inh = ph_inh;
+    vs->imp_env = rv_flushf(imp_env);
     vs->ap1 = rv_flushf(ap1);
     vs->ap2 = rv_flushf(ap2);
     vs->dc_xl = rv_flushf(dc_xl);
@@ -636,7 +830,7 @@ static void rave_ai_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         ul_voice_side_commit();
 }
 
-/* 26 Curated Neural Latent-Space Presets (ZERO "INIT"):
+/* 32 Curated Neural Latent-Space Presets (ZERO "INIT"):
  * {MODEL, LATENT X, LATENT Y, DIFFUSION, HARMONIC, NOISE EXC, FORMANT, STEREO W}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t RAVE_AI_PRESETS[N_RAVE_AI_PRESETS] = {
     { "NEURAL VIOLIN",   { RAVE_VIOLIN,   0,   6, 28,  92,  44,   4,  58 }, { 20, 88, 116, 52 }, 22, 0, FX(0, 28, 28, 68), PAT(5)  },
@@ -666,15 +860,23 @@ static const preset_t RAVE_AI_PRESETS[N_RAVE_AI_PRESETS] = {
     { "KOTO LATENT",  { RAVE_GUITAR, -34,  24, 18,  92,  36,  16,  54 }, {  0, 96,  68, 56 }, 28, 0, FX(0, 18, 30, 56), PAT(3)  },
     { "ACID NEURAL",  { RAVE_SYNTH,   22, -22, 26, 108,  20,  22,  22 }, {  0, 74,  82, 24 }, 42, 1, FX(10,12, 20, 26), PAT(1)  },
 
-    { "CYBER ORGAN",  { RAVE_BRASS,  -28,  12, 16,  94,  18,   8,  68 }, {  0, 84, 122, 36 }, 12, 0, FX(0, 30, 18, 52), PAT(6)  },
-    { "BELL TIMBRE",  { RAVE_GLASS,  -12,  30, 20, 100,  24,  24,  76 }, {  0, 96,  78, 82 }, 24, 0, FX(0, 28, 36, 78), PAT(7)  },
+    { "CYBER ORGAN",       { RAVE_BRASS,     -28,  12, 16,  94,  18,   8,  68 }, {  0, 84, 122, 36 }, 12, 0, FX(0, 30, 18, 52), PAT(6)  },
+    { "BELL TIMBRE",       { RAVE_GLASS,     -12,  30, 20, 100,  24,  24,  76 }, {  0, 96,  78, 82 }, 24, 0, FX(0, 28, 36, 78), PAT(7)  },
+
+    { "COSMIC:RAVE ABYSS", { RAVE_ABYSS_H2O,   0, -28, 36,  74,  46, -34,  88 }, { 46, 98, 120, 88 }, 18, 0, FX(0, 44, 34, 86), PAT(5)  },
+    { "LIVE TIMBRE WATER", { RAVE_ABYSS_H2O,   8,  12, 72,  84,  58, -12,  78 }, {  8, 92, 114, 68 }, 24, 0, FX(0, 38, 40, 80), PAT(7)  },
+    { "SCRAPED HULL AI",   { RAVE_SCRAP_MTL,   0,  18, 48,  96,  68,  14,  76 }, { 14, 94, 112, 74 }, 28, 0, FX(2, 32, 36, 82), PAT(13) },
+    { "CHITIN TRANSFER",   { RAVE_CHITIN,      0,  22, 64,  88,  76,  18,  62 }, {  0, 86,  66, 38 }, 34, 0, FX(2, 18, 32, 54), PAT(12) },
+    { "ELDRITCH THROAT",   { RAVE_ELDRITCH,    0,  16, 44,  90,  52, -16,  84 }, { 26, 94, 118, 72 }, 20, 0, FX(0, 42, 30, 80), PAT(5)  },
+    { "NEURAL LEVIATHAN",  { RAVE_ELDRITCH,  -18, -24, 38,  86,  44, -28,  22 }, {  4, 86, 112, 38 }, 32, 1, FX(6, 14, 14, 34), PAT(8)  },
 };
 
 static const char *const RAVE_AI_CAT[N_RAVE_AI_PRESETS] = {
     "STRING", "WIND",   "KEYS",   "PERC",   "PLUCK",  "PLUCK",  "BRASS",  "VOCAL",
     "BASS",   "STRING", "FX",     "KEYS",   "WIND",   "STRING", "VOCAL",  "PAD",
     "BASS",   "WIND",   "BASS",   "PLUCK",  "BRASS",  "PAD",    "PLUCK",  "BASS",
-    "ORGAN",  "KEYS"
+    "ORGAN",  "KEYS",
+    "PAD",    "FX",     "FX",     "PERC",   "VOCAL",  "BASS"
 };
 _Static_assert(NELEM(RAVE_AI_CAT) == NELEM(RAVE_AI_PRESETS), "RAVE_AI_CAT matches presets");
 

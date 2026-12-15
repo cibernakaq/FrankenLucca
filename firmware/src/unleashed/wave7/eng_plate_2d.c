@@ -37,7 +37,7 @@
 #define P2D_MODES         4u
 #define P2D_POLY          NVOICE
 #define P2D_MAT_N         10u
-#define N_PLATE_2D_PRESETS 34u
+#define N_PLATE_2D_PRESETS 36u
 
 enum {
     P2D_MAT_STEEL = 0,
@@ -343,6 +343,12 @@ static void plate_2d_note_on(track_t *t, voice_t *v)
     if (!vs->inited) {
         memset(vs, 0, sizeof *vs);
         vs->inited = 1u;
+    } else {
+        uint32_t k;
+        for (k = 0u; k < P2D_MODES; k++) {
+            vs->s1[k] *= 0.40f;
+            vs->s2[k] *= 0.40f;
+        }
     }
 
     uint32_t mat   = (uint32_t)clamp(p[P_E0], 0, (int)P2D_MAT_N - 1);
@@ -393,7 +399,12 @@ static void plate_2d_note_on(track_t *t, voice_t *v)
     }
 
     /* Inject physical mallet impulse directly into the shared 20x20 2D FDTD plate */
-    p2d_inject_strike(pm, mat, vs->px, vs->py, hard01, 0.95f * vel01);
+    float strike_amp = 0.85f * vel01;
+    if (p[P_ATK] > 20)
+        strike_amp /= (1.0f + 0.04f * (float)(p[P_ATK] - 20));
+    if (pm->voice_cnt >= 4u)
+        strike_amp *= 0.80f;
+    p2d_inject_strike(pm, mat, vs->px, vs->py, hard01, strike_amp);
 }
 
 static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)
@@ -805,7 +816,10 @@ static const preset_t PLATE_2D_PRESETS[N_PLATE_2D_PRESETS] = {
     { "Cajita Afroperuana",      { P2D_MAT_WOODBX,  84,  38,  64, 102,  36,  58,  68 }, {  0, 90,  80, 44 }, 22, 0, FX(0,  8, 18, 44), PAT(12) },
     { "Checo Gourd Bass",        { P2D_MAT_RATTLE,  18,  36,  18,  32,  10,  36,  52 }, {  0, 94,  86, 54 }, 26, 1, FX(2,  6, 14, 44), PAT(12) },
     { "Campana Peruana Cowbell", { P2D_MAT_BRONZE,  74,  30,  68, 108,  62,  72,  76 }, {  0, 92,  84, 54 }, 20, 0, FX(0, 10, 22, 52), PAT(12) },
-    { "Zapateo Criollo Wood",    { P2D_MAT_WOODBX,  66,  44,  52,  92,  42,  54,  66 }, {  0, 90,  80, 42 }, 24, 0, FX(2,  8, 18, 42), PAT(12) }
+    { "Zapateo Criollo Wood",    { P2D_MAT_WOODBX,  66,  44,  52,  92,  42,  54,  66 }, {  0, 90,  80, 42 }, 24, 0, FX(2,  8, 18, 42), PAT(12) },
+    /* 34..35 (+2): Cosmic Horror / Eldritch Monster Presets */
+    { "COSMIC:SUNKEN MONOLITH",  { P2D_MAT_GONG,    14,  10,  22,  36, 108,  34, 116 }, { 38, 98, 120, 92 }, 16, 0, FX(4, 34, 42, 82), PAT(5)  },
+    { "COSMIC:CIPACTLI",         { P2D_MAT_BRONZE,  22,  14,  32,  44, 118,  48, 120 }, { 42, 98, 122, 94 }, 18, 0, FX(6, 36, 44, 84), PAT(13) }
 };
 
 static const char *const PLATE_2D_CAT[N_PLATE_2D_PRESETS] = {
@@ -813,7 +827,8 @@ static const char *const PLATE_2D_CAT[N_PLATE_2D_PRESETS] = {
     "KEYS",  "FX",    "PAD",   "PERC",  "PERC",  "KEYS",
     "BASS",  "PAD",   "KEYS",  "PLUCK", "FX",    "PERC",  "PAD",   "PERC",
     "BASS",  "KEYS",  "PERC",  "PAD",
-    "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC"
+    "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",
+    "PAD",   "FX"
 };
 _Static_assert(NELEM(PLATE_2D_CAT) == NELEM(PLATE_2D_PRESETS), "PLATE_2D_CAT matches presets");
 

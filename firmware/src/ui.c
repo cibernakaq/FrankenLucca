@@ -324,13 +324,13 @@ static const ul_efam_t UL_ENG_FAM[UL_EFAM_N] = {
     {"HYB/WT", "FLAGSHIP HYBRID & WT", 0u, 11u},
     {"VA/CLS", "VIRTUAL ANALOG & CLS", 11u, 14u},
     {"FM/CHS", "FM, WAVE, PHS & CHS",  25u, (uint8_t)(7u + FELUCCA_FM4)},
-    {"PHYS",   "PHYSICAL, BRASS & KY", (uint8_t)(32u + FELUCCA_FM4), 11u},
-    {"SMP/VX", "GRANULAR, SMP & VOX",  (uint8_t)(43u + FELUCCA_FM4), 10u},
-    {"BIO/PR", "BIO, NOISE & PERC",    (uint8_t)(53u + FELUCCA_FM4), 6u},
-    {"MOD/AI", "MODULAR, AI & WASM",   (uint8_t)(59u + FELUCCA_FM4), 4u},
-    {"EXP/SP", "SPECTRAL & MICROSD",   (uint8_t)(63u + FELUCCA_FM4), 6u},
+    {"PHYS",   "PHYSICAL, BRASS & KY", (uint8_t)(32u + FELUCCA_FM4), 13u},
+    {"SMP/VX", "GRANULAR, SMP & VOX",  (uint8_t)(45u + FELUCCA_FM4), 10u},
+    {"BIO/PR", "BIO, NOISE & PERC",    (uint8_t)(55u + FELUCCA_FM4), 6u},
+    {"MOD/AI", "MODULAR, AI & WASM",   (uint8_t)(61u + FELUCCA_FM4), 4u},
+    {"EXP/SP", "SPECTRAL & MICROSD",   (uint8_t)(65u + FELUCCA_FM4), 7u},
 };
-typedef char ul_efam_fits[(69u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
+typedef char ul_efam_fits[(72u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
 static uint32_t ul_efam_of_eng(uint32_t eng)
 {
     uint32_t rk = eng_rank(eng), f;
@@ -677,6 +677,8 @@ static int page_visible(uint32_t i)
         return TSEL->eng_req % NENGINES == ENGI_WAVE;
     if (PAGES[i].graph == GR_H8_TMPL)
         return TSEL->eng_req % NENGINES == ENGI_HYPER8;
+    if (PAGES[i].graph == GR_FAUNA_PRO)
+        return TSEL->eng_req % NENGINES == ENGI_FAUNA;
 #endif
 #if FELUCCA_SLICE
     if (PAGES[i].graph == GR_SLICES)
@@ -1278,6 +1280,9 @@ typedef struct {
     ul_sx2_cfg_t sx2;
     uint8_t sx2_active;
 #endif
+#ifdef UNLEASHED_UL_FAUNA2_STATE_H
+    ul_fna2_cfg_t fna2;
+#endif
     int16_t g_fx[G_DRREV - G_CRATE + 1];
 } ul_preset_base_t;
 
@@ -1355,6 +1360,9 @@ static void ul_preset_base_capture(const track_t *t)
 #ifdef UNLEASHED_UL_SURGE2_STATE_H
     b->sx2 = ul_sx2_cfg[ti];
     b->sx2_active = ul_sx2_active[ti];
+#endif
+#ifdef UNLEASHED_UL_FAUNA2_STATE_H
+    b->fna2 = ul_fna2_cfg[ti];
 #endif
     for (k = G_CRATE; k <= G_DRREV; k++)
         b->g_fx[k - G_CRATE] = song.g[k];
@@ -1887,7 +1895,9 @@ static void preset_params(uint32_t eng, uint32_t pi, int16_t *p)
         if (!param_kept(i))
             p[i] = TP[i].def;
     for (i = 0; i < 8u; i++)
-        p[P_E0 + i] = (int16_t)e->presets[pi].e[i];
+        p[P_E0 + i] = (eng % NENGINES == ENGI_FM6 && i == 7u)
+                    ? (int16_t)(uint8_t)e->presets[pi].e[7]
+                    : (int16_t)e->presets[pi].e[i];
     p[P_ATK] = e->presets[pi].env[0];
     p[P_DEC] = e->presets[pi].env[1];
     p[P_SUS] = e->presets[pi].env[2];
@@ -1954,9 +1964,21 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     if (t->eng_req % NENGINES == ENGI_HYPER8)
         h8_load_preset(trk_index(t), pi);
 #endif
+#ifdef UNLEASHED_UL_FAUNA2_STATE_H
+    if (t->eng_req % NENGINES == ENGI_FAUNA)
+        fna2_apply_preset(trk_index(t), pi);
+#endif
 #ifdef UNLEASHED_VAPRO_DSP_DONE
     if (t->eng_req % NENGINES == ENGI_VAPRO)
         vapro_apply_preset(trk_index(t), pi);
+#endif
+#ifdef UNLEASHED_ENG_SEEDS_C
+    if (t->eng_req % NENGINES == ENGI_SEEDS)
+        seeds_apply_preset(trk_index(t), pi);
+#endif
+#ifdef UNLEASHED_ENG_VITALIS_C
+    if (t->eng_req % NENGINES == ENGI_VITALIS)
+        vtl_apply_preset(trk_index(t), pi);
 #endif
     ul_showcase_apply(t, trk_index(t), t->eng_req % NENGINES, pi);
     ul_apply_preset_fx_mode(t->eng_req, t->p);
@@ -2250,6 +2272,12 @@ static void ul_reset_page_fields(track_t *t, uint32_t pg_idx, const ul_preset_ba
             if (b && b->valid) ul_h8_cfg[ti] = b->h8;
             else memset(&ul_h8_cfg[ti], 0, sizeof ul_h8_cfg[ti]);
             h8_eff[ti].ok = 0u;
+            break;
+#endif
+#ifdef UNLEASHED_UL_FAUNA2_STATE_H
+        case GR_FAUNA_PRO:
+            if (b && b->valid) ul_fna2_cfg[ti] = b->fna2;
+            else fna2_reset_defaults(ti);
             break;
 #endif
         default:

@@ -524,6 +524,15 @@ static const preset_t PLAITS_PRESETS[] = {
     {"DROPLETS",    {PLM_PRT,  30, 50, 100,   0, 127,  0,  0}, { 0, 100, 127,  90},  0, 0, FX(0,  0, 30, 70), PAT(5)},
     {"RAIN GLASS",  {PLM_PRT,  90, 76, 112,   0, 120,  0,  0}, {20, 100, 127, 100},  0, 0, FX(0, 20, 30, 80), PAT(5)},
     {"GRIT DUST",   {PLM_PRT,  60, 92,  30,  50, 100,  0,  0}, { 0,  90, 110,  60},  0, 0, FX(0,  0, 10, 50), PAT(5)},
+    /* MiniFreak-Inspired Hybrid Digital & Expressive Presets (12..19) */
+    {"FREAK FOLD LEAD", {PLM_WSH,  52, 94,  72,  48, 118,  0, 28}, { 2,  76, 112,  36},  0, 1, FX(8, 18, 22, 28), PAT(4)},
+    {"WEST COAST PLK",  {PLM_WSH,  76, 82,  44,  90, 114, 72, 36}, { 0,  82,  38,  52}, 24, 0, FX(0, 12, 24, 44), PAT(3)},
+    {"HARMO PAD",       {PLM_ADD,  44, 68,  84,  40, 116,  0, 20}, {36,  92, 118,  82},  0, 0, FX(0, 32, 24, 60), PAT(5)},
+    {"SPECTRAL ORGAN",  {PLM_ADD,  28, 56,  66,  96, 124,  0,  0}, { 2,  68, 120,  34},  0, 0, FX(0, 26, 12, 36), PAT(6)},
+    {"TALKBOX LEAD",    {PLM_GRN,  66, 78,  52,  64, 116,  0, 30}, { 4,  74, 110,  40}, 12, 1, FX(6, 20, 22, 32), PAT(4)},
+    {"VOWEL BASS",      {PLM_GRN,  34, 52,  36,  80,  86, 48, 42}, { 0,  72,  96,  24}, 38, 1, FX(12, 0,  8, 14), PAT(2)},
+    {"CRYSTAL CLOUD",   {PLM_PRT,  74, 64, 108,  32, 122,  0, 16}, {26,  96, 120,  84},  0, 0, FX(0, 28, 32, 72), PAT(5)},
+    {"STATIC SWARM",    {PLM_PRT,  96, 98,  56,  88, 108,  0, 24}, {12,  88, 104,  66},  0, 0, FX(4, 24, 36, 62), PAT(13)},
 };
 
 static const engine_t ENG_PLAITS = {

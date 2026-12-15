@@ -2056,6 +2056,28 @@ static int ul_edit_row2_knob(uint32_t k, int32_t s)
         ui.hot_t = 40;
         return 1;
     }
+#ifdef UNLEASHED_UL_FAUNA2_STATE_H
+    if (!ui.home && pg->graph == GR_FAUNA_PRO) {
+        uint32_t ti = song.sel % NTRK;
+        ul_fna2_cfg_t *fc = &ul_fna2_cfg[ti];
+        fc->active = 1u;
+        if (k == 0u) {
+            int32_t sp = (int32_t)fc->species_b + (s > 0 ? 1 : -1);
+            if (sp < 0) sp += (int32_t)FNA_SP_N;
+            fc->species_b = (uint8_t)((uint32_t)sp % FNA_SP_N);
+        } else if (k == 1u) {
+            fc->hybrid_morph = (uint8_t)clamp((int32_t)fc->hybrid_morph + s * 4, 0, 127);
+        } else if (k == 2u) {
+            fc->subharm = (uint8_t)clamp((int32_t)fc->subharm + s * 4, 0, 127);
+        } else {
+            fc->chaos = (uint8_t)clamp((int32_t)fc->chaos + s * 4, 0, 127);
+        }
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        ui.force = 1;
+        return 1;
+    }
+#endif
     if (!ui.home && pg->graph == GR_TAPE_MOT) {
         uint32_t ti = song.sel % NTRK;
         ul_tape_ensure_defaults();

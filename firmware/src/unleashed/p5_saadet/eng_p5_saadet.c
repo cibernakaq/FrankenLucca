@@ -123,10 +123,10 @@ static void p5s_recipe_build_ex(uint32_t pi, p5s_patch_t *out)
 {
     uint32_t total = (uint32_t)(P5S_NRECIPES + NELEM(P5F_RECIPES));
     uint32_t idx = pi % total;
-    if (idx < P5S_NRECIPES) {
+    if (idx < 32u) {
         p5s_recipe_build(idx, out);
-    } else {
-        const p5s_recipe_t *r = &P5F_RECIPES[idx - P5S_NRECIPES];
+    } else if (idx < 32u + (uint32_t)NELEM(P5F_RECIPES)) {
+        const p5s_recipe_t *r = &P5F_RECIPES[idx - 32u];
         /* Build patch using same recipe field layout as p5s_recipe_build */
         uint32_t nlen = 0;
         memset(out, 0, sizeof *out);
@@ -159,6 +159,8 @@ static void p5s_recipe_build_ex(uint32_t pi, p5s_patch_t *out)
             out->raw[P5S_NAME + nlen] = (uint8_t)r->name[nlen];
             nlen++;
         }
+    } else {
+        p5s_recipe_build(idx - (uint32_t)NELEM(P5F_RECIPES), out);
     }
 }
 
@@ -755,6 +757,25 @@ static const preset_t P5S_PRESETS[] = {
     P5S_PR(35, "PROPHET WAH SWEEP",    0, 20,  8, 12, 4),
     P5S_PR(36, "OBERHEIM PROPHET",     0, 36,  8, 16, 5),
     P5S_PR(37, "PROPHET TIDES PAD",    4, 24,  8, 14, 3),
+    /* 38..55: +18 Vintage Classics (Rev 1/2 SSI & Rev 3/4 Curtis) */
+    P5S_PR(38, "P5 REV1 BRASS",        0, 26, 10, 36, 6),
+    P5S_PR(39, "P5 FANFARE",           0, 24, 12, 38, 6),
+    P5S_PR(40, "P5 HORN SWELL",        0, 34, 18, 48, 5),
+    P5S_PR(41, "P5 POLYMOD BELL",      0, 22, 34, 58, 7),
+    P5S_PR(42, "P5 GONG CHIME",        0, 26, 38, 62, 7),
+    P5S_PR(43, "P5 SYNC SCREAM",      10, 14, 32, 28, 4),
+    P5S_PR(44, "P5 CARS LEAD",         8, 12, 28, 24, 4),
+    P5S_PR(45, "P5 OB-SYNC",           6, 22, 30, 34, 4),
+    P5S_PR(46, "P5 SILK PAD",          0, 48, 20, 62, 5),
+    P5S_PR(47, "P5 POLY STRINGS",      0, 56, 16, 58, 5),
+    P5S_PR(48, "P5 SOLINA PAD",        0, 64, 18, 60, 5),
+    P5S_PR(49, "P5 GLASS PAD",         0, 42, 30, 66, 5),
+    P5S_PR(50, "P5 FUNK CLAV",         8,  0, 12, 18, 6),
+    P5S_PR(51, "P5 WURLI KEYS",        4, 30, 16, 38, 6),
+    P5S_PR(52, "P5 UNISON SUB",       12,  0,  6, 12, 2),
+    P5S_PR(53, "P5 MOOGISH BASS",     10,  0,  4, 10, 2),
+    P5S_PR(54, "P5 PROG PLUCK",        0, 20, 30, 38, 3),
+    P5S_PR(55, "P5 SCI-FI SWEEP",      0, 30, 38, 56, 5),
 };
 #undef P5S_PR
 _Static_assert(NELEM(P5S_PRESETS) == P5S_NRECIPES + NELEM(P5F_RECIPES), "P5S_PRESETS count must match recipes");

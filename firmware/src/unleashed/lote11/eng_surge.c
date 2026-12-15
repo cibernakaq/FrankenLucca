@@ -297,7 +297,8 @@ static void sg_init_osc_state(sg_osc_st_t *os, float base_ph, uint32_t seed)
     uint32_t k;
     memset(os, 0, sizeof *os);
     for (k = 0u; k < SG2_MAX_UNISON; k++) {
-        os->ph[k] = sg2_wrap01(base_ph + (float)k * 0.23606798f);
+        float ph_off = (k == 0u) ? 0.0f : (((k & 1u) ? 1.0f : -1.0f) * (float)((k + 1u) >> 1) * 0.23606798f);
+        os->ph[k] = sg2_wrap01(base_ph + ph_off);
         os->aux_ph[k] = os->ph[k];
     }
     os->mod2_ph = sg2_wrap01(base_ph + 0.25f);
@@ -346,7 +347,7 @@ static void sg_note_on(track_t *t, voice_t *v)
         fm_adaa2_init(&vs->adaa_pre[1]);
         fm_adaa2_init(&vs->adaa_out[0]);
         fm_adaa2_init(&vs->adaa_out[1]);
-        if (t->p[P_ATK] == 0 && !ul_sx2_active[ti]) {
+        if (t->p[P_ATK] <= 6 || (ul_sx2_active[ti] && ul_sx2_cfg[ti].scene[0].aeg[0] <= 6u)) {
             vs->fade_pos = 0u;
             vs->fade_len = (uint16_t)((FS * 15u + 5000u) / 10000u);
         }
@@ -942,7 +943,10 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
     int32_t shp_p = clamp(t->p[P_E1] + ((m->shape - (64 << 8)) >> 8), 0, 127);
     int32_t sub_amt = clamp(t->p[P_E2], 0, 127);
     int32_t unis = clamp(t->p[P_E3], 0, 127);
-    int32_t cut_i = clamp(t->p[P_E4] + (m->cutoff >> 8), 0, 127);
+    float cut_f = fm_clampf((float)t->p[P_E4] + (float)m->cutoff * (1.0f / 256.0f), 0.0f, 127.0f);
+    int32_t ci0 = (int32_t)cut_f;
+    if (ci0 > 126) ci0 = 126;
+    float cfr = cut_f - (float)ci0;
     int32_t res_i = clamp(t->p[P_E5], 0, 127);
     int32_t drv_i = clamp(t->p[P_E6], 0, 127);
     int32_t flt_m = clamp(t->p[P_E7], 0, 127);
@@ -961,12 +965,9 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
     int stereo_un = (n_un > 1u && mode != SG2_FM3 && mode != SG2_FM2);
     int32_t *vside = stereo_un ? ul_voice_side_ptr() : 0;
 
-    float g = sg_g_lut[cut_i];
+    float g_tgt = sg_g_lut[ci0] + (sg_g_lut[ci0 + 1] - sg_g_lut[ci0]) * cfr;
     float k_svf = 2.0f - ((float)res_i * (1.0f / 127.0f)) * 1.90f;
-    float a1 = 1.0f / (1.0f + g * (g + k_svf));
-    float a2 = g * a1;
-    float a3 = g * a2;
-    float g3 = sg_g3_lut[cut_i];
+    float g3_tgt = sg_g3_lut[ci0] + (sg_g3_lut[ci0 + 1] - sg_g3_lut[ci0]) * cfr;
     float drv_scl = 1.0f + ((float)drv_i * (1.0f / 127.0f)) * 2.5f;
 
     uint8_t f2_t = ul_ext.duell[ti].f2_type;
@@ -1006,6 +1007,15 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
     float blk_sq = 0.0f;
 
     sg_scene_st_t *sc = &vs->sc[0];
+    if (!sc->flt_init) {
+        sc->g1_prev = g_tgt;
+        sc->g2_prev = g3_tgt;
+        sc->flt_init = 1u;
+    }
+    float g_cur = sc->g1_prev;
+    float g3_cur = sc->g2_prev;
+    float dg_step = (g_tgt - g_cur) * inv_n;
+    float dg3_step = (g3_tgt - g3_cur) * inv_n;
     float s1 = sc->f1_s[0][0], s2 = sc->f1_s[0][1], s3 = sc->f1_s[0][2];
     float ss1 = sc->f1_s[1][0], ss2 = sc->f1_s[1][1], ss3 = sc->f1_s[1][2];
 
@@ -1025,12 +1035,15 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
         if (drv_i > 0)
             xf = fm_tanh_adaa2(xf, &vs->adaa_pre[0]);
 
+        float a1 = 1.0f / (1.0f + g_cur * (g_cur + k_svf));
+        float a2 = g_cur * a1;
+        float a3 = g_cur * a2;
         float v3 = xf - s2;
         float v1 = a1 * s1 + a2 * v3;
         float v2 = s2 + a2 * s1 + a3 * v3;
         s1 = 2.0f * v1 - s1;
         s2 = 2.0f * v2 - s2;
-        s3 += g3 * (v2 - s3);
+        s3 += g3_cur * (v2 - s3);
         float lp = use_res_v2 ? v2 : s3;
         float bp = v1;
         float hp = xf - k_svf * v1 - v2;
@@ -1043,8 +1056,6 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
         else if (samp < -65200) samp = -65200;
 
         int32_t amp = amp_at(m, i);
-        if (v->stage != 3u && amp > 0 && amp < 32768)
-            amp = clamp(amp + ((amp * (32768 - amp)) >> 14), 0, 32768);
         int32_t v_m = VOICE_OUT(samp, amp, 0);
         float fi = 1.0f, fo = 0.0f;
         if (vs->fade_pos < vs->fade_len) {
@@ -1064,7 +1075,7 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
             float sv2 = ss2 + a2 * ss1 + a3 * sv3;
             ss1 = 2.0f * sv1 - ss1;
             ss2 = 2.0f * sv2 - ss2;
-            ss3 += g3 * (sv2 - ss3);
+            ss3 += g3_cur * (sv2 - ss3);
             float slp = use_res_v2 ? sv2 : ss3;
             float shp = xs - k_svf * sv1 - sv2;
             float sfout = (w_lp * slp + w_bp * sv1 + w_hp * shp) * bp_comp;
@@ -1083,6 +1094,8 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
         if (vs->fade_pos < vs->fade_len)
             vs->fade_pos++;
         agc += dagc;
+        g_cur += dg_step;
+        g3_cur += dg3_step;
     }
 
     if (stereo_un)
@@ -1110,6 +1123,8 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
     sc->f1_s[1][0] = (ss1 >= -12.0f && ss1 <= 12.0f) ? fm_flush(ss1) : 0.0f;
     sc->f1_s[1][1] = (ss2 >= -12.0f && ss2 <= 12.0f) ? fm_flush(ss2) : 0.0f;
     sc->f1_s[1][2] = (ss3 >= -12.0f && ss3 <= 12.0f) ? fm_flush(ss3) : 0.0f;
+    sc->g1_prev = g_tgt;
+    sc->g2_prev = g3_tgt;
 }
 
 static void sg_render_scene(
@@ -1450,6 +1465,11 @@ static const preset_t SURGE_PRESETS[] = {
     { "SURGE RESO WARP",  { SG_WINDW,68,  32,  56, 116,  30,  46,   0 }, {10,  92, 118,  70 }, 18, 0, FX(0, 26, 44,  0), PAT(5) },
     { "SURGE TRIPLE SAW",  { SG_WTBL, 64,  52,  84, 114,  28,  42,   0 }, {12,  88, 114,  68 }, 22, 0, FX(0, 28, 48,  0), PAT(5) },
     UL_SURGE_PACK_ENTRIES
+    /* 120..123 (+4): Jupiter-8 Classic Poly Presets */
+    { "JP-8 CLASSIC BRASS", { SG_CLAS, 44,  22,  68,  86,  24,  18,   0 }, {14,  82, 110,  46 }, 28, 0, FX(0, 32, 22, 42), PAT(6) },
+    { "JP-8 ENSEMBLE PAD",  { SG_CLAS, 88,  28,  92,  94,  20,  14,   0 }, {38,  96, 118,  84 }, 16, 0, FX(0, 44, 28, 62), PAT(5) },
+    { "JP-8 XMOD LEAD",     { SG_MODRN,76,  18,  52, 102,  48,  34,   0 }, { 2,  76, 114,  40 }, 26, 1, FX(6, 24, 28, 36), PAT(4) },
+    { "JP-8 OCTAVE PLUCK",  { SG_CLAS, 64,  48,  56,  92,  36,  22,   0 }, { 0,  72,  32,  42 }, 36, 0, FX(0, 26, 30, 46), PAT(3) },
 };
 
 static const engine_t ENG_SURGE = {

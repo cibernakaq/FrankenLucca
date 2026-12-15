@@ -436,61 +436,57 @@ typedef struct {                 /* a sounding note (msfa's note): 244 bytes */
 } fm6_note_t;
 
 #if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
-static __attribute__((noinline)) void fm6_op_run_2x(int32_t *out, const int32_t *in, int32_t *in_prev,
-                                                    dsp_hiir_2x_t *hiir, int32_t phase, int32_t freq,
+static __attribute__((noinline)) void fm6_op_run_ul(int32_t *out, const int32_t *in, int32_t phase, int32_t freq,
                                                     int32_t g1, int32_t g2, int add)
 {
     float gf = (float)g1;
-    float dgf = (float)(g2 - g1) * (1.0f / (float)(2u * FM6_N));
+    float dgf = (float)(g2 - g1) * (1.0f / (float)FM6_N);
     uint32_t ph = (uint32_t)phase;
-    uint32_t f2 = (uint32_t)freq >> 1;
-    int32_t prev = *in_prev;
     uint32_t i;
-    for (i = 0; i < FM6_N; i++) {
-        int32_t cur = in[i];
-        int32_t mid = prev + ((cur - prev) >> 1);
-        float y0, y1, yd;
-        gf += dgf;
-        y0 = fm6_sin_f32(ph + (uint32_t)mid) * gf;
-        ph += f2;
-        gf += dgf;
-        y1 = fm6_sin_f32(ph + (uint32_t)cur) * gf;
-        ph += (uint32_t)freq - f2;
-        prev = cur;
-        yd = dsp_hiir_2x_down(hiir, y0, y1);
-        if (add) out[i] += (int32_t)yd;
-        else out[i] = (int32_t)yd;
+    if (in && add) {
+        for (i = 0; i < FM6_N; i++) {
+            gf += dgf;
+            out[i] += (int32_t)(fm6_sin_f32(ph + (uint32_t)in[i]) * gf);
+            ph += (uint32_t)freq;
+        }
+    } else if (in) {
+        for (i = 0; i < FM6_N; i++) {
+            gf += dgf;
+            out[i] = (int32_t)(fm6_sin_f32(ph + (uint32_t)in[i]) * gf);
+            ph += (uint32_t)freq;
+        }
+    } else if (add) {
+        for (i = 0; i < FM6_N; i++) {
+            gf += dgf;
+            out[i] += (int32_t)(fm6_sin_f32(ph) * gf);
+            ph += (uint32_t)freq;
+        }
+    } else {
+        for (i = 0; i < FM6_N; i++) {
+            gf += dgf;
+            out[i] = (int32_t)(fm6_sin_f32(ph) * gf);
+            ph += (uint32_t)freq;
+        }
     }
-    *in_prev = prev;
 }
 
-static __attribute__((noinline)) void fm6_op_fb_2x(int32_t *out, dsp_hiir_2x_t *hiir, int32_t phase,
-                                                   int32_t freq, int32_t g1, int32_t g2,
+static __attribute__((noinline)) void fm6_op_fb_ul(int32_t *out, int32_t phase, int32_t freq, int32_t g1, int32_t g2,
                                                    int32_t *fb, int32_t shift, int add)
 {
     float gf = (float)g1;
-    float dgf = (float)(g2 - g1) * (1.0f / (float)(2u * FM6_N));
+    float dgf = (float)(g2 - g1) * (1.0f / (float)FM6_N);
     uint32_t ph = (uint32_t)phase;
-    uint32_t f2 = (uint32_t)freq >> 1;
     int32_t y0 = fb[0], y = fb[1];
     uint32_t i;
     for (i = 0; i < FM6_N; i++) {
-        int32_t s0 = (y0 + y) >> (shift + 1), s1;
-        float fy0, fy1, yd;
+        int32_t s = (y0 + y) >> (shift + 1);
+        int32_t v;
         gf += dgf;
-        fy0 = fm6_sin_f32(ph + (uint32_t)s0) * gf;
         y0 = y;
-        y = (int32_t)fy0;
-        ph += f2;
-        s1 = (y0 + y) >> (shift + 1);
-        gf += dgf;
-        fy1 = fm6_sin_f32(ph + (uint32_t)s1) * gf;
-        y0 = y;
-        y = (int32_t)fy1;
-        ph += (uint32_t)freq - f2;
-        yd = dsp_hiir_2x_down(hiir, fy0, fy1);
-        if (add) out[i] += (int32_t)yd;
-        else out[i] = (int32_t)yd;
+        v = (int32_t)(fm6_sin_f32(ph + (uint32_t)s) * gf);
+        y = v;
+        out[i] = add ? out[i] + v : v;
+        ph += (uint32_t)freq;
     }
     fb[0] = y0;
     fb[1] = y;
@@ -513,12 +509,11 @@ static int fm6_core_render_ul(fm6_note_t *n, int32_t *out, uint32_t alg, int32_t
                 add = 0;
             if (inbus == 0u || !has[inbus]) {
                 if ((f & 0xc0u) == 0xc0u && fb_shift < 16)
-                    fm6_op_fb_2x(o, &n->fb_hiir, n->op[k].phase, n->op[k].freq, g1, g2, n->fb, fb_shift, add);
+                    fm6_op_fb_ul(o, n->op[k].phase, n->op[k].freq, g1, g2, n->fb, fb_shift, add);
                 else
-                    fm6_op_run(o, 0, n->op[k].phase, n->op[k].freq, g1, g2, add);
+                    fm6_op_run_ul(o, 0, n->op[k].phase, n->op[k].freq, g1, g2, add);
             } else {
-                fm6_op_run_2x(o, fm6_bus_l[inbus - 1u], &n->op_in_prev[k], &n->op_hiir[k],
-                              n->op[k].phase, n->op[k].freq, g1, g2, add);
+                fm6_op_run_ul(o, fm6_bus_l[inbus - 1u], n->op[k].phase, n->op[k].freq, g1, g2, add);
             }
             has[outbus] = 1;
         } else if (!add) {
@@ -527,8 +522,9 @@ static int fm6_core_render_ul(fm6_note_t *n, int32_t *out, uint32_t alg, int32_t
         n->op[k].phase = (int32_t)((uint32_t)n->op[k].phase + ((uint32_t)n->op[k].freq << FM6_LG_N));
     }
     if (has[0]) {
-        const float inv_fs = 1.0f / (float)(1 << 27);
-        const float scl_fs = (float)(1 << 27);
+        /* 2.5x * 2^27 headroom keeps multi-carrier DX7 chords linear without burying fast modulators */
+        const float scl_fs = 2.5f * (float)(1 << 27);
+        const float inv_fs = 1.0f / scl_fs;
         uint32_t i;
         for (i = 0; i < FM6_N; i++) {
             float s = fm_tanh_adaa2((float)out[i] * inv_fs, &n->out_adaa);

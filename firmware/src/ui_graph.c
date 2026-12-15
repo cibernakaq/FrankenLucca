@@ -2643,6 +2643,12 @@ static uint32_t graph_signature(void)
     }
     if (pg->graph == GR_TAPE_MOT)
         h ^= ul_tape_ui_sig(song.sel % NTRK) ^ (song.playing ? (ui.frame / 2u) : 0u);
+#ifdef UNLEASHED_UL_FAUNA2_STATE_H
+    if (pg->graph == GR_FAUNA_PRO) {
+        uint32_t ti = song.sel % NTRK;
+        h ^= fnv(0x811C9DC5u, &ul_fna2_cfg[ti], sizeof ul_fna2_cfg[ti]);
+    }
+#endif
 #ifdef UNLEASHED_UL_V100_SERUM2_H
     if (pg->graph == GR_FILT || pg->graph == GR_TWIN1) {
         uint32_t ti = song.sel % NTRK;
@@ -7573,6 +7579,31 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     case GR_TAPE_MOT:
         ul_tape_ui_graph_right(pg->graph, c);
         break;
+#ifdef UNLEASHED_UL_FAUNA2_STATE_H
+    case GR_FAUNA_PRO: {
+        const ul_fna2_cfg_t *fc = &ul_fna2_cfg[ti];
+        const char *const L[8] = {"SUBHRM", "CHAOS", "BRTH/FR", "RATTLE", "PHRASE", "TRACT", "FORM Q", "WIDE"};
+        const uint8_t V[8] = {fc->subharm, fc->chaos, fc->breath_fire, fc->click_rattle, fc->phrase_shape, fc->tract_size, fc->formant_q, fc->stereo_w};
+        int32_t ry0 = hd ? 44 : 26, rstep = hd ? 34 : 18, rh = hd ? 26 : 14;
+        int32_t bx = px0 + (hd ? 94 : 62), bw_v = iw - (hd ? 148 : 108);
+        cv_text_on(px0, hd ? 10 : 5, hd ? &AF_M : &AF_S, "FAUNA BIO-LAB", T_THEME, T_SURF);
+        cv_text_r((int32_t)rw - px0 - 2, hd ? 12 : 5, &AF_S, N_FAUNA_SPECIES[fc->species_b % FNA_SP_N], T_ACCENT, T_SURF);
+        cv_rect(px0, hd ? 36 : 20, iw, 1, T_RAISE);
+        for (i = 0u; i < 8u; i++) {
+            int32_t ry = ry0 + (int32_t)i * rstep;
+            int32_t bw = clamp((int32_t)V[i] * bw_v / 127, 2, bw_v);
+            char nb[6];
+            if (ry + rh > h - (hd ? 24 : 14)) break;
+            cv_rrect(px0, ry, iw, rh, 3, T_BG, T_SURF);
+            cv_text_on(px0 + 6, ry + (hd ? 6 : 2), &AF_S, L[i], T_MID, T_BG);
+            cv_rrect(bx, ry + (hd ? 8 : 4), bw_v, hd ? 9 : 6, 2, T_RAISE, T_BG);
+            cv_rrect(bx, ry + (hd ? 8 : 4), bw, hd ? 9 : 6, 2, (i < 4u) ? c : T_ACCENT, T_RAISE);
+            fmt_int(nb, (int32_t)V[i]);
+            cv_text_r((int32_t)rw - px0 - 6, ry + (hd ? 6 : 2), &AF_S, nb, T_TEXT, T_BG);
+        }
+        break;
+    }
+#endif
     case GR_VAPRO_PRO: {
         uint8_t mdl = vapro_sync_model((track_t *)t, ti);
         const ul_vapro_cfg_t *cfg = &ul_vapro_cfg[ti];
@@ -8157,6 +8188,55 @@ static void draw_graph(void)
             cv_oy = 0;
             ul_tape_ui_graph(c);
             break;
+#ifdef UNLEASHED_UL_FAUNA2_STATE_H
+        case GR_FAUNA_PRO: {
+            uint32_t ti = song.sel % NTRK;
+            const ul_fna2_cfg_t *fc = &ul_fna2_cfg[ti];
+            uint32_t sp_a = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)FNA_SP_N - 1);
+            uint32_t sp_b = (uint32_t)(fc->species_b % FNA_SP_N);
+            int32_t pw_f = (int32_t)uig_host_w(), ph_f = (int32_t)graph_ht;
+            int32_t f_hd = (pw_f >= 300);
+            int32_t bx0 = f_hd ? 16 : 10, bw_f = pw_f - bx0 * 2;
+            int32_t py0 = f_hd ? 56 : 26, bh_f = ph_f - (f_hd ? 98 : 48);
+            char hdr[32], pct[12];
+            cv_oy = 0;
+            cv_text_on(bx0, f_hd ? 10 : 4, f_hd ? &AF_M : &AF_S, "HYBRID SYRINX", T_THEME, T_SURF);
+            fmt_int(pct, (int32_t)(fc->hybrid_morph * 100 / 127));
+            str_cpy(hdr, pct, sizeof hdr);
+            str_cpy(hdr + str_len(hdr), "% B", sizeof hdr - str_len(hdr));
+            cv_text_r(pw_f - bx0, f_hd ? 12 : 4, &AF_S, hdr, T_ACCENT, T_SURF);
+            cv_rrect(bx0, py0, bw_f, bh_f, 4, T_BG, T_SURF);
+            /* Species A <-> B Vocal-Tract Formant Peaks F1 / F2 / F3 */
+            {
+                const fauna_sp_spec_t *sa = &FAUNA_SPEC[sp_a], *sb = &FAUNA_SPEC[sp_b];
+                float m = fc->active ? ((float)fc->hybrid_morph / 127.0f) : 0.0f;
+                float tsz = fc->active ? (0.60f + 0.90f * ((float)fc->tract_size / 127.0f)) : 1.0f;
+                float fqs[3] = {
+                    (sa->f1_hz * (1.0f - m) + sb->f1_hz * m) / tsz,
+                    (sa->f2_hz * (1.0f - m) + sb->f2_hz * m) / tsz,
+                    (sa->f3_hz * (1.0f - m) + sb->f3_hz * m) / tsz
+                };
+                int32_t k, pxp = bx0 + 6, pyp = py0 + bh_f - 8;
+                for (k = 0; k < 24; k++) {
+                    int32_t xk = bx0 + 6 + (bw_f - 12) * k / 23;
+                    float fhz = 120.0f * fm_exp2f((float)k * (6.2f / 23.0f));
+                    float resp = 0.0f;
+                    int32_t fi;
+                    for (fi = 0; fi < 3; fi++) {
+                        float d = (fhz - fqs[fi]) / (fqs[fi] * 0.28f);
+                        resp += (1.0f - 0.22f * fi) / (1.0f + d * d);
+                    }
+                    int32_t yk = py0 + bh_f - 8 - clamp((int32_t)(resp * (float)(bh_f - 18) * 0.72f), 2, bh_f - 14);
+                    if (k > 0) cv_line(pxp, pyp, xk, yk, c);
+                    pxp = xk; pyp = yk;
+                }
+            }
+            str_cpy(hdr, N_FAUNA_SPECIES[sp_a], sizeof hdr);
+            cv_text_on(bx0, py0 + bh_f + (f_hd ? 10 : 4), &AF_S, hdr, c, T_SURF);
+            cv_text_r(pw_f - bx0, py0 + bh_f + (f_hd ? 10 : 4), &AF_S, N_FAUNA_SPECIES[sp_b], T_ACCENT, T_SURF);
+            break;
+        }
+#endif
         case GR_VITALIS:
             graph_vitalis(t, c);
             break;

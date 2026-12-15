@@ -107,9 +107,147 @@ static inline void wheel_leslie_tick_h4(ul_ov_b3_leslie_t *ls, float in, uint32_
     *out_r = fm_flush(h_r + d_r);
 }
 
+#define UL_WHEEL_B3_NPRESETS 52u
+
+static const char *const N_UL_WHEEL_B3_REG[UL_WHEEL_B3_NPRESETS] = {
+    "JAZZ 888", "GREEN ON", "GOSPEL",  "FULL B3", "WHISTLE", "FLUTE 8", "ERROLL",  "BOOKER T",
+    "BLUES 4",  "SOUL 3",   "CHURCH",  "THEATER", "MELLOW",  "REED B3", "CLARI",   "BRITE 8",
+    "ROCK DRV", "PROG 88",  "SHIMMER", "SQUAWK",  "SUB BASS","SOFT FL", "TIBIA",   "OBOE 8",
+    "HORN B3",  "BALLAD",   "COMPING", "SHOUT",   "DARK 16", "HI TOPS", "OCTAVES", "CATHEDRL",
+    /* 32..51: OSS setBfree-inspired Jazz, Gospel, Rock, Prog, Theater & Pipe registrations */
+    "MCGRIFF",  "PATTON",   "DR LONNY","CHURCH2", "AMEN B3", "PRAISE",  "JON LORD","EMERSON",
+    "WAKEMAN",  "DOORSTOP", "THEATER2","KINURA",  "PRINCPL", "MIXTURE", "DIAPASN", "BOURDON",
+    "FARFISA",  "COMBO 60", "PEDAL 16","FULL SWELL"
+};
+
+/* 52 authentic 9-drawbar registrations: 16' 5 1/3' 8' 4' 2 2/3' 2' 1 3/5' 1 1/3' 1' */
+static const char UL_WHEEL_B3_REG[UL_WHEEL_B3_NPRESETS][UL_OV_B3_NBARS + 1u] = {
+    "888000000", /*  0: JAZZ 888  (Jimmy Smith) */
+    "888000888", /*  1: GREEN ON  (Booker T) */
+    "888600006", /*  2: GOSPEL    */
+    "888888888", /*  3: FULL B3   */
+    "800000008", /*  4: WHISTLE   */
+    "008000000", /*  5: FLUTE 8   */
+    "848000000", /*  6: ERROLL    */
+    "888400008", /*  7: BOOKER T  */
+    "888800000", /*  8: BLUES 4   */
+    "868400004", /*  9: SOUL 3    */
+    "006432000", /* 10: CHURCH    */
+    "808040204", /* 11: THEATER   */
+    "008400000", /* 12: MELLOW    */
+    "008765432", /* 13: REED B3   */
+    "008080800", /* 14: CLARI     */
+    "008888000", /* 15: BRITE 8   */
+    "886420248", /* 16: ROCK DRV  */
+    "888844006", /* 17: PROG 88   */
+    "408040608", /* 18: SHIMMER   */
+    "008060800", /* 19: SQUAWK    */
+    "858000000", /* 20: SUB BASS  */
+    "006310000", /* 21: SOFT FL   */
+    "808804004", /* 22: TIBIA     */
+    "006864200", /* 23: OBOE 8    */
+    "648642000", /* 24: HORN B3   */
+    "608400200", /* 25: BALLAD    */
+    "838000000", /* 26: COMPING   */
+    "888864468", /* 27: SHOUT     */
+    "864200000", /* 28: DARK 16   */
+    "800000888", /* 29: HI TOPS   */
+    "808008008", /* 30: OCTAVES   */
+    "848444224", /* 31: CATHEDRL  */
+    /* 32..51: setBfree Jazz/Gospel/Rock/Prog/Theater/Pipe */
+    "888000004", /* 32: MCGRIFF   (Jimmy McGriff) */
+    "868000006", /* 33: PATTON    (Big John Patton) */
+    "888300005", /* 34: DR LONNY  (Lonnie Smith) */
+    "888440408", /* 35: CHURCH2   (Gospel Church II) */
+    "888840448", /* 36: AMEN B3   (Gospel Shout) */
+    "688642006", /* 37: PRAISE    (Sunday Praise) */
+    "888642448", /* 38: JON LORD  (Classic Rock Crunch) */
+    "888884468", /* 39: EMERSON   (Prog Lead) */
+    "848644246", /* 40: WAKEMAN   (Symphonic Prog) */
+    "888866688", /* 41: DOORSTOP  (Full Overdrive) */
+    "808060408", /* 42: THEATER2  (Cinema Tibia) */
+    "008060806", /* 43: KINURA    (Theater Reed) */
+    "008644200", /* 44: PRINCPL   (Pipe Principal) */
+    "004466644", /* 45: MIXTURE   (Pipe Mixture IV) */
+    "008844000", /* 46: DIAPASN   (Open Diapason) */
+    "804020000", /* 47: BOURDON   (16' Bourdon) */
+    "008808808", /* 48: FARFISA   (60s Transistor) */
+    "006808088", /* 49: COMBO 60  (Vox/Combo Bright) */
+    "860000000", /* 50: PEDAL 16  (Bass Pedals) */
+    "868644446", /* 51: FULL SWELL(Warm Full Swell) */
+};
+
+static inline uint32_t ul_wheel_b3_reg_digit(uint32_t reg_idx, uint32_t bar)
+{
+    uint32_t r = reg_idx % UL_WHEEL_B3_NPRESETS;
+    uint32_t b = bar % UL_OV_B3_NBARS;
+    int ch = UL_WHEEL_B3_REG[r][b] - '0';
+    return (uint32_t)(ch < 0 ? 0 : ch > 8 ? 8 : ch);
+}
+
+static const preset_t UL_WHEEL_B3_PRESETS[UL_WHEEL_B3_NPRESETS] = {
+    { "JAZZ 888", {  0, 0, 0, 0, 2, 56, 14, 1 }, { 0, 64, 127, 36 }, 0, 0, FX( 0,  0,  6, 26), PAT(3) },
+    { "GREEN ON", {  1, 0, 0, 0, 0, 64, 42, 2 }, { 0, 64, 127, 38 }, 0, 0, FX( 6,  0,  8, 28), PAT(4) },
+    { "GOSPEL",   {  2, 0, 0, 0, 1, 58, 36, 2 }, { 0, 64, 127, 42 }, 0, 0, FX( 4,  0,  0, 42), PAT(6) },
+    { "FULL B3",  {  3, 0, 0, 0, 0, 44, 28, 1 }, { 0, 64, 127, 44 }, 0, 0, FX( 0,  0, 10, 38), PAT(5) },
+    { "WHISTLE",  {  4, 0, 0, 0, 4, 48, 18, 1 }, { 0, 64, 127, 40 }, 0, 0, FX( 0, 12, 14, 34), PAT(6) },
+    { "FLUTE 8",  {  5, 0, 0, 0, 3, 24,  4, 1 }, { 0, 64, 127, 48 }, 0, 0, FX( 0, 16, 12, 42), PAT(5) },
+    { "ERROLL",   {  6, 0, 0, 0, 1, 52, 16, 1 }, { 0, 64, 127, 38 }, 0, 0, FX( 0,  0,  8, 32), PAT(3) },
+    { "BOOKER T", {  7, 0, 0, 0, 2, 62, 48, 2 }, { 0, 64, 127, 38 }, 0, 0, FX( 8,  0,  8, 28), PAT(4) },
+
+    { "BLUES 4",  {  8, 0, 0, 0, 2, 66, 54, 2 }, { 0, 64, 127, 36 }, 0, 0, FX(10,  0,  6, 26), PAT(3) },
+    { "SOUL 3",   {  9, 0, 0, 0, 1, 48, 32, 1 }, { 0, 64, 127, 42 }, 0, 0, FX( 4,  8, 10, 36), PAT(6) },
+    { "CHURCH",   { 10, 0, 0, 0, 0, 12,  0, 1 }, { 2, 64, 127, 62 }, 0, 0, FX( 0, 22, 14, 62), PAT(5) },
+    { "THEATER",  { 11, 0, 0, 0, 0, 20,  8, 2 }, { 0, 64, 127, 54 }, 0, 0, FX( 0, 28, 16, 56), PAT(5) },
+    { "MELLOW",   { 12, 0,-1, 0, 0, 16,  6, 1 }, { 0, 64, 127, 50 }, 0, 0, FX( 0, 18, 12, 44), PAT(5) },
+    { "REED B3",  { 13, 0, 0, 0, 0, 38, 24, 1 }, { 0, 64, 127, 42 }, 0, 0, FX( 0, 14, 10, 34), PAT(6) },
+    { "CLARINET 8",    { 14, 0, 0, 0, 3, 42, 18, 1 }, { 0, 64, 127, 40 }, 0, 0, FX( 0, 12, 12, 32), PAT(4) },
+    { "BRIGHT 8",  { 15, 0, 0, 0, 0, 46, 30, 2 }, { 0, 64, 127, 42 }, 0, 0, FX( 0, 18, 14, 38), PAT(6) },
+
+    { "ROCK DRIVE", { 16, 0, 0, 0, 0, 74, 96, 2 }, { 0, 64, 127, 38 }, 0, 0, FX(28,  0, 10, 26), PAT(4) },
+    { "PROG 888",  { 17, 0, 0, 0, 2, 68, 76, 2 }, { 0, 64, 127, 40 }, 0, 0, FX(18,  8, 14, 30), PAT(4) },
+    { "SHIMMER",  { 18, 0, 0, 0, 5, 32, 12, 2 }, { 0, 64, 127, 52 }, 0, 0, FX( 0, 24, 22, 54), PAT(5) },
+    { "SQUAWK",   { 19, 0, 0, 0, 2, 60, 44, 1 }, { 0, 64, 127, 36 }, 0, 0, FX( 8,  0,  8, 24), PAT(3) },
+    { "SUB BASS", { 20, 2, 0,-2, 0, 28, 22, 0 }, { 0, 64, 127, 30 }, 0, 1, FX( 4,  0,  0, 10), PAT(2) },
+    { "SOFT FLUTE",  { 21, 0,-1, 0, 0, 10,  0, 1 }, { 0, 64, 127, 56 }, 0, 0, FX( 0, 20, 14, 52), PAT(5) },
+    { "TIBIA",    { 22, 0, 0, 0, 0, 18,  8, 2 }, { 2, 64, 127, 58 }, 0, 0, FX( 0, 24, 16, 58), PAT(5) },
+    { "OBOE 8",   { 23, 0, 0, 0, 0, 34, 20, 1 }, { 0, 64, 127, 42 }, 0, 0, FX( 0, 16, 10, 36), PAT(6) },
+
+    { "HORN B3",  { 24, 0, 0, 0, 1, 50, 38, 2 }, { 0, 64, 127, 40 }, 0, 0, FX( 6,  0,  8, 30), PAT(6) },
+    { "BALLAD",   { 25, 0, 0, 0, 5, 26, 10, 1 }, { 0, 64, 127, 54 }, 0, 0, FX( 0, 22, 18, 52), PAT(5) },
+    { "COMPING",  { 26, 0, 0, 0, 3, 46, 18, 1 }, { 0, 64, 127, 36 }, 0, 0, FX( 0,  0,  8, 28), PAT(3) },
+    { "SHOUT",    { 27, 0, 0, 0, 1, 70, 68, 2 }, { 0, 64, 127, 42 }, 0, 0, FX(14,  0,  8, 36), PAT(6) },
+    { "DARK 16",  { 28, 1,-1, 0, 0, 22, 26, 1 }, { 0, 64, 127, 46 }, 0, 0, FX( 4, 14, 10, 38), PAT(5) },
+    { "HIGH TOPS",  { 29, 0, 0, 0, 0, 54, 34, 2 }, { 0, 64, 127, 44 }, 0, 0, FX( 4, 18, 16, 42), PAT(6) },
+    { "OCTAVES",  { 30, 0, 0, 0, 4, 48, 24, 2 }, { 0, 64, 127, 46 }, 0, 0, FX( 0, 20, 16, 44), PAT(5) },
+    { "CATHEDRAL B3", { 31, 0, 0, 0, 0, 16, 12, 1 }, { 4, 64, 127, 68 }, 0, 0, FX( 0, 30, 22, 72), PAT(5) },
+
+    /* 32..51: setBfree-inspired Jazz, Gospel, Rock, Prog, Theater & Pipe */
+    { "JIMMY MCGRIFF", { 32, 0, 0, 0, 2, 58, 22, 1 }, { 0, 64, 127, 36 }, 0, 0, FX( 4, 42,  6, 26), PAT(3) },
+    { "BIG JOHN B3",   { 33, 0, 0, 0, 1, 60, 28, 2 }, { 0, 64, 127, 38 }, 0, 0, FX( 6, 62,  6, 28), PAT(4) },
+    { "DR LONNIE",     { 34, 0, 0, 0, 2, 64, 34, 2 }, { 0, 64, 127, 36 }, 0, 0, FX( 8, 84,  8, 30), PAT(3) },
+    { "SUNDAY CHURCH", { 35, 0, 0, 0, 0, 48, 32, 2 }, { 0, 64, 127, 44 }, 0, 0, FX( 4, 64,  8, 44), PAT(6) },
+    { "GOSPEL AMEN",   { 36, 0, 0, 0, 1, 56, 44, 2 }, { 0, 64, 127, 42 }, 0, 0, FX( 8, 88,  8, 46), PAT(6) },
+    { "PRAISE CHORDS", { 37, 0, 0, 0, 5, 42, 24, 1 }, { 0, 64, 127, 46 }, 0, 0, FX( 0, 48, 10, 48), PAT(5) },
+    { "JON LORD DRV",  { 38, 0, 0, 0, 0, 78,108, 2 }, { 0, 64, 127, 36 }, 0, 0, FX(24, 20, 10, 24), PAT(4) },
+    { "EMERSON PROG",  { 39, 0, 0, 0, 2, 72, 84, 2 }, { 0, 64, 127, 38 }, 0, 0, FX(16, 44, 12, 28), PAT(4) },
+    { "WAKEMAN SYMPH", { 40, 0, 0, 0, 4, 46, 36, 1 }, { 2, 64, 127, 50 }, 0, 0, FX( 6, 70, 16, 54), PAT(5) },
+    { "DOORSTOP FULL", { 41, 0, 0, 0, 0, 82,118, 2 }, { 0, 64, 127, 38 }, 0, 0, FX(28, 50, 12, 32), PAT(4) },
+    { "CINEMA TIBIA",  { 42, 0, 0, 0, 0, 16,  8, 2 }, { 2, 64, 127, 58 }, 0, 0, FX( 0, 96, 16, 60), PAT(5) },
+    { "KINURA REED",   { 43, 0, 0, 0, 0, 44, 24, 1 }, { 0, 64, 127, 42 }, 0, 0, FX( 0, 54, 12, 40), PAT(6) },
+    { "PIPE PRINCPL",  { 44, 0, 0, 0, 0,  8,  0, 0 }, { 4, 64, 127, 64 }, 0, 0, FX( 0, 18, 18, 68), PAT(5) },
+    { "PIPE MIXTURE",  { 45, 0, 0, 0, 0, 10,  4, 0 }, { 4, 64, 127, 68 }, 0, 0, FX( 0, 22, 20, 72), PAT(5) },
+    { "OPEN DIAPASON", { 46, 0, 0, 0, 0,  6,  0, 0 }, { 6, 64, 127, 70 }, 0, 0, FX( 0, 16, 16, 66), PAT(5) },
+    { "BOURDON 16",    { 47, 1, 0,-1, 0,  8,  0, 0 }, { 4, 64, 127, 60 }, 0, 1, FX( 0,  0, 10, 48), PAT(8) },
+    { "FARFISA 60S",   { 48, 0, 0, 0, 0, 52, 46, 1 }, { 0, 64, 127, 26 }, 0, 0, FX(10, 68, 12, 30), PAT(4) },
+    { "COMBO ORGAN",   { 49, 0, 0, 0, 0, 60, 58, 1 }, { 0, 64, 127, 28 }, 0, 0, FX(14, 48, 10, 28), PAT(6) },
+    { "B3 PEDAL BASS", { 50, 2, 0,-2, 0, 24, 28, 0 }, { 0, 64, 127, 34 }, 0, 1, FX( 6,  0,  0, 12), PAT(2) },
+    { "FULL SWELL B3", { 51, 0, 0, 0, 1, 48, 42, 2 }, { 2, 64, 127, 48 }, 0, 0, FX( 6, 86, 14, 46), PAT(5) },
+};
+
 static inline int32_t wheel_ul_level(const int16_t *p, uint32_t k)
 {
-    int32_t d = (int32_t)ul_ov_b3_reg_digit((uint32_t)p[P_E0], k);
+    int32_t d = (int32_t)ul_wheel_b3_reg_digit((uint32_t)p[P_E0], k);
     d += k < 2u ? p[P_E1] : k < 4u ? p[P_E2] : p[P_E3];
     return clamp(d, 0, 8);
 }
@@ -357,7 +495,7 @@ static const engine_t ENG_WHEEL_UL = {
     .name = "TONEWHEEL",
     .page_title = {"BARS", "TONE"},
     .edit = {
-        {"REG", F_ENUM, 0, UL_OV_B3_NPRESETS - 1, 0, N_UL_OV_B3_REG, 0},
+        {"REG", F_ENUM, 0, UL_WHEEL_B3_NPRESETS - 1, 0, N_UL_WHEEL_B3_REG, 0},
         {"SUB", F_INT, -8, 8, 0, 0, 0},
         {"BODY", F_INT, -8, 8, 0, 0, 0},
         {"TOP", F_INT, -8, 8, 0, 0, 0},
@@ -366,8 +504,8 @@ static const engine_t ENG_WHEEL_UL = {
         {"DRV", F_PCT, 0, 127, 0, 0, 0},
         {"ROTR", F_ENUM, 0, 2, 1, N_DRW_ROTR, 0},
     },
-    .presets = UL_OV_B3_PRESETS,
-    .npresets = NELEM(UL_OV_B3_PRESETS),
+    .presets = UL_WHEEL_B3_PRESETS,
+    .npresets = NELEM(UL_WHEEL_B3_PRESETS),
     .note_on = wheel_ul_note_on,
     .render = wheel_ul_render,
     .knob = {P_E0, P_E4, P_E6, P_E7},

@@ -79,6 +79,57 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
             pk[n] = n >= d ? pk[n - d] : FM6_PK_DICT[sizeof FM6_PK_DICT + n - d];
     }
     memcpy(pk + 118u, nm, 10u);
+    if (k < 80u) {
+        static const uint8_t FM6_PK_CAR[32] = {
+            0x28, 0x28, 0x24, 0x24, 0x2A, 0x2A, 0x28, 0x28,
+            0x28, 0x24, 0x24, 0x28, 0x28, 0x28, 0x28, 0x20,
+            0x20, 0x20, 0x26, 0x34, 0x36, 0x2E, 0x36, 0x3E,
+            0x3E, 0x34, 0x34, 0x29, 0x3A, 0x39, 0x3E, 0x3F
+        };
+        uint8_t car = FM6_PK_CAR[pk[110] & 31u];
+        uint32_t op, max_ol = 0u;
+        for (op = 0u; op < 6u; op++) {
+            if (((car >> op) & 1u) && pk[op * 17u + 14u] > max_ol)
+                max_ol = pk[op * 17u + 14u];
+        }
+        if (max_ol > 0u && max_ol < 96u) {
+            uint32_t boost = 96u - max_ol;
+            for (op = 0u; op < 6u; op++) {
+                if ((car >> op) & 1u) {
+                    uint8_t ol = pk[op * 17u + 14u];
+                    if (ol > 0u) {
+                        uint32_t nol = (uint32_t)ol + boost;
+                        pk[op * 17u + 14u] = (uint8_t)(nol > 99u ? 99u : nol);
+                    }
+                }
+            }
+        }
+        for (op = 0u; op < 6u; op++) {
+            if (((car >> op) & 1u) && pk[op * 17u + 14u] > 0u && pk[op * 17u + 0u] < 34u)
+                pk[op * 17u + 0u] = 34u;
+        }
+        /* PERCUSSIVE ORGAN (k==13, VMEM alg=32, fb=0): crisp 3rd-harmonic Hammond percussion click on OP4 (op=2, FC=3) */
+        if (k == 13u) {
+            uint8_t *perc = pk + 2u * 17u;
+            perc[0] = 99u;          /* R1: instant Hammond key-click attack */
+            perc[1] = 76u;          /* R2 >= 76: crisp Hammond percussion decay */
+            perc[2] = 76u;          /* R3 */
+            perc[4] = 99u;          /* L1 */
+            perc[5] = 0u;           /* L2 = 0 */
+            perc[6] = 0u;           /* L3 = 0 */
+            perc[13] &= 3u;         /* KVS = 0 so percussion click fires cleanly at normal velocity */
+            perc[14] = 99u;         /* OL: distinct 3rd-harmonic percussive transient */
+            /* Real Hammond B3 Percussion Normal attenuation on sustaining drawbars + snappy key-on */
+            for (op = 0u; op < 6u; op++) {
+                if (op != 2u) {
+                    if (pk[op * 17u + 0u] < 95u)
+                        pk[op * 17u + 0u] = 95u;
+                    if (pk[op * 17u + 14u] > 8u)
+                        pk[op * 17u + 14u] = (uint8_t)(pk[op * 17u + 14u] - 8u);
+                }
+            }
+        }
+    }
 }
 
 #define FM6_PACK_NAMES \
@@ -107,17 +158,17 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("HARPSICHORD", 9, 0, FX(0, 15,  6, 14), 6), \
     FM6_PK_P("TOY PIANO", 10, 0, FX(0, 10,  8, 16), 7), \
     FM6_PK_P("CELESTA",   11, 0, FX(0, 20,  8, 18), 7), \
-    FM6_PK_P("TONEWHEEL", 12, 0, FX(8, 45,  0, 12), 6), \
-    FM6_PK_P("PERCUSSIVE ORGAN",13, 0, FX(8, 40,  0, 12), 6), \
+    FM6_PK_P("TONEWHEEL",        12, 0, FX(8, 45,  0, 12), 6), \
+    FM6_PK_P("PERCUSSIVE ORGAN", 13, 0, FX(8, 40,  0, 12), 6), \
     FM6_PK_P("HARMONIUM", 14, 0, FX(0, 25,  4, 14), 5), \
     FM6_PK_P("ACCORDION", 15, 0, FX(0, 25,  4, 14), 4), \
     /* BASS (16..31) */ \
     FM6_PK_P("PLUCK BASS",16, 1, FX(0,  0,  4,  6), 2), \
     FM6_PK_P("SLAP BASS", 17, 1, FX(8,  0,  4,  6), 2), \
     FM6_PK_P("FRETLESS",  18, 1, FX(0, 15,  4,  8), 2), \
-    FM6_PK_P("SAW SYNTH", 19, 1, FX(8,  0,  4,  6), 2), \
-    FM6_PK_P("SUB BASS",  20, 1, FX(0,  0,  0,  4), 8), \
-    FM6_PK_P("SQUARE BASS", 21, 1, FX(8,  0,  4,  6), 2), \
+    FM6_PK_P("SAW SYNTH",        19, 1, FX(8,  0,  4,  6), 2), \
+    FM6_PK_P("SUB BASS",         20, 1, FX(0,  0,  0,  4), 8), \
+    FM6_PK_P("SQUARE BASS",      21, 1, FX(8,  0,  4,  6), 2), \
     FM6_PK_P("DETUNE BASS", 22, 1, FX(0, 15,  4,  8), 2), \
     FM6_PK_P("ACID FM",   23, 1, FX(16, 0,  6,  6), 1), \
     FM6_PK_P("FINGERED BASS", 24, 1, FX(0,  0,  2,  6), 2), \
@@ -126,13 +177,13 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("MOOG BASS", 27, 1, FX(10, 0,  4,  6), 2), \
     FM6_PK_P("WOBBLE",    28, 1, FX(12, 0,  6,  6), 1), \
     FM6_PK_P("POP BASS",  29, 1, FX(0,  0,  4,  6), 2), \
-    FM6_PK_P("BOOM BASS", 30, 1, FX(0,  0,  0,  6), 8), \
+    FM6_PK_P("BOOM BASS",        30, 1, FX(0,  0,  0,  6), 8), \
     FM6_PK_P("RUBBER BASS", 31, 1, FX(0,  0,  4,  6), 2), \
     /* BELLS (32..47) */ \
     FM6_PK_P("BELL FM",   32, 0, FX(0, 15,  8, 18), 7), \
     FM6_PK_P("TUBULAR",   33, 0, FX(0, 15,  8, 18), 7), \
     FM6_PK_P("VIBES",     34, 0, FX(0, 20,  8, 16), 3), \
-    FM6_PK_P("MARIMBA 2", 35, 0, FX(0,  0,  6, 14), 3), \
+    FM6_PK_P("MARIMBA 2",        35, 0, FX(0,  0,  6, 14), 3), \
     FM6_PK_P("XYLOPHONE", 36, 0, FX(0,  0,  6, 14), 3), \
     FM6_PK_P("GLOCKENSPIEL",   37, 0, FX(0, 10,  8, 16), 7), \
     FM6_PK_P("KALIMBA",   38, 0, FX(0, 10,  8, 14), 3), \
@@ -142,26 +193,26 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("CHIMES",    42, 0, FX(0, 20, 10, 18), 7), \
     FM6_PK_P("GAMELAN",   43, 0, FX(0, 15,  8, 16), 7), \
     FM6_PK_P("HANDBELLS", 44, 0, FX(0, 15,  8, 18), 7), \
-    FM6_PK_P("GLASS HARP",45, 0, FX(0, 30,  8, 18), 5), \
-    FM6_PK_P("TIMPANI",   46, 0, FX(0,  0,  6, 14), 2), \
+    FM6_PK_P("GLASS HARP",       45, 0, FX(0, 30,  8, 18), 5), \
+    FM6_PK_P("TIMPANI",          46, 0, FX(0,  0,  6, 14), 2), \
     FM6_PK_P("DULCIMER",  47, 0, FX(0, 15,  8, 14), 3), \
     /* PADS & LEADS (48..63) */ \
-    FM6_PK_P("WARM PAD",  48, 0, FX(0, 55,  8, 18), 5), \
-    FM6_PK_P("STRING ENSEMBLE",49, 0, FX(0, 55,  6, 16), 5), \
-    FM6_PK_P("CHOIR AAH", 50, 0, FX(0, 45,  8, 18), 5), \
-    FM6_PK_P("SWEEP PAD", 51, 0, FX(0, 50,  8, 18), 5), \
-    FM6_PK_P("ICE PAD",   52, 0, FX(0, 50, 10, 18), 5), \
+    FM6_PK_P("WARM PAD",         48, 0, FX(0, 55,  8, 18), 5), \
+    FM6_PK_P("STRING ENSEMBLE",  49, 0, FX(0, 55,  6, 16), 5), \
+    FM6_PK_P("CHOIR AAH",        50, 0, FX(0, 45,  8, 18), 5), \
+    FM6_PK_P("SWEEP PAD",        51, 0, FX(0, 50,  8, 18), 5), \
+    FM6_PK_P("ICE PAD",          52, 0, FX(0, 50, 10, 18), 5), \
     FM6_PK_P("SOLO SAW",  53, 1, FX(8, 15,  8, 12), 4), \
     FM6_PK_P("SYNC LEAD", 54, 1, FX(10, 15, 8, 12), 4), \
-    FM6_PK_P("FM FLUTE",  55, 0, FX(0, 20,  8, 14), 4), \
+    FM6_PK_P("FM FLUTE",         55, 0, FX(0, 20,  8, 14), 4), \
     FM6_PK_P("CLARINET",  56, 0, FX(0, 15,  6, 14), 4), \
     FM6_PK_P("BRASS SECTION", 57, 0, FX(0, 25,  6, 14), 4), \
-    FM6_PK_P("SYNTH BRASS", 58, 0, FX(0, 30,  6, 14), 4), \
+    FM6_PK_P("SYNTH BRASS",      58, 0, FX(0, 30,  6, 14), 4), \
     FM6_PK_P("TRUMPET",   59, 0, FX(0, 15,  6, 14), 4), \
-    FM6_PK_P("RISER",     60, 0, FX(0, 35, 10, 18), 5), \
+    FM6_PK_P("RISER",            60, 0, FX(0, 35, 10, 18), 5), \
     FM6_PK_P("LASER ZAP", 61, 0, FX(0,  0, 10, 14), 3), \
-    FM6_PK_P("FM WIND",   62, 0, FX(0, 40, 10, 18), 5), \
-    FM6_PK_P("SCI-FI",    63, 0, FX(0, 30, 10, 18), 5), \
+    FM6_PK_P("FM WIND",          62, 0, FX(0, 40, 10, 18), 5), \
+    FM6_PK_P("SCI-FI",           63, 0, FX(0, 30, 10, 18), 5), \
     /* 80S (64..79) */ \
     FM6_PK_P("80S EP",    64, 0, FX(0, 45,  8, 14), 6), \
     FM6_PK_P("80S BASS",  65, 1, FX(8,  0,  4,  6), 2), \
@@ -169,11 +220,11 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("BRASS 80S", 67, 0, FX(0, 30,  6, 14), 4), \
     FM6_PK_P("MARIMBA 80S",68, 0, FX(0, 10,  8, 14), 3), \
     FM6_PK_P("HARMONICA", 69, 0, FX(0, 20,  6, 12), 4), \
-    FM6_PK_P("BREATHY FLUTE", 70, 0, FX(0, 25,  8, 16), 4), \
+    FM6_PK_P("BREATHY FLUTE",    70, 0, FX(0, 25,  8, 16), 4), \
     FM6_PK_P("FUNK CLAV", 71, 0, FX(12, 10, 4,  8), 6), \
     FM6_PK_P("FM KOTO",   72, 0, FX(0, 15,  8, 14), 3), \
-    FM6_PK_P("STRINGS 80S",73, 0, FX(0, 55,  6, 16), 5), \
-    FM6_PK_P("ANGEL VOX", 74, 0, FX(0, 50,  8, 18), 5), \
+    FM6_PK_P("STRINGS 80S",      73, 0, FX(0, 55,  6, 16), 5), \
+    FM6_PK_P("ANGEL VOX",        74, 0, FX(0, 50,  8, 18), 5), \
     FM6_PK_P("LEAD 80S",   75, 1, FX(8, 20,  8, 12), 4), \
     FM6_PK_P("FM STAB",   76, 0, FX(8, 25,  6, 12), 6), \
     FM6_PK_P("FRETLESS 80S",77, 1, FX(0, 15,  4,  8), 2), \
@@ -185,7 +236,7 @@ static void fm6_pack_unpack(uint32_t k, uint8_t pk[128])
     FM6_PK_P("KOTO PLUCK",82, 0, FX(0,  0,  6, 14), 3), \
     FM6_PK_P("KOTO RING", 83, 0, FX(0,  5,  8, 16), 3), \
     FM6_PK_P("KOTO WARM", 84, 0, FX(0,  8,  6, 14), 3), \
-    FM6_PK_P("KUGO HARP", 85, 0, FX(0, 15,  8, 16), 5), \
+    FM6_PK_P("KUGO HARP",        85, 0, FX(0, 15,  8, 16), 5), \
     FM6_PK_P("JAPANESE CHIMES", 86, 0, FX(0, 15,  8, 18), 7), \
     FM6_PK_P("RIN BELL",  87, 0, FX(0, 10,  8, 18), 7), \
     FM6_PK_P("STEEL BELL",   88, 0, FX(0, 10,  8, 18), 7), \

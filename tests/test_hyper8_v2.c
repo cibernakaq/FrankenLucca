@@ -140,7 +140,7 @@ static void test_memory_and_meta(void)
     check("sizeof(h8_part_t) <= ENG_MEM_PART", sizeof(h8_part_t) <= ENG_MEM_PART);
     check("H8W_N == 96", H8W_N == 96u);
     check("H8F_N == 12", H8F_N == 12u);
-    check("H8_NPRESET == 48", H8_NPRESET == 48u && ENG_HYPER8.npresets == 48u);
+    check("H8_NPRESET == 88", H8_NPRESET == 88u && ENG_HYPER8.npresets == 88u);
 }
 
 static void test_all_96_waveforms(void)
@@ -475,7 +475,7 @@ static void test_adaa2_fb_kbd_pan_and_crv(void)
         check("ED_CRV op 90 subop 4 (set_op_ext) succeeds", hyper8_crv_handle(m4, 8u, test_emit_b) == 1 && ul_h8_cfg[0].op[1].wave == H8W_GLASS_PURE && ul_h8_cfg[0].op[1].pan == 100u);
         const uint8_t m0[3]  = {90u, 0u, 0u};
         crv_rx_n = 0u;
-        check("ED_CRV op 90 subop 0 (get_v2_summary) succeeds", hyper8_crv_handle(m0, 3u, test_emit_b) == 1 && crv_rx_n == 17u && crv_rx[3] == 96u && crv_rx[4] == 12u && crv_rx[5] == 48u);
+        check("ED_CRV op 90 subop 0 (get_v2_summary) succeeds", hyper8_crv_handle(m0, 3u, test_emit_b) == 1 && crv_rx_n == 17u && crv_rx[3] == 96u && crv_rx[4] == 12u && crv_rx[5] == 88u);
     }
 }
 
@@ -490,24 +490,35 @@ static float test_fx_bus_limit(float y)
     return (y < 0.0f) ? -s : s;
 }
 
-static void test_all_48_presets_and_16v_stress(void)
+static void test_all_88_presets_and_16v_stress(void)
 {
     uint32_t pi, b, i, k;
     double min_rms = 99.0, max_rms = 0.0, sum_rms = 0.0, max_1v_pk = 0.0;
     double max_6chd_pk = 0.0;
     uint32_t nan_tot = 0u, clip_tot = 0u, quiet_cnt = 0u, hot_cnt = 0u;
-    printf("=== 6. All-48-Preset Single-Note RMS, 6-Note Chord & 16-Voice Poly Stress ===\n");
-    printf("  #  NAME        | 1V_RMS  1V_PK  | 6CHD_PK | STATUS\n");
+    uint32_t hashes[88];
+    uint32_t distinct_audio = 0u, names_ok = 1u;
+    printf("=== 6. All-88-Preset Single-Note RMS, Distinctness, 6-Note Chord & 16-Voice Poly Stress ===\n");
+    printf("  #  NAME             | 1V_RMS  1V_PK  | 6CHD_PK | STATUS\n");
 
     for (pi = 0u; pi < H8_NPRESET; pi++) {
+        size_t nlen = strlen(HYPER8_PRESETS[pi].name);
+        if (nlen == 0u || nlen > 32u || strcmp(HYPER8_PRESETS[pi].name, H8_PRESETS[pi].name) != 0)
+            names_ok = 0u;
+        for (uint32_t pj = 0u; pj < pi; pj++) {
+            if (strcmp(HYPER8_PRESETS[pi].name, HYPER8_PRESETS[pj].name) == 0)
+                names_ok = 0u;
+        }
         host_init_track(0u, pi);
-        uint8_t note = (pi == 6u || pi == 12u || pi == 13u || pi == 30u || pi == 39u) ? 40u : 60u;
+        uint8_t note = (pi == 6u || pi == 12u || pi == 13u || pi == 30u || pi == 39u ||
+                        pi == 48u || pi == 60u || pi == 61u || pi == 62u || pi == 63u || pi == 77u) ? 40u : 60u;
         host_start_voice(&trk[0], 0u, note, 112u, 1u + pi);
 
         /* Active-window single-note RMS directly at hyper8_render_f32 output (240 blocks = 0.32 s gate-on @ VOICE_FS) */
         double sq = 0.0;
         double pk1 = 0.0;
         uint32_t n_s = 0u;
+        uint32_t ah = 2166136261u;
         for (b = 0u; b < 240u; b++) {
             float bl[CTL] = {0}, br[CTL] = {0};
             vmod_t m;
@@ -521,8 +532,18 @@ static void test_all_48_presets_and_16v_stress(void)
                 if (am >= 0.995) clip_tot++;
                 sq += 0.5 * ((double)bl[i] * bl[i] + (double)br[i] * br[i]);
                 n_s++;
+                int32_t ql = (int32_t)(bl[i] * 8192.0f);
+                int32_t qr = (int32_t)(br[i] * 8192.0f);
+                ah ^= (uint32_t)(ql + 65536) ^ ((uint32_t)(qr + 65536) << 1);
+                ah *= 16777619u;
             }
         }
+        hashes[pi] = ah;
+        int dup_audio = 0;
+        for (uint32_t pj = 0u; pj < pi; pj++) {
+            if (hashes[pj] == ah) { dup_audio = 1; break; }
+        }
+        if (!dup_audio) distinct_audio++;
         double rms = sqrt(sq / (double)n_s);
         if (rms < min_rms) min_rms = rms;
         if (rms > max_rms) max_rms = rms;
@@ -555,19 +576,21 @@ static void test_all_48_presets_and_16v_stress(void)
             }
         }
         if (pk6 > max_6chd_pk) max_6chd_pk = pk6;
-        if (pi >= 32u || rms < 0.08 || rms > 0.28 || pk6 >= 0.90) {
-            printf("  %2u %-10s  | %.4f  %.4f | %.4f  | %s\n",
+        if (pi >= 56u || rms < 0.08 || rms > 0.28 || pk6 >= 0.90) {
+            printf("  %2u %-16s | %.4f  %.4f | %.4f  | %s\n",
                    (unsigned)pi, HYPER8_PRESETS[pi].name, rms, pk1, pk6,
                    (pk6 < 0.90 && rms >= 0.07 && rms <= 0.30) ? "PASS" : "CHECK");
         }
     }
     double avg_rms = sum_rms / (double)H8_NPRESET;
-    printf("  48-preset summary: avg_rms=%.4f [%.4f..%.4f], max_1v_pk=%.4f, max_6chd_pk=%.4f, nan=%u, clip=%u\n",
-           avg_rms, min_rms, max_rms, max_1v_pk, max_6chd_pk, (unsigned)nan_tot, (unsigned)clip_tot);
-    check("All 48 presets average single-note RMS in [0.14, 0.22]", avg_rms >= 0.14 && avg_rms <= 0.22);
-    check("All 48 presets zero single-voice unrequested soft-clip (max_1v_pk < 0.72)", max_1v_pk < 0.72);
-    check("All 48 presets non-silent & controlled (min >= 0.07, max <= 0.30)", quiet_cnt == 0u && hot_cnt == 0u);
-    check("All 48 presets 6-note chord bus peak < 0.90, 0 NaNs, 0 clips", max_6chd_pk < 0.90 && nan_tot == 0u && clip_tot == 0u);
+    printf("  88-preset summary: avg_rms=%.4f [%.4f..%.4f], max_1v_pk=%.4f, max_6chd_pk=%.4f, distinct=%u/88, nan=%u, clip=%u\n",
+           avg_rms, min_rms, max_rms, max_1v_pk, max_6chd_pk, (unsigned)distinct_audio, (unsigned)nan_tot, (unsigned)clip_tot);
+    check("All 88 preset names unique, <= 32 chars, and match H8_PRESETS", names_ok == 1u);
+    check("All 88 presets render distinct audio signatures", distinct_audio == 88u);
+    check("All 88 presets average single-note RMS in [0.14, 0.22]", avg_rms >= 0.14 && avg_rms <= 0.22);
+    check("All 88 presets zero single-voice unrequested soft-clip (max_1v_pk < 0.72)", max_1v_pk < 0.72);
+    check("All 88 presets non-silent & controlled (min >= 0.07, max <= 0.30)", quiet_cnt == 0u && hot_cnt == 0u);
+    check("All 88 presets 6-note chord bus peak < 0.90, 0 NaNs, 0 clips", max_6chd_pk < 0.90 && nan_tot == 0u && clip_tot == 0u);
 
     /* 16-Voice Simultaneous Polyphonic Stress Test + CPU Budget Benchmark (1.0s @ VOICE_FS) */
     host_init_track(0u, 32u); /* LUSH GLASS (v2 dual filter + 2 grp envs + 3 LFOs + stereo pan) */
@@ -611,7 +634,7 @@ int main(void)
     test_dual_filter();
     test_13_dahdsr_and_3_lfos();
     test_adaa2_fb_kbd_pan_and_crv();
-    test_all_48_presets_and_16v_stress();
+    test_all_88_presets_and_16v_stress();
 
     printf("\nSUMMARY: %u passed, %u failed\n", (unsigned)g_pass, (unsigned)g_fail);
     return g_fail ? 1 : 0;

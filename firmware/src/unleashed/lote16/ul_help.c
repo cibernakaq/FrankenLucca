@@ -166,8 +166,17 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_RAVE_AI
     /* 84 RAVE-AI   */ {"8D NEURAL LATENT SYNTHESIZER", "Clean-room float32 latent decoder + live LiteRT TFLite latent hook.", "EDIT 1..2, TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_TAPETRON
+    /* 85 TAPE-TRON */ {"CLEAN-ROOM TAPE-REPLAY SYNTH", "10 classic magnetic tape strips, A/B blend, wow/flutter & 8s strip.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_COLLIDE_NL
+    /* 86 COLLIDE-NL*/ {"BILBAO NONLINEAR COLLISION PHYS", "IEQ/SAV modal plate/bar collision + Duffing cubic springs + SC excite.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_SWARM_3D
+    /* 87 SWARM-3D  */ {"3D BINAURAL SPATIAL PARTICLE SWARM", "24-particle 3D trajectories w/ ITD/ILD head-shadow, Doppler & moving mic.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
 };
-#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA) && defined(ENGI_RAVE_AI) && FELUCCA_SLICE && FELUCCA_ADPCM
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA) && defined(ENGI_RAVE_AI) && defined(ENGI_TAPETRON) && defined(ENGI_COLLIDE_NL) && defined(ENGI_SWARM_3D) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
 #endif
 

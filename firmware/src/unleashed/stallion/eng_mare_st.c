@@ -44,7 +44,7 @@ typedef struct {
     int32_t  bx[MAR_MAX_V];          /* L/R cross-energy tracker */
     int32_t  ac[MAR_MAX_V][3];       /* AC coupling + 500 Hz all-pass state */
     int16_t  bg[MAR_MAX_V][3];       /* stereo balance gain/mix ramp state */
-    adaa1_q15_t adaa[MAR_MAX_V][2];  /* ADAA1 anti-aliased asymmetric saturation state */
+    adaa1_q15_t adaa[MAR_MAX_V][4];  /* ADAA1 anti-aliased saturation: [0..1] pre-filter, [2..3] post-filter */
     uint32_t clk;                    /* block clock for independent analog VCO drift */
     int32_t  pq[4];                  /* paraphonic per-VCO pitch (1/4096 st) */
     int32_t  gs[4];                  /* paraphonic TIME glide step */
@@ -59,7 +59,7 @@ static int32_t mare_side[NPART][CTL];
 static uint8_t mare_sd[NPART];
 
 /* Per-preset authentic 3rd/4th VCO intervals matching Stallion's Matriarch patch bank (-25 = OFF) */
-static const int8_t MARE_V34[32][2] = {
+static const int8_t MARE_V34[43][2] = {
     {MAR_VOFF, MAR_VOFF}, /*  0 INIT */
     {-12,       7},       /*  1 HANGING RIFF */
     {  0,      24},       /*  2 RIFF ECHOES */
@@ -92,12 +92,24 @@ static const int8_t MARE_V34[32][2] = {
     {MAR_VOFF, MAR_VOFF}, /* 29 SPACE STRING */
     {-12,      12},       /* 30 VOYAGE PLUCK */
     {-12,      24},       /* 31 DARK CHORDS */
+    {MAR_VOFF, MAR_VOFF}, /* 32 MARE TAPE RETRO */
+    /* 33..42 (+10): Matriarch / Memorymoog Classics */
+    {-12,      12},       /* 33 MATRIARCH 4-VCO */
+    {  0,       7},       /* 34 MEMORYMOOG BRASS */
+    {-12,      24},       /* 35 MEMORYMOOG STRINGS */
+    { 12,      19},       /* 36 PARAPHONIC ORGAN */
+    {-12,      MAR_VOFF}, /* 37 LADDER STEREO BS */
+    {  7,      24},       /* 38 SERI-DUAL LEAD */
+    {-12,       0},       /* 39 ANALOG CHOIR PAD */
+    { 12,      24},       /* 40 SYNC PARAPHONIC */
+    {-12,      12},       /* 41 MATRIARCH PLUCK */
+    {-12,     -24},       /* 42 SUB MONOLITH 4X */
 };
 
 static inline void mare_get_v34(const track_t *t, int32_t *v3, int32_t *v4)
 {
     uint32_t pi = t->preset;
-    if (pi < 32u) {
+    if (pi < (uint32_t)NELEM(MARE_V34)) {
         *v3 = MARE_V34[pi][0];
         *v4 = MARE_V34[pi][1];
     } else {
@@ -142,6 +154,8 @@ static void mare_note_on(track_t *t, voice_t *v)
             A->bg[vi][2] = 0;
             A->adaa[vi][0].x1 = 0; A->adaa[vi][0].F1 = 0;
             A->adaa[vi][1].x1 = 0; A->adaa[vi][1].F1 = 0;
+            A->adaa[vi][2].x1 = 0; A->adaa[vi][2].F1 = 0;
+            A->adaa[vi][3].x1 = 0; A->adaa[vi][3].F1 = 0;
         }
     }
 }
@@ -635,7 +649,7 @@ static void mare_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         mar_lp(&cr, xb, xb, n, sr);
 
     if (dk && fil != MTF_SPL)
-        mar_post(yb, xb, (one || fil == MTF_SER) ? 0u : n, n, dk, A ? A->adaa[vi] : 0);
+        mar_post(yb, xb, (one || fil == MTF_SER) ? 0u : n, n, dk, A ? &A->adaa[vi][2] : 0);
 
     for (i = 0; i < n; i++) {
         int32_t yl = soft_knee(fil == MTF_SER ? yb[i] : yb[i] >> 1, 16000);
@@ -732,6 +746,17 @@ static const preset_t MARE_PRESETS[] = {
     {"VOYAGE PLUCK", {MTW_SAW,   0, 24,  0, 48, 45,  6, MTM_ST  }, { 0,  94,  20,  80}, 32, 0, FX(10, 0,  0,  0)},
     {"DARK CHORDS",  {MTW_SAW,  12, 24,  0, 46, 30, -6, MTM_ST  }, { 0,  21, 127, 116}, 24, 0, FX(20, 0,  0,  0)},
     {"MARE TAPE RETRO",    {MTW_SAW,  12, 28,  0, 62, 28,  6, MTM_ST  }, {22,  86, 118,  78}, 18, 0, FX(10, 0, 24,  0)},
+    /* 33..42 (+10): Matriarch / Memorymoog Classics */
+    {"MATRIARCH 4-VCO",    {     30,   0, 32,  0, 50, 28,  8, MTM_ST  }, {12,  84, 116,  72}, 22, 0, FX( 8, 22, 24, 38), PAT(5)},
+    {"MEMORYMOOG BRASS",   {     32,   0, 26,  0, 40, 20,  4, MTM_ST  }, {18,  80, 112,  48}, 26, 0, FX( 6, 20, 18, 34), PAT(6)},
+    {"MEMORYMOOG STRINGS", {MTW_SAW,  12, 34,  0, 62, 18, 10, MTM_SPLT}, {44,  92, 118,  92}, 16, 0, FX( 4, 38, 24, 52), PAT(5)},
+    {"PARAPHONIC ORGAN",   {MTW_SQR,  12, 18,  0, 68, 28,  6, MTM_PAR }, { 0,  64, 127,  36}, 14, 0, FX( 6, 28, 14, 32), PAT(6)},
+    {"LADDER STEREO BS",   {MTW_SAW, -12, 22,  0, 38, 48,  6, MTM_ST  }, { 0,  72, 104,  24}, 44, 1, FX(12,  8,  0,  8), PAT(2)},
+    {"SERI-DUAL LEAD",     {MTW_SAW,   7, 20, -24,64, 52,  4, MTM_SER }, { 2,  76, 114,  34}, 30, 1, FX(10, 16, 26, 28), PAT(4)},
+    {"ANALOG CHOIR PAD",   {MTW_TRI,  12, 28,  0, 52, 40, 10, MTM_PARN}, {40,  94, 118,  88}, 20, 0, FX( 0, 36, 28, 56), PAT(5)},
+    {"SYNC PARAPHONIC",    {MTW_SAW,  12, 24, 36, 54, 28,  6, MTM_ST  }, { 0,  78, 108,  38}, 22, 0, FX( 8, 20, 26, 34), PAT(4)},
+    {"MATRIARCH PLUCK",    {MTW_PLS,  12, 20,  0, 42, 44,  8, MTM_SPLT}, { 0,  70,  18,  46}, 40, 0, FX( 4, 18, 28, 40), PAT(3)},
+    {"SUB MONOLITH 4X",    {     28, -12, 18,  0, 28, 22,  2, MTM_ST  }, { 0,  74, 112,  26}, 24, 1, FX(12,  0,  0, 10), PAT(8)},
 };
 
 static const engine_t ENG_MARE = {

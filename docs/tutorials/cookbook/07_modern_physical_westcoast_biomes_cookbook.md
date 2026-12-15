@@ -48,6 +48,14 @@ Progressive three-level recipes across `#71 TZFM-LPG`, `#72 WIND-BOW`, `#73 TEXT
 - **🎛️ Moderate & Expressive (`Peruvian Cajon Bordon` & `Quijada de Mula`):** Load **`Peruvian Cajon Bordon`** (`WOODBX` w/ nonlinear *bordón* wire buzz) or **`Quijada de Mula Golpe` / `Quijada de Mula Scrape`** (`MATERIAL = RATTLE` w/ PhISEM jawbone rattle). Map `VEL` → `E5` (`MALLET HRD`) and `E7` (`PICKUP`) in `MOD 40` so soft ghost strokes stay warm while accents trigger metallic/jawbone buzz.
 - **🚀 Complex & Fascinating (`BURMESE GONG` / `Cajita` + `XYZ 3D`):** Pick `BURMESE GONG` or **`Cajita Afroperuana`** (`WOODBX`), switch Studio's performance deck to **`XYZ` → `PLATE-2D`**, sweep `STRIKE POS` (`X`), `MALLET HRD` (`Y`), and `DAMPING` (`Z`) live while feeding `CONVL` (`WOOD ROOM`) or `SHIMR` + `AFTERBURNER`.
 
+## 7. `#86 COLLIDE-NL` — Nonlinear Collision Physical Model (`32` Presets)
+
+![Engine #86 COLLIDE-NL](../../images/fw_collide_nl.png)
+
+- **🌱 Simple (`GAMELAN COLLIDE`):** Load `GAMELAN COLLIDE` (`TOPOLOGY = PLT-BA`). Sweep `COLLISION` (`28 → 74`) and `NL SPRING` (`50`) to hear metallic plate-on-bar impact bounces bloom dynamically with key velocity.
+- **🎛️ Moderate & Expressive (`CRACKING ICE SHEET`):** Load `CRACKING ICE SHEET` (`TOPOLOGY = MEM-RG`). Raise `STIFFNESS` and `DAMPING` slowly to sculpt tectonic groans, crisp fracture transients, and shimmering spatial decays.
+- **🚀 Complex & Fascinating (`CTHULHU COLLISION` + Live Sidechain Bus):** Dial any heavy bass or drum track on `T2`, select `#86 COLLIDE-NL` on `T1`, raise **`SC EXCITE` (`0 → 84`)** so `ul_trk_sc_ring` physically strikes the virtual colliding plates from live track audio, and drive through `INSERT 1 = ORBIT360` + `CLD:SP`.
+
 ---
 
 Prev: [Vol 6 — Drums & Percussion](06_drums_percussion_cookbook.md) | [Cookbook Hub](00_sound_design_cookbook_hub.md) | Next: [Vol 8 — Spectral, Experimental & Neural AI](08_spectral_experimental_ai_cookbook.md)

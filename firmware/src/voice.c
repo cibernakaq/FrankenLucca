@@ -124,6 +124,10 @@ static int32_t lfo_perlin_wave(uint32_t ti, uint32_t ph)
     [ENGI_PLATE_2D]  = plate_2d_render_f32, \
     [ENGI_WAVELET]   = wavelet_render_f32, \
     [ENGI_RAVE_AI]   = rave_ai_render_f32, \
+    [ENGI_TAPETRON]  = tapetron_render_f32, \
+    [ENGI_COLLIDE_NL]= collide_nl_render_f32, \
+    [ENGI_SWARM_3D]  = swarm_3d_render_f32, \
+    [ENGI_MOSAIC]    = mosaic_render_f32, \
     [ENGI_VOXPRO]    = voxpro_render_f32, \
     [ENGI_HYPER8]    = hyper8_render_f32
 #endif
@@ -1710,6 +1714,9 @@ static uint32_t eng_caps(const engine_t *e)
         || e == &ENG_GRNSM
         || e == &ENG_SURGE
         || e == &ENG_VITALIS
+        || e == &ENG_MOSAIC
+        || e == &ENG_COLLIDE_NL
+        || e == &ENG_SWARM_3D
 #endif
     )
         c |= ENG_CAP_NO_PAR_VOICES;

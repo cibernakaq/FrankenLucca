@@ -484,7 +484,7 @@ static uint32_t grimm_post(track_t *t, int32_t *out, uint32_t n)
  * 24 Dark Atmospheric, Dungeon Synth & Deathdream Presets
  * {DARKNS, DETUNE, GHOST, DUST, TONE, WOW/FL, CAVERN, MODE}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
-static const preset_t GRIMM_PRESETS[24] = {
+static const preset_t GRIMM_PRESETS[27] = {
     { "VOID DRONE", { 84, 58, 56, 36, 68, 46, 86, GRM_MDL_ABYSS }, { 42, 92, 118, 86 }, 14, 0, FX(0, 32, 34, 68), PAT(5) },
     { "CATACOMB", { 66, 48, 72, 28, 74, 34, 92, GRM_MDL_CRYPT }, { 24, 88, 114, 78 }, 18, 0, FX(0, 26, 38, 72), PAT(5) },
     { "DEATH DRUM", { 72, 62, 64, 78, 70, 74, 84, GRM_MDL_DREAM }, { 36, 90, 116, 82 }, 16, 0, FX(0, 38, 42, 66), PAT(5) },
@@ -513,6 +513,10 @@ static const preset_t GRIMM_PRESETS[24] = {
     { "STATIC MIST", { 80, 70, 58,120, 66, 84, 80, GRM_MDL_DREAM }, { 30, 88, 114, 74 }, 14, 0, FX(4, 34, 42, 64), PAT(13) },
     { "WINTER VOID", { 66, 58, 98, 46, 80, 56, 94, GRM_MDL_CHOIR }, { 42, 92, 118, 86 }, 16, 0, FX(0, 36, 42, 74), PAT(5) },
     { "ETERNUM",  { 90, 60, 76, 38, 70, 50,104, GRM_MDL_ABYSS }, { 48, 94, 120, 92 }, 14, 0, FX(0, 40, 46, 80), PAT(5) },
+    /* 24..26 (+3): Cosmic Horror / Eldritch Monster Presets */
+    { "COSMIC:ABYSSAL CALL", {118, 68, 96, 44, 52, 64,116, GRM_MDL_ABYSS }, { 52, 98, 122, 96 }, 14, 0, FX(0, 38, 46, 84), PAT(5) },
+    { "COSMIC:UMIBOZU",      {106, 76,114, 58, 60, 72,120, GRM_MDL_CHOIR }, { 48, 98, 124, 94 }, 12, 0, FX(0, 42, 48, 86), PAT(5) },
+    { "COSMIC:NIDHOGG",      {122, 62, 84, 38, 48, 54,112, GRM_MDL_CRYPT }, { 44, 96, 122, 92 }, 16, 1, FX(4, 34, 42, 82), PAT(2) },
 };
 
 static const engine_t ENG_GRIMM = {

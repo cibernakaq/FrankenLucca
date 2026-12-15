@@ -1850,6 +1850,7 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
                 if (d[i] != d_pre[i])
                     tf_s[i] += (float)(d[i] - d_pre[i]) * (1.0f / 32768.0f);
             }
+            ul_sc_write_block(ti_v, bf, n);
             {
                 float lvl_base_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f);
                 int8_t tr_m = ul_ext.duell[ti_v].trim_off;
@@ -1955,6 +1956,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                             250, 210, 220, 230,             /* BRASS-LIP, SUBHARM, GENDYN, CHEBYSHEV */
                                             240, 220, 210, 270,             /* GLISSON, LPC-BEND, BYTEBEAT, PHASE-VOC */
                                             260, 230, 250,                  /* PLATE-2D, WAVELET, RAVE-AI */
+                                            250, 260, 260,                  /* TAPE-TRON, COLLIDE-NL, SWARM-3D */
 #endif
 };
 #endif
@@ -2135,6 +2137,7 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
         ts_cord_block_end(t, (uint32_t)(t - trk) % NTRK);
         ul_smat_block_end(t, (uint32_t)(t - trk) % NTRK);
         ul_tape_block_end(t, (uint32_t)(t - trk) % NTRK);
+        ul_trk_sc_valid[(uint32_t)(t - trk) % NTRK] = 0u;
 #endif
         if (MOD(t).on)
             mod_end(t);
@@ -2191,6 +2194,7 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                     bf[i] *= dg_f;
                 }
             }
+            ul_sc_write_block(ti_v, bf, n);
         }
 #else
         track_dist(t, b, n);
@@ -2536,6 +2540,8 @@ static void ul_master_f32_reset_state(void)
 {
     memset(duell_bm_f32.m_lp, 0, sizeof duell_bm_f32.m_lp);
     memset(duell_bm_f32.m_hp, 0, sizeof duell_bm_f32.m_hp);
+    memset(ul_trk_sc_ring, 0, sizeof ul_trk_sc_ring);
+    memset(ul_trk_sc_valid, 0, sizeof ul_trk_sc_valid);
     memset(duell_bm_f32.s_lp, 0, sizeof duell_bm_f32.s_lp);
     memset(duell_bm_f32.s_hp, 0, sizeof duell_bm_f32.s_hp);
     duell_bm_f32.att = 0.0f;

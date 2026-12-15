@@ -3899,6 +3899,10 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ul_lmid_host_ensure_bound();
         return ul_lmid_crv_handle(a, n, ed_b_u8);
     }
+#ifdef UNLEASHED_UL_FAUNA2_STATE_H
+    if (op == 93u)
+        return fauna_crv_handle(a, n, ed_b_u8);
+#endif
     if (op == 127u)
         return ed_crv_v230_op127(a, n);
     if (op == 0u) {

@@ -54,6 +54,16 @@ enum {
 #define UL_MUT_INTENSITY_DEF 35u
 #define UL_MUT_UNDO_CAP      4u
 
+/* Genopatch Evolver target modes (ED_CRV op 91 sub 6) */
+enum {
+    UL_GENO_LIVE     = 0, /* Live / Sidechain Audio-In (ul_ain_ring) */
+    UL_GENO_ABYSSAL  = 1, /* Dark sub-weight, slow attack, rich inharmonicity */
+    UL_GENO_VISCOUS  = 2, /* High FM/shape index, wet resonant formant, chaotic ratios */
+    UL_GENO_GLASS    = 3, /* Bright crystalline harmonics, sharp percussive/bell env */
+    UL_GENO_BIOGROWL = 4, /* Mid-low formant growl, resonant filter, subharmonic roughness */
+    UL_GENO_MODE_N   = 5
+};
+
 typedef struct {
     uint8_t group_mask;     /* UL_MG_* bitmask (default 0x1Fu) */
     uint8_t intensity_pct;  /* 5..100% (default 35) */
@@ -80,6 +90,7 @@ static void     ul_mut_step_sect(int32_t dir);
 static void     ul_mut_set_cfg(uint32_t ti, uint8_t mask, uint8_t intensity_pct, uint8_t guard_flags);
 static void     ul_mut_apply(track_t *t, int16_t *dst, const int16_t *ref, uint32_t sect, uint32_t amt_127, int wild);
 static void     ul_mut_apply_masked(uint32_t ti);
+static void     ul_mut_genopatch(uint32_t ti, uint8_t target_mode, uint8_t atonality_pct, uint8_t branch);
 static int      ul_mut_crv_handle(const uint8_t *a, uint32_t n, void (*emit_b)(uint8_t));
 
 #endif /* UL_MUTATOR_H */

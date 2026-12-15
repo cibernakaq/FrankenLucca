@@ -73,6 +73,14 @@ Transform ROM instruments, SNES-style BRR echoes, transient breaks, 24-grain clo
 - **🚀 Complex & Fascinating (`LIVEIN` Audio Freezer):**
   Switch `MODE = LIVEIN`, `SRC = LIVEIN` (capturing host `ain1`), record live guitar or vocals, flip to `MODE = FREEZE`, stack `ENG B = VA` (`FLTFM` on `TWIN FLT = 8P-48`), and sculpt with `DLY 3` (`H1+R`) + `REVERB = BDS:VN`.
 
+## 6B. `#85 TAPE-TRON` — Dual-Bank Virtual Tape Loop Synthesizer (`16` Presets)
+
+![Engine #85 TAPE-TRON](../../images/fw_tapetron.png)
+
+- **🌱 Simple (`3-VIOLINS` & `MKII FLUTE`):** Load `3-VIOLINS` (`TAPE A = 3-VIOL`) or `MKII FLUTE`. Dial `TAPE A / B MIX` (`9% → 50%`) to morph between vintage tape banks while `TONE` sets upper-mid warmth.
+- **🎛️ Moderate & Expressive (`WOW/FLT` & `TAPE MOT`):** Add gentle `WOW/FLT` (`17%`) and `HISS/SAT` (`19%`), then trigger chords with `MECH/CHF = 27%` for subtle tape-head capstan bounce.
+- **🚀 Complex & Fascinating (`STRIP = LOOP` + `VOX PRO v2`):** Pair `#85 TAPE-TRON` (`T1`) with `#52 VOX PRO v2` (`T2`, `AUTO-SATB`) through `TAPE+` + `DLY 3 (RE-201)` and `PLATE` reverb for hypnotic tape-orchestra cues.
+
 ---
 
 ## 7. Quick Tip — Building a 4-Track Sample & Granular Ecosystem

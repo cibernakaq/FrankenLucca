@@ -90,7 +90,10 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     pi %= e->npresets;
     pr = &e->presets[pi];
     t->preset = (uint8_t)pi;
-    for (i = 0u; i < 8u; i++) t->p[P_E0 + i] = pr->e[i];
+    for (i = 0u; i < 8u; i++)
+        t->p[P_E0 + i] = (t->eng_req % NENGINES == ENGI_FM6 && i == 7u)
+                       ? (int16_t)(uint8_t)pr->e[7]
+                       : (int16_t)pr->e[i];
     t->p[P_ATK] = pr->env[0];
     t->p[P_DEC] = pr->env[1];
     t->p[P_SUS] = pr->env[2];
@@ -486,6 +489,41 @@ int main(void)
             print_metrics(lbl, m);
             check("SURGE Legacy 0 NaNs/Infs/clips", m.nans == 0u && m.infs == 0u && m.clips == 0u);
             check("SURGE Legacy RMS [0.08..0.35] & peak < 0.90", m.rms >= 0.08f && m.rms <= 0.35f && m.peak < 0.90f);
+            if (k == 1u) {
+                check("SURGE Legacy MONO smooth transitions & block edges",
+                      m.max_dx_s0 < 0.08f && m.max_dx_note_on < 0.10f && m.max_dx_blk_edge <= m.max_dx);
+            } else {
+                check("SURGE Legacy POLY no onset/block click above steady wave slope",
+                      m.max_dx_note_on <= m.max_dx * 0.90f && m.max_dx_blk_edge <= m.max_dx);
+            }
+        }
+        /* Verify Legacy P_ATK=0 clean single-note onset & mono retrigger de-click (<0.04 / <0.05) */
+        {
+            declick_acc_t acc;
+            declick_metrics_t m;
+            int32_t warm[2 * CTL];
+            uint32_t b;
+            reset_host();
+            fx_all_off = 1u;
+            trk_init_sound(&trk[0], ENGI_SURGE, 0u);
+            trk[0].p[P_E0] = SG2_SINE;
+            trk[0].p[P_E4] = 96;
+            trk[0].p[P_E6] = 0;
+            trk[0].p[P_ATK] = 0;
+            trk[0].p[P_VOICE] = V_MONO;
+            trk[0].engine = trk[0].eng_req;
+            mix_block(warm, CTL);
+            acc_init(&acc);
+            trk_note_on(&trk[0], 60u, 112u);
+            acc_note_event(&acc);
+            for (b = 0u; b < 80u; b++) acc_step_block(&acc);
+            trk_note_on(&trk[0], 67u, 112u);
+            acc_note_event(&acc);
+            for (b = 0u; b < 80u; b++) acc_step_block(&acc);
+            m = acc_finish(&acc);
+            print_metrics("SURGE Legacy P_ATK=0 Onset/MonoRetrig", m);
+            check("SURGE Legacy P_ATK=0 onset & mono retrigger click-free",
+                  m.nans == 0u && m.clips == 0u && m.max_dx_s0 < 0.04f && m.max_dx_blk_edge < 0.05f);
         }
         /* Verify quiet-tail -> new-note clean preset (DRIVE=0, it1=38) stays clean without AGC distortion */
         {

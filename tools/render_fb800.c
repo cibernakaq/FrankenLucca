@@ -224,6 +224,9 @@ int main(int argc, char **argv)
             { ENGI_SCANNED,   "EDIT 1",   "fw_scanned" },
             { ENGI_USERDSP,   "EDIT 1",   "userdsp_480" },
             { ENGI_PLATE_2D,  "EDIT 1",   "fw_plate2d" },
+            { ENGI_TAPETRON,  "EDIT 1",   "fw_tapetron" },
+            { ENGI_COLLIDE_NL,"EDIT 1",   "fw_collide_nl" },
+            { ENGI_SWARM_3D,  "EDIT 1",   "fw_swarm3d" },
         };
         uint32_t k;
         for (k = 0u; k < sizeof(eng_shots) / sizeof(eng_shots[0]); k++) {

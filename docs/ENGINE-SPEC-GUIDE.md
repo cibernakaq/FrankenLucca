@@ -1,6 +1,6 @@
-# FrankenLucca Unleashed — Engine Specification Guide (69 Consolidated Engines Across 8 Families)
+# FrankenLucca Unleashed — Engine Specification Guide (72 Consolidated Engines Across 8 Families)
 
-FrankenLucca Unleashed organizes **69 curated synthesis engines** across **8 Flagship-First families** (`NENGINES = 85`). Legacy engine IDs remain intact internally (`core.h`): the 15 retired redundant engines redirect automatically to their consolidated parents via `ul_engine_resolve_alias()` so existing `.f11`/`.f12` projects, `.ulp2`/`.u3p` presets, user slots, and SysEx scripts continue to load without breakage.
+FrankenLucca Unleashed organizes **72 curated synthesis engines** across **8 Flagship-First families** (`NENGINES = 88`). Legacy engine IDs remain intact internally (`core.h`): the 15 retired redundant engines redirect automatically to their consolidated parents via `ul_engine_resolve_alias()` so existing `.f11`/`.f12` projects, `.ulp2`/`.u3p` presets, user slots, and SysEx scripts continue to load without breakage.
 
 ---
 
@@ -71,7 +71,8 @@ FrankenLucca Unleashed organizes **69 curated synthesis engines** across **8 Fla
 | 65 | **PULSAR** | Pulsar & Formant-Wave-Function (FOF) train synthesis | Elastic formant bursts, vocal-electronic hybrid timbres | Talking leads, pulsar textures, resonant bells |
 | 72 | **WIND-BOW** | Clean-room coupled conical/cylindrical bore jet-flute, single-reed & Helmholtz bowed string (`28` presets) | Expression-responsive acoustic embouchure, overblow harmonics & bow slip-stick bite | Shakuhachi, Quena, Duduk, Ney, Cello, Erhu, Bowed Vibraphone |
 | 74 | **BRASS-LIP** | Wave 6 bidirectional lip-reed pressure ODE + flaring bell waveguide (`24` presets) | Dynamic embouchure pedal rumble to bright trumpet/horn flare | French horn, trumpet, trombone, mute brass, didgeridoo |
-| 82 | **PLATE-2D** | Wave 7 bilinear 2D FDTD Kirchhoff plate resonator (`24` presets) | Rich inharmonic cymbal, gong & mallet membrane propagation | Tam-tam gongs, metallic bowls, bowed plates, cinema impacts |
+| 82 | **PLATE-2D** | Wave 7 bilinear 2D FDTD Kirchhoff plate resonator (`34` presets incl. `WOODBX`/`RATTLE` Afro-Peruvian) | Rich inharmonic cymbal, gong, cajon & mallet membrane propagation | Tam-tam gongs, metallic bowls, cajon/quijada, cinema impacts |
+| 86 | **COLLIDE-NL** | Nonlinear 2D multi-body collision physical modeler + `ul_trk_sc_ring` sidechain exciter (`32` presets) | Dynamic impact bounce, tectonic crackles & live audio excitation | Metallic gamelan, cracking ice, prepared strings, cosmic collisions |
 
 ---
 
@@ -89,6 +90,7 @@ FrankenLucca Unleashed organizes **69 curated synthesis engines** across **8 Fla
 | 19 | **DRONE** | Self-sustaining harmonic drone & CELL ambient engine | Continuous hands-free harmonic beds and subtle motion | Ambient drones, meditative beds, textural layers |
 | 47 | **HYBRID** | 3-oscillator wavetable + dual filter + 16-slot matrix + 4 macros | Deep self-contained hybrid modulation architecture | Complex evolving leads, layered hybrid pads, cinematic keys |
 | 79 | **LPC-BEND** | Wave 6 Linear Predictive Coding formant filter bank + bent excitation (`24` presets) | Crisp vocal tract articulation with glitch, whisper & pitch-warped formants | Talkboxes, vintage speech synths, whispered choirs, warped electro basses |
+| 85 | **TAPE-TRON** | Virtual analog dual-bank tape loop sampler w/ capstan wow, flutter & `TAPE MOT` (`16` presets) | Classic orchestral tape warmth, pitch sag & mechanical transport stop | Vintage tape strings/flutes/choirs, ambient loops, lo-fi score keys |
 
 ---
 
@@ -96,7 +98,7 @@ FrankenLucca Unleashed organizes **69 curated synthesis engines** across **8 Fla
 
 | ID | Name | Synthesis Technology | Sonic Strengths | Best Instruments & Roles |
 |---|---|---|---|---|
-| 62 | **FAUNA** | Dynamical avian syrinx ODEs (`Hopf`/`Bogdanov-Takens`) + bioacoustic tracts | Zero-sample living nature voices (songbirds, frogs, cicadas, whales, wolves) | Organic foley layers, expressive bird/animal leads, ambient soundscapes |
+| 62 | **FAUNA v2** | Dynamical avian syrinx ODEs (`Hopf`/`Bogdanov-Takens`), `47` species, insect wing-clap & poultry bioacoustics (`86` presets) | Zero-sample living nature voices (roosters, macaws, bees/wasps, wolves, whales, sirens, cosmic beasts) | Organic foley layers, expressive animal/mythical leads, ambient soundscapes |
 | 73 | **TEXTURA** | Clean-room procedural multi-layer nature & environmental acoustic biome synth (`32` presets) | Lush evolving zero-sample soundscapes across weather, forests, ocean & hearths | Rainstorms, surf, alpine wind, tropical dusk, volcanic vents, cinematic foley |
 | 64 | **NOISE PRO** | 8-algo procedural noise (`VELVET`, `PERLIN`, `WDFNZ`, `RESO3`, `SHPRD`, `CRACKL`, `BITGLCH`, `DUST3D`) | Rich non-fatiguing noise, vinyl crackle, Shepard risers, 3D sparks | Wind/rain textures, lo-fi crackle, risers, synthesized hats/snares |
 | 34 | **DRUM-X** | Extended 8-lane synthesized analog/FM drum machine | Crisp electronic kicks, snares, hats & pitched FM percussion | Techno/electro kits, punchy layered percussion |
@@ -111,7 +113,7 @@ FrankenLucca Unleashed organizes **69 curated synthesis engines** across **8 Fla
 |---|---|---|---|---|
 | 35 | **PLAITS** | Full 24-model official macro synth (incl. DX7, speech, chords, modal, swarm) (MIT) | Instant bread-and-butter modular palette across 24 algorithms | Chords, FM percussion, wavefold leads, speech, bass |
 | 67 | **NEURAL** | Neural-inspired DDSP harmonic+noise morph synthesizer (Hexagon NPU / CPU) | Smooth learned-timbre harmonic morphing | Hybrid acoustic-electronic leads, expressive pads |
-| 84 | **RAVE-AI** | Wave 7 clean-room Neural Audio Variational Timbre Space + live 16-D LiteRT latent injection (`24` presets) | Smooth real-time neural timbre morphing steered by NPU/CPU LiteRT `.tflite` models | Expressive AI-steered leads, glass choirs, hybrid cellos & evolving beds |
+| 84 | **RAVE-AI v2** | Neural Audio Variational Timbre Space + `ul_trk_sc_ring` live sidechain timbre transfer & LiteRT latent injection (`32` presets) | Smooth real-time neural timbre morphing steered by NPU/CPU LiteRT `.tflite` or live track audio | Expressive AI-steered leads, glass choirs, hybrid cellos & evolving beds |
 | 63 | **USER DSP** | 8 built-in topologies + `wasm3` sandboxed custom `.wasm` (Faust / Plugdata `hvcc` / C) | User-authored synthesis modules without reflashing firmware | Custom community synths, Faust instruments, Pure Data patches |
 
 ---
@@ -124,8 +126,9 @@ FrankenLucca Unleashed organizes **69 curated synthesis engines** across **8 Fla
 | 76 | **GENDYN** | Wave 6 Xenakis Dynamic Stochastic Synthesis (`24` presets) | Evolving non-periodic stochastic timber with barrier reflection | Avant-garde leads, Brownian textures, metallic/bowed morphs |
 | 78 | **GLISSON** | Wave 6 Curtis Roads microsound glisson grain clouds (`24` presets) | Shimmering frequency-swept micro-grains & stochastic scatter | Microsound clouds, sci-fi choirs, granular risers & bells |
 | 80 | **BYTEBEAT** | Wave 6 integer bitwise algorithmic micro-synth (`24` presets) | Crunchy Sierpinski harmonics, bit-shift basslines & chip glitches | Algorithmic electro, chiptune percussion, glitch FX |
-| 81 | **PHASE-VOC** | Wave 7 128-pt real FFT analysis-resynthesis Phase Vocoder (`24` presets) | Spectral freeze, odd/even filter tilt & formant-shifted resonance | Frozen spectral pads, crystal atmospheres, phase-blurred keys |
+| 81 | **PHASE-VOC v2** | 128-pt real FFT analysis-resynthesis Phase Vocoder w/ `ul_trk_sc_ring` live structural cross-morphing (`33` presets) | Spectral freeze, live carrier/modulator morph & formant-shifted resonance | Frozen spectral pads, crystal atmospheres, cross-morphed keys |
 | 83 | **WAVELET** | Wave 7 6-level Haar & Daubechies-4 discrete wavelet packet synthesizer (`24` presets) | Localized time-frequency scaling transients & transient-harmonic separation | Plucked transient sparkles, wavelet organs, glitch textures |
+| 87 | **SWARM-3D** | Binaural HRTF spherical spatial swarm w/ Doppler, air absorption & movable virtual mics (`32` presets) | Physical enveloping 3D orbit width & deep binaural movement | Orbiting strings, massive cosmic entities, spatial ambient clouds |
 
 ---
 

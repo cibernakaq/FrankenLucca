@@ -1,21 +1,27 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
  *
- * #81 PHASE-VOC (ENG_PHASE_VOC, ENGI_PHASE_VOC = 81u):
- *   Clean-Room 1024-pt Real-FFT Phase-Vocoder & Spectral Re-Synthesis Engine (float32)
+ * #81 PHASE-VOC v2 (ENG_PHASE_VOC, ENGI_PHASE_VOC = 81u):
+ *   Clean-Room 1024-pt Real-FFT Phase-Vocoder, Dual-Source Structural Spectral
+ *   Morphing & SMS Harmonic/Residual Synthesis Engine (float32)
  *
  *   DSP Architecture:
- *     - Pitch-tracked multi-source excitation generator across 8 timbral models (P_E0):
- *       SAW, SUPERSAW, CHOIR, BELL, GLASS, CELLO, ORGAN, SONAR
+ *     - Pitch-tracked multi-source excitation generator across 12 models (P_E0):
+ *       0..7:  SAW, SUPERSAW, CHOIR, BELL, GLASS, CELLO, ORGAN, SONAR
+ *       8..11: MRP:VOX*ICE, MRP:SUB*MTL, MRP:CHR*VOD, MRP:SC*ABYS (Dual-Source A x B)
  *     - 1024-pt Real-FFT / 513-bin STFT analysis & synthesis (computed via 512-pt complex
  *       packed radix-2 FFT) with 4x Overlap-Add (hop = 256 samples) & periodic Hann window
  *       (exact 1.5 constant-OLA normalization, 0 dB passband ripple)
+ *     - Dual-Source Structural Spectral Morphing (1024-pt Source B STFT + 16-band perceptual
+ *       spectral envelope cross-synthesis, controlled by FORMANT, BLUR & FREEZE)
+ *     - SMS (Sinusoidal Modeling Synthesis) Harmonic-Peak vs. Stochastic-Noise Residual
+ *       decomposition & sculpting controlled by ROBOTIZE
  *     - Real-time Spectral Domain Processors:
  *         * FREEZE:   Crossfades live spectrum with captured magnitude + phase-advance frame
- *         * BLUR:     Exponential inter-frame magnitude smoothing + subtle phase dispersion
- *         * FORMANT:  Cepstral-style sliding spectral envelope shift (+-24 st) preserving pitch
+ *         * BLUR:     Exponential inter-frame magnitude smoothing + morph envelope smoothing
+ *         * FORMANT:  Cepstral-style sliding spectral envelope shift (+-24 st) / morph warp
  *         * PITCH/BIN:Bin resampling & instantaneous-frequency scaling (+-12 st)
- *         * ROBOTIZE: Harmonic phase locking -> frame-rate phase-zero robotization + comb
+ *         * ROBOTIZE: SMS harmonic-vs-residual sculpting + Schroeder phase locking
  *         * SPECTILT: Log-frequency spectral tilt + odd/even harmonic comb sculpting
  *         * STEREO W: Antisymmetric bin-wise stereo phase decorrelation (L/R packed IFFT)
  *     - Adaptive frame RMS leveling, DC blocker, ADAA1 tanh soft limiter & clean headroom
@@ -39,8 +45,8 @@
 #define PVOC_BINS         513u
 #define PVOC_HOP          256u
 #define PVOC_POLY         NVOICE
-#define PVOC_SRC_N        8u
-#define N_PHASE_VOC_PRESETS 26u
+#define PVOC_SRC_N          12u
+#define N_PHASE_VOC_PRESETS 33u
 
 enum {
     PV_SRC_SAW = 0,
@@ -50,11 +56,16 @@ enum {
     PV_SRC_GLASS,
     PV_SRC_CELLO,
     PV_SRC_ORGAN,
-    PV_SRC_SONAR
+    PV_SRC_SONAR,
+    PV_SRC_MORPH_VOX_ICE,
+    PV_SRC_MORPH_SUB_MTL,
+    PV_SRC_MORPH_CHR_VOD,
+    PV_SRC_MORPH_SC_ABYS
 };
 
 static const char *const N_PVOC_SOURCE[PVOC_SRC_N] = {
-    "SAW", "SUPERSAW", "CHOIR", "BELL", "GLASS", "CELLO", "ORGAN", "SONAR"
+    "SAW", "SUPERSAW", "CHOIR", "BELL", "GLASS", "CELLO", "ORGAN", "SONAR",
+    "MRP:VOX*ICE", "MRP:SUB*MTL", "MRP:CHR*VOD", "MRP:SC*ABYS"
 };
 
 typedef struct {
@@ -75,6 +86,7 @@ typedef struct {
 
 typedef struct {
     float           in_ring[PVOC_N];
+    int16_t         in_ring_b[PVOC_N];
     float           ola_l[PVOC_N];
     float           ola_r[PVOC_N];
     float           prev_phi[PVOC_BINS];
@@ -83,6 +95,7 @@ typedef struct {
     float           frz_mag[PVOC_BINS];
     float           frz_dphi[PVOC_BINS];
     float           exc_acc[CTL];
+    float           exc_b_acc[CTL];
     float           blk_l[CTL];
     float           blk_r[CTL];
     pvoc_vst_t      v[PVOC_POLY];
@@ -95,6 +108,7 @@ typedef struct {
     ul_tpt_smooth_t sm_wid;
     float           rms_env;
     float           env_gate;
+    float           sc_env;
     float           max_amp_blk;
     float           frz_peak_rms;
     float           dc_xl, dc_yl;
@@ -152,6 +166,17 @@ static inline float pv_cos_turns(float ph)
 static inline float pv_hann(uint32_t n)
 {
     return 0.5f * (1.0f - pv_cos_turns((float)n * (1.0f / (float)PVOC_N)));
+}
+
+static inline int16_t pv_f2s16(float x)
+{
+    float s = pv_clampf(x * 4096.0f, -32767.0f, 32767.0f);
+    return (int16_t)(s >= 0.0f ? (s + 0.5f) : (s - 0.5f));
+}
+
+static inline float pv_s16f(int16_t v)
+{
+    return (float)v * (1.0f / 4096.0f);
 }
 
 /* Bandlimited PolyBLEP sawtooth in [-1, 1] */
@@ -472,6 +497,171 @@ static inline float pv_exc_sample(pvoc_vst_t *vs, uint32_t src, float dt, float 
     return sig * vs->vel01;
 }
 
+/* Generate 1 sample of dual-source (A carrier + B spectral modulator) excitation */
+static inline void pv_exc_morph_sample(pvoc_vst_t *vs, uint32_t src, float dt, float fs,
+                                       uint32_t *rng, float *out_a, float *out_b)
+{
+    float dt1 = pv_clampf(dt, 1e-5f, 0.44f);
+    vs->ph = pv_wrap01(vs->ph + dt1);
+    float sig_a = 0.0f;
+    float sig_b = 0.0f;
+
+    switch (src) {
+    case PV_SRC_MORPH_VOX_ICE: {
+        float d2 = pv_clampf(dt1 * 1.0038f, 1e-5f, 0.44f);
+        float d3 = pv_clampf(dt1 * 0.9961f, 1e-5f, 0.44f);
+        float d4 = dt1 * 2.756f;
+        float d5 = dt1 * 4.070f;
+        vs->ph2 = pv_wrap01(vs->ph2 + d2);
+        vs->ph3 = pv_wrap01(vs->ph3 + d3);
+        vs->ph4 = pv_wrap01(vs->ph4 + (d4 < 0.48f ? d4 : 0.0f));
+        vs->ph5 = pv_wrap01(vs->ph5 + (d5 < 0.48f ? d5 : 0.0f));
+
+        /* Source A: Dense vocal-supersaw harmonic carrier */
+        sig_a = 0.44f * pv_poly_pulse(vs->ph, dt1, 0.34f)
+              + 0.32f * pv_poly_saw(vs->ph2, d2)
+              + 0.28f * pv_poly_saw(vs->ph3, d3);
+
+        /* Source B: Icy crystalline vocal formant modulator */
+        float glot = sig_a + 0.08f * pv_rng_uni(rng);
+        float g1 = fm_tanf(FM_PI * pv_clampf(620.0f + 0.30f * dt1 * fs, 180.0f, fs * 0.36f) / fs);
+        float a1 = 1.0f / (1.0f + g1 * (g1 + 0.26f));
+        float v1 = a1 * vs->f1_s1 + g1 * a1 * (glot - vs->f1_s2);
+        float v2 = vs->f1_s2 + g1 * v1;
+        vs->f1_s1 = pv_clampf(2.0f * v1 - vs->f1_s1, -6.0f, 6.0f);
+        vs->f1_s2 = pv_clampf(2.0f * v2 - vs->f1_s2, -6.0f, 6.0f);
+
+        float g2 = fm_tanf(FM_PI * pv_clampf(2350.0f + 0.40f * dt1 * fs, 500.0f, fs * 0.42f) / fs);
+        float a2 = 1.0f / (1.0f + g2 * (g2 + 0.22f));
+        float u1 = a2 * vs->f2_s1 + g2 * a2 * (glot - vs->f2_s2);
+        float u2 = vs->f2_s2 + g2 * u1;
+        vs->f2_s1 = pv_clampf(2.0f * u1 - vs->f2_s1, -6.0f, 6.0f);
+        vs->f2_s2 = pv_clampf(2.0f * u2 - vs->f2_s2, -6.0f, 6.0f);
+
+        float ice = ((d4 < 0.45f) ? (0.42f * fm_sin_turns(vs->ph4)) : 0.0f)
+                  + ((d5 < 0.45f) ? ((0.30f + 0.20f * vs->tr_env) * fm_sin_turns(vs->ph5)) : 0.0f);
+        sig_b = 0.45f * v1 + 0.55f * u1 + ice + 0.06f * vs->tr_env * pv_rng_uni(rng);
+        break;
+    }
+    case PV_SRC_MORPH_SUB_MTL: {
+        float d2 = pv_clampf(dt1 * 0.5f, 1e-5f, 0.44f);
+        float d3 = pv_clampf(dt1 * 1.0055f, 1e-5f, 0.44f);
+        float d4 = dt1 * 1.4142f;
+        float d5 = dt1 * 2.3170f;
+        vs->ph2 = pv_wrap01(vs->ph2 + d2);
+        vs->ph3 = pv_wrap01(vs->ph3 + d3);
+        vs->ph4 = pv_wrap01(vs->ph4 + (d4 < 0.48f ? d4 : 0.0f));
+        vs->ph5 = pv_wrap01(vs->ph5 + (d5 < 0.48f ? d5 : 0.0f));
+
+        /* Source A: Heavy sub-octave + detuned saw carrier */
+        sig_a = 0.48f * pv_poly_saw(vs->ph, dt1)
+              + 0.34f * pv_poly_saw(vs->ph3, d3)
+              + 0.32f * fm_sin_turns(vs->ph2);
+
+        /* Source B: Metallic FM inharmonic plate + dual bandpass resonant nodes */
+        float m_fm = fm_sin_turns(vs->ph4);
+        float mtl_raw = ((d4 < 0.45f) ? 0.55f * m_fm : 0.0f)
+                      + ((d5 < 0.45f) ? 0.50f * fm_sin_turns(vs->ph5 + 0.24f * m_fm) : 0.0f)
+                      + 0.12f * pv_poly_pulse(vs->ph, dt1, 0.22f);
+        float g1 = fm_tanf(FM_PI * pv_clampf(920.0f + 0.55f * dt1 * fs, 220.0f, fs * 0.38f) / fs);
+        float a1 = 1.0f / (1.0f + g1 * (g1 + 0.20f));
+        float v1 = a1 * vs->f1_s1 + g1 * a1 * (mtl_raw - vs->f1_s2);
+        float v2 = vs->f1_s2 + g1 * v1;
+        vs->f1_s1 = pv_clampf(2.0f * v1 - vs->f1_s1, -6.0f, 6.0f);
+        vs->f1_s2 = pv_clampf(2.0f * v2 - vs->f1_s2, -6.0f, 6.0f);
+
+        float g2 = fm_tanf(FM_PI * pv_clampf(3100.0f + 0.35f * dt1 * fs, 700.0f, fs * 0.42f) / fs);
+        float a2 = 1.0f / (1.0f + g2 * (g2 + 0.24f));
+        float u1 = a2 * vs->f2_s1 + g2 * a2 * (mtl_raw - vs->f2_s2);
+        float u2 = vs->f2_s2 + g2 * u1;
+        vs->f2_s1 = pv_clampf(2.0f * u1 - vs->f2_s1, -6.0f, 6.0f);
+        vs->f2_s2 = pv_clampf(2.0f * u2 - vs->f2_s2, -6.0f, 6.0f);
+
+        sig_b = 0.45f * mtl_raw + 0.55f * v1 + 0.48f * u1;
+        break;
+    }
+    case PV_SRC_MORPH_CHR_VOD: {
+        float d2 = pv_clampf(dt1 * 0.9952f, 1e-5f, 0.44f);
+        float d3 = pv_clampf(dt1 * 1.0048f, 1e-5f, 0.44f);
+        float d4 = dt1 * 1.498f;
+        float d5 = dt1 * 3.1416f;
+        vs->ph2 = pv_wrap01(vs->ph2 + d2);
+        vs->ph3 = pv_wrap01(vs->ph3 + d3);
+        vs->ph4 = pv_wrap01(vs->ph4 + (d4 < 0.48f ? d4 : 0.0f));
+        vs->ph5 = pv_wrap01(vs->ph5 + (d5 < 0.48f ? d5 : 0.0f));
+
+        /* Source A: Lush choir pulse-saw ensemble */
+        float raw_a = 0.48f * pv_poly_pulse(vs->ph, dt1, 0.30f)
+                    + 0.30f * pv_poly_saw(vs->ph2, d2)
+                    + 0.30f * pv_poly_saw(vs->ph3, d3);
+        float g1 = fm_tanf(FM_PI * pv_clampf(480.0f + 0.25f * dt1 * fs, 160.0f, fs * 0.34f) / fs);
+        float a1 = 1.0f / (1.0f + g1 * (g1 + 0.35f));
+        float v1 = a1 * vs->f1_s1 + g1 * a1 * (raw_a - vs->f1_s2);
+        float v2 = vs->f1_s2 + g1 * v1;
+        vs->f1_s1 = pv_clampf(2.0f * v1 - vs->f1_s1, -6.0f, 6.0f);
+        vs->f1_s2 = pv_clampf(2.0f * v2 - vs->f1_s2, -6.0f, 6.0f);
+        sig_a = 0.55f * raw_a + 0.45f * v1;
+
+        /* Source B: Dark abyssal void resonator + fifth/pi partials + breath */
+        float void_in = 0.45f * fm_sin_turns(vs->ph)
+                      + ((d4 < 0.45f) ? 0.38f * fm_sin_turns(vs->ph4) : 0.0f)
+                      + ((d5 < 0.45f) ? 0.28f * fm_sin_turns(vs->ph5) : 0.0f)
+                      + 0.14f * pv_rng_uni(rng);
+        float sweep_f = 360.0f + 680.0f * (0.5f + 0.5f * fm_sin_turns(vs->ph2 * 0.25f + vs->tr_env));
+        float g2 = fm_tanf(FM_PI * pv_clampf(sweep_f, 160.0f, fs * 0.36f) / fs);
+        float a2 = 1.0f / (1.0f + g2 * (g2 + 0.24f));
+        float u1 = a2 * vs->f2_s1 + g2 * a2 * (void_in - vs->f2_s2);
+        float u2 = vs->f2_s2 + g2 * u1;
+        vs->f2_s1 = pv_clampf(2.0f * u1 - vs->f2_s1, -6.0f, 6.0f);
+        vs->f2_s2 = pv_clampf(2.0f * u2 - vs->f2_s2, -6.0f, 6.0f);
+        sig_b = 0.65f * u1 + 0.35f * void_in;
+        break;
+    }
+    case PV_SRC_MORPH_SC_ABYS:
+    default: {
+        float d2 = pv_clampf(dt1 * 1.0045f, 1e-5f, 0.44f);
+        float d3 = pv_clampf(dt1 * 0.5f, 1e-5f, 0.44f);
+        float d4 = dt1 * 1.498f;
+        float d5 = dt1 * 2.756f;
+        vs->ph2 = pv_wrap01(vs->ph2 + d2);
+        vs->ph3 = pv_wrap01(vs->ph3 + d3);
+        vs->ph4 = pv_wrap01(vs->ph4 + (d4 < 0.48f ? d4 : 0.0f));
+        vs->ph5 = pv_wrap01(vs->ph5 + (d5 < 0.48f ? d5 : 0.0f));
+
+        /* Source A: Bold polyphonic abyssal carrier */
+        sig_a = 0.46f * pv_poly_saw(vs->ph, dt1)
+              + 0.34f * pv_poly_saw(vs->ph2, d2)
+              + 0.28f * fm_sin_turns(vs->ph3);
+
+        /* Source B fallback: Built-in dark abyssal harmonic exciter (active when sidechain silent) */
+        float abys_in = 0.42f * fm_sin_turns(vs->ph3)
+                      + ((d4 < 0.45f) ? 0.38f * fm_sin_turns(vs->ph4) : 0.0f)
+                      + ((d5 < 0.45f) ? 0.32f * fm_sin_turns(vs->ph5) : 0.0f)
+                      + 0.10f * pv_rng_uni(rng);
+        float g1 = fm_tanf(FM_PI * pv_clampf(420.0f + 0.22f * dt1 * fs, 150.0f, fs * 0.34f) / fs);
+        float a1 = 1.0f / (1.0f + g1 * (g1 + 0.26f));
+        float v1 = a1 * vs->f1_s1 + g1 * a1 * (abys_in - vs->f1_s2);
+        float v2 = vs->f1_s2 + g1 * v1;
+        vs->f1_s1 = pv_clampf(2.0f * v1 - vs->f1_s1, -6.0f, 6.0f);
+        vs->f1_s2 = pv_clampf(2.0f * v2 - vs->f1_s2, -6.0f, 6.0f);
+
+        float g2 = fm_tanf(FM_PI * pv_clampf(1850.0f + 0.35f * dt1 * fs, 450.0f, fs * 0.40f) / fs);
+        float a2 = 1.0f / (1.0f + g2 * (g2 + 0.28f));
+        float u1 = a2 * vs->f2_s1 + g2 * a2 * (abys_in - vs->f2_s2);
+        float u2 = vs->f2_s2 + g2 * u1;
+        vs->f2_s1 = pv_clampf(2.0f * u1 - vs->f2_s1, -6.0f, 6.0f);
+        vs->f2_s2 = pv_clampf(2.0f * u2 - vs->f2_s2, -6.0f, 6.0f);
+
+        sig_b = 0.52f * v1 + 0.44f * u1 + 0.24f * abys_in;
+        break;
+    }
+    }
+
+    vs->tr_env *= 0.9985f;
+    *out_a = sig_a * vs->vel01;
+    *out_b = sig_b * vs->vel01;
+}
+
 /* Process one 1024-pt STFT analysis -> phase-vocoder spectral frame -> stereo synthesis OLA hop */
 static void pv_process_frame(phase_voc_part_t *pm, uint32_t src,
                              float frz01, float blur01, float form_semi,
@@ -552,8 +742,116 @@ static void pv_process_frame(phase_voc_part_t *pm, uint32_t src,
             dphi_w[k] += 0.018f * blur01 * pv_rng_uni(&pm->rng);
     }
 
-    /* 6. Formant Shift (+-24 semitones) via smoothed spectral envelope warping */
-    if (fm_fabsf(form_semi) > 0.15f) {
+    /* 6. Dual-Source Structural Spectral Morphing + SMS (src >= 8) OR Classic Formant Shift (src < 8) */
+    if (src >= PV_SRC_MORPH_VOX_ICE) {
+        static const uint16_t pv_band_edges[17] = {
+            1u, 2u, 4u, 6u, 9u, 13u, 19u, 27u, 38u, 53u, 74u, 103u, 143u, 198u, 275u, 380u, 513u
+        };
+        float ba[16], bb[16], bbs[16];
+        uint32_t b;
+
+        /* 6a. Source B 1024-pt Real-FFT reusing transient buffers x_win & l_re/l_im (zero extra stack!) */
+        for (k = 0u; k < PVOC_N; k++) {
+            float sb = pv_s16f(pm->in_ring_b[(rpos + k) & (PVOC_N - 1u)]);
+            x_win[k] = sb * pv_hann(k);
+        }
+        pv_rfft1024_fwd(x_win, l_re, l_im);
+        for (k = 0u; k < PVOC_BINS; k++)
+            r_re[k] = fm_sqrtf(l_re[k] * l_re[k] + l_im[k] * l_im[k]);
+
+        /* 6b. 16-band perceptual spectral envelope extraction for Source A (mag_w) and Source B (r_re) */
+        for (b = 0u; b < 16u; b++) {
+            uint32_t k0 = pv_band_edges[b];
+            uint32_t k1 = pv_band_edges[b + 1u];
+            float sa = 0.0f, sb = 0.0f;
+            float cnt = (float)(k1 - k0);
+            for (k = k0; k < k1; k++) {
+                sa += mag_w[k] * mag_w[k];
+                sb += r_re[k] * r_re[k];
+            }
+            ba[b] = fm_sqrtf(sa / cnt);
+            bb[b] = fm_sqrtf(sb / cnt);
+        }
+        for (b = 0u; b < 16u; b++) {
+            float prev_b = bb[(b > 0u) ? (b - 1u) : 0u];
+            float next_b = bb[(b < 15u) ? (b + 1u) : 15u];
+            float sm_w = 0.38f * blur01;
+            bbs[b] = (1.0f - sm_w) * bb[b] + 0.5f * sm_w * (prev_b + next_b);
+        }
+
+        /* Interpolate 16-band envelopes to all 513 bins: env[] = Source A env, r_im[] = Source B env */
+        env[0] = ba[0];
+        r_im[0] = bbs[0];
+        for (b = 0u; b < 16u; b++) {
+            uint32_t k0 = pv_band_edges[b];
+            uint32_t k1 = pv_band_edges[b + 1u];
+            float a0 = ba[b], a1 = (b < 15u) ? ba[b + 1u] : ba[15] * 0.85f;
+            float b0 = bbs[b], b1 = (b < 15u) ? bbs[b + 1u] : bbs[15] * 0.85f;
+            float inv_len = 1.0f / (float)(k1 - k0);
+            for (k = k0; k < k1; k++) {
+                float mu = (float)(k - k0) * inv_len;
+                env[k]  = a0 + mu * (a1 - a0);
+                r_im[k] = b0 + mu * (b1 - b0);
+            }
+        }
+
+        /* 6c. Energy-normalized Dual-Source Structural Spectral Morphing + FORMANT warp */
+        double ea_sum = 0.0, eb_sum = 0.0;
+        for (k = 1u; k < PVOC_BINS; k++) {
+            ea_sum += (double)(env[k] * env[k]);
+            eb_sum += (double)(r_im[k] * r_im[k]);
+        }
+        float rms_a = fm_sqrtf((float)(ea_sum * (1.0 / (double)(PVOC_BINS - 1u))));
+        float rms_b = fm_sqrtf((float)(eb_sum * (1.0 / (double)(PVOC_BINS - 1u))));
+
+        if (rms_a > 1e-6f && rms_b > 1e-6f) {
+            float inv_ra = 1.0f / rms_a;
+            float inv_rb = 1.0f / rms_b;
+            float f_ratio = fm_exp2f(-form_semi * (1.0f / 12.0f));
+            float morph_mix = pv_clampf(0.84f + 0.16f * (1.0f - blur01) - 0.14f * frz_mix, 0.58f, 1.0f);
+
+            for (k = 1u; k < PVOC_BINS; k++) {
+                float fk = (float)k * f_ratio;
+                uint32_t i0 = (uint32_t)fk;
+                float eb_sh;
+                if (i0 >= PVOC_BINS - 1u) {
+                    eb_sh = r_im[PVOC_BINS - 1u] * 0.25f;
+                } else if (i0 < 1u) {
+                    eb_sh = r_im[1];
+                } else {
+                    float mu = fk - (float)i0;
+                    eb_sh = r_im[i0] + mu * (r_im[i0 + 1u] - r_im[i0]);
+                }
+                float na = env[k] * inv_ra;
+                float nb = eb_sh * inv_rb;
+                float m_gain = pv_clampf((nb + 0.08f) / (na + 0.12f), 0.16f, 4.20f);
+                mag_w[k] *= 1.0f + morph_mix * (m_gain - 1.0f);
+            }
+        }
+
+        /* 6d. SMS (Sinusoidal Modeling Synthesis) Harmonic-Peak vs. Stochastic Residual Sculpting */
+        for (k = 0u; k < PVOC_BINS; k++)
+            r_re[k] = mag_w[k];
+        for (k = 1u; k < PVOC_BINS - 1u; k++) {
+            float nbr = 0.5f * (r_re[k - 1u] + r_re[k + 1u]);
+            float pk_r = r_re[k] / (nbr + 1e-5f);
+            float p_sc = pv_clampf((pk_r - 1.05f) * 1.45f, 0.0f, 1.0f);
+            float dp_d = fm_fabsf(pv_wrap_pm05(dphi_w[k] - dphi_w[k - 1u]));
+            float c_sc = pv_clampf(1.0f - dp_d * 3.5f, 0.0f, 1.0f);
+            float harm_w = pv_clampf(0.65f * p_sc + 0.35f * c_sc, 0.0f, 1.0f);
+
+            float harm_part = r_re[k] * harm_w;
+            float res_part  = r_re[k] * (1.0f - harm_w);
+            float harm_g = 1.0f + 0.85f * robo01;
+            float res_g  = (robo01 < 0.30f)
+                         ? (1.0f + 0.45f * (0.30f - robo01))
+                         : pv_clampf(1.0f - 0.85f * ((robo01 - 0.30f) * 1.43f), 0.15f, 1.0f);
+
+            mag_w[k] = harm_part * harm_g + res_part * res_g;
+            if (robo01 < 0.72f)
+                dphi_w[k] += (1.0f - harm_w) * (1.0f - robo01) * 0.09f * pv_rng_uni(&pm->rng);
+        }
+    } else if (fm_fabsf(form_semi) > 0.15f) {
         const int32_t win_r = 7;
         for (k = 0u; k < PVOC_BINS; k++) {
             float sum = 0.0f;
@@ -789,8 +1087,16 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
             uint32_t wi;
             for (wi = 0u; wi < PVOC_HALF; wi++) {
                 float ramp = 0.5f * (1.0f - pv_cos_turns((float)wi * (0.5f / (float)PVOC_HALF)));
-                float s = pv_exc_sample(&tmp_vs, src_idx, dt, fs, &warm_rng) * ramp * fm_maxf(amp1, 0.15f);
-                pm->in_ring[pm->in_pos] = s;
+                float amp_w = ramp * fm_maxf(amp1, 0.15f);
+                if (src_idx < PV_SRC_MORPH_VOX_ICE) {
+                    float s = pv_exc_sample(&tmp_vs, src_idx, dt, fs, &warm_rng) * amp_w;
+                    pm->in_ring[pm->in_pos] = s;
+                } else {
+                    float sa = 0.0f, sb = 0.0f;
+                    pv_exc_morph_sample(&tmp_vs, src_idx, dt, fs, &warm_rng, &sa, &sb);
+                    pm->in_ring[pm->in_pos] = sa * amp_w;
+                    pm->in_ring_b[pm->in_pos] = pv_f2s16(sb * amp_w);
+                }
                 pm->in_pos = (uint16_t)((pm->in_pos + 1u) & (PVOC_N - 1u));
             }
             pm->primed = 1u;
@@ -807,10 +1113,24 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         float tilt_c = ul_tpt_smooth_step(&pm->sm_tilt, tilt_tgt, g_sm);
         float wid_c  = ul_tpt_smooth_step(&pm->sm_wid,  wid_tgt,  g_sm);
 
-        /* Push accumulated excitation from the previous block into STFT input ring */
+        /* Push accumulated excitation from the previous block into STFT input ring(s) */
         for (i = 0u; i < n; i++) {
             pm->in_ring[pm->in_pos] = pm->exc_acc[i];
             pm->exc_acc[i] = 0.0f;
+            if (src_idx >= PV_SRC_MORPH_VOX_ICE) {
+                float eb = pm->exc_b_acc[i];
+                pm->exc_b_acc[i] = 0.0f;
+                if (src_idx == PV_SRC_MORPH_SC_ABYS) {
+                    float sc = ul_sc_read_sample(ti, 0u, i);
+                    float sc_abs = fm_fabsf(sc);
+                    pm->sc_env += ((sc_abs > pm->sc_env) ? 0.025f : 0.0012f) * (sc_abs - pm->sc_env);
+                    float sc_blend = pv_clampf((pm->sc_env - 0.0015f) * 35.0f, 0.0f, 1.0f);
+                    eb = eb * (1.0f - sc_blend) + sc * (1.45f * sc_blend);
+                }
+                pm->in_ring_b[pm->in_pos] = pv_f2s16(eb);
+            } else {
+                pm->exc_b_acc[i] = 0.0f;
+            }
             pm->in_pos = (uint16_t)((pm->in_pos + 1u) & (PVOC_N - 1u));
         }
 
@@ -865,6 +1185,7 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         pm->dc_yr = pv_flushf(pm->dc_yr);
         pm->rms_env = pv_flushf(pm->rms_env);
         pm->env_gate = pv_flushf(pm->env_gate);
+        pm->sc_env = pv_flushf(pm->sc_env);
     }
 
     pm->rendered_mask |= (1u << vi);
@@ -873,10 +1194,20 @@ static void phase_voc_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     /* Accumulate this voice's pitch-tracked excitation for the STFT */
     if (amp1 > pm->max_amp_blk) pm->max_amp_blk = amp1;
     if (amp0 > pm->max_amp_blk) pm->max_amp_blk = amp0;
-    for (i = 0u; i < n; i++) {
-        float amp_cur = amp0 + d_amp * (float)i;
-        float exc = pv_exc_sample(vs, src_idx, dt, fs, &pm->rng);
-        pm->exc_acc[i] += exc * amp_cur;
+    if (src_idx < PV_SRC_MORPH_VOX_ICE) {
+        for (i = 0u; i < n; i++) {
+            float amp_cur = amp0 + d_amp * (float)i;
+            float exc = pv_exc_sample(vs, src_idx, dt, fs, &pm->rng);
+            pm->exc_acc[i] += exc * amp_cur;
+        }
+    } else {
+        for (i = 0u; i < n; i++) {
+            float amp_cur = amp0 + d_amp * (float)i;
+            float exc_a = 0.0f, exc_b = 0.0f;
+            pv_exc_morph_sample(vs, src_idx, dt, fs, &pm->rng, &exc_a, &exc_b);
+            pm->exc_acc[i]   += exc_a * amp_cur;
+            pm->exc_b_acc[i] += exc_b * amp_cur;
+        }
     }
 
     /* Output the shared STFT block once per block (from the first active voice) */
@@ -915,7 +1246,7 @@ static void phase_voc_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
         ul_voice_side_commit();
 }
 
-/* 26 Curated Phase-Vocoder & Spectral Re-Synthesis Presets (ZERO "INIT"):
+/* 33 Curated Phase-Vocoder, Structural Spectral Morph & SMS Presets (ZERO "INIT"):
  * {SOURCE, FREEZE, BLUR, FORMANT, PITCH/BIN, ROBOTIZE, SPECTILT, STEREO_W}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t PHASE_VOC_PRESETS[N_PHASE_VOC_PRESETS] = {
     { "SPECTRAL FREEZE", { PV_SRC_SUPERSAW, 108,  74,   6,   0,  10,   8, 108 }, { 30, 96, 120, 84 }, 14, 0, FX(0, 42, 38, 86), PAT(5)  },
@@ -944,14 +1275,25 @@ static const preset_t PHASE_VOC_PRESETS[N_PHASE_VOC_PRESETS] = {
     { "DRONE SHIMMER", { PV_SRC_SUPERSAW,  96, 106,  24,   0,  20,  16, 124 }, { 38, 98, 122, 90 }, 12, 0, FX(0, 46, 42, 90), PAT(5)  },
     { "CYBERNETIC VOX", { PV_SRC_CHOIR,      0,  32, -26,   0, 114,   8,  92 }, {  2, 86, 114, 44 }, 20, 0, FX(4, 26, 34, 60), PAT(13) },
     { "PRISM KEYS",  { PV_SRC_BELL,       0,  38,  14,   0,  16,  14,  98 }, {  2, 92, 108, 68 }, 18, 0, FX(0, 30, 34, 74), PAT(6)  },
-    { "DEEP SPACE",  { PV_SRC_SONAR,     92, 116, -28,   0,  14, -22, 126 }, { 42, 98, 122, 92 }, 10, 0, FX(0, 48, 44, 92), PAT(5)  }
+    { "DEEP SPACE",  { PV_SRC_SONAR,     92, 116, -28,   0,  14, -22, 126 }, { 42, 98, 122, 92 }, 10, 0, FX(0, 48, 44, 92), PAT(5)  },
+    /* 26 (+1): Cosmic Horror / Eldritch Monster Preset */
+    { "COSMIC:SPECTRAL SHIFT", { PV_SRC_SONAR, 104, 118, -32, -12, 34, -26, 126 }, { 48, 98, 124, 96 }, 12, 0, FX(4, 44, 46, 92), PAT(13) },
+    /* 27..32 (+6): PHASE-VOC v2 Dual-Source Structural Spectral Morphing + SMS */
+    { "MORPH:VOX X ICE",    { PV_SRC_MORPH_VOX_ICE,  22,  68,  14,   0,  18,  16, 112 }, { 26, 94, 120, 78 }, 14, 0, FX(0, 40, 36, 86), PAT(5)  },
+    { "MORPH:ABYSS X MTL",  { PV_SRC_MORPH_SUB_MTL,   0,  30, -24,   0,  72, -12,  86 }, {  4, 88, 116, 48 }, 20, 0, FX(4, 24, 30, 56), PAT(2)  },
+    { "MORPH:ELDRITCH",     { PV_SRC_MORPH_CHR_VOD,  64,  92, -18,  -7,  28, -16, 120 }, { 34, 96, 122, 88 }, 12, 0, FX(2, 36, 42, 84), PAT(13) },
+    { "MORPH:SIDECHAIN",    { PV_SRC_MORPH_SC_ABYS,   0,  38,   8,   0,  36,  10, 108 }, {  6, 90, 118, 62 }, 18, 0, FX(0, 32, 34, 74), PAT(6)  },
+    { "SMS:CRYSTAL CHORUS", { PV_SRC_MORPH_VOX_ICE,  36,  54,  18,   0,  84,  24, 122 }, { 14, 92, 118, 76 }, 16, 0, FX(0, 42, 38, 84), PAT(5)  },
+    { "COSMIC:REALITY RIFT",{ PV_SRC_MORPH_CHR_VOD,  96, 108, -28,  12,  48,  -8, 126 }, { 40, 98, 124, 92 }, 12, 0, FX(4, 44, 46, 90), PAT(13) }
 };
 
 static const char *const PHASE_VOC_CAT[N_PHASE_VOC_PRESETS] = {
     "PAD",   "VOCAL", "KEYS",  "FX",    "STRING","FX",    "VOCAL", "VOCAL",
     "PAD",   "BRASS", "PLUCK", "ORGAN", "KEYS",  "BASS",
     "LEAD",  "PAD",   "BASS",  "PLUCK", "FX",    "LEAD",  "CHORD", "WIND",
-    "PAD",   "VOCAL", "KEYS",  "PAD"
+    "PAD",   "VOCAL", "KEYS",  "PAD",
+    "FX",
+    "VOCAL", "BASS",  "PAD",   "FX",    "CHORD", "FX"
 };
 _Static_assert(NELEM(PHASE_VOC_CAT) == NELEM(PHASE_VOC_PRESETS), "PHASE_VOC_CAT matches presets");
 

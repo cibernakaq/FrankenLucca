@@ -309,3 +309,18 @@ add_test(
     NAME test_userdsp_3abi
     COMMAND test_userdsp_3abi
 )
+
+add_executable(test_faust_examples_wasm3 "${FELUCCA_ROOT}/tests/test_faust_examples_wasm3.cpp")
+target_include_directories(test_faust_examples_wasm3 PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${FELUCCA_ROOT}/firmware/src"
+)
+target_compile_definitions(test_faust_examples_wasm3 PRIVATE FL_USERDSP_WASM=1)
+target_link_libraries(test_faust_examples_wasm3 PRIVATE fl_daw_core)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_faust_examples_wasm3 PRIVATE m)
+endif()
+add_test(
+    NAME test_faust_examples_wasm3
+    COMMAND test_faust_examples_wasm3
+)

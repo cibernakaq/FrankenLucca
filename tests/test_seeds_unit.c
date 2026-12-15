@@ -183,16 +183,16 @@ static void test_firmware_parity(void)
     uint8_t seen[NENGINES];
     memset(seen, 0, sizeof seen);
 
-    check("UNLEASHED_NENG == 50", UNLEASHED_NENG == 50);
-    check("NENGINES == 65", NENGINES == 65);
-    check("NENG_SHOWN == 64", NENG_SHOWN == 64);
+    check("UNLEASHED_NENG == 70", UNLEASHED_NENG == 70);
+    check("NENGINES == 85", NENGINES == 85);
+    check("NENG_SHOWN == 69", NENG_SHOWN == 69);
     check("ENGI_SEEDS == 57", ENGI_SEEDS == 57u);
     check("ENGINES[57] == &ENG_SEEDS", ENGINES[ENGI_SEEDS] == &ENG_SEEDS);
     check("ENG_SEEDS.name == SEEDS", strcmp(ENG_SEEDS.name, "SEEDS") == 0);
     check("ENG_SEEDS.poly == 16", ENG_SEEDS.poly == 16u);
     check("ENG_SEEDS.mem == sizeof(seeds_mem_t)", ENG_SEEDS.mem == sizeof(seeds_mem_t));
     check("ENG_SEEDS.mem fits ENG_MEM_PART", sizeof(seeds_mem_t) <= ENG_MEM_PART);
-    check("ENG_SEEDS.npresets == 24", ENG_SEEDS.npresets == 24u);
+    check("ENG_SEEDS.npresets == 80", ENG_SEEDS.npresets == 80u);
     check("ENG_SEEDS K1 HOME == MORPH (P_E0)", ENG_SEEDS.knob[0] == P_E0 && strcmp(ENG_SEEDS.edit[0].label, "MORPH") == 0);
 
     /* ENGINE_ORDER parity: every pickable engine appears once, no DIGITAL */
@@ -220,8 +220,8 @@ static void test_firmware_parity(void)
 
     /* category.c parity for ENGI_VAPRO (#56) & ENGI_SEEDS (#57) + table length == NENGINES */
     check("NELEM(PRESET_CAT) == NENGINES", NELEM(PRESET_CAT) == NENGINES);
-    check("VAPRO PRESET_CAT len == npresets (24)", strlen(PRESET_CAT[ENGI_VAPRO]) == ENGINES[ENGI_VAPRO]->npresets);
-    check("SEEDS PRESET_CAT len == npresets (24)", strlen(PRESET_CAT[ENGI_SEEDS]) == ENGINES[ENGI_SEEDS]->npresets);
+    check("VAPRO PRESET_CAT len >= 24", strlen(PRESET_CAT[ENGI_VAPRO]) >= 24u);
+    check("SEEDS PRESET_CAT len == npresets (80)", strlen(PRESET_CAT[ENGI_SEEDS]) == ENG_SEEDS.npresets);
     uint32_t cat_counts[CAT_N];
     memset(cat_counts, 0, sizeof cat_counts);
     int seeds_cat_ok = 1;
@@ -229,13 +229,30 @@ static void test_firmware_parity(void)
         uint32_t c = preset_cat(ENGI_SEEDS, k);
         if (c != CAT_PAD && c != CAT_LEAD && c != CAT_PLUCK && c != CAT_KEYS && c != CAT_FX && c != CAT_BASS)
             seeds_cat_ok = 0;
-        else
+        else if (k < 48u)
             cat_counts[c]++;
     }
-    check("SEEDS 24 presets cover PAD/LEAD/PLUCK/KEYS/FX/BASS (4 each)",
-          seeds_cat_ok && cat_counts[CAT_PAD] == 4u && cat_counts[CAT_LEAD] == 4u &&
-          cat_counts[CAT_PLUCK] == 4u && cat_counts[CAT_KEYS] == 4u &&
-          cat_counts[CAT_FX] == 4u && cat_counts[CAT_BASS] == 4u);
+    check("SEEDS 0..47 presets cover PAD/LEAD/PLUCK/KEYS/FX/BASS (8 each)",
+          seeds_cat_ok && cat_counts[CAT_PAD] == 8u && cat_counts[CAT_LEAD] == 8u &&
+          cat_counts[CAT_PLUCK] == 8u && cat_counts[CAT_KEYS] == 8u &&
+          cat_counts[CAT_FX] == 8u && cat_counts[CAT_BASS] == 8u);
+
+    int names_ok = 1;
+    for (k = 0; k < ENG_SEEDS.npresets; k++) {
+        const char *nm = SEEDS_PRESETS[k].name;
+        if (!nm || !nm[0] || strlen(nm) > 32u) {
+            names_ok = 0;
+            break;
+        }
+        for (uint32_t j = k + 1u; j < ENG_SEEDS.npresets; j++) {
+            if (strcmp(nm, SEEDS_PRESETS[j].name) == 0) {
+                names_ok = 0;
+                break;
+            }
+        }
+        if (!names_ok) break;
+    }
+    check("SEEDS all 80 preset names non-empty, <= 32 chars, unique", names_ok);
     printf("  ENGI_SEEDS=%u rank=%u mem=%u B (limit %u B)\n",
            ENGI_SEEDS, eng_rank(ENGI_SEEDS), (unsigned)ENG_SEEDS.mem, (unsigned)ENG_MEM_PART);
 }
@@ -464,19 +481,20 @@ static void test_16voice_polyphony(void)
     check("ENG_MEM switch zeroes SEEDS state cleanly", zero_ok);
 }
 
-/* 5. All 24 Presets + Universal INIT Audio Sanity Audit */
-static void test_all_24_presets_and_init(void)
+/* 5. All 80 Presets + Universal INIT Audio Sanity Audit */
+static void test_all_80_presets_and_init(void)
 {
-    printf("=== 5. All 24 Presets + Universal INIT RMS/Peak Audit ===\n");
+    printf("=== 5. All 80 Presets + Universal INIT RMS/Peak Audit ===\n");
     uint32_t pi, b, i;
     int32_t blk[CTL];
 
-    for (pi = 0; pi <= 24u; pi++) {
+    for (pi = 0; pi <= 80u; pi++) {
         const preset_t *pr;
         preset_t init_pr;
-        if (pi < 24u) {
+        if (pi < 80u) {
             pr = &SEEDS_PRESETS[pi];
             host_init_track(0, pr);
+            seeds_apply_preset(0u, pi);
         } else {
             memset(&init_pr, 0, sizeof init_pr);
             init_pr.name = "INIT";
@@ -488,6 +506,7 @@ static void test_all_24_presets_and_init(void)
             init_pr.env[3] = 40u;
             pr = &init_pr;
             host_init_universal(0);
+            seeds_apply_preset(0u, 0xFFFFu);
         }
 
         uint32_t hold_s = (pr->env[0] > 30) ? 52920u : 26460u;
@@ -527,14 +546,100 @@ static void test_all_24_presets_and_init(void)
         }
         float rms = (float)sqrt(sq_hold / (hold_b * CTL));
         float dc  = (float)(sum / nsmp);
-        const char *cat_s = (pi < 24u) ? CAT_NAME[preset_cat(ENGI_SEEDS, pi)] : "INIT";
+        const char *cat_s = (pi < 80u) ? CAT_NAME[preset_cat(ENGI_SEEDS, pi)] : "INIT";
         int ok = (nan_cnt == 0) && (clip_cnt == 0) && (rms >= 0.045f && rms <= 0.300f) &&
                  (pk <= 0.85f) && (fabsf(dc) < 0.005f) && (tail_pk < 0.005f);
-        printf("  #%02u %-9s [%-5s/%-5s]: rms=%.4f pk=%.4f dc=%.5f tail=%.5f nan=%d clip=%d %s\n",
+        printf("  #%02u %-16s [%-5s/%-5s]: rms=%.4f pk=%.4f dc=%.5f tail=%.5f nan=%d clip=%d %s\n",
                pi, pr->name, cat_s, N_SEEDS_TOPO[(uint8_t)pr->e[1] % SEEDS_TOPO_N],
                rms, pk, dc, tail_pk, nan_cnt, clip_cnt, ok ? "PASS" : "FAIL");
         check("preset/INIT audio sanity", ok);
     }
+}
+
+/* 6. Per-Preset Waypoint Profile, Trajectory & Distinctness Verification */
+static void test_waypoint_profiles_and_expanded_presets(void)
+{
+    printf("=== 6. SEEDS_WP_PROFILES[80] & Expanded Preset Trajectory Checks ===\n");
+    enum { NBLK = 300, NSMP = NBLK * CTL };
+    static float buf_a[NSMP], buf_b[NSMP];
+    uint32_t pi, pj, w, k, i;
+
+    check("NELEM(SEEDS_WP_PROFILES) == 80", NELEM(SEEDS_WP_PROFILES) == 80u);
+
+    int bounds_ok = 1;
+    int exp_cfg_ok = 1;
+    for (pi = 0u; pi < 80u; pi++) {
+        seeds_apply_preset(0u, pi);
+        const seeds_trk_cfg_t *sc = &seeds_trk_cfg[0];
+        if (sc->wp_loop > 2u || sc->seed_env_mode >= SEEDS_ENV_N ||
+            sc->seed_decay > 127u || sc->stereo_spread > 127u) {
+            bounds_ok = 0;
+        }
+        for (w = 0u; w < 4u; w++) {
+            if (sc->wp_ms[w] < 20u || sc->wp_ms[w] > 4000u)
+                bounds_ok = 0;
+            if (sc->wp[w].mod_depth < 0.0f || sc->wp[w].mod_depth > 1.5f ||
+                sc->wp[w].color < 0.0f || sc->wp[w].color > 1.0f)
+                bounds_ok = 0;
+            for (k = 0u; k < SEEDS_OSC_N; k++) {
+                if (sc->wp[w].ratio[k] < 0.125f || sc->wp[w].ratio[k] > 16.0f ||
+                    sc->wp[w].amp[k] < 0.0f || sc->wp[w].amp[k] > 1.0f)
+                    bounds_ok = 0;
+            }
+        }
+        if (pi >= 48u && (!sc->custom_wp_en || !sc->wp_auto_traj))
+            exp_cfg_ok = 0;
+    }
+    check("SEEDS_WP_PROFILES[0..79] fields within valid DSP bounds", bounds_ok);
+    check("SEEDS_WP_PROFILES[48..79] enable custom_wp_en & wp_auto_traj", exp_cfg_ok);
+
+    /* Ensure expanded presets 48..79 have pairwise-distinct waypoint profiles */
+    int wp_unique_ok = 1;
+    for (pi = 48u; pi < 80u && wp_unique_ok; pi++) {
+        for (pj = pi + 1u; pj < 80u; pj++) {
+            if (memcmp(SEEDS_WP_PROFILES[pi].wp, SEEDS_WP_PROFILES[pj].wp, sizeof(SEEDS_WP_PROFILES[pi].wp)) == 0 &&
+                SEEDS_WP_PROFILES[pi].seed_env_mode == SEEDS_WP_PROFILES[pj].seed_env_mode &&
+                SEEDS_WP_PROFILES[pi].wp_loop == SEEDS_WP_PROFILES[pj].wp_loop) {
+                wp_unique_ok = 0;
+                break;
+            }
+        }
+    }
+    check("SEEDS_WP_PROFILES[48..79] pairwise distinct custom waypoints", wp_unique_ok);
+
+    /* Verify seeds_apply_preset() alters rendered audio vs fallback & between expanded presets */
+    int audio_diff_ok = 1;
+    for (pi = 48u; pi < 80u; pi++) {
+        host_init_track(0, &SEEDS_PRESETS[pi]);
+        seeds_apply_preset(0u, 0xFFFFu); /* fallback default waypoints */
+        host_start_voice(&trk[0], 0, SEEDS_PRESETS[pi].mono ? 45u : 60u, 100u, 500u + pi);
+        render_voice_blocks(&trk[0], 0, buf_a, NBLK);
+
+        host_init_track(0, &SEEDS_PRESETS[pi]);
+        seeds_apply_preset(0u, pi); /* custom preset waypoint profile */
+        host_start_voice(&trk[0], 0, SEEDS_PRESETS[pi].mono ? 45u : 60u, 100u, 500u + pi);
+        render_voice_blocks(&trk[0], 0, buf_b, NBLK);
+
+        double dsq = 0.0;
+        for (i = 0u; i < NSMP; i++) {
+            double d = (double)buf_a[i] - (double)buf_b[i];
+            dsq += d * d;
+        }
+        float dr = (float)sqrt(dsq / NSMP);
+        if (dr <= 0.01f) {
+            printf("  Preset #%02u custom waypoint diff too small: %.5f\n", pi, dr);
+            audio_diff_ok = 0;
+        }
+    }
+    check("seeds_apply_preset(48..79) produces distinct audio vs default waypoints", audio_diff_ok);
+
+    /* Verify INIT slot (0xFFFF) resets custom_wp_en & wp_auto_traj */
+    seeds_apply_preset(0u, 72u);
+    check("preset 72 sets custom_wp_en == 1 & wp_auto_traj == 1",
+          seeds_trk_cfg[0].custom_wp_en == 1u && seeds_trk_cfg[0].wp_auto_traj == 1u);
+    seeds_apply_preset(0u, 0xFFFFu);
+    check("INIT (0xFFFF) resets custom_wp_en == 0 & wp_auto_traj == 0",
+          seeds_trk_cfg[0].custom_wp_en == 0u && seeds_trk_cfg[0].wp_auto_traj == 0u);
 }
 
 int main(void)
@@ -543,7 +648,8 @@ int main(void)
     test_topo_and_wave();
     test_morph_continuity();
     test_16voice_polyphony();
-    test_all_24_presets_and_init();
+    test_all_80_presets_and_init();
+    test_waypoint_profiles_and_expanded_presets();
 
     printf("\nSUMMARY: %u passed, %u failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

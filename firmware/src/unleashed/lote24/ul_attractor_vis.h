@@ -27,7 +27,7 @@ extern "C" {
 #define ENGI_ATTRACTOR 69u
 #endif
 
-#define N_ATTRACTOR_PRESETS 24u
+#define N_ATTRACTOR_PRESETS 26u
 
 enum {
     ATT_LORENZ = 0,

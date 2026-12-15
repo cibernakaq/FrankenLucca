@@ -782,6 +782,9 @@ static const preset_t ATTRACTOR_PRESETS[N_ATTRACTOR_PRESETS] = {
     { "CHAOS ORGAN",   { ATT_HALVOR,   46,  62,  76,  36,  92,  68,  34 }, {  2, 86, 116, 42 }, 18, 0, FX(0, 34, 22, 52), PAT(6)  },
     { "BIT CELLULAR",  { ATT_CA_R110,  66, 108,  62,  26,  84,  58,  54 }, {  0, 72,  86, 32 }, 26, 1, FX(6, 18, 30, 38), PAT(13) },
     { "MITOSIS KEYS",  { ATT_GRAY_RD,  48,  58,  44,  28,  88,  64,  26 }, {  0, 84,  76, 60 }, 20, 0, FX(0, 28, 36, 68), PAT(7)  },
+    /* 24..25 (+2): Cosmic Horror / Eldritch Monster Presets */
+    { "COSMIC:CHAOS NUCLEUS", { ATT_LORENZ,  96,  78,  84,  62,  42, 104,  54 }, { 42, 98, 122, 92 }, 18, 0, FX(4, 42, 44, 82), PAT(13) },
+    { "COSMIC:BAKUNAWA",      { ATT_GRAY_RD, 88,  92,  76,  72,  52,  98,  48 }, { 46, 98, 124, 94 }, 16, 1, FX(6, 36, 42, 80), PAT(5)  },
 };
 
 static const engine_t ENG_ATTRACTOR = {

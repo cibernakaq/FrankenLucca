@@ -15,7 +15,7 @@ import csv
 import math
 from pathlib import Path
 
-NENGINES = 85
+NENGINES = 88
 TARGET_LUFS = -15.5
 PEAK_CAP_SUSTAIN = 0.545  # sustained timbres: clean polyphonic headroom under -1 dBTP safety limiter
 PEAK_CAP_TRANSIENT = 0.625  # percussive/decaying plucks (strict margin below 0.665)
@@ -88,7 +88,7 @@ def main() -> int:
                 # Crest-factor aware target/peak (short decaying/spiky timbres or transient-heavy engines)
                 pk_db = 20.0 * math.log10(max(pre_pk, 1e-4))
                 crest_db = pk_db - lufs
-                is_spiky_eng = eng_id in (23, 37, 66)
+                is_spiky_eng = eng_id in (23, 66)
                 is_fm6_chord = (eng_id == 12)
                 is_fmx_chord = (eng_id == 46)
                 is_elem_chord = (eng_id == 36 and pi == 0)
@@ -105,6 +105,8 @@ def main() -> int:
                     pk_cap = 0.285
                 elif eng_id == 50 and pi == 1:
                     pk_cap = 0.360
+                elif eng_id == 65 and pi in (0, 1):
+                    pk_cap = 0.340
                 elif is_fm6_chord:
                     pk_cap = 0.345
                 elif is_fmx_chord:
@@ -113,6 +115,16 @@ def main() -> int:
                     pk_cap = 0.400
                 elif eng_id == 64:
                     pk_cap = 0.550
+                elif eng_id == 35:
+                    pk_cap = 0.500
+                elif eng_id == 37:
+                    pk_cap = 0.490
+                elif eng_id == 68:
+                    pk_cap = 0.545
+                elif eng_id == 82:
+                    pk_cap = 0.500
+                elif eng_id == 86:
+                    pk_cap = 0.490
                 elif is_drum or is_perc_tr:
                     pk_cap = PEAK_CAP_TRANSIENT
                 else:

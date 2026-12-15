@@ -887,6 +887,797 @@ static void ul_mut_apply_masked(uint32_t ti)
     ui.force = 1;
 }
 
+/* =========================================================================
+ * Genopatch Evolver Prototype (ED_CRV op 91 sub 6)
+ *   - Zero heap allocations, zero libm calls
+ *   - 5D acoustic target extraction (LIVE AIN or 4 curated archetypes)
+ *   - 16-candidate x 3-generation parameter-space evolutionary optimizer
+ *   - Integrates natively with Smart Mutate undo ring, A/B, and guardrails
+ * ========================================================================= */
+#define UL_GENO_POP_N   16u
+#define UL_GENO_ELITE_N 4u
+#define UL_GENO_GEN_N   3u
+
+enum {
+    UL_GROLE_BODY = 0,
+    UL_GROLE_CUT,
+    UL_GROLE_RES,
+    UL_GROLE_INHARM,
+    UL_GROLE_PITCH,
+    UL_GROLE_DECAY,
+    UL_GROLE_ATK
+};
+
+typedef struct {
+    float bright;
+    float inharm;
+    float decay;
+    float mod_idx;
+    float atk;
+} ul_geno_feat_t;
+
+typedef struct {
+    int16_t e[8];
+    int16_t atk, dec, sus, rel;
+    int16_t ed_flt, ed_pit, ed_shp;
+    int16_t lrate, ld_pit, ld_flt, ld_shp, ld_amp;
+    int16_t detune, sprd, ftype;
+    uint8_t f2_cut, f2_res, f2_drv;
+    float   cost;
+} ul_geno_cand_t;
+
+typedef struct {
+    const track_t *t;
+    uint32_t       eng, cut_id, res_id;
+    uint8_t        guard, lock_pitch, playable;
+    uint8_t        target_mode, atonality, branch;
+    uint8_t        e_role[8], e_locked[8];
+    int16_t        e_lo[8], e_hi[8];
+    int16_t        atk_lo, atk_hi, dec_lo, dec_hi, sus_lo, sus_hi, rel_lo, rel_hi;
+    int16_t        ed_flt_lo, ed_flt_hi, ed_pit_lo, ed_pit_hi, ed_shp_lo, ed_shp_hi;
+    int16_t        lrate_lo, lrate_hi, ld_pit_lo, ld_pit_hi;
+    int16_t        ld_flt_lo, ld_flt_hi, ld_shp_lo, ld_shp_hi, ld_amp_lo, ld_amp_hi;
+    int16_t        det_lo, det_hi, sprd_lo, sprd_hi, ftype_lo, ftype_hi;
+    uint8_t        ed_pit_locked, ld_pit_locked, det_locked, ftype_locked, has_f2;
+    ul_geno_feat_t tgt;
+    float          eff_inharm;
+} ul_geno_ctx_t;
+
+static inline float ul_geno_clampf(float x, float lo, float hi)
+{
+    return x < lo ? lo : (x > hi ? hi : x);
+}
+
+static inline float ul_geno_absf(float x)
+{
+    return x < 0.0f ? -x : x;
+}
+
+static float ul_geno_sqrtf(float x)
+{
+    float scale = 1.0f, y;
+    int k;
+    if (x <= 0.0f)
+        return 0.0f;
+    for (k = 0; k < 16 && x < 0.25f; k++) {
+        x *= 4.0f;
+        scale *= 0.5f;
+    }
+    for (k = 0; k < 16 && x > 1.0f; k++) {
+        x *= 0.25f;
+        scale *= 2.0f;
+    }
+    y = 0.75f;
+    for (k = 0; k < 5; k++)
+        y = 0.5f * (y + x / y);
+    return y * scale;
+}
+
+static uint32_t ul_geno_hash32(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7FEB352Du;
+    x ^= x >> 15;
+    x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x ? x : 0x6D2B79F5u;
+}
+
+static uint32_t ul_geno_rng(uint32_t *st)
+{
+    uint32_t x = *st;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *st = x ? x : 0xA5A55A5Au;
+    return *st;
+}
+
+static float ul_geno_rng_f01(uint32_t *st)
+{
+    return (float)(ul_geno_rng(st) & 0xFFFFu) * (1.0f / 65535.0f);
+}
+
+static float ul_geno_rng_tri(uint32_t *st)
+{
+    return ul_geno_rng_f01(st) - ul_geno_rng_f01(st);
+}
+
+static float ul_geno_norm(int32_t v, int32_t lo, int32_t hi)
+{
+    if (hi <= lo)
+        return 0.5f;
+    return ul_geno_clampf((float)(v - lo) / (float)(hi - lo), 0.0f, 1.0f);
+}
+
+static int16_t ul_geno_denorm(float u, int32_t lo, int32_t hi)
+{
+    int32_t span = hi - lo;
+    int32_t v;
+    if (span <= 0)
+        return (int16_t)lo;
+    u = ul_geno_clampf(u, 0.0f, 1.0f);
+    v = lo + (int32_t)(u * (float)span + 0.5f);
+    return (int16_t)clamp(v, lo, hi);
+}
+
+static void ul_geno_extract_target(uint8_t target_mode, uint8_t branch, ul_geno_feat_t *out)
+{
+    static const float LIVE_FALLBACK[8][5] = {
+        {0.62f, 0.32f, 0.55f, 0.44f, 0.08f}, /* br 0: Warm Harmonic Pluck */
+        {0.24f, 0.58f, 0.80f, 0.60f, 0.45f}, /* br 1: Deep Swell Pad */
+        {0.84f, 0.48f, 0.38f, 0.36f, 0.03f}, /* br 2: Crisp Chime */
+        {0.42f, 0.76f, 0.64f, 0.82f, 0.22f}, /* br 3: Formant Reed */
+        {0.74f, 0.82f, 0.46f, 0.72f, 0.05f}, /* br 4: Metallic Perc */
+        {0.30f, 0.40f, 0.72f, 0.52f, 0.14f}, /* br 5: Sub Growl */
+        {0.90f, 0.66f, 0.68f, 0.62f, 0.30f}, /* br 6: Shimmer Glass */
+        {0.50f, 0.88f, 0.85f, 0.88f, 0.52f}  /* br 7: Evolving Texture */
+    };
+    static const float MODE_ARCH[4][5] = {
+        {0.18f, 0.72f, 0.84f, 0.68f, 0.62f}, /* 1 ABYSSAL */
+        {0.54f, 0.86f, 0.58f, 0.90f, 0.34f}, /* 2 VISCOUS FM */
+        {0.90f, 0.64f, 0.42f, 0.48f, 0.03f}, /* 3 GLASS */
+        {0.36f, 0.78f, 0.66f, 0.82f, 0.18f}  /* 4 BIO GROWL */
+    };
+    static const float BR_NUDGE[8][5] = {
+        { 0.00f,  0.00f,  0.00f,  0.00f,  0.00f},
+        {-0.05f,  0.04f,  0.05f,  0.03f,  0.04f},
+        { 0.05f, -0.04f, -0.05f, -0.03f, -0.03f},
+        { 0.03f,  0.06f, -0.03f,  0.06f,  0.02f},
+        {-0.04f, -0.05f,  0.04f,  0.05f, -0.02f},
+        { 0.06f,  0.03f,  0.03f, -0.05f,  0.05f},
+        {-0.06f,  0.05f, -0.04f,  0.04f, -0.04f},
+        { 0.04f, -0.03f,  0.06f,  0.06f,  0.03f}
+    };
+    uint32_t b = (uint32_t)(branch & 7u);
+
+    if (target_mode == UL_GENO_LIVE) {
+        int live_ok = 0;
+#ifdef UL_AIN_LEN
+        uint32_t n_smp = 1024u;
+        uint32_t w = ul_ain_w;
+        uint32_t i, zc = 0u;
+        float sum_sq = 0.0f, sum_sq_e = 0.0f, sum_sq_l = 0.0f;
+        float sum_abs = 0.0f, sum_dx = 0.0f, prev = 0.0f;
+        for (i = 0u; i < n_smp; i++) {
+            uint32_t idx = (w - n_smp + i) & (UL_AIN_LEN - 1u);
+            float x = (float)ul_ain_ring[idx] * (1.0f / 32768.0f);
+            float ax = ul_geno_absf(x);
+            float xx = x * x;
+            sum_sq += xx;
+            if (i < (n_smp >> 1)) sum_sq_e += xx;
+            else                   sum_sq_l += xx;
+            sum_abs += ax;
+            if (i > 0u) {
+                sum_dx += ul_geno_absf(x - prev);
+                if ((prev < 0.0f && x >= 0.0f) || (prev >= 0.0f && x < 0.0f))
+                    zc++;
+            }
+            prev = x;
+        }
+        {
+            float rms = ul_geno_sqrtf(sum_sq * (1.0f / 1024.0f));
+            if (rms > 0.0025f) {
+                float rms_e = ul_geno_sqrtf(sum_sq_e * (1.0f / 512.0f));
+                float rms_l = ul_geno_sqrtf(sum_sq_l * (1.0f / 512.0f));
+                float zc_rate = (float)zc * (1.0f / 1023.0f);
+                float delta_ratio = sum_dx / (sum_abs + 1e-6f);
+                float swell = (rms_l > rms_e * 1.15f)
+                    ? ul_geno_clampf((rms_l - rms_e) / (rms_l + 1e-5f), 0.0f, 1.0f)
+                    : 0.0f;
+                out->bright  = ul_geno_clampf(zc_rate * 2.5f + delta_ratio * 0.22f + BR_NUDGE[b][0], 0.06f, 0.96f);
+                out->inharm  = ul_geno_clampf(delta_ratio * 0.55f + (zc_rate > 0.18f ? 0.20f : 0.0f) + BR_NUDGE[b][1], 0.08f, 0.96f);
+                out->decay   = ul_geno_clampf(0.28f + rms * 0.65f + (rms_l / (rms_e + 0.01f)) * 0.18f + BR_NUDGE[b][2], 0.16f, 0.92f);
+                out->mod_idx = ul_geno_clampf(rms * 1.35f + delta_ratio * 0.35f + BR_NUDGE[b][3], 0.15f, 0.95f);
+                out->atk     = ul_geno_clampf(0.06f + swell * 0.55f + (1.0f - ul_geno_clampf(delta_ratio * 0.5f, 0.0f, 1.0f)) * 0.12f + BR_NUDGE[b][4], 0.02f, 0.78f);
+                live_ok = 1;
+            }
+        }
+#endif
+        if (!live_ok) {
+            out->bright  = LIVE_FALLBACK[b][0];
+            out->inharm  = LIVE_FALLBACK[b][1];
+            out->decay   = LIVE_FALLBACK[b][2];
+            out->mod_idx = LIVE_FALLBACK[b][3];
+            out->atk     = LIVE_FALLBACK[b][4];
+        }
+        return;
+    }
+
+    {
+        uint32_t m = (uint32_t)(target_mode - 1u);
+        if (m > 3u) m = 3u;
+        out->bright  = ul_geno_clampf(MODE_ARCH[m][0] + BR_NUDGE[b][0], 0.04f, 0.96f);
+        out->inharm  = ul_geno_clampf(MODE_ARCH[m][1] + BR_NUDGE[b][1], 0.06f, 0.96f);
+        out->decay   = ul_geno_clampf(MODE_ARCH[m][2] + BR_NUDGE[b][2], 0.10f, 0.95f);
+        out->mod_idx = ul_geno_clampf(MODE_ARCH[m][3] + BR_NUDGE[b][3], 0.10f, 0.96f);
+        out->atk     = ul_geno_clampf(MODE_ARCH[m][4] + BR_NUDGE[b][4], 0.01f, 0.78f);
+    }
+}
+
+static uint8_t ul_geno_classify_slot(const ul_geno_ctx_t *ctx, uint32_t k)
+{
+    uint32_t id = P_E0 + k;
+    const param_desc_t *d = track_desc(ctx->t, id);
+    const char *nm = d ? d->label : 0;
+    if (id == ctx->cut_id)
+        return UL_GROLE_CUT;
+    if (id == ctx->res_id)
+        return UL_GROLE_RES;
+    if (ul_mut_is_pitch_param(ctx->t, id))
+        return UL_GROLE_PITCH;
+    if (nm) {
+        if (duell_str_has(nm, "CUT") || duell_str_has(nm, "LPF") ||
+            duell_str_has(nm, "FILT") || duell_str_has(nm, "BRIG") ||
+            duell_str_has(nm, "TONE") || duell_str_has(nm, "DAMP"))
+            return UL_GROLE_CUT;
+        if (duell_str_has(nm, "RES") || duell_str_has(nm, "PEAK") || duell_str_has(nm, "EMPH"))
+            return UL_GROLE_RES;
+        if (duell_str_has(nm, "ATK"))
+            return UL_GROLE_ATK;
+        if (duell_str_has(nm, "DEC") || duell_str_has(nm, "REL") ||
+            duell_str_has(nm, "SUS") || duell_str_has(nm, "TAIL"))
+            return UL_GROLE_DECAY;
+        if (duell_str_has(nm, "FM") || duell_str_has(nm, "MOD") ||
+            duell_str_has(nm, "IND") || duell_str_has(nm, "SHP") ||
+            duell_str_has(nm, "SHAP") || duell_str_has(nm, "FOLD") ||
+            duell_str_has(nm, "WAVE") || duell_str_has(nm, "HARM") ||
+            duell_str_has(nm, "GRIT") || duell_str_has(nm, "RING") ||
+            duell_str_has(nm, "FB") || duell_str_has(nm, "SYNC") ||
+            duell_str_has(nm, "NOIS") || duell_str_has(nm, "FMT") ||
+            duell_str_has(nm, "POS") || duell_str_has(nm, "WARP") ||
+            duell_str_has(nm, "BITS") || duell_str_has(nm, "MRPH") ||
+            duell_str_has(nm, "TIMB") || duell_str_has(nm, "DRV"))
+            return UL_GROLE_INHARM;
+    }
+    return UL_GROLE_BODY;
+}
+
+static void ul_geno_clamp_cand(const ul_geno_ctx_t *ctx, ul_geno_cand_t *c)
+{
+    uint32_t k;
+    for (k = 0u; k < 8u; k++)
+        c->e[k] = (int16_t)clamp(c->e[k], ctx->e_lo[k], ctx->e_hi[k]);
+    if (ctx->eng == ENGI_P600 && !c->e[0] && !c->e[2] && !ctx->e_locked[0])
+        c->e[0] = (int16_t)clamp(1, ctx->e_lo[0], ctx->e_hi[0]);
+
+    c->atk    = (int16_t)clamp(c->atk, ctx->atk_lo, ctx->atk_hi);
+    c->dec    = (int16_t)clamp(c->dec, ctx->dec_lo, ctx->dec_hi);
+    c->sus    = (int16_t)clamp(c->sus, ctx->sus_lo, ctx->sus_hi);
+    c->rel    = (int16_t)clamp(c->rel, ctx->rel_lo, ctx->rel_hi);
+    if (ctx->playable && c->sus < 24 && c->dec < 36)
+        c->dec = (int16_t)clamp(36, ctx->dec_lo, ctx->dec_hi);
+
+    c->ed_flt = (int16_t)clamp(c->ed_flt, ctx->ed_flt_lo, ctx->ed_flt_hi);
+    c->ed_pit = (int16_t)clamp(c->ed_pit, ctx->ed_pit_lo, ctx->ed_pit_hi);
+    c->ed_shp = (int16_t)clamp(c->ed_shp, ctx->ed_shp_lo, ctx->ed_shp_hi);
+    c->lrate  = (int16_t)clamp(c->lrate,  ctx->lrate_lo,  ctx->lrate_hi);
+    c->ld_pit = (int16_t)clamp(c->ld_pit, ctx->ld_pit_lo, ctx->ld_pit_hi);
+    c->ld_flt = (int16_t)clamp(c->ld_flt, ctx->ld_flt_lo, ctx->ld_flt_hi);
+    c->ld_shp = (int16_t)clamp(c->ld_shp, ctx->ld_shp_lo, ctx->ld_shp_hi);
+    c->ld_amp = (int16_t)clamp(c->ld_amp, ctx->ld_amp_lo, ctx->ld_amp_hi);
+    c->detune = (int16_t)clamp(c->detune, ctx->det_lo,    ctx->det_hi);
+    c->sprd   = (int16_t)clamp(c->sprd,   ctx->sprd_lo,   ctx->sprd_hi);
+    c->ftype  = (int16_t)clamp(c->ftype,  ctx->ftype_lo,  ctx->ftype_hi);
+    if (ctx->has_f2) {
+        if (ctx->playable && c->f2_cut < 28u) c->f2_cut = 28u;
+        if (c->f2_cut > 127u) c->f2_cut = 127u;
+        if (ctx->playable && c->f2_res > 102u) c->f2_res = 102u;
+        if (c->f2_res > 127u) c->f2_res = 127u;
+        if (ctx->playable && c->f2_drv > 80u) c->f2_drv = 80u;
+        if (c->f2_drv > 127u) c->f2_drv = 127u;
+    }
+}
+
+static void ul_geno_eval(const ul_geno_ctx_t *ctx, ul_geno_cand_t *c, uint32_t tie_idx)
+{
+    uint32_t k;
+    float bright_sum = 0.0f, bright_w = 0.0f;
+    float inh_sum = 0.0f, inh_w = 0.0f;
+    float dec_sum = 0.0f, dec_w = 0.0f;
+    float atk_sum = 0.0f, atk_w = 0.0f;
+    float mod_sum = 0.0f, mod_w = 0.0f;
+    float p_bright, p_inharm, p_decay, p_mod, p_atk;
+    float db, di, dd, dm, da, cost;
+
+    for (k = 0u; k < 8u; k++) {
+        float n;
+        if (ctx->e_hi[k] <= ctx->e_lo[k])
+            continue;
+        n = ul_geno_norm(c->e[k], ctx->e_lo[k], ctx->e_hi[k]);
+        switch (ctx->e_role[k]) {
+        case UL_GROLE_CUT:
+            bright_sum += n * 3.0f;
+            bright_w   += 3.0f;
+            break;
+        case UL_GROLE_RES:
+            bright_sum += n * 0.35f;
+            bright_w   += 0.35f;
+            inh_sum    += n * 1.1f;
+            inh_w      += 1.1f;
+            break;
+        case UL_GROLE_INHARM:
+            bright_sum += n * 0.45f;
+            bright_w   += 0.45f;
+            inh_sum    += n * 1.8f;
+            inh_w      += 1.8f;
+            mod_sum    += n * 0.9f;
+            mod_w      += 0.9f;
+            break;
+        case UL_GROLE_PITCH:
+            /* Non-zero / non-center pitch ratio offsets raise inharmonicity */
+            if (!ctx->e_locked[k]) {
+                float dev = ul_geno_absf(n - 0.5f) * 2.0f;
+                inh_sum += dev * 1.4f;
+                inh_w   += 1.4f;
+            }
+            break;
+        case UL_GROLE_DECAY:
+            dec_sum += n * 0.8f;
+            dec_w   += 0.8f;
+            break;
+        case UL_GROLE_ATK:
+            atk_sum += n * 0.8f;
+            atk_w   += 0.8f;
+            break;
+        default:
+            bright_sum += n * 0.25f;
+            bright_w   += 0.25f;
+            inh_sum    += n * 0.35f;
+            inh_w      += 0.35f;
+            break;
+        }
+    }
+
+    if (ctx->has_f2) {
+        bright_sum += ((float)c->f2_cut * (1.0f / 127.0f)) * 1.4f;
+        bright_w   += 1.4f;
+        inh_sum    += ((float)c->f2_res * (1.0f / 127.0f)) * 0.7f + ((float)c->f2_drv * (1.0f / 127.0f)) * 0.9f;
+        inh_w      += 1.6f;
+    }
+
+    {
+        float n_ed_flt = ul_geno_norm(c->ed_flt, -64, 63);
+        bright_sum += n_ed_flt * 1.1f;
+        bright_w   += 1.1f;
+        if (!ctx->ftype_locked && ctx->eng != ENGI_P600) {
+            float ft_b = (c->ftype == 0) ? 0.0f : (c->ftype == 1 ? 0.12f : 0.26f);
+            bright_sum += ft_b * 1.2f;
+            bright_w   += 0.4f;
+        }
+    }
+    p_bright = (bright_w > 0.0f) ? ul_geno_clampf(bright_sum / bright_w, 0.0f, 1.0f) : 0.5f;
+
+    {
+        float n_det = ul_geno_norm(c->detune, 0, 127);
+        float a_ep  = ul_geno_absf((float)c->ed_pit) * (1.0f / 64.0f);
+        float a_lp  = ul_geno_absf((float)c->ld_pit) * (1.0f / 64.0f);
+        float a_es  = ul_geno_absf((float)c->ed_shp) * (1.0f / 64.0f);
+        inh_sum += n_det * 0.9f + a_ep * 1.1f + a_lp * 1.0f + a_es * 0.7f;
+        inh_w   += 3.7f;
+    }
+    p_inharm = (inh_w > 0.0f) ? ul_geno_clampf(inh_sum / inh_w, 0.0f, 1.0f) : 0.5f;
+
+    {
+        float n_dec = ul_geno_norm(c->dec, 0, 127);
+        float n_sus = ul_geno_norm(c->sus, 0, 127);
+        float n_rel = ul_geno_norm(c->rel, 0, 127);
+        dec_sum += n_dec * 1.6f + n_sus * 1.4f + n_rel * 1.0f;
+        dec_w   += 4.0f;
+        p_decay  = ul_geno_clampf(dec_sum / dec_w, 0.0f, 1.0f);
+    }
+
+    {
+        float n_atk = ul_geno_norm(c->atk, 0, 127);
+        atk_sum += n_atk * 3.0f;
+        atk_w   += 3.0f;
+        p_atk    = ul_geno_clampf(atk_sum / atk_w, 0.0f, 1.0f);
+    }
+
+    {
+        float m_lf = ul_geno_absf((float)c->ld_flt) * (1.0f / 64.0f);
+        float m_ls = ul_geno_absf((float)c->ld_shp) * (1.0f / 64.0f);
+        float m_la = (float)c->ld_amp * (1.0f / 127.0f);
+        float m_lp = ul_geno_absf((float)c->ld_pit) * (1.0f / 64.0f);
+        float m_lr = (float)c->lrate * (1.0f / 127.0f);
+        float m_es = ul_geno_absf((float)c->ed_shp) * (1.0f / 64.0f);
+        mod_sum += m_lf * 1.3f + m_ls * 1.3f + m_la * 0.8f + m_lp * 0.9f + m_lr * 0.7f + m_es * 0.8f;
+        mod_w   += 5.8f;
+        p_mod    = ul_geno_clampf(mod_sum / mod_w, 0.0f, 1.0f);
+    }
+
+    db = p_bright - ctx->tgt.bright;
+    di = p_inharm - ctx->eff_inharm;
+    dd = p_decay  - ctx->tgt.decay;
+    dm = p_mod    - ctx->tgt.mod_idx;
+    da = p_atk    - ctx->tgt.atk;
+    cost = 1.6f * db * db + 1.4f * di * di + 1.2f * dd * dd + 1.2f * dm * dm + 1.0f * da * da;
+
+    /* Archetype structural biases */
+    if (ctx->target_mode == UL_GENO_ABYSSAL) {
+        if (!ctx->ftype_locked && ctx->eng != ENGI_P600 && c->ftype != 0)
+            cost += 0.25f;
+    } else if (ctx->target_mode == UL_GENO_GLASS) {
+        if (c->sus > 72)
+            cost += 0.12f * ((float)(c->sus - 72) * (1.0f / 55.0f));
+    } else if (ctx->target_mode == UL_GENO_BIOGROWL) {
+        if (!ctx->ftype_locked && ctx->eng != ENGI_P600 && c->ftype == 2)
+            cost += 0.18f;
+    }
+
+    /* Low-atonality harmonic tidiness */
+    if (ctx->atonality <= 25u && !ctx->lock_pitch) {
+        float pen = ((float)(25u - ctx->atonality) * (1.0f / 25.0f)) * 0.15f;
+        cost += pen * (ul_geno_absf((float)c->ed_pit) * (1.0f / 64.0f) + ul_geno_absf((float)c->ld_pit) * (1.0f / 64.0f));
+    }
+
+    c->cost = cost + (float)tie_idx * 1e-5f;
+}
+
+static int16_t ul_geno_mut_i16(int16_t cur, int16_t lo, int16_t hi, float step_scale, uint32_t *rng)
+{
+    int32_t span = (int32_t)hi - (int32_t)lo;
+    float d;
+    if (span <= 0)
+        return lo;
+    d = ul_geno_rng_tri(rng) * step_scale * (float)span;
+    return (int16_t)clamp((int32_t)cur + (int32_t)(d >= 0.0f ? d + 0.5f : d - 0.5f), lo, hi);
+}
+
+static void ul_geno_init_ctx(ul_geno_ctx_t *ctx, uint32_t ti, uint8_t target_mode, uint8_t atonality, uint8_t branch)
+{
+    const track_t *t = &trk[ti];
+    uint32_t eng = t->eng_req % NENGINES;
+    uint32_t k;
+    const ul_mut_cfg_t *cfg = ul_mut_cfg_ptr(ti);
+    const param_desc_t *d;
+    int is_sample_eng;
+
+    memset(ctx, 0, sizeof *ctx);
+    ctx->t = t;
+    ctx->eng = eng;
+    ctx->cut_id = duell_eng_cut_id(eng);
+    ctx->res_id = duell_eng_res_id(eng);
+    ctx->guard = cfg->guard_flags;
+    ctx->lock_pitch = (ctx->guard & UL_MGUARD_PITCH) ? 1u : 0u;
+    ctx->playable = (ctx->guard & UL_MGUARD_PLAYABLE) ? 1u : 0u;
+    ctx->target_mode = target_mode;
+    ctx->atonality = atonality;
+    ctx->branch = branch;
+
+    d = track_desc(t, P_E0);
+    is_sample_eng = (d && d->label &&
+                     (duell_str_has(d->label, "SMP") || duell_str_has(d->label, "KIT") ||
+                      duell_str_has(d->label, "BANK") || duell_str_has(d->label, "SLICE")));
+
+    for (k = 0u; k < 8u; k++) {
+        uint32_t id = P_E0 + k;
+        const param_desc_t *td = track_desc(t, id);
+        const param_desc_t *ed = &ENGINES[eng]->edit[k];
+        int32_t lo = (td->min > ed->min) ? td->min : ed->min;
+        int32_t hi = (td->max < ed->max) ? td->max : ed->max;
+        if (lo > hi) {
+            lo = ed->min;
+            hi = ed->max;
+        }
+        ctx->e_role[k] = ul_geno_classify_slot(ctx, k);
+        if (ctx->playable) {
+            if (id == ctx->cut_id && hi >= 28 && lo < 28) lo = 28;
+            if (eng == ENGI_P600 && k == 4u && hi >= 28 && lo < 28) lo = 28;
+            if (id == ctx->res_id && lo <= 104 && hi > 104) hi = 104;
+        }
+        ctx->e_lo[k] = (int16_t)lo;
+        ctx->e_hi[k] = (int16_t)hi;
+        ctx->e_locked[k] = (lo >= hi) ? 1u : 0u;
+        if (ctx->lock_pitch && ul_mut_is_pitch_param(t, id))
+            ctx->e_locked[k] = 1u;
+        if (ul_mut_is_switch(t, id)) {
+            if ((ctx->playable && atonality < 50u) || (k == 0u && is_sample_eng))
+                ctx->e_locked[k] = 1u;
+        }
+    }
+
+    ctx->atk_lo = 0; ctx->atk_hi = ctx->playable ? 88 : 127;
+    ctx->dec_lo = 0; ctx->dec_hi = 127;
+    ctx->sus_lo = 0; ctx->sus_hi = 127;
+    ctx->rel_lo = ctx->playable ? 12 : 0; ctx->rel_hi = 127;
+
+    ctx->ed_flt_lo = -64; ctx->ed_flt_hi = 63;
+    ctx->ed_shp_lo = -64; ctx->ed_shp_hi = 63;
+    ctx->ed_pit_locked = ctx->lock_pitch;
+    ctx->ed_pit_lo = (ctx->playable && atonality < 60u) ? -28 : -64;
+    ctx->ed_pit_hi = (ctx->playable && atonality < 60u) ?  28 :  63;
+
+    ctx->lrate_lo = 0; ctx->lrate_hi = 127;
+    ctx->ld_pit_locked = ctx->lock_pitch;
+    ctx->ld_pit_lo = (ctx->playable && atonality < 60u) ? -28 : -64;
+    ctx->ld_pit_hi = (ctx->playable && atonality < 60u) ?  28 :  63;
+    ctx->ld_flt_lo = -64; ctx->ld_flt_hi = 63;
+    ctx->ld_shp_lo = -64; ctx->ld_shp_hi = 63;
+    ctx->ld_amp_lo = 0;   ctx->ld_amp_hi = 127;
+
+    ctx->det_locked = ctx->lock_pitch;
+    ctx->det_lo = 0;
+    ctx->det_hi = ctx->playable ? (int16_t)(40 + ((int32_t)atonality * 87) / 100) : 127;
+    ctx->sprd_lo = 0; ctx->sprd_hi = 127;
+
+    d = track_desc(t, P_FTYPE);
+    ctx->ftype_lo = d->min;
+    ctx->ftype_hi = d->max;
+    ctx->ftype_locked = (eng == ENGI_P600 || ctx->ftype_lo >= ctx->ftype_hi || (ctx->playable && atonality < 35u)) ? 1u : 0u;
+    ctx->has_f2 = (ul_ext.duell[ti].f2_type != F2_OFF) ? 1u : 0u;
+
+    ul_geno_extract_target(target_mode, branch, &ctx->tgt);
+    ctx->eff_inharm = ul_geno_clampf(ctx->tgt.inharm * 0.65f + ((float)atonality * 0.01f) * 0.35f, 0.0f, 1.0f);
+}
+
+static void ul_geno_from_track(const ul_geno_ctx_t *ctx, uint32_t ti, ul_geno_cand_t *c)
+{
+    const track_t *t = ctx->t;
+    uint32_t k;
+    memset(c, 0, sizeof *c);
+    for (k = 0u; k < 8u; k++)
+        c->e[k] = t->p[P_E0 + k];
+    c->atk = t->p[P_ATK]; c->dec = t->p[P_DEC]; c->sus = t->p[P_SUS]; c->rel = t->p[P_REL];
+    c->ed_flt = t->p[P_ED_FLT]; c->ed_pit = t->p[P_ED_PIT]; c->ed_shp = t->p[P_ED_SHP];
+    c->lrate  = t->p[P_LRATE];
+    c->ld_pit = t->p[P_LD_PIT]; c->ld_flt = t->p[P_LD_FLT];
+    c->ld_shp = t->p[P_LD_SHP]; c->ld_amp = t->p[P_LD_AMP];
+    c->detune = t->p[P_DETUNE]; c->sprd = t->p[P_SPRD]; c->ftype = t->p[P_FTYPE];
+    if (ctx->has_f2) {
+        c->f2_cut = (uint8_t)duell_f2_cut_get(&ul_ext.duell[ti]);
+        c->f2_res = ul_ext.duell[ti].f2_res;
+        c->f2_drv = ul_ext.duell[ti].f2_drv;
+    }
+    ul_geno_clamp_cand(ctx, c);
+}
+
+static void ul_geno_mutate_cand(const ul_geno_ctx_t *ctx, ul_geno_cand_t *c, float step, uint32_t *rng, int explore_wide)
+{
+    uint32_t k;
+    for (k = 0u; k < 8u; k++) {
+        if (ctx->e_locked[k])
+            continue;
+        if (explore_wide && ctx->e_hi[k] > ctx->e_lo[k]) {
+            float u = ul_geno_rng_f01(rng);
+            if (ctx->e_role[k] == UL_GROLE_CUT)
+                u = ul_geno_clampf(ctx->tgt.bright + ul_geno_rng_tri(rng) * 0.35f, 0.0f, 1.0f);
+            else if (ctx->e_role[k] == UL_GROLE_INHARM)
+                u = ul_geno_clampf(ctx->eff_inharm + ul_geno_rng_tri(rng) * 0.45f, 0.0f, 1.0f);
+            c->e[k] = ul_geno_denorm(u, ctx->e_lo[k], ctx->e_hi[k]);
+        } else {
+            c->e[k] = ul_geno_mut_i16(c->e[k], ctx->e_lo[k], ctx->e_hi[k], step, rng);
+        }
+    }
+    if (explore_wide) {
+        c->atk = ul_geno_denorm(ul_geno_clampf(ctx->tgt.atk + ul_geno_rng_tri(rng) * 0.30f, 0.0f, 1.0f), ctx->atk_lo, ctx->atk_hi);
+        c->dec = ul_geno_denorm(ul_geno_clampf(ctx->tgt.decay + ul_geno_rng_tri(rng) * 0.35f, 0.0f, 1.0f), ctx->dec_lo, ctx->dec_hi);
+        c->sus = ul_geno_denorm(ul_geno_clampf((ctx->target_mode == UL_GENO_GLASS ? ctx->tgt.decay * 0.55f : ctx->tgt.decay) + ul_geno_rng_tri(rng) * 0.40f, 0.0f, 1.0f), ctx->sus_lo, ctx->sus_hi);
+        c->rel = ul_geno_denorm(ul_geno_clampf(ctx->tgt.decay * 0.85f + ul_geno_rng_tri(rng) * 0.35f, 0.0f, 1.0f), ctx->rel_lo, ctx->rel_hi);
+        c->ed_flt = ul_geno_denorm(ul_geno_clampf(ctx->tgt.bright + ul_geno_rng_tri(rng) * 0.45f, 0.0f, 1.0f), ctx->ed_flt_lo, ctx->ed_flt_hi);
+        c->ed_shp = ul_geno_denorm(ul_geno_clampf(0.5f + ul_geno_rng_tri(rng) * (0.25f + 0.25f * ctx->tgt.mod_idx), 0.0f, 1.0f), ctx->ed_shp_lo, ctx->ed_shp_hi);
+        c->lrate  = ul_geno_denorm(ul_geno_clampf(ctx->tgt.mod_idx * 0.85f + ul_geno_rng_tri(rng) * 0.35f, 0.0f, 1.0f), ctx->lrate_lo, ctx->lrate_hi);
+        c->ld_flt = ul_geno_denorm(ul_geno_clampf(0.5f + ul_geno_rng_tri(rng) * (0.20f + 0.30f * ctx->tgt.mod_idx), 0.0f, 1.0f), ctx->ld_flt_lo, ctx->ld_flt_hi);
+        c->ld_shp = ul_geno_denorm(ul_geno_clampf(0.5f + ul_geno_rng_tri(rng) * (0.20f + 0.30f * ctx->tgt.mod_idx), 0.0f, 1.0f), ctx->ld_shp_lo, ctx->ld_shp_hi);
+        c->ld_amp = ul_geno_denorm(ul_geno_clampf(ctx->tgt.mod_idx * 0.55f + ul_geno_rng_tri(rng) * 0.30f, 0.0f, 1.0f), ctx->ld_amp_lo, ctx->ld_amp_hi);
+        c->sprd   = ul_geno_denorm(ul_geno_rng_f01(rng), ctx->sprd_lo, ctx->sprd_hi);
+        if (!ctx->ed_pit_locked)
+            c->ed_pit = ul_geno_denorm(ul_geno_clampf(0.5f + ul_geno_rng_tri(rng) * (0.10f + 0.40f * ctx->eff_inharm), 0.0f, 1.0f), ctx->ed_pit_lo, ctx->ed_pit_hi);
+        if (!ctx->ld_pit_locked)
+            c->ld_pit = ul_geno_denorm(ul_geno_clampf(0.5f + ul_geno_rng_tri(rng) * (0.10f + 0.40f * ctx->eff_inharm), 0.0f, 1.0f), ctx->ld_pit_lo, ctx->ld_pit_hi);
+        if (!ctx->det_locked)
+            c->detune = ul_geno_denorm(ul_geno_clampf(ctx->eff_inharm + ul_geno_rng_tri(rng) * 0.35f, 0.0f, 1.0f), ctx->det_lo, ctx->det_hi);
+        if (!ctx->ftype_locked)
+            c->ftype = (int16_t)(ctx->ftype_lo + (int32_t)(ul_geno_rng(rng) % (uint32_t)(ctx->ftype_hi - ctx->ftype_lo + 1)));
+    } else {
+        c->atk    = ul_geno_mut_i16(c->atk,    ctx->atk_lo,    ctx->atk_hi,    step, rng);
+        c->dec    = ul_geno_mut_i16(c->dec,    ctx->dec_lo,    ctx->dec_hi,    step, rng);
+        c->sus    = ul_geno_mut_i16(c->sus,    ctx->sus_lo,    ctx->sus_hi,    step, rng);
+        c->rel    = ul_geno_mut_i16(c->rel,    ctx->rel_lo,    ctx->rel_hi,    step, rng);
+        c->ed_flt = ul_geno_mut_i16(c->ed_flt, ctx->ed_flt_lo, ctx->ed_flt_hi, step, rng);
+        c->ed_shp = ul_geno_mut_i16(c->ed_shp, ctx->ed_shp_lo, ctx->ed_shp_hi, step, rng);
+        c->lrate  = ul_geno_mut_i16(c->lrate,  ctx->lrate_lo,  ctx->lrate_hi,  step, rng);
+        c->ld_flt = ul_geno_mut_i16(c->ld_flt, ctx->ld_flt_lo, ctx->ld_flt_hi, step, rng);
+        c->ld_shp = ul_geno_mut_i16(c->ld_shp, ctx->ld_shp_lo, ctx->ld_shp_hi, step, rng);
+        c->ld_amp = ul_geno_mut_i16(c->ld_amp, ctx->ld_amp_lo, ctx->ld_amp_hi, step, rng);
+        c->sprd   = ul_geno_mut_i16(c->sprd,   ctx->sprd_lo,   ctx->sprd_hi,   step, rng);
+        if (!ctx->ed_pit_locked) c->ed_pit = ul_geno_mut_i16(c->ed_pit, ctx->ed_pit_lo, ctx->ed_pit_hi, step, rng);
+        if (!ctx->ld_pit_locked) c->ld_pit = ul_geno_mut_i16(c->ld_pit, ctx->ld_pit_lo, ctx->ld_pit_hi, step, rng);
+        if (!ctx->det_locked)    c->detune = ul_geno_mut_i16(c->detune, ctx->det_lo,    ctx->det_hi,    step, rng);
+        if (!ctx->ftype_locked && (ul_geno_rng(rng) & 7u) == 0u)
+            c->ftype = (int16_t)(ctx->ftype_lo + (int32_t)(ul_geno_rng(rng) % (uint32_t)(ctx->ftype_hi - ctx->ftype_lo + 1)));
+    }
+    if (ctx->has_f2) {
+        c->f2_cut = (uint8_t)ul_geno_mut_i16((int16_t)c->f2_cut, ctx->playable ? 28 : 0, 127, step, rng);
+        c->f2_res = (uint8_t)ul_geno_mut_i16((int16_t)c->f2_res, 0, ctx->playable ? 102 : 127, step, rng);
+        c->f2_drv = (uint8_t)ul_geno_mut_i16((int16_t)c->f2_drv, 0, ctx->playable ? 80 : 127, step, rng);
+    }
+    ul_geno_clamp_cand(ctx, c);
+}
+
+static void ul_geno_crossover(const ul_geno_cand_t *a, const ul_geno_cand_t *b, ul_geno_cand_t *dst, uint32_t *rng)
+{
+    uint32_t m = ul_geno_rng(rng);
+    uint32_t k;
+    for (k = 0u; k < 8u; k++)
+        dst->e[k] = ((m >> k) & 1u) ? a->e[k] : b->e[k];
+    m = ul_geno_rng(rng);
+    dst->atk    = (m & (1u << 0)) ? a->atk    : b->atk;
+    dst->dec    = (m & (1u << 1)) ? a->dec    : b->dec;
+    dst->sus    = (m & (1u << 2)) ? a->sus    : b->sus;
+    dst->rel    = (m & (1u << 3)) ? a->rel    : b->rel;
+    dst->ed_flt = (m & (1u << 4)) ? a->ed_flt : b->ed_flt;
+    dst->ed_pit = (m & (1u << 5)) ? a->ed_pit : b->ed_pit;
+    dst->ed_shp = (m & (1u << 6)) ? a->ed_shp : b->ed_shp;
+    dst->lrate  = (m & (1u << 7)) ? a->lrate  : b->lrate;
+    dst->ld_pit = (m & (1u << 8)) ? a->ld_pit : b->ld_pit;
+    dst->ld_flt = (m & (1u << 9)) ? a->ld_flt : b->ld_flt;
+    dst->ld_shp = (m & (1u << 10)) ? a->ld_shp : b->ld_shp;
+    dst->ld_amp = (m & (1u << 11)) ? a->ld_amp : b->ld_amp;
+    dst->detune = (m & (1u << 12)) ? a->detune : b->detune;
+    dst->sprd   = (m & (1u << 13)) ? a->sprd   : b->sprd;
+    dst->ftype  = (m & (1u << 14)) ? a->ftype  : b->ftype;
+    dst->f2_cut = (m & (1u << 15)) ? a->f2_cut : b->f2_cut;
+    dst->f2_res = (m & (1u << 16)) ? a->f2_res : b->f2_res;
+    dst->f2_drv = (m & (1u << 17)) ? a->f2_drv : b->f2_drv;
+    dst->cost   = 0.0f;
+}
+
+static int ul_geno_cand_differs(const ul_geno_cand_t *a, const ul_geno_cand_t *b)
+{
+    uint32_t k;
+    for (k = 0u; k < 8u; k++)
+        if (a->e[k] != b->e[k]) return 1;
+    return a->atk != b->atk || a->dec != b->dec || a->sus != b->sus || a->rel != b->rel ||
+           a->ed_flt != b->ed_flt || a->ed_pit != b->ed_pit || a->ed_shp != b->ed_shp ||
+           a->lrate != b->lrate || a->ld_pit != b->ld_pit || a->ld_flt != b->ld_flt ||
+           a->ld_shp != b->ld_shp || a->ld_amp != b->ld_amp || a->detune != b->detune ||
+           a->sprd != b->sprd || a->ftype != b->ftype;
+}
+
+static void ul_mut_genopatch(uint32_t ti, uint8_t target_mode_in, uint8_t atonality_in, uint8_t branch_in)
+{
+    static const float GEN_STEPS[UL_GENO_GEN_N] = {0.42f, 0.24f, 0.12f};
+    track_t *t;
+    uint8_t target_mode = target_mode_in >= UL_GENO_MODE_N ? (UL_GENO_MODE_N - 1u) : target_mode_in;
+    uint8_t atonality = atonality_in > 100u ? 100u : atonality_in;
+    uint8_t branch = branch_in > 7u ? 7u : branch_in;
+    ul_geno_ctx_t ctx;
+    ul_geno_cand_t pop[UL_GENO_POP_N];
+    ul_geno_cand_t next_pop[UL_GENO_POP_N];
+    ul_geno_cand_t orig_cand;
+    uint32_t rng, i, g, k, best_idx;
+
+    ti %= NTRK;
+    t = &trk[ti];
+
+    /* Snapshot current track state so UNDO, A/B, and REVERT work natively */
+    ul_mut_snapshot(ti);
+
+    ul_geno_init_ctx(&ctx, ti, target_mode, atonality, branch);
+    rng = ul_geno_hash32(
+        ((uint32_t)(ti & 0xFFu) << 24) ^
+        ((uint32_t)(branch & 0xFFu) << 16) ^
+        ((uint32_t)(target_mode & 0xFFu) << 8) ^
+        (ul_mut_count * 0x9E3779B1u) ^
+        0x47454E4Fu
+    );
+
+    ul_geno_from_track(&ctx, ti, &orig_cand);
+    pop[0] = orig_cand;
+    ul_geno_eval(&ctx, &pop[0], 0u);
+
+    for (i = 1u; i < UL_GENO_POP_N; i++) {
+        pop[i] = orig_cand;
+        ul_geno_mutate_cand(&ctx, &pop[i], i < 8u ? 0.35f : 0.65f, &rng, i >= 8u);
+        ul_geno_eval(&ctx, &pop[i], i);
+    }
+
+    for (g = 0u; g < UL_GENO_GEN_N; g++) {
+        uint8_t used[UL_GENO_POP_N];
+        uint32_t elites[UL_GENO_ELITE_N];
+        memset(used, 0, sizeof used);
+        for (k = 0u; k < UL_GENO_ELITE_N; k++) {
+            uint32_t bi = 0u;
+            int found = 0;
+            for (i = 0u; i < UL_GENO_POP_N; i++) {
+                if (used[i]) continue;
+                if (!found || pop[i].cost < pop[bi].cost) {
+                    bi = i;
+                    found = 1;
+                }
+            }
+            used[bi] = 1u;
+            elites[k] = bi;
+            next_pop[k] = pop[bi];
+        }
+        for (i = UL_GENO_ELITE_N; i < UL_GENO_POP_N; i++) {
+            uint32_t p1 = elites[ul_geno_rng(&rng) % UL_GENO_ELITE_N];
+            uint32_t p2 = elites[ul_geno_rng(&rng) % UL_GENO_ELITE_N];
+            ul_geno_crossover(&pop[p1], &pop[p2], &next_pop[i], &rng);
+            ul_geno_mutate_cand(&ctx, &next_pop[i], GEN_STEPS[g], &rng, 0);
+            ul_geno_eval(&ctx, &next_pop[i], i);
+        }
+        for (i = 0u; i < UL_GENO_POP_N; i++)
+            pop[i] = next_pop[i];
+    }
+
+    best_idx = 0u;
+    for (i = 1u; i < UL_GENO_POP_N; i++) {
+        if (pop[i].cost < pop[best_idx].cost)
+            best_idx = i;
+    }
+
+    /* Guarantee audible evolution when best candidate happens to match baseline */
+    if (!ul_geno_cand_differs(&pop[best_idx], &orig_cand)) {
+        uint32_t alt_idx = 0u;
+        int found = 0;
+        for (i = 0u; i < UL_GENO_POP_N; i++) {
+            if (!ul_geno_cand_differs(&pop[i], &orig_cand))
+                continue;
+            if (!found || pop[i].cost < pop[alt_idx].cost) {
+                alt_idx = i;
+                found = 1;
+            }
+        }
+        if (found) {
+            best_idx = alt_idx;
+        } else {
+            ul_geno_mutate_cand(&ctx, &pop[best_idx], 0.30f, &rng, 0);
+        }
+    }
+
+    fm1_irq_off();
+    for (k = 0u; k < 8u; k++)
+        t->p[P_E0 + k] = pop[best_idx].e[k];
+    t->p[P_ATK]    = pop[best_idx].atk;
+    t->p[P_DEC]    = pop[best_idx].dec;
+    t->p[P_SUS]    = pop[best_idx].sus;
+    t->p[P_REL]    = pop[best_idx].rel;
+    t->p[P_ED_FLT] = pop[best_idx].ed_flt;
+    t->p[P_ED_PIT] = pop[best_idx].ed_pit;
+    t->p[P_ED_SHP] = pop[best_idx].ed_shp;
+    t->p[P_LRATE]  = pop[best_idx].lrate;
+    t->p[P_LD_PIT] = pop[best_idx].ld_pit;
+    t->p[P_LD_FLT] = pop[best_idx].ld_flt;
+    t->p[P_LD_SHP] = pop[best_idx].ld_shp;
+    t->p[P_LD_AMP] = pop[best_idx].ld_amp;
+    t->p[P_DETUNE] = pop[best_idx].detune;
+    t->p[P_SPRD]   = pop[best_idx].sprd;
+    t->p[P_FTYPE]  = pop[best_idx].ftype;
+    if (ctx.has_f2) {
+        duell_f2_cut_set(&ul_ext.duell[ti], (int32_t)pop[best_idx].f2_cut);
+        ul_ext.duell[ti].f2_res = pop[best_idx].f2_res;
+        ul_ext.duell[ti].f2_drv = pop[best_idx].f2_drv;
+    }
+    ul_mut_enforce_playable(t, ti, (uint8_t)(UL_MG_OSC | UL_MG_FLT | UL_MG_ENV | UL_MG_MOD), ctx.guard);
+    fm1_irq_on();
+
+    ul_mut_last_sect = UL_MUT_ALL;
+    ul_mut_count++;
+    ui.force = 1;
+}
+
 static int ul_mut_crv_handle(const uint8_t *a, uint32_t n, void (*emit_b)(uint8_t))
 {
     uint32_t sub = (a && n >= 2u) ? (uint32_t)a[1] : 0u;
@@ -921,6 +1712,14 @@ static int ul_mut_crv_handle(const uint8_t *a, uint32_t n, void (*emit_b)(uint8_
         break;
     case 5u: /* REVERT_ORIG: [91, 5, ti] */
         (void)ul_mut_revert_orig(ti);
+        break;
+    case 6u: /* GENOPATCH: [91, 6, ti, target_mode(0..4), atonality(0..100), branch(0..7)] */
+        {
+            uint8_t mode = (n >= 4u) ? (uint8_t)clamp((int32_t)(a[3] & 0x7Fu), 0, UL_GENO_MODE_N - 1) : 0u;
+            uint8_t aton = (n >= 5u) ? (uint8_t)clamp((int32_t)(a[4] & 0x7Fu), 0, 100) : 35u;
+            uint8_t br   = (n >= 6u) ? (uint8_t)clamp((int32_t)(a[5] & 0x7Fu), 0, 7) : 0u;
+            ul_mut_genopatch(ti, mode, aton, br);
+        }
         break;
     default:
         break;

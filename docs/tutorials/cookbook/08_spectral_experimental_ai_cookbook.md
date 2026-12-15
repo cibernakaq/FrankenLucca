@@ -59,10 +59,17 @@ Thirty-three progressive patches spanning corpus concatenation (**`#68 MOSAIC`**
   - 🌱 Load `MORLET BELL` or `DB4 PAD`. Sculpt crisp highs vs warm lows with `SCALE TILT` & `THRESHOLD` denoising.
   - 🎛️ Load `FRACTAL PLK`. Map `VEL` → `E6` (`TRANSIENT`) + `E3` (`DETAIL`) so hard strikes ring with wavelet sparkle.
   - 🚀 Morph `MOTHER` + `MORPH` continuously via `LORENZ` LFO inside `INSERT 1 = CONVL` (`SPRING`) + `MBSPLT`.
-- **`#84 RAVE-AI` (`MODEL, LATENT X, LATENT Y, DIFFUSION / HARMONIC, NOISE EXC, FORMANT, STEREO W`):**
+- **`#84 RAVE-AI v2` (`MODEL, LATENT X, LATENT Y, SC BLEND / HARMONIC, NOISE EXC, FORMANT, STEREO W`):**
   - 🌱 Load `NEURAL VLN` or `ANGEL CHOIR`. Sweep `LATENT X` & `LATENT Y` smoothly to traverse learned acoustic-electronic timbres.
-  - 🎛️ Open **Sound Lab › `DSP/AI` → `#84 RAVE-AI NEURAL LATENT`**, pick `GLASS CHOIR` or `SUB CELLO`, adjust `Timbre`/`Morph`, and tap **`INJECT → #84`**.
+  - 🎛️ Open **Sound Lab › `DSP/AI` → `#84 RAVE-AI NEURAL LATENT`**, inject `GLASS CHOIR` or raise **`SC BLEND`** to drive real-time timbre transfer from active track sidechain audio (`ul_trk_sc_ring`).
   - 🚀 Import a custom INT8 `.tflite` latent projector via the **SAF Picker** in `Sound Lab › DSP/AI`, sequence with **`GEN LAB` `TONNETZ` + `AI SEQ` `NEO-SOUL`**, and glue with `TAPE+` + `SHIMR`.
+- **`#87 SWARM-3D` (`MOTION, TIMBRE, DENSITY, SCALE 3D / DOPPLER, AIR ABS, MIC MOVE, STEREO 3D`):**
+
+![Engine #87 SWARM-3D](../../images/fw_swarm3d.png)
+
+  - 🌱 Load `COSMIC:DEITY SCALE` or `ORBITING STRINGS`. Sweep `DENSITY` (`48 → 94`) and `SCALE 3D` for enveloping HRTF spatial clouds.
+  - 🎛️ Raise `DOPPLER` (`38`) and `MIC MOVE` (`41`) to orbit acoustic virtual microphones around moving particle clouds without muddying low end.
+  - 🚀 Pair `#87 SWARM-3D` (`T1`) with `#85 TAPE-TRON` (`T2`, `3-VIOLINS` + `TAPE MOT`) and `#86 COLLIDE-NL` (`T3`) into `ORBIT360` + `CLOUD` for vast binaural soundscapes.
 
 ---
 

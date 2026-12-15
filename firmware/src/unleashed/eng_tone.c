@@ -23,11 +23,12 @@ static void tone_note_on(track_t *t, voice_t *v)
 {
     uint32_t ti = (uint32_t)(t - trk) % NPART;
     uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
-    v->ph[0] = v->ph[1] = v->ph[2] = 0;
-    v->s[7] = 0;
-    v->s[5] = v->s[6] = 0;
-    if (!v->env && !v->env_out)
+    if (!v->env && !v->env_out) {
+        v->ph[0] = v->ph[1] = v->ph[2] = 0;
+        v->s[7] = 0;
+        v->s[5] = v->s[6] = 0;
         dsp_hiir_2x_init(&tone_hiir[ti][vi]);
+    }
 }
 
 static void tone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
@@ -42,8 +43,16 @@ static void tone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     uint32_t ia = tone_ratio_inc(inc2x, TONE_RATIO_Q8[(uint32_t)p[P_E2] % 15u]);
     uint32_t ib = tone_ratio_inc(inc2x, TONE_RATIO_Q8[(uint32_t)p[P_E3] % 15u]);
     int32_t mod = ((m->cutoff + m->shape - (64 << 8)) >> 8) + (v->vel - 96) / 4;
-    int32_t la = clamp(p[P_E4] + mod, 0, 127);
-    int32_t lb = clamp(((p[P_E5] * (m->envq15 >> 7)) >> 8) + mod, 0, 127);
+    uint32_t max_inc = ic > ia ? ic : ia;
+    if (ib > max_inc) max_inc = ib;
+    /* Band-limit FM modulation index cleanly above ~7.5 kHz to avoid Nyquist foldover without damping normal chords */
+    int32_t nyq_scale_q8 = 256;
+    if (max_inc > 0x14000000u) {
+        uint32_t over = (max_inc - 0x14000000u) >> 20;
+        nyq_scale_q8 = over >= 200u ? 56 : (int32_t)(256u - over);
+    }
+    int32_t la = (clamp(p[P_E4] + mod, 0, 127) * nyq_scale_q8) >> 8;
+    int32_t lb = (clamp(((p[P_E5] * (m->envq15 >> 7)) >> 8) + mod, 0, 127) * nyq_scale_q8) >> 8;
     int32_t fb = p[P_E6], mix = clamp(p[P_E7], -64, 63), gy = (mix + 64) * 256, gx = 32767 - gy;
     uint32_t pc = v->ph[0], pa = v->ph[1], p1 = v->ph[2], p2 = (uint32_t)v->s[7];
     int32_t fb1 = v->s[5], fb2 = v->s[6];
@@ -103,6 +112,21 @@ static const preset_t TONE_PRESETS[] = {
     {"TONE PAD",   {5, 1, 2,  3, 30,  80,  0,  30}, {70, 96, 112, 90}, 0, 0, FX( 0, 50, 22, 64), PAT(5)},
     {"TONE ORGAN", {7, 1, 2,  4, 90,  80, 20,   0}, { 0, 64, 127, 20}, 0, 0, FX( 0, 30,  0, 30), PAT(6)},
     {"TONE GROWL", {2, 1, 2,  1, 80, 100, 60,  40}, { 0, 70,  90, 30}, 0, 1, FX(20,  0, 10, 15), PAT(1)},
+    /* 6..19: Additive/FM Tone-Bar Keys, Bells, Organs, Pads & Basses */
+    {"TONEBAR EPIANO", {5, 1, 2,  4, 52,  84, 10,  16}, { 0, 82,  48, 52}, 0, 0, FX( 0, 36, 16, 32), PAT(6)},
+    {"FM MARIMBA",     {0, 1, 1,  2, 42,  52,  6, -12}, { 6, 72,  48, 42}, 0, 0, FX( 0, 18, 14, 24), PAT(3)},
+    {"CRYSTAL CHIME",  {5, 1, 2,  3, 34,  48,  6,  14}, { 8, 90,  56, 76}, 0, 0, FX( 0, 28, 28, 56), PAT(7)},
+    {"DRAWBAR JAZZ",   {7, 1, 0,  3, 86,  72,  8, -10}, { 0, 64, 127, 24}, 0, 0, FX( 4, 42,  6, 26), PAT(6)},
+    {"FM PUNCH BASS",  {3, 1, 1,  2, 82,  88, 42, -24}, { 3, 54,  44, 20}, 0, 1, FX( 8,  0,  0,  8), PAT(2)},
+    {"LATTICE PAD",    {4, 1, 2,  5, 38,  74, 16,  24}, {56, 94, 114, 86}, 0, 0, FX( 0, 52, 24, 62), PAT(5)},
+    {"WOODEN CLAV",    {6, 1, 3,  2, 74,  92, 34,  12}, { 2, 52,  22, 24}, 0, 0, FX( 6, 18, 10, 16), PAT(6)},
+    {"GOSPEL TONEBAR", {7, 0, 2,  6, 96,  84, 16,  10}, { 2, 64, 127, 28}, 0, 0, FX( 6, 48,  8, 38), PAT(6)},
+    {"GLOCKEN BELL",   {5, 1, 2,  3, 32,  44,  4,  18}, { 8, 86,  52, 68}, 0, 0, FX( 0, 22, 26, 52), PAT(7)},
+    {"DEEP SUB FM",    {3, 0, 1,  1, 68,  52, 22, -40}, { 2, 66,  92, 26}, 0, 1, FX( 6,  0,  0,  8), PAT(8)},
+    {"BRASS STACK FM", {2, 1, 1,  2, 66,  96, 38,  -8}, {14, 78, 106, 44}, 0, 0, FX( 4, 30, 12, 26), PAT(6)},
+    {"WARM CHOIR FM",  {5, 1, 3,  5, 36,  68, 12,  36}, {48, 92, 116, 82}, 0, 0, FX( 0, 48, 20, 56), PAT(5)},
+    {"SLAP BASS FM",   {6, 1, 2,  4, 88, 104, 48, -14}, { 2, 48,  32, 18}, 0, 1, FX(10,  0,  0, 10), PAT(2)},
+    {"GLASS HARP FM",  {5, 1, 1,  2, 44,  56,  4,  12}, {10, 84,  68, 60}, 0, 0, FX( 0, 32, 24, 48), PAT(7)},
 };
 
 static const engine_t ENG_TONE = {

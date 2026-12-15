@@ -102,10 +102,10 @@ static const char *family_for_rank(uint32_t rank)
     if (rank < 11u) return "Flagship Hybrid & Wavetable";
     if (rank < 25u) return "Virtual Analog & Classics";
     if (rank < 32u) return "FM, Phase & Chaos";
-    if (rank < 43u) return "Physical Modeling, Keys & Organs";
-    if (rank < 53u) return "Granular, Sampler & Vocoder";
-    if (rank < 59u) return "Bio-Acoustic, Organic & Percussion";
-    if (rank < 63u) return "Modular, AI & User WASM";
+    if (rank < 45u) return "Physical Modeling, Keys & Organs";
+    if (rank < 55u) return "Granular, Sampler & Vocoder";
+    if (rank < 61u) return "Bio-Acoustic, Organic & Percussion";
+    if (rank < 65u) return "Modular, AI & User WASM";
     return "Spectral & Experimental";
 }
 

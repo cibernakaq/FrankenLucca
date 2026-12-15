@@ -335,6 +335,7 @@ struct FaustUiBind {
     int transportIdx = -1;
     float transportMin = 0.0f;
     float transportMax = 1.0f;
+    bool faustFixedZeroBase = false;
 };
 
 void walkFaustUi(
@@ -473,6 +474,21 @@ void applyMetaJson(
     }
     if (const JsonVal *v = root.get("size"); v && v->type == JsonVal::Num && v->num > 0) {
         outDspSize = (uint32_t)v->num;
+    }
+    if (const JsonVal *v = root.get("compile_options");
+        v && v->type == JsonVal::Str && v->str.find("wasm-i") != std::string::npos) {
+        bind.faustFixedZeroBase = true;
+    }
+    if (!bind.faustFixedZeroBase) {
+        if (const JsonVal *metaArr = root.get("meta"); metaArr && metaArr->type == JsonVal::Arr) {
+            for (const auto &me : metaArr->arr) {
+                if (const JsonVal *co = me.get("compile_options");
+                    co && co->type == JsonVal::Str && co->str.find("wasm-i") != std::string::npos) {
+                    bind.faustFixedZeroBase = true;
+                    break;
+                }
+            }
+        }
     }
     if (const JsonVal *v = root.get("faust_freq_idx"); v && v->type == JsonVal::Num) {
         bind.freqIdx = (int)v->num;
@@ -751,6 +767,11 @@ void linkHostImports(M3Module *mod)
 
     for (const auto &e : kEnvEntries) {
         linkOptional(mod, "env", e.name, e.sig, e.fn);
+        if (e.name[0] != '_') {
+            char uName[64];
+            std::snprintf(uName, sizeof(uName), "_%s", e.name);
+            linkOptional(mod, "env", uName, e.sig, e.fn);
+        }
     }
     // Also link Math.* in case a Faust wasm build imports from "Math"
     for (const auto &e : kEnvEntries) {
@@ -1237,8 +1258,12 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
             }
         }
 
-        const bool polyCapable = (next->faustFreqIdx >= 0 || next->faustGateIdx >= 0);
+        const bool polyCapable = !faustBind.faustFixedZeroBase &&
+                                 (next->faustFreqIdx >= 0 || next->faustGateIdx >= 0);
         next->faustPolyCapable = polyCapable;
+        if (faustBind.faustFixedZeroBase) {
+            voiceBase = 0u;
+        }
         int allocVoices = polyCapable ? kMaxPolyVoices : 1;
         uint32_t needBytes = voiceBase + (uint32_t)allocVoices * dspSize + scratchTotal;
         if (needBytes > memBytes) {

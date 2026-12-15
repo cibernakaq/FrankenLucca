@@ -181,7 +181,8 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "TZFM-LPG", "WIND-BOW", "TEXTURA",
                                              "BRASS-LIP", "SUBHARM", "GENDYN", "CHEBYSHEV",
                                              "GLISSON", "LPC-BEND", "BYTEBEAT", "PHASE-VOC",
-                                             "PLATE-2D", "WAVELET", "RAVE-AI",
+                                             "PLATE-2D", "WAVELET", "RAVE-AI", "TAPE-TRON",
+                                             "COLLIDE-NL", "SWARM-3D",
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -736,7 +737,7 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_FORM, GR_TS_LEN, GR_TS_TIMING, GR_TS_ENERGY,
        GR_TS_MATRIX, GR_TS_KEY, GR_TS_CHAIN, GR_TS_PERF,
        GR_KOMPLEX, GR_NLOCK, GR_FFT_SPEC, GR_DIGI_FRM, GR_PLAITS_PRO, GR_BRAIDS_PRO,
-       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS, GR_GEN3, GR_GEN4
+       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS, GR_GEN3, GR_GEN4, GR_FAUNA_PRO
 }; /* (+ Skiff..Wave4) */
 
 typedef struct {
@@ -856,6 +857,7 @@ static const page_t PAGES[] = {
     {"VA PRO+", FAM_EDIT, SC_TRACK, GR_VAPRO_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"WAVE+", FAM_EDIT, SC_TRACK, GR_WAVE_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"H8 MACRO", FAM_EDIT, SC_TRACK, GR_H8_TMPL, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"FAUNA+", FAM_EDIT, SC_TRACK, GR_FAUNA_PRO, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_FAUNA + 1u},
     {"VITALIS", FAM_EDIT, SC_TRACK, GR_VITALIS, {P_E1, P_E2, P_E3, P_E4}, ENGI_VITALIS + 1u},
     {"OP1 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}},
     {"OP2 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL}},

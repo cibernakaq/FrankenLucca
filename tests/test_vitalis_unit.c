@@ -219,7 +219,7 @@ static void test_metadata_and_init(void)
     check("ENG_VITALIS.poly == 16", ENG_VITALIS.poly == 16u);
     check("ENG_VITALIS.mem == sizeof(vitalis_mem_t)", ENG_VITALIS.mem == sizeof(vitalis_mem_t));
     check("sizeof(vitalis_mem_t) <= 34816 B", sizeof(vitalis_mem_t) <= 34816u);
-    check("ENG_VITALIS.npresets == 24", ENG_VITALIS.npresets == 24u);
+    check("ENG_VITALIS.npresets == 96", ENG_VITALIS.npresets == 96u);
     check("ENG_VITALIS hooks non-null", ENG_VITALIS.note_on != NULL && ENG_VITALIS.render != NULL);
     check("presets[0].name == SPECTRAL GLASS", strcmp(VITALIS_PRESETS[0].name, "SPECTRAL GLASS") == 0);
 
@@ -228,7 +228,7 @@ static void test_metadata_and_init(void)
         if (!VITALIS_PRESETS[i].name || strstr(VITALIS_PRESETS[i].name, "INIT") != NULL)
             no_init_name = 0;
     }
-    check("Zero 'INIT' named presets in presets[0..23]", no_init_name);
+    check("Zero 'INIT' named presets in presets[0..95]", no_init_name);
 
     check("edit[0] == FRAME",  strcmp(ENG_VITALIS.edit[0].label, "FRAME") == 0);
     check("edit[1] == SPCT M", strcmp(ENG_VITALIS.edit[1].label, "SPCT M") == 0);
@@ -504,17 +504,28 @@ static void test_16voice_poly(void)
     check("16-voice polyphonic mix finite & audible", st.nan_cnt == 0 && st.rms > 0.05f && st.peak < 4.0f);
 }
 
-/* 8. All 24 Original Musical Presets */
-static void test_all_24_presets(void)
+/* 8. All 96 Musical Presets + vtl_apply_preset() Extended Bank Coverage */
+static void test_all_96_presets(void)
 {
-    printf("=== 8. All 24 Presets Audio Sanity (RMS>0.04, peak<0.90, 0 NaNs, 0 clips) ===\n");
+    printf("=== 8. All 96 Presets Audio Sanity & Ext Bank Coverage ===\n");
     enum { NBLK = 450, NSMP = NBLK * CTL };
     static float buf[NSMP];
     uint32_t pi, b, i;
+    uint32_t ext_bank_mask = 0u;
 
-    for (pi = 0; pi < 24u; pi++) {
+    for (pi = 0; pi < 96u; pi++) {
         const preset_t *pr = &VITALIS_PRESETS[pi];
         host_init_track(0u, pr);
+        vtl_apply_preset(0u, pi);
+        if (pi < 64u) {
+            check("preset < 64 uses built-in bank", vtl_trk_cfg[0].ext_bank == 0u);
+        } else {
+            uint8_t eb = vtl_trk_cfg[0].ext_bank;
+            check("preset >= 64 uses valid ext bank 1..12", eb >= 1u && eb <= VTL_EXT_NBANK);
+            if (eb >= 1u && eb <= VTL_EXT_NBANK)
+                ext_bank_mask |= (1u << (eb - 1u));
+        }
+
         uint8_t note = pr->mono ? 43u : 60u;
         host_start_voice(&trk[0], 0u, note, 110u, 800u + pi);
 
@@ -536,8 +547,9 @@ static void test_all_24_presets(void)
 
         stats_t st = analyze_buf(buf, 300u * CTL); /* sustained body */
         stats_t full_st = analyze_buf(buf, NSMP);
-        printf("  P%02u %-10s: rms=%.4f peak=%.4f dc=%.5f nan=%d clips=%d\n",
-               pi, pr->name, st.rms, full_st.peak, full_st.dc, full_st.nan_cnt, full_st.clip_cnt);
+        printf("  P%02u %-16s (b=%2u): rms=%.4f peak=%.4f dc=%.5f nan=%d clips=%d\n",
+               pi, pr->name, (unsigned)vtl_trk_cfg[0].ext_bank,
+               st.rms, full_st.peak, full_st.dc, full_st.nan_cnt, full_st.clip_cnt);
 
         check("preset 0 NaNs", full_st.nan_cnt == 0);
         check("preset 0 clips", full_st.clip_cnt == 0);
@@ -545,6 +557,7 @@ static void test_all_24_presets(void)
         check("preset peak < 0.90", full_st.peak < 0.90f);
         check("preset low DC", fabsf(full_st.dc) < 0.01f);
     }
+    check("All 12 extended banks covered across presets[64..95]", ext_bank_mask == ((1u << VTL_EXT_NBANK) - 1u));
 }
 
 int main(void)
@@ -556,7 +569,7 @@ int main(void)
     test_vis_spec_telemetry();
     test_sweep_smoothness();
     test_16voice_poly();
-    test_all_24_presets();
+    test_all_96_presets();
 
     printf("\nSUMMARY: %u passed, %u failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

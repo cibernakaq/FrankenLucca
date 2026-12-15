@@ -345,7 +345,7 @@ static void feed_live_ain_block(uint32_t abs_blk)
 
 static int16_t sweep_param_val(int16_t base, const param_desc_t *pd, float tri01)
 {
-    if (!pd || pd->fmt == F_ENUM || pd->fmt == F_ONOFF)
+    if (!pd || pd->fmt == F_ENUM || pd->fmt == F_ONOFF || pd->names != NULL)
         return base;
     int32_t span = ((int32_t)pd->max - (int32_t)pd->min) / 4;
     if (span < 8) span = 8;
