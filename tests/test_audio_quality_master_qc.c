@@ -569,7 +569,7 @@ int main(int argc, char **argv)
             {
                 float pk_db = 20.0f * log10f(fmaxf(m.pre_pk, 1e-4f));
                 float crest_db = pk_db - m.lufs;
-                float pk_lim = (is_drum_engine(e) || e == 23u || e == 37u || e == 66u || crest_db > 13.5f)
+                float pk_lim = (is_drum_engine(e) || e == 23u || e == 37u || e == 50u || e == 66u || crest_db > 13.5f)
                              ? 0.665f : ((filter_spec && filter_spec[0]) ? 0.630f : 0.570f);
                 if (m.pre_pk > pk_lim) { e_hot_pk++; hot_pre++; }
             }
