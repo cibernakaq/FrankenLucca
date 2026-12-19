@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Unified cross-platform QA runner for FrankenLucca Unleashed.
+
+Profiles:
+  quick  - header-leak check, RT-audio safety scan, local ARM64 Cortex-A76 NEON
+           codegen check, test_fl_simd_unit (SIMD + scalar),
+           test_multicore_voice_safety, test_p5_noclick_release, platform/ CTest
+  dsp    - header/RT checks + test_fl_simd_unit + all mandatory audio audits
+           (supports fast single-engine iteration with --engine <id|name>)
+  bench  - per-engine DSP CPU benchmark (supports --engine <id|name>)
+  sbc    - header-leak check, RT-audio safety scan, local ARM64 Cortex-A76 NEON
+           codegen check, platform/ strict C11 build + CTest, version lock check
+  all    - sbc + dsp + bench
+
+Examples:
+  python tools/run_qa.py --profile quick
+  python tools/run_qa.py --profile dsp --engine WAVELET
+  python tools/run_qa.py --profile bench --engine HYPER8
+  python tools/run_qa.py --profile sbc
+"""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+HOST_DIR = ROOT / "build" / "host"
+GEN_DIR = ROOT / "build" / "gen"
+PLAT_DIR = ROOT / "build" / "platform"
+
+FORBIDDEN_HDR_RE = re.compile(
+    r'^\s*#\s*include\s*[<"](jni\.h|android/|windows\.h|winsock2?\.h)[>"]',
+    re.MULTILINE | re.IGNORECASE,
+)
+
+COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+RT_FORBIDDEN_RE = re.compile(
+    r"(?<![.\w])(?<!->)\b(?:(malloc|calloc|realloc|printf|fopen|pthread_mutex_lock)\s*\(|(free)\s*\(\s*[^)\s])"
+)
+# Explicit offline loader / diagnostic files in firmware/src/ that run outside the RT audio callback.
+RT_OFFLINE_ALLOWLIST = {
+    "ul_voc_decoders.c",
+    "ul_midi_linear.c",
+    "ul_stress_bench.c",
+    "userdsp_wasm.cpp",
+}
+
+
+def _find_windows_tools() -> Tuple[Optional[str], Optional[str], Optional[str], Optional[str]]:
+    """Return (vcvars_bat, clang, cmake, ctest) on Windows."""
+    vcvars = None
+    for c in [
+        Path(r"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"),
+        Path(r"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"),
+        Path(r"C:\Program Files\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"),
+    ]:
+        if c.is_file():
+            vcvars = str(c)
+            break
+
+    clang = shutil.which("clang")
+    if not clang:
+        p = Path(r"C:\Program Files\LLVM\bin\clang.exe")
+        if p.is_file():
+            clang = str(p)
+
+    cmake = shutil.which("cmake")
+    ctest = shutil.which("ctest")
+    if not cmake:
+        for base in [
+            Path(r"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"),
+            Path(r"C:\Program Files\CMake\bin"),
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk" / "cmake",
+        ]:
+            if (base / "cmake.exe").is_file():
+                cmake = str(base / "cmake.exe")
+                ctest = str(base / "ctest.exe") if (base / "ctest.exe").is_file() else ctest
+                break
+            if base.is_dir() and base.name == "cmake":
+                for sub in sorted(base.iterdir(), reverse=True):
+                    cbin = sub / "bin" / "cmake.exe"
+                    if cbin.is_file():
+                        cmake = str(cbin)
+                        ct = sub / "bin" / "ctest.exe"
+                        if ct.is_file():
+                            ctest = str(ct)
+                        break
+                if cmake:
+                    break
+    return vcvars, clang, cmake, ctest
+
+
+def _find_arm64_cc() -> Optional[str]:
+    """Locate an ARM64 cross-compiler (aarch64-linux-gnu-gcc or Android NDK aarch64 clang)."""
+    for name in ("aarch64-linux-gnu-gcc", "aarch64-linux-gnu-clang"):
+        found = shutil.which(name)
+        if found:
+            return found
+
+    ndk_roots: List[Path] = []
+    for env_key in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"):
+        val = os.environ.get(env_key)
+        if val and Path(val).is_dir():
+            ndk_roots.append(Path(val))
+    sdk_cands = [
+        Path(os.environ.get("ANDROID_SDK_ROOT", "")),
+        Path(os.environ.get("ANDROID_HOME", "")),
+        Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk",
+        Path.home() / "Android" / "Sdk",
+        Path.home() / "Library" / "Android" / "sdk",
+    ]
+    for sdk in sdk_cands:
+        ndk_dir = sdk / "ndk"
+        if ndk_dir.is_dir():
+            ndk_roots.extend(sorted(ndk_dir.iterdir(), reverse=True))
+
+    host_tags = ["windows-x86_64", "linux-x86_64", "darwin-x86_64", "darwin-aarch64"]
+    suffix = ".cmd" if os.name == "nt" else ""
+    for ndk in ndk_roots:
+        for tag in host_tags:
+            bdir = ndk / "toolchains" / "llvm" / "prebuilt" / tag / "bin"
+            if not bdir.is_dir():
+                continue
+            cands = sorted(bdir.glob(f"aarch64-linux-android*-clang{suffix}"), reverse=True)
+            if cands:
+                return str(cands[0])
+    return None
+
+
+def _run_cmd(cmd: str | List[str], *, use_vcvars: Optional[str] = None, cwd: Path = ROOT) -> Tuple[int, str, float]:
+    t0 = time.monotonic()
+    if os.name == "nt" and use_vcvars:
+        full_cmd = f'call "{use_vcvars}" >nul && {cmd}'
+        proc = subprocess.run(full_cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    elif isinstance(cmd, list):
+        proc = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    else:
+        proc = subprocess.run(cmd, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return proc.returncode, proc.stdout or "", time.monotonic() - t0
+
+
+def check_header_leaks() -> Tuple[bool, str, float]:
+    t0 = time.monotonic()
+    src_root = ROOT / "firmware" / "src"
+    hits: List[str] = []
+    for p in src_root.rglob("*"):
+        if p.suffix.lower() not in (".c", ".cc", ".cpp", ".h", ".hpp"):
+            continue
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        for m in FORBIDDEN_HDR_RE.finditer(txt):
+            line = txt[: m.start()].count("\n") + 1
+            hits.append(f"{p.relative_to(ROOT)}:{line}: {m.group(0).strip()}")
+    dt = time.monotonic() - t0
+    if hits:
+        return False, "Forbidden platform headers in firmware/src/:\n" + "\n".join(hits), dt
+    return True, "0 forbidden platform headers in firmware/src/", dt
+
+
+def check_rt_audio_safety() -> Tuple[bool, str, float]:
+    t0 = time.monotonic()
+    src_root = ROOT / "firmware" / "src"
+    hits: List[str] = []
+    scanned = 0
+    for p in src_root.rglob("*"):
+        if p.suffix.lower() not in (".c", ".cc", ".cpp", ".h", ".hpp"):
+            continue
+        if p.name in RT_OFFLINE_ALLOWLIST:
+            continue
+        scanned += 1
+        raw = p.read_text(encoding="utf-8", errors="ignore")
+        # Replace comments with newline-preserving spaces so line numbers remain exact.
+        stripped = COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), raw)
+        for m in RT_FORBIDDEN_RE.finditer(stripped):
+            fn = m.group(1) or m.group(2)
+            line = stripped[: m.start()].count("\n") + 1
+            hits.append(f"{p.relative_to(ROOT)}:{line}: forbidden RT call '{fn}(...)'")
+    dt = time.monotonic() - t0
+    if hits:
+        return False, "RT-audio safety violations:\n" + "\n".join(hits[:25]), dt
+    return True, f"0 RT-audio alloc/lock/I/O violations across {scanned} DSP source files", dt
+
+
+def check_arm64_neon_codegen() -> Tuple[bool, str, float]:
+    t0 = time.monotonic()
+    cc = _find_arm64_cc()
+    if not cc:
+        return True, "SKIPPED (no local aarch64 cross-compiler / Android NDK found; covered in CI)", time.monotonic() - t0
+
+    with tempfile.TemporaryDirectory() as td:
+        asm_out = Path(td) / "test_fl_simd_arm64.s"
+        cmd_simd = [
+            cc,
+            "-O3",
+            "-mcpu=cortex-a76",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            f"-I{ROOT / 'firmware' / 'src'}",
+            "-S",
+            str(ROOT / "tests" / "test_fl_simd_unit.c"),
+            "-o",
+            str(asm_out),
+        ]
+        rc, out, _ = _run_cmd(cmd_simd)
+        if rc != 0:
+            return False, f"ARM64 NEON compile failed:\n{out[-1200:]}", time.monotonic() - t0
+
+        asm_txt = asm_out.read_text(encoding="utf-8", errors="ignore")
+        vec_hits = len(re.findall(r"\bv\d+\.4s\b", asm_txt))
+        has_fpcr = "fpcr" in asm_txt.lower()
+        if vec_hits == 0:
+            return False, "ARM64 assembly contained 0 NEON .4s vector instructions!", time.monotonic() - t0
+
+        cmd_hal = [
+            cc,
+            "-O2",
+            "-mcpu=cortex-a76",
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            f"-I{ROOT / 'platform'}",
+            "-fsyntax-only",
+            str(ROOT / "platform" / "sbc_host_stub.c"),
+        ]
+        rc2, out2, _ = _run_cmd(cmd_hal)
+        if rc2 != 0:
+            return False, f"ARM64 platform/ (fl_hal.h + sbc_host_stub.c) strict C11 check failed:\n{out2[-1000:]}", time.monotonic() - t0
+
+    cc_name = Path(cc).name
+    return (
+        True,
+        f"{cc_name} (-O3 -mcpu=cortex-a76): {vec_hits} NEON .4s vector ops, fpcr={has_fpcr}, platform/ C11 clean",
+        time.monotonic() - t0,
+    )
+
+
+def ensure_generated_tables() -> Tuple[bool, str]:
+    tables_h = GEN_DIR / "felucca_tables.h"
+    if tables_h.is_file():
+        return True, "build/gen/felucca_tables.h present"
+    GEN_DIR.mkdir(parents=True, exist_ok=True)
+    tools = ROOT / "tools"
+    gens = [
+        [sys.executable, str(tools / "gen_aa_font.py"), str(GEN_DIR / "ui_fonts.h"), "--preset", "inter-tight"],
+        [sys.executable, str(tools / "gen_aa_font.py"), str(GEN_DIR / "ui_fonts_hd.h"), "--preset", "inter-tight-hd"],
+        [sys.executable, str(tools / "gen_aa_icons.py"), str(GEN_DIR / "ui_icons.h")],
+        [sys.executable, str(tools / "gen_aa_keycaps.py"), str(GEN_DIR / "ui_keycaps.h")],
+        [sys.executable, str(tools / "gen_ui_palettes.py"), str(GEN_DIR / "ui_palettes.h")],
+        [sys.executable, str(tools / "gen_tables.py"), str(GEN_DIR / "felucca_tables.h")],
+        [sys.executable, str(tools / "gen_fm6_patches.py"), str(GEN_DIR / "felucca_fm6.h")],
+        [sys.executable, str(tools / "gen_samples.py"), str(GEN_DIR / "felucca_samples.h")],
+        [sys.executable, str(tools / "gen_adpcm.py"), str(GEN_DIR / "felucca_adpcm.h")],
+    ]
+    for g in gens:
+        rc, out, _ = _run_cmd(g)
+        if rc != 0:
+            return False, f"Generator failed ({' '.join(g)}):\n{out[-800:]}"
+    return True, "Generated build/gen/* tables"
+
+
+def mi_lib_path() -> Path:
+    return HOST_DIR / "mi_obj" / ("mi_dsp.lib" if os.name == "nt" else "libmi_dsp.a")
+
+
+def ensure_mi_lib(rebuild: bool) -> Tuple[bool, str]:
+    lib = mi_lib_path()
+    if lib.is_file() and not rebuild:
+        return True, f"Using cached {lib.relative_to(ROOT)}"
+    if os.name == "nt":
+        bat = HOST_DIR / "build_mi.bat"
+        if bat.is_file():
+            rc, out, _ = _run_cmd(f'call "{bat}"')
+            return rc == 0, out[-1200:] if rc != 0 else f"Built {lib.relative_to(ROOT)}"
+        return False, f"Missing {lib} and {bat}"
+    daw_build = ROOT / "build" / "daw-qa"
+    daw_build.mkdir(parents=True, exist_ok=True)
+    rc, out, _ = _run_cmd(["cmake", "-S", str(ROOT / "daw"), "-B", str(daw_build), "-DCMAKE_BUILD_TYPE=Release"])
+    if rc != 0:
+        return False, out[-1200:]
+    rc, out, _ = _run_cmd(["cmake", "--build", str(daw_build), "--target", "mi_dsp", "-j"])
+    if rc != 0:
+        return False, out[-1200:]
+    built = list(daw_build.rglob("libmi_dsp.a"))
+    if not built:
+        return False, "libmi_dsp.a not found after CMake build"
+    lib.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(built[0], lib)
+    return True, f"Built {lib.relative_to(ROOT)}"
+
+
+def _latest_core_mtime() -> float:
+    latest = 0.0
+    for folder in (ROOT / "firmware" / "src", ROOT / "platform", GEN_DIR):
+        if not folder.is_dir():
+            continue
+        for p in folder.rglob("*"):
+            if p.suffix.lower() in (".c", ".cc", ".cpp", ".h", ".hpp"):
+                try:
+                    mt = p.stat().st_mtime
+                    if mt > latest:
+                        latest = mt
+                except OSError:
+                    pass
+    return latest
+
+
+def compile_c_target(
+    name: str,
+    sources: List[str],
+    *,
+    extra_flags: List[str] | None = None,
+    link_mi: bool = True,
+    force_compile: bool = False,
+    core_mtime: float = 0.0,
+    vcvars: Optional[str] = None,
+    clang: Optional[str] = None,
+) -> Tuple[bool, Path, str, float]:
+    HOST_DIR.mkdir(parents=True, exist_ok=True)
+    ext = ".exe" if os.name == "nt" else ""
+    exe = HOST_DIR / f"{name}{ext}"
+
+    if not force_compile and exe.is_file():
+        exe_mt = exe.stat().st_mtime
+        dep_mt = core_mtime
+        for s in sources:
+            sp = ROOT / s
+            if sp.is_file():
+                dep_mt = max(dep_mt, sp.stat().st_mtime)
+        if link_mi and mi_lib_path().is_file():
+            dep_mt = max(dep_mt, mi_lib_path().stat().st_mtime)
+        if exe_mt >= dep_mt:
+            return True, exe, "cached", 0.0
+
+    cc = clang or shutil.which("clang") or shutil.which("gcc")
+    if not cc:
+        return False, exe, "No C compiler (clang/gcc) found", 0.0
+
+    flags = [
+        "-O2",
+        "-Ibuild/gen",
+        "-Ifirmware/src",
+        "-Ifirmware/hal",
+        "-Ifirmware/bsp/chip",
+        "-Ifirmware/bsp/boards/fm1",
+        "-Iplatform",
+        "-I.",
+        "-Wno-unused-function",
+        "-Wno-comment",
+    ]
+    if os.name == "nt":
+        flags.extend(["-D_CRT_SECURE_NO_WARNINGS", "-Wno-undefined-internal"])
+    if extra_flags:
+        flags.extend(extra_flags)
+
+    libs = [str(mi_lib_path())] if link_mi else []
+    if os.name != "nt":
+        libs.extend(["-lm", "-lpthread"])
+
+    if os.name == "nt" and vcvars:
+        parts = [f'"{cc}"'] + flags + [f'"{s}"' for s in sources] + [f'"{l}"' for l in libs] + ["-o", f'"{exe}"']
+        rc, out, dt_c = _run_cmd(" ".join(parts), use_vcvars=vcvars)
+    else:
+        rc, out, dt_c = _run_cmd([cc] + flags + sources + libs + ["-o", str(exe)])
+    if rc != 0:
+        return False, exe, f"COMPILE FAILED ({name}):\n{out[-1600:]}", dt_c
+    return True, exe, "compiled", dt_c
+
+
+def run_compiled_target(exe: Path, run_args: List[str] | None = None) -> Tuple[bool, str, float]:
+    rc, out, dt_r = _run_cmd([str(exe)] + (run_args or []))
+    tail = "\n".join(out.strip().splitlines()[-12:])
+    return rc == 0, tail, dt_r
+
+
+def run_platform_ctest(vcvars: Optional[str], cmake: Optional[str], ctest: Optional[str]) -> Tuple[bool, str, float]:
+    t0 = time.monotonic()
+    cmake_bin = cmake or shutil.which("cmake")
+    ctest_bin = ctest or shutil.which("ctest")
+    if not cmake_bin:
+        return False, "cmake not found on system", 0.0
+    PLAT_DIR.mkdir(parents=True, exist_ok=True)
+    if not (PLAT_DIR / "CMakeCache.txt").is_file():
+        rc, out, _ = _run_cmd(f'"{cmake_bin}" -S platform -B build/platform', use_vcvars=vcvars if os.name == "nt" else None)
+        if rc != 0:
+            return False, f"platform cmake configure failed:\n{out[-1000:]}", time.monotonic() - t0
+    rc, out, _ = _run_cmd(f'"{cmake_bin}" --build build/platform --config Release', use_vcvars=vcvars if os.name == "nt" else None)
+    if rc != 0:
+        return False, f"platform cmake build failed:\n{out[-1000:]}", time.monotonic() - t0
+    if ctest_bin:
+        rc, out, _ = _run_cmd(
+            f'"{ctest_bin}" --test-dir build/platform -C Release --output-on-failure',
+            use_vcvars=vcvars if os.name == "nt" else None,
+        )
+        return rc == 0, "\n".join(out.strip().splitlines()[-8:]), time.monotonic() - t0
+    return True, "Built build/platform (ctest not found)", time.monotonic() - t0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Unified FrankenLucca Unleashed QA runner.")
+    ap.add_argument("--profile", choices=("quick", "dsp", "bench", "sbc", "all"), default="quick")
+    ap.add_argument("--engine", default=None, help="Fast filter by engine ID or name (e.g. 83, WAVELET, HYPER8)")
+    ap.add_argument("--rebuild-mi", action="store_true", help="Force rebuild of mi_dsp static library")
+    ap.add_argument("--force-compile", action="store_true", help="Force recompilation of C test binaries")
+    ap.add_argument("--json", type=Path, default=None, help="Optional path to write JSON summary")
+    args = ap.parse_args()
+
+    vcvars, clang, cmake, ctest = (
+        _find_windows_tools()
+        if os.name == "nt"
+        else (None, shutil.which("clang"), shutil.which("cmake"), shutil.which("ctest"))
+    )
+    results: List[Dict[str, object]] = []
+
+    def record(name: str, ok: bool, detail: str, sec: float = 0.0) -> None:
+        status = "PASS" if ok else "FAIL"
+        print(f"[{status}] {name} ({sec:.2f}s)", flush=True)
+        if detail:
+            for line in detail.splitlines():
+                print(f"       {line}", flush=True)
+        results.append({"check": name, "ok": ok, "seconds": round(sec, 3), "detail": detail})
+
+    want_sbc = args.profile in ("quick", "sbc", "all")
+    want_dsp = args.profile in ("dsp", "all")
+    want_quick_dsp = args.profile == "quick"
+    want_bench = args.profile in ("bench", "all")
+
+    # Always run instant static safety gates on quick, sbc, dsp, all
+    if want_sbc or want_dsp:
+        ok, msg, dt = check_header_leaks()
+        record("header_leaks", ok, msg, dt)
+        ok, msg, dt = check_rt_audio_safety()
+        record("rt_audio_safety", ok, msg, dt)
+
+    if want_sbc:
+        ok, msg, dt = check_arm64_neon_codegen()
+        record("arm64_cortex_a76_neon", ok, msg, dt)
+        ok, msg, dt = run_platform_ctest(vcvars, cmake, ctest)
+        record("platform_ctest", ok, msg, dt)
+        if args.profile in ("sbc", "all"):
+            rc, out, dt = _run_cmd([sys.executable, str(ROOT / "tools" / "check_versions.py"), "--target", "felucca"])
+            record("check_versions", rc == 0, out.strip(), dt)
+
+    if want_quick_dsp or want_dsp or want_bench:
+        ok, msg = ensure_generated_tables()
+        record("gen_tables", ok, msg)
+        if ok:
+            ok, msg = ensure_mi_lib(args.rebuild_mi)
+            record("mi_dsp_lib", ok, msg)
+
+    # Assemble C test targets & compile them in parallel
+    c_jobs: List[Tuple[str, str, List[str], Optional[List[str]], List[str], bool]] = []
+    # tuple: (display_name, bin_name, sources, extra_cflags, run_args, link_mi)
+
+    if want_quick_dsp or want_dsp:
+        c_jobs.append(("test_fl_simd_unit (native)", "test_fl_simd_unit_native", ["tests/test_fl_simd_unit.c"], None, [], False))
+        c_jobs.append(("test_fl_simd_unit (scalar)", "test_fl_simd_unit_scalar", ["tests/test_fl_simd_unit.c"], ["-DFL_SIMD_FORCE_SCALAR=1"], [], False))
+
+    if want_quick_dsp:
+        c_jobs.append(("test_multicore_voice_safety", "test_multicore_voice_safety", ["tests/test_multicore_voice_safety.c", "platform/fl_mc_posix.c"], None, [], True))
+        c_jobs.append(("test_p5_noclick_release", "test_p5_noclick_release", ["tests/test_p5_noclick_release.c"], None, [], True))
+
+    eng_args = ["--engine", args.engine] if args.engine else []
+    if want_dsp:
+        qc_csv = "build/qc_engine_latest.csv" if args.engine else "build/qc_master_latest.csv"
+        c_jobs.extend([
+            ("test_audio_quality_master_qc", "test_audio_quality_master_qc", ["tests/test_audio_quality_master_qc.c"], None, ["--dump-csv", qc_csv, "--strict"] + eng_args, True),
+            ("test_all64_rms_audit", "test_all64_rms_audit", ["tests/test_all64_rms_audit.c"], None, list(eng_args), True),
+            ("test_all_engines_melody_poly_audit", "test_all_engines_melody_poly_audit", ["tests/test_all_engines_melody_poly_audit.c"], None, list(eng_args), True),
+            ("test_all69_preset_distinctness", "test_all69_preset_distinctness", ["tests/test_all69_preset_distinctness.c"], None, list(eng_args), True),
+            ("test_all69_noclick_poly_seq", "test_all69_noclick_poly_seq", ["tests/test_all69_noclick_poly_seq.c"], None, list(eng_args), True),
+        ])
+        if not args.engine:
+            c_jobs.append(("test_multicore_voice_safety", "test_multicore_voice_safety", ["tests/test_multicore_voice_safety.c", "platform/fl_mc_posix.c"], None, [], True))
+
+    if want_bench:
+        bench_csv = "build/dsp_cpu_bench_engine.csv" if args.engine else "build/dsp_cpu_bench_latest.csv"
+        c_jobs.append(("test_dsp_cpu_bench", "test_dsp_cpu_bench", ["tests/test_dsp_cpu_bench.c"], None, ["--csv", bench_csv] + eng_args, True))
+
+    if c_jobs:
+        core_mt = _latest_core_mtime()
+
+        def _build_one(job: Tuple[str, str, List[str], Optional[List[str]], List[str], bool]):
+            dname, bname, srcs, eflags, rargs, lmi = job
+            ok_c, exe_p, c_msg, dt_c = compile_c_target(
+                bname,
+                srcs,
+                extra_flags=eflags,
+                link_mi=lmi,
+                force_compile=args.force_compile,
+                core_mtime=core_mt,
+                vcvars=vcvars,
+                clang=clang,
+            )
+            return dname, ok_c, exe_p, c_msg, dt_c, rargs
+
+        max_w = min(len(c_jobs), max(2, (os.cpu_count() or 4) // 2))
+        with ThreadPoolExecutor(max_workers=max_w) as pool:
+            built_jobs = list(pool.map(_build_one, c_jobs))
+
+        for dname, ok_c, exe_p, c_msg, dt_c, rargs in built_jobs:
+            label = f"{dname} [engine={args.engine}]" if (args.engine and "--engine" in rargs) else dname
+            if not ok_c:
+                record(label, False, c_msg, dt_c)
+                continue
+            ok_r, r_msg, dt_r = run_compiled_target(exe_p, rargs)
+            record(label, ok_r, r_msg, dt_c + dt_r)
+
+    passed = sum(1 for r in results if r["ok"])
+    failed = len(results) - passed
+    summary = {
+        "profile": args.profile,
+        "engine": args.engine,
+        "passed": passed,
+        "failed": failed,
+        "checks": results,
+    }
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+
+    tag = f"{args.profile}, engine={args.engine}" if args.engine else args.profile
+    print(f"\n=== QA summary ({tag}): {passed} passed, {failed} failed ===", flush=True)
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

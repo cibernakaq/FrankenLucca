@@ -1,0 +1,15 @@
+{
+  "name": "frankenlucca-devkit",
+  "displayName": "FrankenLucca DevKit",
+  "version": "1.0.0",
+  "description": "Shared Antigravity skills, subagents, rules, and safety hooks for FrankenLucca Unleashed (C/C++ ARM64 NEON synth core) and FrankenLucca Studio (Kotlin/Compose Android host).",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cibernakaq/FrankenLucca"
+  },
+  "suggestedPrompts": [
+    "Profile the top 10 heaviest DSP engines and optimize the slowest loop with fl_simd.h",
+    "Run the ARM64 SBC portability gate and verify zero platform header leaks",
+    "Inspect and refine a Studio DECK tab in Compose with high-contrast light/dark tokens"
+  ]
+}

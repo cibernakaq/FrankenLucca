@@ -1,0 +1,65 @@
+name: Core CI & ARM64 SBC Portability
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  linux-x64-dsp-qa:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install build & generator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build
+          python -m pip install --upgrade pillow fonttools
+
+      - name: Run quick QA suite (header leaks, SIMD, multicore, P5, platform CTest)
+        run: python tools/run_qa.py --profile quick
+
+      - name: Run strict Master Audio QC
+        run: |
+          clang -O2 -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 -Iplatform -I. \
+            -Wno-unused-function -Wno-comment tests/test_audio_quality_master_qc.c build/host/mi_obj/libmi_dsp.a \
+            -lm -lpthread -o build/host/test_audio_quality_master_qc
+          ./build/host/test_audio_quality_master_qc --strict
+
+  arm64-sbc-cross-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ARM64 cross-compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu g++-aarch64-linux-gnu cmake ninja-build
+
+      - name: Cross-compile platform/ for Raspberry Pi 5 (Cortex-A76 NEON)
+        run: |
+          cmake -S platform -B build/linux-arm64-sbc -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/aarch64-linux-gnu.cmake \
+            -DFELUCCA_SBC_PI5=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/linux-arm64-sbc
+
+      - name: Cross-compile fl_simd.h unit test for ARM64 NEON
+        run: |
+          aarch64-linux-gnu-gcc -O3 -march=armv8-a+simd -mcpu=cortex-a76 -Wall -Wextra -Werror \
+            -Ifirmware/src tests/test_fl_simd_unit.c -lm -o build/test_fl_simd_arm64
+
+      - name: Check zero platform header leaks in firmware/src/
+        run: |
+          ! grep -rnE '^\s*#\s*include\s*[<"](jni\.h|android/|windows\.h|winsock2?\.h)[>"]' firmware/src/

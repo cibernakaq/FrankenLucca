@@ -357,9 +357,37 @@ static float feat_dist(const pd_feat_t *a, const pd_feat_t *b)
     return sqrtf(dc * dc + db0 * db0 + db1 * db1 + db2 * db2 + db3 * db3 + de * de + dz * dz + dr * dr);
 }
 
-int main(void)
+static int pd_match_engine(uint32_t e, const char *spec)
 {
-    uint32_t r, fail_eng = 0u, total_sampled = 0u;
+    char *endp = NULL;
+    long v;
+    const char *nm;
+    size_t i, slen;
+    if (!spec || !spec[0]) return 1;
+    v = strtol(spec, &endp, 10);
+    if (endp && *endp == '\0') return ((long)e == v);
+    nm = N_ENGNAME[e];
+    slen = strlen(spec);
+    for (; *nm; nm++) {
+        for (i = 0; i < slen && nm[i]; i++) {
+            char ca = nm[i], cb = spec[i];
+            if (ca >= 'a' && ca <= 'z') ca = (char)(ca - 32);
+            if (cb >= 'a' && cb <= 'z') cb = (char)(cb - 32);
+            if (ca != cb) break;
+        }
+        if (i == slen) return 1;
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *filter_spec = NULL;
+    uint32_t r, fail_eng = 0u, total_sampled = 0u, matched_engs = 0u;
+    for (int ai = 1; ai < argc; ai++) {
+        if (strcmp(argv[ai], "--engine") == 0 && ai + 1 < argc)
+            filter_spec = argv[++ai];
+    }
     setvbuf(stdout, NULL, _IONBF, 0);
     mi_w3_bind_fx(&ul_w3_hooks);
     mi_w3_bind_synth(&ul_w3_hooks);
@@ -376,6 +404,15 @@ int main(void)
         uint32_t e = eng_vis(r);
         const engine_t *eng = ENGINES[e];
         uint32_t nshown = preset_shown(e);
+        if (!pd_match_engine(e, filter_spec)) {
+            if (nshown > 0u) {
+                set_engine_of(&trk[0], e);
+                apply_preset_to(&trk[0], preset_orig(eng, 0u));
+                apply_preset_to(&trk[0], preset_orig(eng, nshown - 1u));
+            }
+            continue;
+        }
+        matched_engs++;
         pd_feat_t feats[8];
         uint32_t pis[8];
         uint32_t nsamp = 0u, k;
@@ -440,7 +477,11 @@ int main(void)
                silent_cnt ? " [SILENT]" : (collapsed ? " [COLLAPSED]" : (nan_cnt ? " [NAN]" : "")));
     }
 
+    if (matched_engs == 0u) {
+        fprintf(stderr, "ERROR: --engine '%s' matched 0 engines\n", filter_spec ? filter_spec : "");
+        return 2;
+    }
     printf("\nDISTINCTNESS SUMMARY: sampled=%u presets across %u engines, failed_engines=%u\n",
-           (unsigned)total_sampled, (unsigned)NENG_SHOWN, (unsigned)fail_eng);
+           (unsigned)total_sampled, (unsigned)matched_engs, (unsigned)fail_eng);
     return fail_eng ? 1 : 0;
 }

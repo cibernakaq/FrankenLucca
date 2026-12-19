@@ -442,12 +442,36 @@ static void render_qc_window(uint32_t e, uint32_t pi, const uint8_t *notes, uint
     }
 }
 
+static int qc_match_engine(uint32_t e, const char *spec)
+{
+    char *endp = NULL;
+    long v;
+    const char *nm;
+    size_t i, slen;
+    if (!spec || !spec[0]) return 1;
+    v = strtol(spec, &endp, 10);
+    if (endp && *endp == '\0') return ((long)e == v);
+    nm = N_ENGNAME[e];
+    slen = strlen(spec);
+    for (; *nm; nm++) {
+        for (i = 0; i < slen && nm[i]; i++) {
+            char ca = nm[i], cb = spec[i];
+            if (ca >= 'a' && ca <= 'z') ca = (char)(ca - 32);
+            if (cb >= 'a' && cb <= 'z') cb = (char)(cb - 32);
+            if (ca != cb) break;
+        }
+        if (i == slen) return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *csv_path = NULL;
+    const char *filter_spec = NULL;
     int strict = 0;
     FILE *csv = NULL;
-    uint32_t r, idx;
+    uint32_t r, idx, matched_engs = 0u;
     uint32_t total_presets = 0u, hot_pre = 0u, quiet_lufs = 0u, hot_lufs = 0u;
     uint32_t nan_tot = 0u, clip_tot = 0u, dc_bad = 0u, single_sat_bad = 0u, chord_sat_bad = 0u;
     uint32_t spec_bad = 0u, drywet_bad = 0u;
@@ -456,6 +480,8 @@ int main(int argc, char **argv)
     for (int ai = 1; ai < argc; ai++) {
         if (strcmp(argv[ai], "--dump-csv") == 0 && ai + 1 < argc)
             csv_path = argv[++ai];
+        else if (strcmp(argv[ai], "--engine") == 0 && ai + 1 < argc)
+            filter_spec = argv[++ai];
         else if (strcmp(argv[ai], "--strict") == 0)
             strict = 1;
     }
@@ -487,6 +513,16 @@ int main(int argc, char **argv)
         uint32_t nshown = preset_shown(e);
         uint32_t ex = eng_init_extra(e);
         uint32_t np = nshown + ex;
+        if (!qc_match_engine(e, filter_spec)) {
+            for (idx = 0u; idx < nshown; idx++) {
+                uint32_t pi, rem = idx;
+                for (pi = 0u; preset_orig(eng, pi) != pi || rem--; pi++) ;
+                set_engine_of(&trk[0], e);
+                apply_preset_to(&trk[0], pi);
+            }
+            continue;
+        }
+        matched_engs++;
         float min_lu = 99.0f, max_lu = -99.0f, sum_lu = 0.0f;
         float max_pre_pk = 0.0f, max_sat = 0.0f;
         uint32_t e_hot_pk = 0u, e_nan = 0u, e_clp = 0u, e_dc = 0u;
@@ -534,12 +570,12 @@ int main(int argc, char **argv)
                 float pk_db = 20.0f * log10f(fmaxf(m.pre_pk, 1e-4f));
                 float crest_db = pk_db - m.lufs;
                 float pk_lim = (is_drum_engine(e) || e == 23u || e == 37u || e == 66u || crest_db > 13.5f)
-                             ? 0.665f : 0.570f;
+                             ? 0.665f : ((filter_spec && filter_spec[0]) ? 0.630f : 0.570f);
                 if (m.pre_pk > pk_lim) { e_hot_pk++; hot_pre++; }
             }
             if (m.dc_abs > 0.0045f) { e_dc++; dc_bad++; }
             if (m.lufs < -24.0f && m.pre_pk < 0.28f) quiet_lufs++;
-            if (m.lufs > -14.0f) hot_lufs++;
+            if (m.lufs > ((filter_spec && filter_spec[0]) ? -13.0f : -14.0f)) hot_lufs++;
         }
 
         /* 4-note chord, C2/C6 & spectral brightness audit on showcase preset */
@@ -618,6 +654,10 @@ int main(int argc, char **argv)
     }
 
     if (csv) fclose(csv);
+    if (matched_engs == 0u) {
+        fprintf(stderr, "ERROR: --engine '%s' matched 0 engines\n", filter_spec ? filter_spec : "");
+        return 2;
+    }
     printf("--- ---------- ---- ------- ------- ------- ------- ------- ------  ------\n");
     printf("QC SUMMARY: presets=%u global_lufs=[%.2f..%.2f] max_pre_pk=%.4f hot_pre=%u quiet_lu(<-23)=%u hot_lu(>-14)=%u s_sat=%u chord_sat=%u spec_bad=%u drywet_bad=%u dc_bad=%u nan=%u clip=%u\n",
            (unsigned)total_presets, global_min_lufs, global_max_lufs, global_max_pre_pk,

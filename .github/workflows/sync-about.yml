@@ -28,10 +28,16 @@ jobs:
           python tools/sync_github_about.py --target all --sync-in-app --local-only
           git diff --exit-code firmware/src/generated/about_meta.h
 
-      - name: Sync FrankenLucca About description
+      - name: Sync FrankenLucca About description (when privileged token is configured)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python tools/sync_github_about.py --target firmware --repo "${{ github.repository }}"
+          GH_TOKEN: ${{ secrets.REMOTE_FM1_ABOUT_TOKEN }}
+        run: |
+          if [ -n "$GH_TOKEN" ]; then
+            python tools/sync_github_about.py --target firmware --repo "${{ github.repository }}"
+          else
+            echo "Skipping live FrankenLucca About edit (REMOTE_FM1_ABOUT_TOKEN not configured; GITHUB_TOKEN lacks repo admin scope)."
+            python tools/sync_github_about.py --target firmware --repo "${{ github.repository }}" --dry-run
+          fi
 
       - name: Sync FrankenLucca-Studio About description (if cross-repo token is configured)
         env:

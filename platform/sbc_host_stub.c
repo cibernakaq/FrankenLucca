@@ -16,6 +16,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
+#include "fl_hal.h"
 #include "fl_mc_posix.h"
 
 #include <stdint.h>

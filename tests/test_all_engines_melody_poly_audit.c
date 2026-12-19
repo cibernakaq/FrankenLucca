@@ -539,9 +539,37 @@ static void run_musical_sequence(uint32_t e, uint32_t pi, perf_metrics_t *out)
     out->clip_c    = clip_c;
 }
 
-int main(void)
+static int mel_match_engine(uint32_t e, const char *spec)
 {
+    char *endp = NULL;
+    long v;
+    const char *nm;
+    size_t i, slen;
+    if (!spec || !spec[0]) return 1;
+    v = strtol(spec, &endp, 10);
+    if (endp && *endp == '\0') return ((long)e == v);
+    nm = N_ENGNAME[e];
+    slen = strlen(spec);
+    for (; *nm; nm++) {
+        for (i = 0; i < slen && nm[i]; i++) {
+            char ca = nm[i], cb = spec[i];
+            if (ca >= 'a' && ca <= 'z') ca = (char)(ca - 32);
+            if (cb >= 'a' && cb <= 'z') cb = (char)(cb - 32);
+            if (ca != cb) break;
+        }
+        if (i == slen) return 1;
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *filter_spec = NULL;
     uint32_t r;
+    for (int ai = 1; ai < argc; ai++) {
+        if (strcmp(argv[ai], "--engine") == 0 && ai + 1 < argc)
+            filter_spec = argv[++ai];
+    }
     uint32_t engines_audited = 0u;
     uint32_t presets_audited = 0u;
     uint32_t nan_total = 0u;
@@ -571,6 +599,13 @@ int main(void)
         uint32_t sel_pi[2];
         uint32_t nsel = select_audit_presets(e, sel_pi);
         uint32_t k;
+        if (!mel_match_engine(e, filter_spec)) {
+            for (k = 0u; k < nsel; k++) {
+                set_engine_of(&trk[0], e);
+                apply_preset_to(&trk[0], sel_pi[k]);
+            }
+            continue;
+        }
 
         float min_solo = 1e9f, min_poly = 1e9f, min_stac = 1e9f;
         float sum_avg = 0.0f, max_pk = 0.0f, max_jmp = 0.0f;
@@ -638,7 +673,12 @@ int main(void)
            (unsigned)click_eng, (unsigned)rms_oor_eng, (unsigned)hot_pk_eng);
 
     int fail = 0;
-    if (engines_audited != (uint32_t)NENG_SHOWN) {
+    if (filter_spec && filter_spec[0]) {
+        if (engines_audited == 0u) {
+            printf("FAIL: --engine '%s' matched 0 engines\n", filter_spec);
+            fail = 1;
+        }
+    } else if (engines_audited != (uint32_t)NENG_SHOWN) {
         printf("FAIL: engines_audited=%u != NENG_SHOWN(%u)\n",
                (unsigned)engines_audited, (unsigned)NENG_SHOWN);
         fail = 1;

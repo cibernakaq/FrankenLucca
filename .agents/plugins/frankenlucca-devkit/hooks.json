@@ -1,0 +1,48 @@
+{
+  "frankenlucca-session-context": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python hooks/session_start.py",
+        "timeout": 10
+      }
+    ]
+  },
+  "frankenlucca-safety-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python hooks/pre_tool_guard.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "frankenlucca-domain-tracker": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python hooks/post_tool_track.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "frankenlucca-qa-soft-reminder": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python hooks/stop_soft_check.py",
+        "timeout": 10
+      }
+    ]
+  }
+}

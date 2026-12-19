@@ -289,9 +289,37 @@ static void render_preset_1s(uint32_t e, uint32_t pi,
     *out_clip = clp_c;
 }
 
-int main(void)
+static int rms_match_engine(uint32_t e, const char *spec)
 {
+    char *endp = NULL;
+    long v;
+    const char *nm;
+    size_t i, slen;
+    if (!spec || !spec[0]) return 1;
+    v = strtol(spec, &endp, 10);
+    if (endp && *endp == '\0') return ((long)e == v);
+    nm = N_ENGNAME[e];
+    slen = strlen(spec);
+    for (; *nm; nm++) {
+        for (i = 0; i < slen && nm[i]; i++) {
+            char ca = nm[i], cb = spec[i];
+            if (ca >= 'a' && ca <= 'z') ca = (char)(ca - 32);
+            if (cb >= 'a' && cb <= 'z') cb = (char)(cb - 32);
+            if (ca != cb) break;
+        }
+        if (i == slen) return 1;
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *filter_spec = NULL;
     uint32_t r;
+    for (int ai = 1; ai < argc; ai++) {
+        if (strcmp(argv[ai], "--engine") == 0 && ai + 1 < argc)
+            filter_spec = argv[++ai];
+    }
     uint32_t engines_audited = 0u;
     uint32_t total_presets = 0u;
     uint32_t expected_presets = 0u;
@@ -323,6 +351,16 @@ int main(void)
         uint32_t nshown = preset_shown(e);
         uint32_t ex = eng_init_extra(e);
         uint32_t np = nshown + ex;
+        if (!rms_match_engine(e, filter_spec)) {
+            uint32_t sidx;
+            for (sidx = 0u; sidx < nshown; sidx++) {
+                uint32_t pi, rem = sidx;
+                for (pi = 0u; preset_orig(eng, pi) != pi || rem--; pi++) ;
+                set_engine_of(&trk[0], e);
+                apply_preset_to(&trk[0], pi);
+            }
+            continue;
+        }
         float min_r = 1e9f, max_r = 0.0f, max_pk = 0.0f;
         double sum_r = 0.0;
         uint32_t lt04 = 0u, e_clip = 0u, e_nan = 0u, idx;
@@ -383,15 +421,22 @@ int main(void)
            (unsigned)quiet_eng, (unsigned)hot_eng, (unsigned)hot_pk_eng);
 
     int fail = 0;
-    if (engines_audited != (uint32_t)NENG_SHOWN) {
-        printf("FAIL: engines_audited=%u != NENG_SHOWN(%u)\n",
-               (unsigned)engines_audited, (unsigned)NENG_SHOWN);
-        fail = 1;
-    }
-    if (total_presets != expected_presets || total_presets < 1800u) {
-        printf("FAIL: total_presets=%u != expected(%u)\n",
-               (unsigned)total_presets, (unsigned)expected_presets);
-        fail = 1;
+    if (filter_spec && filter_spec[0]) {
+        if (engines_audited == 0u) {
+            printf("FAIL: --engine '%s' matched 0 engines\n", filter_spec);
+            fail = 1;
+        }
+    } else {
+        if (engines_audited != (uint32_t)NENG_SHOWN) {
+            printf("FAIL: engines_audited=%u != NENG_SHOWN(%u)\n",
+                   (unsigned)engines_audited, (unsigned)NENG_SHOWN);
+            fail = 1;
+        }
+        if (total_presets != expected_presets || total_presets < 1800u) {
+            printf("FAIL: total_presets=%u != expected(%u)\n",
+                   (unsigned)total_presets, (unsigned)expected_presets);
+            fail = 1;
+        }
     }
     if (silent_engines != 0u)   { printf("FAIL: silent_engines=%u != 0\n", silent_engines); fail = 1; }
     if (nan_total != 0u)        { printf("FAIL: nan_total=%u != 0\n", nan_total); fail = 1; }
