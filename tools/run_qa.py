@@ -275,6 +275,78 @@ def mi_lib_path() -> Path:
     return HOST_DIR / "mi_obj" / ("mi_dsp.lib" if os.name == "nt" else "libmi_dsp.a")
 
 
+MI_SOURCES = [
+    "mi_synth.cc",
+    "mi_fx.cc",
+    "ul_neural_ddsp.cc",
+    "stmlib/dsp/atan.cc",
+    "stmlib/dsp/units.cc",
+    "stmlib/utils/random.cc",
+    "plaits/resources.cc",
+    "plaits/dsp/chords/chord_bank.cc",
+    "plaits/dsp/engine/bass_drum_engine.cc",
+    "plaits/dsp/engine/fm_engine.cc",
+    "plaits/dsp/engine/grain_engine.cc",
+    "plaits/dsp/engine/hi_hat_engine.cc",
+    "plaits/dsp/engine/modal_engine.cc",
+    "plaits/dsp/engine/noise_engine.cc",
+    "plaits/dsp/engine/particle_engine.cc",
+    "plaits/dsp/engine/snare_drum_engine.cc",
+    "plaits/dsp/engine/speech_engine.cc",
+    "plaits/dsp/engine/string_engine.cc",
+    "plaits/dsp/engine/virtual_analog_engine.cc",
+    "plaits/dsp/engine2/chiptune_engine.cc",
+    "plaits/dsp/engine2/phase_distortion_engine.cc",
+    "plaits/dsp/engine2/six_op_engine.cc",
+    "plaits/dsp/engine2/string_machine_engine.cc",
+    "plaits/dsp/engine2/virtual_analog_vcf_engine.cc",
+    "plaits/dsp/engine2/wave_terrain_engine.cc",
+    "plaits/dsp/fm/algorithms.cc",
+    "plaits/dsp/fm/dx_units.cc",
+    "plaits/dsp/physical_modelling/modal_voice.cc",
+    "plaits/dsp/physical_modelling/resonator.cc",
+    "plaits/dsp/physical_modelling/string.cc",
+    "plaits/dsp/physical_modelling/string_voice.cc",
+    "plaits/dsp/speech/lpc_speech_synth.cc",
+    "plaits/dsp/speech/lpc_speech_synth_controller.cc",
+    "plaits/dsp/speech/lpc_speech_synth_phonemes.cc",
+    "plaits/dsp/speech/lpc_speech_synth_words.cc",
+    "plaits/dsp/speech/naive_speech_synth.cc",
+    "plaits/dsp/speech/sam_speech_synth.cc",
+    "elements/resources.cc",
+    "elements/dsp/multistage_envelope.cc",
+    "elements/dsp/ominous_voice.cc",
+    "rings/resources.cc",
+    "rings/dsp/fm_voice.cc",
+    "rings/dsp/part.cc",
+    "rings/dsp/resonator.cc",
+    "rings/dsp/string.cc",
+    "braids/analog_oscillator.cc",
+    "braids/digital_oscillator.cc",
+    "braids/macro_oscillator.cc",
+    "braids/resources.cc",
+    "beads/resources.cc",
+    "beads/dsp/delay_clock.cc",
+    "beads/dsp/delay_controller.cc",
+    "beads/dsp/mu_law.cc",
+    "beads/dsp/processor.cc",
+    "beads/dsp/synth.cc",
+    "beads/dsp/trigger_generator.cc",
+    "clouds/resources.cc",
+    "clouds/dsp/correlator.cc",
+    "clouds/dsp/granular_processor.cc",
+    "clouds/dsp/mu_law.cc",
+    "clouds/dsp/pvoc/frame_transformation.cc",
+    "clouds/dsp/pvoc/phase_vocoder.cc",
+    "clouds/dsp/pvoc/stft.cc",
+    "warps/resources.cc",
+    "warps/dsp/filter_bank.cc",
+    "warps/dsp/modulator.cc",
+    "warps/dsp/oscillator.cc",
+    "warps/dsp/vocoder.cc",
+]
+
+
 def ensure_mi_lib(rebuild: bool) -> Tuple[bool, str]:
     lib = mi_lib_path()
     if lib.is_file() and not rebuild:
@@ -285,20 +357,44 @@ def ensure_mi_lib(rebuild: bool) -> Tuple[bool, str]:
             rc, out, _ = _run_cmd(f'call "{bat}"')
             return rc == 0, out[-1200:] if rc != 0 else f"Built {lib.relative_to(ROOT)}"
         return False, f"Missing {lib} and {bat}"
-    daw_build = ROOT / "build" / "daw-qa"
-    daw_build.mkdir(parents=True, exist_ok=True)
-    rc, out, _ = _run_cmd(["cmake", "-S", str(ROOT / "daw"), "-B", str(daw_build), "-DCMAKE_BUILD_TYPE=Release"])
+
+    cxx = shutil.which("clang++") or shutil.which("g++")
+    ar = shutil.which("llvm-ar") or shutil.which("ar")
+    if not cxx or not ar:
+        return False, "Missing clang++/g++ or ar for building libmi_dsp.a"
+
+    obj_dir = lib.parent
+    obj_dir.mkdir(parents=True, exist_ok=True)
+    mi_root = ROOT / "firmware" / "src" / "unleashed" / "mi"
+    incs = [
+        f"-I{mi_root}",
+        f"-I{ROOT / 'firmware' / 'src' / 'unleashed' / 'lote23'}",
+        f"-I{ROOT / 'third_party'}",
+        f"-I{ROOT / 'third_party' / 'signalsmith-dsp'}",
+        f"-I{ROOT / 'third_party' / 'signalsmith-stretch'}",
+        f"-I{ROOT / 'third_party' / 'chowdsp_wdf' / 'single_include'}",
+        f"-I{ROOT / 'third_party' / 'RTNeural'}",
+    ]
+
+    def _compile_mi(rel: str) -> Tuple[int, str, Path]:
+        std = "-std=c++17" if rel in ("mi_synth.cc", "ul_neural_ddsp.cc") else "-std=c++14"
+        obj = obj_dir / (rel.replace("/", "_").replace(".", "_") + ".o")
+        cmd = [cxx, "-c", "-O2", std, "-DTEST=1", "-D_USE_MATH_DEFINES", "-DRTNEURAL_STL=1", "-w"] + incs + [str(mi_root / rel), "-o", str(obj)]
+        rc, out, _ = _run_cmd(cmd)
+        return rc, out, obj
+
+    with ThreadPoolExecutor(max_workers=max(2, os.cpu_count() or 4)) as pool:
+        objs_res = list(pool.map(_compile_mi, MI_SOURCES))
+    for rc, out, _ in objs_res:
+        if rc != 0:
+            return False, f"MI C++ compile failed:\n{out[-1200:]}"
+
+    if lib.is_file():
+        lib.unlink()
+    rc, out, _ = _run_cmd([ar, "rcs", str(lib)] + [str(o) for _, _, o in objs_res])
     if rc != 0:
-        return False, out[-1200:]
-    rc, out, _ = _run_cmd(["cmake", "--build", str(daw_build), "--target", "mi_dsp", "-j"])
-    if rc != 0:
-        return False, out[-1200:]
-    built = list(daw_build.rglob("libmi_dsp.a"))
-    if not built:
-        return False, "libmi_dsp.a not found after CMake build"
-    lib.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(built[0], lib)
-    return True, f"Built {lib.relative_to(ROOT)}"
+        return False, f"ar failed:\n{out[-800:]}"
+    return True, f"Built {lib.relative_to(ROOT)} ({len(objs_res)} objects)"
 
 
 def _latest_core_mtime() -> float:
@@ -367,6 +463,8 @@ def compile_c_target(
 
     libs = [str(mi_lib_path())] if link_mi else []
     if os.name != "nt":
+        if link_mi:
+            libs.append("-lstdc++")
         libs.extend(["-lm", "-lpthread"])
 
     if os.name == "nt" and vcvars:

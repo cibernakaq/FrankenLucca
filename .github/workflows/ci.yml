@@ -34,7 +34,7 @@ jobs:
         run: |
           clang -O2 -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 -Iplatform -I. \
             -Wno-unused-function -Wno-comment tests/test_audio_quality_master_qc.c build/host/mi_obj/libmi_dsp.a \
-            -lm -lpthread -o build/host/test_audio_quality_master_qc
+            -lstdc++ -lm -lpthread -o build/host/test_audio_quality_master_qc
           ./build/host/test_audio_quality_master_qc --strict
 
   arm64-sbc-cross-compile:
@@ -51,7 +51,7 @@ jobs:
       - name: Cross-compile platform/ for Raspberry Pi 5 (Cortex-A76 NEON)
         run: |
           cmake -S platform -B build/linux-arm64-sbc -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/aarch64-linux-gnu.cmake \
+            -DCMAKE_TOOLCHAIN_FILE="${GITHUB_WORKSPACE}/cmake/toolchains/aarch64-linux-gnu.cmake" \
             -DFELUCCA_SBC_PI5=ON -DCMAKE_BUILD_TYPE=Release
           cmake --build build/linux-arm64-sbc
 
