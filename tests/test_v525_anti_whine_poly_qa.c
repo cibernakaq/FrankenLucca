@@ -854,14 +854,56 @@ int main(void)
         printf("  [%s] 9F WHEEL_SILK_BAMBOO p2_np=%u whl_rms=%.4f p2_rms=%.4f\n", ok ? "PASS" : "FAIL", ENGINES[ENGI_PHYS2]->npresets, rw, rb);
     }
     {
-        /* 9G: IT_OTT3B (53) + SMAT 40 VIA + CAPTURE ELASTIC/VARY */
+        /* 9G: IT_OTT3B (53) auto-makeup parity + SMAT 40 VIA + CAPTURE ELASTIC/VARY */
+        const uint8_t ch4[4] = { 48u, 52u, 55u, 60u };
+        int32_t lr[2 * CTL];
+        float rms_off = 0.0f, rms_on = 0.0f, pk_on = 0.0f;
+        int nan_on = 0, clip_on = 0;
+        for (int mode = 0; mode < 2; mode++) {
+            double sq = 0.0;
+            float pk = 0.0f;
+            uint32_t b, i, k, n_blk = 850u, hold = 700u;
+            reset_all();
+            trk_init_sound(&trk[0], ENGI_P5, 0u);
+            trk[0].p[P_VOICE] = V_POLY;
+            if (mode == 1) {
+                trk[0].p[P_ITYPE] = IT_OTT3B;
+                trk[0].p[P_IA] = 96;
+                trk[0].p[P_IB] = 88;
+                trk[0].p[P_IC] = 56;
+                trk[0].p[P_IMIX] = 127;
+            }
+            for (k = 0u; k < 4u; k++) trk_note_on(&trk[0], ch4[k], 100u);
+            for (b = 0u; b < n_blk; b++) {
+                if (b == hold) {
+                    for (k = 0u; k < 4u; k++) trk_note_off(&trk[0], ch4[k]);
+                }
+                ul_blk_id++;
+                mix_block(lr, CTL);
+                for (i = 0u; i < CTL; i++) {
+                    float fl = ul_f32_out_valid ? ul_f32_out_l[i] : ((float)lr[2u * i] / 32768.0f);
+                    float fr = ul_f32_out_valid ? ul_f32_out_r[i] : ((float)lr[2u * i + 1u] / 32768.0f);
+                    if (!isfinite(fl) || !isfinite(fr)) { if (mode == 1) nan_on++; fl = fr = 0.0f; }
+                    float af = fmaxf(fabsf(fl), fabsf(fr));
+                    if (af > pk) pk = af;
+                    if (mode == 1 && af >= 0.998f) clip_on++;
+                    sq += 0.5 * ((double)fl * fl + (double)fr * fr);
+                }
+            }
+            if (mode == 0) rms_off = (float)sqrt(sq / (double)(n_blk * CTL));
+            else { rms_on = (float)sqrt(sq / (double)(n_blk * CTL)); pk_on = pk; }
+        }
         reset_all();
         ul_smat_set_via(0u, 0u, SM_SRC_MODW);
         cap_set_elastic(0u, 1u);
         cap_set_vary(0u, 35u);
-        int ok = (IT_OTT3B == 53 && ul_smat_via[0][0] == SM_SRC_MODW && cap.elastic_sync[0] == 1u && cap.loop_vary[0] == 35u);
+        int ok = (IT_OTT3B == 53 && ul_smat_via[0][0] == SM_SRC_MODW && cap.elastic_sync[0] == 1u && cap.loop_vary[0] == 35u
+                  && nan_on == 0 && clip_on == 0 && pk_on < 0.90f
+                  && rms_on >= rms_off * 0.80f && rms_on <= rms_off * 1.35f);
         if (!ok) { g9_fail++; fails++; }
-        printf("  [%s] 9G OTT3B_VIA_CAP it=%d via=%u el=%u vary=%u\n", ok ? "PASS" : "FAIL", (int)IT_OTT3B, ul_smat_via[0][0], cap.elastic_sync[0], cap.loop_vary[0]);
+        printf("  [%s] 9G OTT3B_VIA_CAP it=%d via=%u el=%u vary=%u rms=%.4f->%.4f pk=%.4f nan=%d clip=%d\n",
+               ok ? "PASS" : "FAIL", (int)IT_OTT3B, ul_smat_via[0][0], cap.elastic_sync[0], cap.loop_vary[0],
+               rms_off, rms_on, pk_on, nan_on, clip_on);
     }
     {
         /* 9H: #89 PIANO-PM 24 presets + finite/audible */

@@ -1456,11 +1456,12 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         float el    = u->nn_dc_y;
         float em    = (float)(u->env & 0xFFFF) * (1.0f / 32768.0f);
         float eh    = (float)((uint32_t)u->env >> 16) * (1.0f / 32768.0f);
-        float makeup = 1.0f + 0.35f * upwd;
+        const float ott_ref = 2.2f;
+        const float ott_inv = 1.0f / ott_ref;
         for (i = 0u; i < n; i++) {
             int32_t x = b[i];
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            float xf = fm_clampf((float)x * (1.0f / 32768.0f), -4.0f, 4.0f);
+            float xf = fm_clampf((float)x * (1.0f / 32768.0f), -4.0f, 4.0f) * ott_inv;
             lp_l += k_lo * (xf - lp_l);
             lp_h += k_hi * (xf - lp_h);
             float bl = lp_l;
@@ -1479,11 +1480,14 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
                      : (em < 0.10f ? (1.0f + upwd * 1.25f * (0.10f - em) / (0.10f + 1e-4f)) : 1.0f);
             float gh = (eh > 0.22f) ? (0.22f + (eh - 0.22f) * 0.22f) / (eh + 1e-4f)
                      : (eh < 0.08f ? (1.0f + upwd * 1.10f * (0.08f - eh) / (0.08f + 1e-4f)) : 1.0f);
-            float comp = (bl * fm_clampf(gl, 0.2f, 2.4f) +
-                          bm * fm_clampf(gm, 0.2f, 2.6f) +
-                          bh * fm_clampf(gh, 0.2f, 2.4f)) * makeup;
+            float gl_c = fm_clampf(gl, 0.22f, 2.4f);
+            float gm_c = fm_clampf(gm, 0.22f, 2.6f);
+            float gh_c = fm_clampf(gh, 0.22f, 2.4f);
+            float avg_g = (gl_c + gm_c + gh_c) * (1.0f / 3.0f);
+            float auto_mk = (avg_g < 1.0f) ? (1.0f / sqrtf(fm_clampf(avg_g, 0.30f, 1.0f))) : 1.0f;
+            float comp = (bl * gl_c + bm * gm_c + bh * gh_c) * auto_mk * (1.0f + 0.18f * upwd);
             float sig = xf + depth * (comp - xf);
-            float out_f = fm_tanhf(sig * 0.92f) * 1.04f;
+            float out_f = fm_tanhf(sig * 0.90f) * (ott_ref * 1.02f);
             b[i] = ul_ins_mix(x, clamp((int32_t)(out_f * 32768.0f), -262144, 262144), s->w);
         }
         u->nn_dc_x   = fm_flush(lp_l);

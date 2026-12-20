@@ -3,10 +3,10 @@
 #ifndef FL_GENERATED_ABOUT_META_H
 #define FL_GENERATED_ABOUT_META_H
 
-#define FL_ABOUT_VERSION_NUM       "5.28"
-#define FL_ABOUT_VERSION_TAG       "v5.28"
-#define FL_ABOUT_HOST_VERSION      "5.2.8"
-#define FL_ABOUT_HOST_VERSION_CODE 49
+#define FL_ABOUT_VERSION_NUM       "5.29"
+#define FL_ABOUT_VERSION_TAG       "v5.29"
+#define FL_ABOUT_HOST_VERSION      "5.2.9"
+#define FL_ABOUT_HOST_VERSION_CODE 50
 
 #define FL_ABOUT_BRAND_LEFT        "FRANKENLUCCA"
 #define FL_ABOUT_BRAND_RIGHT       "Unleashed"
@@ -34,8 +34,8 @@
 #define FL_ABOUT_SCREEN_H          600
 
 #define FL_ABOUT_CAP_SUMMARY       "32v / 8p / 67 engines / 53 FX / 1024 steps"
-#define FL_ABOUT_FIRMWARE_BLURB    "FrankenLucca Unleashed v5.28: Open-source 32-voice, 8-part native float32 synth bundle & VST3/CLAP/LV2 plugins for FrankenLucca Studio (Android), Win11 & Raspberry Pi 5 / DIY MIDI SBC. 67 engines (VITALIS/FAUNA/VA PRO/USER DSP), 8 WDF filters, 53 FX, 30 ARP, 1024-step & 800x600."
-#define FL_ABOUT_HOST_BLURB        "FrankenLucca Studio v5.2.8: Tablet-first Android synth workstation with adaptive ARM64 float32 NATIVE MC core (32v/8p, 67 consolidated engines). Sound Lab, 4x4 Pads, Universal MIDI Learn, 32v Benchmark, DisplayScale UI, Hexagon NPU AI & User DSP .wasm."
-#define FL_ABOUT_FIRMWARE_CREDITS  "FrankenLucca Unleashed v5.28 (32v / 8p / 67 engines / 53 FX / 1024 steps)\nFantasy Open-Source Synth Workstation & Native DAW/ARM64 Core\nSource: https://github.com/cibernakaq/FrankenLucca\nAndroid Host: FrankenLucca Studio v5.2.8 (https://github.com/cibernakaq/FrankenLucca-Studio)\nLicense: GPL-3.0-only (Upstream: Felucca 1.8.4 by Leo Kuroshita / Hugelton Instruments)\n\nEcosystem Credits: Surge XT (GPL-3.0), Mutable Instruments (MIT/GPL-3.0),\nStallion 1.1, Guru-600, DUELL, Skiff, Tessera, FuMi-1, Caravel, QG, Saadet.\nFull notices: CREDITS.md, LICENSING.md, and LICENSES/."
+#define FL_ABOUT_FIRMWARE_BLURB    "FrankenLucca Unleashed v5.29: Open-source 32-voice, 8-part native float32 synth bundle & VST3/CLAP/LV2 plugins for FrankenLucca Studio (Android), Win11 & Raspberry Pi 5 / DIY MIDI SBC. 67 engines (VITALIS/FAUNA/VA PRO/USER DSP), 8 WDF filters, 53 FX, 30 ARP, 1024-step & 800x600."
+#define FL_ABOUT_HOST_BLURB        "FrankenLucca Studio v5.2.9: Tablet-first Android synth workstation with adaptive ARM64 float32 NATIVE MC core (32v/8p, 67 consolidated engines). Sound Lab, 4x4 Pads, Universal MIDI Learn, 32v Benchmark, DisplayScale UI, Hexagon NPU AI & User DSP .wasm."
+#define FL_ABOUT_FIRMWARE_CREDITS  "FrankenLucca Unleashed v5.29 (32v / 8p / 67 engines / 53 FX / 1024 steps)\nFantasy Open-Source Synth Workstation & Native DAW/ARM64 Core\nSource: https://github.com/cibernakaq/FrankenLucca\nAndroid Host: FrankenLucca Studio v5.2.9 (https://github.com/cibernakaq/FrankenLucca-Studio)\nLicense: GPL-3.0-only (Upstream: Felucca 1.8.4 by Leo Kuroshita / Hugelton Instruments)\n\nEcosystem Credits: Surge XT (GPL-3.0), Mutable Instruments (MIT/GPL-3.0),\nStallion 1.1, Guru-600, DUELL, Skiff, Tessera, FuMi-1, Caravel, QG, Saadet.\nFull notices: CREDITS.md, LICENSING.md, and LICENSES/."
 
 #endif /* FL_GENERATED_ABOUT_META_H */

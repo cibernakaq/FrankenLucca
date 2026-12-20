@@ -2,7 +2,7 @@
 
 This plugin connects both repositories around one boundary:
 
-- **Core (`Felucca Unleashed`):** Portable C11/C++17 synthesizer brain (`72` engines, `50` FX, `1024`-step SEQ/Tessera/GEN LAB, presets, state). Optimized via `firmware/src/fl_simd.h` (ARM64 NEON + x86 SSE2 + scalar fallback) and `platform/fl_hal.h`.
+- **Core (`Felucca Unleashed`):** Portable C11/C++17 synthesizer brain (`67` consolidated engines / `91` total, `53` FX incl. `IT_OTT3B`, `1024`-step SEQ/Tessera/GEN LAB, presets, state). Optimized via `firmware/src/fl_simd.h` (ARM64 NEON + x86 SSE2 + scalar fallback) and `platform/fl_hal.h`.
 - **Host (`RemoteFM1Android`):** Thin Kotlin/Jetpack Compose Android interface inspired by flagship hardware synths (Iridium MK2, Leviasynth, MiniFreak). Zero DSP/sequencer duplication in Kotlin.
 
 ## Unified QA Runner
