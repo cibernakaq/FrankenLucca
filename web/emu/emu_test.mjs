@@ -339,23 +339,24 @@ check(`1 s of the heavy song (FM6 PHYS GRAIN chords + DRUM) in ${best.toFixed(1)
     const lbls = [];
     for (let k = 0; k < 8; k++) {
       let s = "";
-      for (let j = 0; j < 8; j++) { const c = u8[52 + k * 8 + j]; if (!c) break; s += String.fromCharCode(c); }
+      for (let j = 0; j < 8; j++) { const c = u8[68 + k * 8 + j]; if (!c) break; s += String.fromCharCode(c); }
       lbls.push(s);
     }
     return {
       selTrk: u8[0], engine: u8[1], preset: u8[2], playing: u8[3], rec: u8[4], ahold: u8[5],
       cmpHasA: u8[6], cmpShowingA: u8[7], mutUndoAvail: u8[8], palette: u8[9], tone: u8[10],
-      seqIdx: u8[11], stepBank: u8[12], partOffMask: u8[13], octave: dv.getInt8(14),
-      bpmX10: dv.getUint16(16, true), fxPadMask: dv.getUint16(18, true), seqLen: dv.getUint16(20, true),
-      stepMask: Array.from(u8.subarray(36, 52)),
-      lbl: lbls, val7: Array.from(u8.subarray(116, 124)),
-      modDelta: Array.from(u8.subarray(124, 132)), joinDir: Array.from(u8.subarray(132, 140)),
-      mac: Array.from({ length: 8 }, (_, k) => dv.getInt8(140 + k)),
+      stepBank: u8[11], partOffMask: u8[12], octave: dv.getInt8(13), paused: u8[14], cpuPct: u8[15],
+      seqIdx: dv.getUint16(16, true), bpmX10: dv.getUint16(18, true),
+      fxPadMask: dv.getUint16(20, true), seqLen: dv.getUint16(22, true),
+      stepMask: Array.from(u8.subarray(52, 68)),
+      lbl: lbls, val7: Array.from(u8.subarray(132, 140)),
+      modDelta: Array.from(u8.subarray(140, 148)), joinDir: Array.from(u8.subarray(148, 156)),
+      mac: Array.from({ length: 8 }, (_, k) => dv.getInt8(156 + k)),
     };
   };
   const s0 = readWs();
   check(`web_ws_state: packed size ${wsSize} B, 8 labels (${s0.lbl.slice(0, 4).join("/")}), palette ${s0.palette}`,
-        wsSize === 188 && s0.lbl[0].length > 0 && s0.palette <= 20);
+        wsSize === 204 && s0.lbl[0].length > 0 && s0.palette <= 20);
 
   ws.ex.web_select_track(2);
   ws.render(40);
@@ -464,7 +465,7 @@ check(`1 s of the heavy song (FM6 PHYS GRAIN chords + DRUM) in ${best.toFixed(1)
   l2.ex.web_keys(0);
   for (let i = 0; i < 20; i++) l2.ex.web_render_audio(128);
   check(`decoupled web_render_audio + web_ui_step: audio peak ${decPeak.toFixed(3)}, draws ${drawsPre}->${drawsMid}->${drawsPost}`,
-        decPeak > 0.01 && drawsMid === drawsPre && drawsPost > drawsMid && wsPtr > 0 && wsBytes === 188);
+        decPeak > 0.01 && drawsMid === drawsPre && drawsPost > drawsMid && wsPtr > 0 && wsBytes === 204);
 
   // 48 kHz host sample rate + 4-point Lagrange resampler -> reset back to 44.1 kHz
   l2.ex.web_set_sample_rate(48000);
