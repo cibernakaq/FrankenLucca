@@ -106,6 +106,8 @@ static adaa1_q15_t track_dist_adaa[NTRK];
 #if !defined(__PI32V2__)
 typedef struct {
     float hp, lp1, lp2, x1, F1;
+    float g_prev, k_prev, mk_prev;
+    uint8_t init;
 } ul_dist_f32_st_t;
 static ul_dist_f32_st_t track_dist_f32_st[NTRK];
 
@@ -114,31 +116,51 @@ static void track_dist_f32(track_t *t, float *bf, uint32_t n)
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
     int32_t d = t->p[P_DIST];
     ul_dist_f32_st_t *st = &track_dist_f32_st[ti];
-    if (!d) {
+    float g_tgt = d ? ((float)ul_dist_gain(d) * (1.0f / 4096.0f)) : 1.0f;
+    float k_tgt = d ? ((float)(32000 - d * 95) * (1.0f / 32768.0f)) : 1.0f;
+    float mk_tgt = d ? ((float)(30000 - d * 120) * (1.0f / 32768.0f)) : 1.0f;
+    if (!st->init) {
+        st->g_prev = g_tgt;
+        st->k_prev = k_tgt;
+        st->mk_prev = mk_tgt;
+        st->init = 1u;
+    }
+    if (!d && st->g_prev <= 1.01f && st->mk_prev >= 0.99f) {
         st->x1 = 0.0f;
         st->F1 = 0.0f;
+        st->g_prev = 1.0f;
+        st->k_prev = 1.0f;
+        st->mk_prev = 1.0f;
         return;
     }
     {
-        float g = (float)ul_dist_gain(d) * (1.0f / 4096.0f);
-        float k = (float)(32000 - d * 95) * (1.0f / 32768.0f);
-        float mk = (float)(30000 - d * 120) * (1.0f / 32768.0f);
         const float bias = 2400.0f / 32768.0f;
+        float inv_n = n ? (1.0f / (float)n) : 1.0f;
+        float g_cur = st->g_prev, dg = (g_tgt - g_cur) * inv_n;
+        float k_cur = st->k_prev, dk = (k_tgt - k_cur) * inv_n;
+        float mk_cur = st->mk_prev, dmk = (mk_tgt - mk_cur) * inv_n;
+        float mix_cur = d ? 1.0f : 0.0f;
         uint32_t i;
         for (i = 0u; i < n; i++) {
             float x = bf[i];
             float y;
+            g_cur += dg; k_cur += dk; mk_cur += dmk;
             if (!ul_bus_isfinite(x))
                 x = 0.0f;
             st->hp += (x - st->hp) * (1.0f / 128.0f);
-            x -= st->hp;
-            if (x > 7.0f) x = 7.0f;
-            else if (x < -7.0f) x = -7.0f;
-            y = fm_asym_tanh_adaa1(x * g, bias, &st->x1, &st->F1);
-            st->lp1 += (y - st->lp1) * k;
-            st->lp2 += (st->lp1 - st->lp2) * k;
-            bf[i] = fm_flush(st->lp2 * mk);
+            float xh = x - st->hp;
+            if (xh > 7.0f) xh = 7.0f;
+            else if (xh < -7.0f) xh = -7.0f;
+            y = fm_asym_tanh_adaa1(xh * g_cur, bias, &st->x1, &st->F1);
+            st->lp1 += (y - st->lp1) * k_cur;
+            st->lp2 += (st->lp1 - st->lp2) * k_cur;
+            float wet = fm_flush(st->lp2 * mk_cur);
+            float wf = mix_cur ? 1.0f : (1.0f - (float)(i + 1u) * inv_n);
+            bf[i] = x + (wet - x) * wf;
         }
+        st->g_prev = g_tgt;
+        st->k_prev = k_tgt;
+        st->mk_prev = mk_tgt;
         st->hp = fm_flush(st->hp);
         st->lp1 = fm_flush(st->lp1);
         st->lp2 = fm_flush(st->lp2);
@@ -1284,7 +1306,7 @@ enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANG
        IT_WARPS, IT_FREQS,
        IT_PITCH, IT_PIT2, IT_PHAS6, IT_DELAY, IT_LOCMP, IT_VINYL, IT_TWIDTH, IT_TDRIVE,
        IT_OTT, IT_DSTR, IT_PHAS8, IT_MAXM, IT_TAPE2, IT_ROTRY, IT_EXCIT, IT_SCMP, IT_ORBIT360,
-       IT_CONVL, IT_MBSPLT, IT_NNTUBE, IT_USER, IT_N };
+       IT_CONVL, IT_MBSPLT, IT_NNTUBE, IT_USER, IT_INHARM, IT_P12, IT_OTT3B, IT_N };
 _Static_assert(NELEM(N_ITYPE) == IT_N, "N_ITYPE matches IT_N");
 #else
 enum { IT_OFF, IT_SOFT, IT_HARD, IT_FOLD, IT_FUZZ, IT_CRUSH, IT_PHASER, IT_FLANGER, IT_CHORUS, IT_N };
@@ -1956,7 +1978,8 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
                                             250, 210, 220, 230,             /* BRASS-LIP, SUBHARM, GENDYN, CHEBYSHEV */
                                             240, 220, 210, 270,             /* GLISSON, LPC-BEND, BYTEBEAT, PHASE-VOC */
                                             260, 230, 250,                  /* PLATE-2D, WAVELET, RAVE-AI */
-                                            250, 260, 260,                  /* TAPE-TRON, COLLIDE-NL, SWARM-3D */
+                                            250, 260, 260, 240,             /* TAPE-TRON, COLLIDE-NL, SWARM-3D, MODULAR-X */
+                                            255, 250,                       /* PIANO-PM, ADDITIVE-64 */
 #endif
 };
 #endif
@@ -1966,6 +1989,7 @@ static const uint16_t ENG_VCOST[NENGINES] = {163, FELUCCA_FM4 ? 181 : 0, 162, 67
 #if FELUCCA_UNLEASHED
 #include "unleashed/tessera/ts_cords.c"
 #include "unleashed/lote01/ul_smat.c"
+#include "unleashed/ul_scene_morph.c"
 #include "unleashed/lote05/ul_perf5.c"
 #include "unleashed/lote18/ul_waypoints.c"
 #include "unleashed/lote18/ul_tape_motion.c"
@@ -1991,6 +2015,11 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
     for (k = 0; k < 5u; k++)
         t->p[ID[k]] = kept[k];
 }
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+static float ul_mix_prev_l[NTRK], ul_mix_prev_r[NTRK], ul_mix_prev_lv[NTRK], ul_mix_prev_ls[NTRK], ul_mix_prev_pk[NTRK];
+static uint8_t ul_mix_init[NTRK];
+static uint16_t ul_mix_prev_sig[NTRK];
+#endif
 static void mix_part_run(track_t *t, uint32_t n SM_DECL);
 static void mix_part_(track_t *t, uint32_t n SM_DECL)
 {
@@ -2057,7 +2086,10 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
     ul_modpro_block_tick((uint32_t)(t - trk) % NTRK);
     ul_wp_block_tick((uint32_t)(t - trk) % NTRK);
     ul_tape_block_tick(t, (uint32_t)(t - trk) % NTRK, n);
+    ul_scene_morph_begin(t, (uint32_t)(t - trk) % NTRK);
     ul_smat_block_begin(t, (uint32_t)(t - trk) % NTRK);
+    if ((uint32_t)(t - trk) == (uint32_t)song.sel)
+        ul_rt_telem_publish(t, (uint32_t)(t - trk) % NTRK);
     {
         uint32_t ti = (uint32_t)(t - trk) % NPART, k2;
         sk_dpan_on[ti] = 0u;
@@ -2136,6 +2168,7 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
         duell_macro_end(t);
         ts_cord_block_end(t, (uint32_t)(t - trk) % NTRK);
         ul_smat_block_end(t, (uint32_t)(t - trk) % NTRK);
+    ul_scene_morph_end(t, (uint32_t)(t - trk) % NTRK);
         ul_tape_block_end(t, (uint32_t)(t - trk) % NTRK);
         ul_trk_sc_valid[(uint32_t)(t - trk) % NTRK] = 0u;
 #endif
@@ -2364,12 +2397,14 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                                 ? ul_preset_trim_f32((uint32_t)t->engine,
                                                      (trk_init_flag[ti_f] || t->preset >= 512u) ? 0xFFFEu : (uint32_t)t->preset)
                                 : 1.0f;
-                    float ptrim_send = ptrim > 1.25f ? 1.25f : ptrim;
+                    float ptrim_send = ptrim > 1.45f ? 1.45f : ptrim;
                     float lvl_base_f = ul_level_q12_f((float)t->p[P_LEVEL]) * (1.0f / 4096.0f);
                     float gl_f = (float)gl * (1.0f / 4096.0f), gr_f = (float)gr * (1.0f / 4096.0f);
                     float cf = (float)c * (1.0f / 32768.0f), df = (float)d * (1.0f / 32768.0f), rf = (float)r * (1.0f / 32768.0f);
                     int8_t tr_f = ul_ext.duell[ti_f].trim_off;
                     float lvl_f, lvl_send_f;
+                    uint16_t cur_sig = (uint16_t)((((uint32_t)t->engine & 0x7Fu) << 9) |
+                                                  ((trk_init_flag[ti_f] || t->preset >= 512u) ? 0x1FFu : ((uint32_t)t->preset & 0x1FFu)));
                     if (tr_f)
                         lvl_base_f *= (float)duell_trim_q12(tr_f) * (1.0f / 4096.0f);
                     if (ts_rt.play_shut[ti_f] || ul_voc_mod_muted(ti_f))
@@ -2378,21 +2413,49 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                         lvl_base_f *= (float)ts_rt.ent_fade_q12[ti_f] * (1.0f / 4096.0f);
                     lvl_f = lvl_base_f * ptrim;
                     lvl_send_f = lvl_base_f * ptrim_send;
+                    float cur_blk_pk = 0.0f;
                     for (i = 0; i < n; i++) {
-                        float xf = bf[i] * lvl_f;
-                        float xfs = bf[i] * lvl_send_f;
-                        ul_trk_f32_l[ti_f][i] = xf * gl_f;
-                        ul_trk_f32_r[ti_f][i] = xf * gr_f;
-                        ul_trk_f32_c[ti_f][i] = c ? (xfs * cf) : 0.0f;
-                        ul_trk_f32_d[ti_f][i] = d ? (xfs * df) : 0.0f;
-                        ul_trk_f32_v[ti_f][i] = r ? (xfs * rf) : 0.0f;
+                        float ab = bf[i] < 0.0f ? -bf[i] : bf[i];
+                        if (ab > cur_blk_pk) cur_blk_pk = ab;
                     }
-                    if (t->engine == ENGI_DRONE && drone_st[pk_i].sd) {
-                        for (i = 0; i < n; i++) {
-                            float yf = (float)drone_st[pk_i].side[i] * (1.0f / 32768.0f) * lvl_f;
-                            ul_trk_f32_l[ti_f][i] += yf * gl_f;
-                            ul_trk_f32_r[ti_f][i] -= yf * gr_f;
+                    if (!ul_mix_init[ti_f] || ul_mix_prev_sig[ti_f] != cur_sig) {
+                        if (!ul_mix_init[ti_f] || ul_mix_prev_pk[ti_f] < 1e-4f || cur_blk_pk < 1e-4f) {
+                            ul_mix_prev_l[ti_f] = gl_f;
+                            ul_mix_prev_r[ti_f] = gr_f;
+                            ul_mix_prev_lv[ti_f] = lvl_f;
+                            ul_mix_prev_ls[ti_f] = lvl_send_f;
+                            ul_mix_init[ti_f] = 1u;
                         }
+                        ul_mix_prev_sig[ti_f] = cur_sig;
+                    }
+                    ul_mix_prev_pk[ti_f] = cur_blk_pk;
+                    {
+                        float inv_n = n ? (1.0f / (float)n) : 1.0f;
+                        float pgl = ul_mix_prev_l[ti_f], dgl = (gl_f - pgl) * inv_n;
+                        float pgr = ul_mix_prev_r[ti_f], dgr = (gr_f - pgr) * inv_n;
+                        float plv = ul_mix_prev_lv[ti_f], dlv = (lvl_f - plv) * inv_n;
+                        float pls = ul_mix_prev_ls[ti_f], dls = (lvl_send_f - pls) * inv_n;
+                        float s_pgl = pgl, s_pgr = pgr, s_plv = plv;
+                        for (i = 0; i < n; i++) {
+                            pgl += dgl; pgr += dgr; plv += dlv; pls += dls;
+                            float xf = bf[i] * plv;
+                            float xfs = bf[i] * pls;
+                            ul_trk_f32_l[ti_f][i] = xf * pgl;
+                            ul_trk_f32_r[ti_f][i] = xf * pgr;
+                            ul_trk_f32_c[ti_f][i] = c ? (xfs * cf) : 0.0f;
+                            ul_trk_f32_d[ti_f][i] = d ? (xfs * df) : 0.0f;
+                            ul_trk_f32_v[ti_f][i] = r ? (xfs * rf) : 0.0f;
+                        }
+                        if (t->engine == ENGI_DRONE && drone_st[pk_i].sd) {
+                            for (i = 0; i < n; i++) {
+                                s_pgl += dgl; s_pgr += dgr; s_plv += dlv;
+                                float yf = (float)drone_st[pk_i].side[i] * (1.0f / 32768.0f) * s_plv;
+                                ul_trk_f32_l[ti_f][i] += yf * s_pgl;
+                                ul_trk_f32_r[ti_f][i] -= yf * s_pgr;
+                            }
+                        }
+                        ul_mix_prev_l[ti_f] = gl_f; ul_mix_prev_r[ti_f] = gr_f;
+                        ul_mix_prev_lv[ti_f] = lvl_f; ul_mix_prev_ls[ti_f] = lvl_send_f;
                     }
                     if (t->engine == ENGI_ENSEMBLE && ens_sd[pk_i]) {
                         float dg_f = (ul_duck_gain < 32768) ? ((float)ul_duck_gain * (1.0f / 32768.0f)) : 1.0f;
@@ -2490,6 +2553,7 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
     duell_macro_end(t);
     ts_cord_block_end(t, (uint32_t)(t - trk) % NTRK);
     ul_smat_block_end(t, (uint32_t)(t - trk) % NTRK);
+    ul_scene_morph_end(t, (uint32_t)(t - trk) % NTRK);
     ul_tape_block_end(t, (uint32_t)(t - trk) % NTRK);
 #endif
     if (MOD(t).on)
@@ -2552,6 +2616,8 @@ static void ul_master_f32_reset_state(void)
     memset(&ul_mast_f32, 0, sizeof ul_mast_f32);
     ul_mast_f32.saf_env = UL_DBTP_1_LIN;
     memset(track_dist_f32_st, 0, sizeof track_dist_f32_st);
+    memset(ul_mix_init, 0, sizeof ul_mix_init);
+    memset(ul_mix_prev_pk, 0, sizeof ul_mix_prev_pk);
 }
 
 static void ul_f32_sanitize_block(float *l, float *r, uint32_t n)
@@ -2608,6 +2674,7 @@ static __attribute__((noinline)) void perf_master(int32_t *out, uint32_t n)
             ul_f32_out_r[i] = fr[i];
         }
         ul_f32_out_valid = 1u;
+        ul_resamp_tap_f32(ul_f32_out_l, ul_f32_out_r, n, (uint32_t)trk[song.sel % NTRK].seq_idx, song.playing);
         ul_lufs_process_stereo_f32(&ul_lufs_master, ul_f32_out_l, ul_f32_out_r, n);
         for (i = 0; i < n; i++) {
             int32_t ql = (int32_t)lrintf(fl[i] * 32767.0f);
@@ -2740,6 +2807,7 @@ static void mix_block(int32_t *out, uint32_t n)
     ts_longform_tick(n);
     ul_ain_consume_block(n);
     ul_sing_block_tick(n);
+    ul_scene_morph_block_step();
 #endif
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2
@@ -2954,6 +3022,7 @@ static void mix_block(int32_t *out, uint32_t n)
             ul_f32_out_r[i] = fr[i];
         }
         ul_f32_out_valid = 1u;
+        ul_resamp_tap_f32(ul_f32_out_l, ul_f32_out_r, n, (uint32_t)trk[song.sel % NTRK].seq_idx, song.playing);
         ul_lufs_process_stereo_f32(&ul_lufs_master, ul_f32_out_l, ul_f32_out_r, n);
         for (i = 0; i < n; i++) {
             int32_t ql = (int32_t)lrintf(fl[i] * 32767.0f);

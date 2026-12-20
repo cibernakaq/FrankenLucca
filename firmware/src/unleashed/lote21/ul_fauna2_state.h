@@ -201,6 +201,46 @@ static void fna2_apply_preset(uint32_t ti, uint32_t pi)
         c->subharm = 98u; c->chaos = 86u; c->breath_fire = 78u; c->click_rattle = 62u;
         c->phrase_shape = 94u; c->tract_size = 106u; c->formant_q = 86u; c->stereo_w = 92u;
         break;
+    case 86u: /* LYREBIRD BIPHONIC */
+        c->active = 1u; c->species_b = 16u; c->hybrid_morph = 22u;
+        c->subharm = 4u; c->chaos = 16u; c->breath_fire = 18u; c->click_rattle = 38u;
+        c->phrase_shape = 106u; c->tract_size = 54u; c->formant_q = 92u; c->stereo_w = 96u;
+        break;
+    case 87u: /* WHALE IPI CODA */
+        c->active = 1u; c->species_b = 19u; c->hybrid_morph = 28u;
+        c->subharm = 48u; c->chaos = 22u; c->breath_fire = 24u; c->click_rattle = 94u;
+        c->phrase_shape = 88u; c->tract_size = 108u; c->formant_q = 82u; c->stereo_w = 88u;
+        break;
+    case 88u: /* TERMINAL BUZZ */
+        c->active = 1u; c->species_b = 7u; c->hybrid_morph = 20u;
+        c->subharm = 6u; c->chaos = 14u; c->breath_fire = 16u; c->click_rattle = 112u;
+        c->phrase_shape = 96u; c->tract_size = 58u; c->formant_q = 90u; c->stereo_w = 72u;
+        break;
+    case 89u: /* CICADA MULTI-RIB */
+        c->active = 1u; c->species_b = 2u; c->hybrid_morph = 18u;
+        c->subharm = 8u; c->chaos = 24u; c->breath_fire = 20u; c->click_rattle = 88u;
+        c->phrase_shape = 92u; c->tract_size = 46u; c->formant_q = 96u; c->stereo_w = 84u;
+        break;
+    case 90u: /* TWO-MASS ROAR */
+        c->active = 1u; c->species_b = 6u; c->hybrid_morph = 26u;
+        c->subharm = 86u; c->chaos = 92u; c->breath_fire = 56u; c->click_rattle = 16u;
+        c->phrase_shape = 98u; c->tract_size = 96u; c->formant_q = 84u; c->stereo_w = 64u;
+        break;
+    case 91u: /* TUNGARA SAC CHUCK */
+        c->active = 1u; c->species_b = 4u; c->hybrid_morph = 32u;
+        c->subharm = 28u; c->chaos = 18u; c->breath_fire = 22u; c->click_rattle = 58u;
+        c->phrase_shape = 104u; c->tract_size = 68u; c->formant_q = 94u; c->stereo_w = 48u;
+        break;
+    case 92u: /* GIBBON GREAT CALL */
+        c->active = 1u; c->species_b = 8u; c->hybrid_morph = 24u;
+        c->subharm = 4u; c->chaos = 10u; c->breath_fire = 20u; c->click_rattle = 8u;
+        c->phrase_shape = 102u; c->tract_size = 52u; c->formant_q = 88u; c->stereo_w = 74u;
+        break;
+    case 93u: /* ALPINE MARMOT WHISTLE */
+        c->active = 1u; c->species_b = 0u; c->hybrid_morph = 16u;
+        c->subharm = 2u; c->chaos = 12u; c->breath_fire = 14u; c->click_rattle = 28u;
+        c->phrase_shape = 94u; c->tract_size = 44u; c->formant_q = 94u; c->stereo_w = 60u;
+        break;
     default:
         break;
     }

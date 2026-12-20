@@ -100,6 +100,8 @@ enum {
     SM_DST_M25_AMT,
     SM_DST_M40_AMT = SM_DST_M25_AMT + (UL_SMAT_SLOTS - 25u),
     SM_DST_KMPX_MRP, SM_DST_KMPX_ENT, SM_DST_FLAV,
+    /* v5.26: Continuous full-scene A<->B morphing bias */
+    SM_DST_SCENE_MORPH,
     SM_DST_N
 };
 
@@ -180,6 +182,23 @@ static void ul_mpe_ensure_defaults(void)
 }
 
 static uint8_t ul_smat_ui_slot[NTRK] __attribute__((section(".pool")));
+/* v5.24: Per-slot note-range gating (lo==0 && hi==0 => full range 0..127, 6-st semi-octave steps) */
+static uint8_t ul_smat_key_lo[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+static uint8_t ul_smat_key_hi[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+/* v5.28: Per-slot VIA secondary depth modulator (0 = OFF / 1.0x, else SM_SRC_* scales slot depth) */
+static uint8_t ul_smat_via[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+static inline void ul_smat_set_key_range(uint32_t ti, uint32_t slot, uint8_t lo, uint8_t hi)
+{
+    if (ti < NTRK && slot < UL_SMAT_SLOTS) {
+        ul_smat_key_lo[ti][slot] = lo > 127u ? 127u : lo;
+        ul_smat_key_hi[ti][slot] = hi > 127u ? 127u : hi;
+    }
+}
+static inline void ul_smat_set_via(uint32_t ti, uint32_t slot, uint8_t via_src)
+{
+    if (ti < NTRK && slot < UL_SMAT_SLOTS)
+        ul_smat_via[ti][slot] = via_src < SM_SRC_N ? via_src : 0u;
+}
 
 #include "../lote17/ul_modpro_state.h"
 

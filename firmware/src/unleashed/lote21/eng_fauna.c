@@ -95,7 +95,7 @@ static const char *const N_FAUNA_SPECIES[FNA_SP_N] = {
     "WHALE",      "PRIMATE",   "WATERFOWL", "MYTH:DRGN",
     "MYTH:KRKN",  "MYTH:PHNX", "MYTH:BNSH", "MYTH:QZT",
     "ROOSTER",    "DUCK",      "GOOSE",     "HEN",
-    "CHIMP",      "GIBBON",    "TITI MONO", "MYTH:GRIF",
+    "CHIMP",      "GIBBON",    "MARMOSET MONKEY", "MYTH:GRIF",
     "MYTH:AMRU",
     "TOUCAN",     "SM DOG",    "COYOTE",    "SIREN2",
     "LEVIAT",     "EAGLE",     "ELEPH",     "SERPNT",
@@ -250,6 +250,10 @@ typedef struct {
     float    adaa_src_x1, adaa_src_F1;
     float    adaa_out_x1, adaa_out_F1;
     float    nz_lp;
+    float    m1_x, m1_v, m2_x, m2_v; /* v5.27: Asymmetric 2-mass mammalian vocal-fold ODE */
+    float    sac_y, sac_v;           /* v5.27: Elastic Helmholtz vocal-sac resonator */
+    float    ipi_ph;                 /* v5.27: Cetacean IPI coda / terminal buzz clock */
+    uint8_t  rib_idx;                /* v5.27: Cicada multi-rib buckling counter */
     uint32_t rng;
     uint16_t fade_pos;
     uint16_t fade_len;
@@ -1164,7 +1168,7 @@ static void fauna_note_on(track_t *t, voice_t *v)
     vs->inited   = 1u;
 }
 
-static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+static void fauna_render_core(track_t *t, voice_t *v, float *out_l, float *out_r, int32_t *out, uint32_t n, const vmod_t *m)
 {
     uint32_t p_idx = (uint32_t)(t - trk) % NPART;
     uint32_t vi = (uint32_t)(v - t->v);
@@ -1480,7 +1484,7 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     float click_env = vs->click_env;
     float chaos_z = vs->chaos_z;
     float prox_lp = vs->prox_lp, prox_prev = vs->prox_prev, traj_drift = vs->traj_drift;
-    int32_t *vside = (stereo_w01 > 0.03f) ? ul_voice_side_ptr() : 0;
+    int32_t *vside = (!out_l && out && stereo_w01 > 0.03f) ? ul_voice_side_ptr() : 0;
     float side_gain = stereo_w01 * 0.45f;
     float fade_f = 1.0f, fade_df = 0.0f;
     if (vs->fade_pos < vs->fade_len && vs->fade_len > 0u) {
@@ -1536,44 +1540,48 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         float src = 0.0f;
         switch (sp) {
         case FNA_SP_SONGBIRD: {
-            /* Mindlin & Laje 2D avian syrinx Hopf/Stuart-Landau ODE (4x substepped symplectic Euler) */
+            /* v5.27: Coupled bilateral Mindlin & Laje avian syrinx (L/R biphonation + Bogdanov-Takens coupling) */
             float mu = -0.02f + (0.28f + 1.15f * excit01) * env_g;
             float omega = FM_TWO_PI * dt_c;
             if (omega > 1.45f) omega = 1.45f;
             float h = omega * 0.25f;
+            float k_cpl = 0.08f * (1.0f - 0.85f * spread01); /* tighter coupling at low spread, independent biphonation at high spread */
+            float omega2 = omega * (spread01 > 0.02f ? (det_ratio * (1.0f + 0.12f * spread01 * fm_sin_turns(vs->rattle_ph))) : 1.0f);
+            if (omega2 > 1.45f) omega2 = 1.45f;
+            float h2 = omega2 * 0.25f;
             uint32_t s;
             for (s = 0u; s < 4u; s++) {
                 float r2 = x * x + y * y;
+                float r2_2 = x2 * x2 + y2 * y2;
                 float x_new = x + h * y;
-                float dy = -x_new + (mu - r2) * y + breath * 0.25f;
-                y = fauna_clampf(y + h * dy, -3.5f, 3.5f);
-                x = fauna_clampf(x_new, -3.5f, 3.5f);
+                float x2_new = x2 + h2 * y2;
+                float dy  = -x_new  + (mu - r2)   * y  + k_cpl * (x2 - x) + breath * 0.25f;
+                float dy2 = -x2_new + (mu - r2_2) * y2 + k_cpl * (x - x2);
+                y  = fauna_clampf(y  + h  * dy,  -3.5f, 3.5f);
+                x  = fauna_clampf(x_new,  -3.5f, 3.5f);
+                y2 = fauna_clampf(y2 + h2 * dy2, -3.5f, 3.5f);
+                x2 = fauna_clampf(x2_new, -3.5f, 3.5f);
             }
             float r2_out = x * x + y * y;
             float p_s = fm_tanh_adaa1((x + 0.30f * tension01 * (x * x - 0.5f * r2_out) + 0.38f * tension01 * x * x * x) * 0.78f,
                                       &vs->adaa_src_x1, &vs->adaa_src_F1);
             if (spread01 > 0.02f) {
-                float omega2 = omega * det_ratio;
-                if (omega2 > 1.45f) omega2 = 1.45f;
-                float h2 = omega2 * 0.25f;
-                for (s = 0u; s < 4u; s++) {
-                    float r2_2 = x2 * x2 + y2 * y2;
-                    float x_new = x2 + h2 * y2;
-                    float dy = -x_new + (mu - r2_2) * y2;
-                    y2 = fauna_clampf(y2 + h2 * dy, -3.5f, 3.5f);
-                    x2 = fauna_clampf(x_new, -3.5f, 3.5f);
-                }
                 float p_s2 = fauna_tanhf(x2 * 0.78f);
-                p_s = p_s * (1.0f - 0.35f * spread01) + p_s2 * spread01;
+                p_s = p_s * (1.0f - 0.42f * spread01) + p_s2 * (0.58f * spread01);
             }
             src = p_s * 0.72f + breath * 0.35f;
             break;
         }
         case FNA_SP_CICADA: {
-            /* Rib-buckling pulse train driving high-Q tympanum oscillations + swarm */
+            /* v5.27: Multi-rib buckling tymbal impulse train (4 staggered ribs) exciting resonant cavity */
+            float prev_mp = vs->mod_ph;
             float rib = fm_sin_turns(vs->mod_ph);
-            float rib_gate = 0.25f + 0.75f * (rib > 0.0f ? fm_powf(rib, 1.5f + 2.0f * excit01) : 0.0f);
-            float fm_amt = 0.20f + 0.65f * tension01;
+            if (rib > 0.0f && prev_mp > vs->mod_ph) vs->rib_idx = (uint8_t)((vs->rib_idx + 1u) & 3u);
+            float rib_pos = vs->mod_ph * 4.0f;
+            float rib_frac = rib_pos - fm_floorf(rib_pos);
+            float rib_imp = fm_expf(-rib_frac * (6.0f + 6.0f * excit01)) * (0.65f + 0.35f * (float)(vs->rib_idx & 1u));
+            float rib_gate = 0.18f + 0.82f * rib_imp;
+            float fm_amt = 0.22f + 0.65f * tension01;
             float car1 = fm_sin_turns(vs->ph  + fm_amt * fm_sin_turns(vs->ph * 2.0f));
             float car2 = fm_sin_turns(vs->ph2 + fm_amt * fm_sin_turns(vs->ph2 * 2.0f));
             float car3 = fm_sin_turns(vs->ph3);
@@ -1581,41 +1589,40 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * det_ratio);
             vs->ph3 = fauna_wrap01(vs->ph3 + dt_c / det_ratio);
             float sw = car1 + spread01 * 0.55f * (car2 + car3);
-            src = (sw / (1.0f + spread01)) * rib_gate * env_g + breath * 0.25f * rib_gate;
+            src = (sw / (1.0f + spread01)) * rib_gate * env_g + click_env * 0.22f * wn + breath * 0.20f * rib_gate;
             break;
         }
         case FNA_SP_CRICKET: {
-            /* File-and-scraper tooth-impact carrier modulated into crisp syllable pulses */
-            float tooth = fm_sin_turns(vs->mod_ph);
-            float tooth_env = 0.30f + 0.70f * (tooth > 0.0f ? tooth : 0.0f);
+            /* v5.27: Coupled scraper-file tooth-impact stridulation burst into resonant tegmina */
+            float tooth_p = vs->mod_ph * (4.0f + 4.0f * rate01);
+            float tooth_f = tooth_p - fm_floorf(tooth_p);
+            float tooth_imp = fm_expf(-tooth_f * 9.0f);
+            float tooth_env = 0.22f + 0.78f * tooth_imp;
             float car = fm_sin_turns(vs->ph + (0.18f + 0.55f * tension01) * fm_sin_turns(vs->ph));
             float car2 = fm_sin_turns(vs->ph2);
             vs->ph  = fauna_wrap01(vs->ph + dt_c);
             vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * (1.0f + 0.015f * spread01));
-            src = (0.75f * car + 0.35f * spread01 * car2) * tooth_env * env_g + click_env * wn * 0.18f;
+            src = (0.75f * car + 0.35f * spread01 * car2) * tooth_env * env_g + (tooth_imp * 0.14f + click_env * 0.18f) * wn;
             break;
         }
-        case FNA_SP_TREEFROG: {
-            /* Nasal harmonic vocal-sac pulse oscillator with tension-controlled harmonic saturation */
-            float s_raw = fm_sin_turns(vs->ph + (0.35f + 0.75f * excit01) * fm_sin_turns(vs->ph));
-            float s2 = fm_sin_turns(vs->ph2);
-            vs->ph  = fauna_wrap01(vs->ph + dt_c);
-            vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * det_ratio);
-            float pulse = fauna_tanhf((s_raw + 0.45f * fm_sin_turns(vs->ph * 2.0f)) * (1.4f + 1.8f * tension01));
-            src = (pulse * (1.0f - 0.30f * spread01) + s2 * 0.40f * spread01) * env_g + breath * 0.20f;
-            break;
-        }
+        case FNA_SP_TREEFROG:
         case FNA_SP_BULLFROG: {
-            /* Deep glottal pulse + subharmonic gular rumble */
-            float p0 = vs->ph;
-            float glot = (p0 < 0.38f) ? fm_sin_turns(p0 * (1.0f / 0.38f)) : -0.25f * fm_sin_turns((p0 - 0.38f) * (1.0f / 0.62f));
-            float sub  = fm_sin_turns(vs->ph2);
-            float grd  = fm_sin_turns(vs->ph3);
+            /* v5.27: Elastic vocal-sac pulse-rate amphibian (f_p = 15..180 Hz into Helmholtz vocal sac) */
+            float fp_hz = (sp == FNA_SP_BULLFROG) ? (18.0f + 48.0f * rate01) : (42.0f + 138.0f * rate01);
+            vs->ipi_ph = fauna_wrap01(vs->ipi_ph + fp_hz * (1.0f / (float)FS));
+            float g_pls = (vs->ipi_ph < 0.22f) ? fm_sin_turns(vs->ipi_ph * (0.5f / 0.22f)) : 0.0f;
+            float s_raw = fm_sin_turns(vs->ph + (0.35f + 0.70f * excit01) * fm_sin_turns(vs->ph));
+            float sub = fm_sin_turns(vs->ph2);
             vs->ph  = fauna_wrap01(vs->ph + dt_c);
-            vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * 0.50f);
-            vs->ph3 = fauna_wrap01(vs->ph3 + dt_c * 1.50f * det_ratio);
-            float fold = fauna_tanhf((glot + (0.28f + 0.45f * excit01) * sub + 0.25f * spread01 * grd) * (1.2f + 1.2f * tension01));
-            src = fold * env_g + breath * 0.24f;
+            vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * ((sp == FNA_SP_BULLFROG) ? 0.50f : det_ratio));
+            float sac_w = (sp == FNA_SP_BULLFROG) ? 0.036f : 0.14f; /* Helmholtz sac resonance */
+            float sac_d = 0.045f + 0.05f * (1.0f - tension01);
+            float sac_exc = (s_raw * (0.45f + 0.55f * g_pls) + ((sp == FNA_SP_BULLFROG) ? 0.42f * sub : 0.0f));
+            vs->sac_v += (sac_exc * sac_w - sac_w * sac_w * vs->sac_y - sac_d * vs->sac_v);
+            vs->sac_y = fauna_clampf(vs->sac_y + vs->sac_v, -3.5f, 3.5f);
+            vs->sac_v = fauna_clampf(vs->sac_v, -3.5f, 3.5f);
+            float pulse = fauna_tanhf((sac_exc * 0.65f + vs->sac_y * (0.85f + 0.60f * tension01)) * (1.2f + 1.0f * excit01));
+            src = pulse * env_g + breath * 0.22f;
             break;
         }
         case FNA_SP_WOLF: {
@@ -1718,7 +1725,22 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             break;
         }
         case FNA_SP_LION_ROAR: {
-            /* Infrasonic subharmonic fold bifurcation + heavy laryngeal turbulence */
+            /* v5.27: Asymmetric 2-mass mammalian vocal-fold ODE (chaos/subharmonics/M1<->M2 breaks) */
+            float w1 = FM_TWO_PI * dt_c;
+            if (w1 > 0.72f) w1 = 0.72f;
+            float r_asym = 1.0f + 0.16f * tension01 + 0.22f * chaos_drive; /* asymmetry drives M1<->M2 bifurcation */
+            float w2 = w1 * r_asym;
+            float kc = 0.28f * w1 * w1;
+            float drive_p = (0.35f + 0.90f * excit01) * env_g;
+            float g_d = 0.08f + 0.06f * (1.0f - tension01);
+            float a1 = -w1 * w1 * vs->m1_x - g_d * w1 * vs->m1_v - kc * (vs->m1_x - vs->m2_x) + drive_p * (0.22f + 0.28f * vs->m2_x);
+            float a2 = -w2 * w2 * vs->m2_x - g_d * w2 * vs->m2_v + kc * (vs->m1_x - vs->m2_x) - 0.15f * drive_p * vs->m1_x;
+            vs->m1_v = fauna_clampf(vs->m1_v + a1, -2.5f, 2.5f);
+            vs->m2_v = fauna_clampf(vs->m2_v + a2, -2.5f, 2.5f);
+            vs->m1_x = fauna_clampf(vs->m1_x + vs->m1_v, -2.0f, 2.0f);
+            vs->m2_x = fauna_clampf(vs->m2_x + vs->m2_v, -2.0f, 2.0f);
+            if (vs->m1_x < -0.15f) vs->m1_v *= -0.35f; /* glottal collision nonlinearity */
+            float ode_fold = fauna_tanhf((vs->m1_x * 1.4f + vs->m2_x * 0.8f) * (1.1f + 0.8f * tension01));
             float p0 = vs->ph;
             float te = 0.52f - 0.18f * excit01;
             float glot = (p0 < te) ? fm_sin_turns(p0 * (0.5f / te)) : -0.35f * fm_expf(-(p0 - te) * 7.5f);
@@ -1728,7 +1750,7 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * (0.50f + 0.02f * spread01));
             vs->ph3 = fauna_wrap01(vs->ph3 + dt_c * 0.3333f * det_ratio);
             float turb = (nz_lp * 0.70f + wn * 0.30f) * (0.45f + 0.85f * excit01);
-            float roar = fauna_tanhf((0.82f * glot + (0.48f + 0.40f * tension01) * sub1 + (0.28f + 0.30f * spread01) * sub2 + 0.42f * turb) * (1.30f + 1.10f * excit01));
+            float roar = fauna_tanhf((0.62f * glot + 0.52f * ode_fold + (0.42f + 0.35f * tension01) * sub1 + (0.24f + 0.28f * spread01) * sub2 + 0.40f * turb) * (1.20f + 0.95f * excit01));
             src = roar * env_g + breath * 0.40f;
             break;
         }
@@ -1939,19 +1961,22 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             break;
         }
         case FNA_SP_DOLPHIN: {
-            /* Echolocation click-train bursts + pure FM underwater whistle */
+            /* v5.27: Concurrent dual phonic-lip (MLDB) cetacean: whistle + accelerating terminal foraging buzz */
+            float buzz_hz = 18.0f + 190.0f * rate01 * rate01;
+            vs->ipi_ph = fauna_wrap01(vs->ipi_ph + buzz_hz * (1.0f / (float)FS));
+            float buzz_clk = (vs->ipi_ph < 0.06f) ? fm_expf(-vs->ipi_ph * 85.0f) : 0.0f;
             float w1 = fm_sin_turns(vs->ph + (0.16f + 0.42f * tension01) * fm_sin_turns(vs->ph * 2.0f));
             float w2 = fm_sin_turns(vs->ph2);
             vs->ph  = fauna_wrap01(vs->ph + dt_c);
             vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * det_ratio);
-            float click_p = click_env * (0.65f * fm_sin_turns(vs->ph * 4.0f) + 0.55f * wn) * (0.45f + 0.55f * excit01);
+            float click_p = (click_env + 0.65f * buzz_clk) * (0.65f * fm_sin_turns(vs->ph * 4.0f) + 0.50f * wn) * (0.40f + 0.55f * excit01);
             float whistle = (w1 * (1.0f - 0.28f * spread01) + w2 * 0.42f * spread01) * env_g;
-            src = whistle * 0.72f + click_p * 0.78f + breath * 0.16f;
+            src = whistle * 0.72f + click_p * 0.68f + breath * 0.16f;
             break;
         }
         case FNA_SP_WHALE:
         case FNA_SP_KRAKEN: {
-            /* Giant abyssal vocal fold + subharmonic shimmer + cavitation clicks */
+            /* v5.27: Giant abyssal fold + sperm-whale multi-pulse IPI coda (4 decaying reflections @ ~4 ms) */
             float p0 = vs->ph;
             float te = 0.58f - 0.14f * excit01;
             float glot = (p0 < te) ? fm_sin_turns(p0 * (0.5f / te)) : -0.28f * fm_expf(-(p0 - te) * 8.0f);
@@ -1960,9 +1985,20 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             vs->ph  = fauna_wrap01(vs->ph + dt_c);
             vs->ph2 = fauna_wrap01(vs->ph2 + dt_c * 0.50f);
             vs->ph3 = fauna_wrap01(vs->ph3 + dt_c * det_ratio);
+            vs->ipi_ph = fauna_wrap01(vs->ipi_ph + (1.6f + 2.8f * rate01) * (1.0f / (float)FS));
+            float ipi_sig = 0.0f;
+            if (sp == FNA_SP_WHALE && spread01 > 0.30f) {
+                float t_ipi = vs->ipi_ph * 40.0f; /* 0..40 normalized 4 ms windows */
+                uint32_t k_p = (uint32_t)t_ipi;
+                if (k_p < 4u) {
+                    float f_p = t_ipi - (float)k_p;
+                    float dec = (k_p == 0u) ? 1.0f : (k_p == 1u ? 0.62f : (k_p == 2u ? 0.36f : 0.20f));
+                    ipi_sig = fm_expf(-f_p * 12.0f) * dec * (0.55f * wn + 0.45f * fm_sin_turns(vs->ph * 6.0f)) * 0.55f;
+                }
+            }
             float body = fauna_tanhf((0.96f * glot + (0.30f + 0.42f * chaos_drive) * sub + 0.36f * spread01 * ch2 + 0.25f * chaos_drive * chaos_z) * (1.15f + 0.78f * tension01));
             float clk_p = click_env * (0.5f * fm_sin_turns(vs->ph * 3.0f) + 0.5f * wn) * (sp == FNA_SP_KRAKEN ? 0.55f : 0.30f);
-            src = body * (sp == FNA_SP_WHALE ? 1.18f : 0.88f) * env_g + clk_p + breath * 0.26f;
+            src = body * (sp == FNA_SP_WHALE ? 1.18f : 0.88f) * env_g + clk_p + ipi_sig + breath * 0.26f;
             break;
         }
         case FNA_SP_PRIMATE:
@@ -2209,11 +2245,20 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         dc_y = dc;
 
         float y_out = fm_tanh_adaa1(dc * (spec->out_gain * 1.38f), &vs->adaa_out_x1, &vs->adaa_out_F1) * fade_f;
-        int32_t samp = (int32_t)(y_out * 29500.0f);
-        int32_t vsmp = voice_amp(samp, m, i);
-        out[i] += vsmp;
-        if (vside)
-            vside[i] = (int32_t)((float)vsmp * side_gain * fm_sin_turns(vs->dop_ph));
+        float pan_w = side_gain * fm_sin_turns(vs->dop_ph);
+        if (out_l && out_r) {
+            float a_cur = m ? ((float)(m->amp0 + (((int32_t)m->amp1 - (int32_t)m->amp0) * (int32_t)i) / (int32_t)(n ? n : 1u)) * (1.0f / 32768.0f)) : 1.0f;
+            float mono_f = y_out * a_cur * ((float)VOICE_FS * (1.0f / 32768.0f) * 0.90f);
+            float side_f = mono_f * pan_w;
+            out_l[i] += fauna_clampf(mono_f + side_f, -0.92f, 0.92f);
+            out_r[i] += fauna_clampf(mono_f - side_f, -0.92f, 0.92f);
+        } else if (out) {
+            int32_t samp = (int32_t)(y_out * 29500.0f);
+            int32_t vsmp = voice_amp(samp, m, i);
+            out[i] += vsmp;
+            if (vside)
+                vside[i] = (int32_t)((float)vsmp * pan_w);
+        }
         if (fade_df > 0.0f) {
             fade_f += fade_df;
             if (fade_f >= 1.0f) { fade_f = 1.0f; fade_df = 0.0f; }
@@ -2256,13 +2301,30 @@ static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     vs->prox_lp = fauna_flushf(prox_lp);
     vs->prox_prev = fauna_flushf(prox_prev);
     vs->traj_drift = fauna_flushf(traj_drift);
+    vs->m1_x = fauna_flushf(vs->m1_x);
+    vs->m1_v = fauna_flushf(vs->m1_v);
+    vs->m2_x = fauna_flushf(vs->m2_x);
+    vs->m2_v = fauna_flushf(vs->m2_v);
+    vs->sac_y = fauna_flushf(vs->sac_y);
+    vs->sac_v = fauna_flushf(vs->sac_v);
+    vs->ipi_ph = fauna_flushf(vs->ipi_ph);
+}
+
+static void fauna_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)
+{
+    fauna_render_core(t, v, out_l, out_r, NULL, n, m);
+}
+
+static void fauna_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{
+    fauna_render_core(t, v, NULL, NULL, out, n, m);
 }
 
 /* ---------------------------------------------------------------------------
- * 86 Curated Factory Presets (0..31 preserved + 32..66 Pro & MYTHOS + 67..85 Expanded + COSMIC)
+ * 94 Curated Factory Presets (0..85 preserved + 86..93 Bioacoustics 2026 Frontier)
  * {SPECIES, PLAY, EXCIT, TENSION, TRACHEA, RATE, SPREAD, DAMP}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
-static const preset_t FAUNA_PRESETS[86] = {
+static const preset_t FAUNA_PRESETS[94] = {
     { "DAWN WREN",  { FNA_SP_SONGBIRD,    FNA_PLAY_BIOCALL, 86, 74, 68, 72, 34,  98 }, {  4, 88, 114, 58 }, 16, 0, FX(0, 18, 32, 62), PAT(3)  },
     { "SYRINX FLUTE", { FNA_SP_SONGBIRD,    FNA_PLAY_TUNED,   76, 56, 62, 42, 28,  92 }, {  8, 84, 112, 48 }, 18, 0, FX(0, 24, 28, 52), PAT(4)  },
     { "SUMMER CICADA", { FNA_SP_CICADA,      FNA_PLAY_BIOCALL, 88, 64, 72, 68, 76, 108 }, { 14, 90, 116, 64 }, 12, 0, FX(0, 22, 24, 58), PAT(5)  },
@@ -2286,11 +2348,11 @@ static const preset_t FAUNA_PRESETS[86] = {
     /* 16..31: Lote A1 Bioacoustic Expansion */
     { "AYAYMAMA",   { FNA_SP_AYAYMAMA,    FNA_PLAY_BIOCALL, 80, 66, 60, 58, 28,  94 }, {  6, 90, 116, 68 }, 12, 0, FX(0, 20, 38, 74), PAT(5)  },
     { "POTOO FLUTE",  { FNA_SP_AYAYMAMA,    FNA_PLAY_TUNED,   72, 48, 58, 36, 32,  90 }, { 10, 86, 114, 54 }, 16, 0, FX(0, 24, 34, 64), PAT(4)  },
-    { "GRILLO PERU", { FNA_SP_CRICKET,     FNA_PLAY_BIOCALL, 88, 72, 66, 88, 64, 114 }, {  0, 84, 112, 48 }, 12, 0, FX(0, 18, 32, 62), PAT(7)  },
+    { "PERUVIAN CRICKET", { FNA_SP_CRICKET,     FNA_PLAY_BIOCALL, 88, 72, 66, 88, 64, 114 }, {  0, 84, 112, 48 }, 12, 0, FX(0, 18, 32, 62), PAT(7)  },
     { "OWL HOOT",   { FNA_SP_OWL_HOOT,    FNA_PLAY_BIOCALL, 82, 58, 64, 52, 30,  78 }, { 12, 92, 116, 64 }, 14, 0, FX(0, 14, 34, 68), PAT(5)  },
 
     { "HOOT OCARINA", { FNA_SP_OWL_HOOT,    FNA_PLAY_TUNED,   74, 52, 60, 38, 26,  84 }, {  8, 86, 110, 46 }, 18, 0, FX(0, 20, 28, 56), PAT(3)  },
-    { "LECHUZA",    { FNA_SP_BARN_OWL,    FNA_PLAY_BIOCALL, 92, 78, 68, 62, 48, 108 }, {  2, 86, 112, 52 }, 20, 0, FX(4, 18, 30, 62), PAT(6)  },
+    { "BARN OWL SHRIEK",    { FNA_SP_BARN_OWL,    FNA_PLAY_BIOCALL, 92, 78, 68, 62, 48, 108 }, {  2, 86, 112, 52 }, 20, 0, FX(4, 18, 30, 62), PAT(6)  },
     { "SHRIEK LEAD",  { FNA_SP_BARN_OWL,    FNA_PLAY_TUNED,   84, 68, 62, 44, 54, 102 }, {  0, 80,  96, 38 }, 26, 0, FX(6, 26, 26, 48), PAT(4)  },
     { "LION ROAR",  { FNA_SP_LION_ROAR,   FNA_PLAY_BIOCALL, 94, 72, 74, 54, 46,  80 }, {  8, 92, 116, 58 }, 24, 1, FX(8, 10, 20, 46), PAT(2)  },
 
@@ -2306,76 +2368,85 @@ static const preset_t FAUNA_PRESETS[86] = {
 
     /* 32..66: FAUNA Pro World Bioacoustics + MYTHOS Sub-Bank */
     /* South America */
-    { "GUACAMAYO",  { FNA_SP_MACAW,       FNA_PLAY_BIOCALL, 88, 76, 64, 62, 34, 100 }, {  2, 86, 112, 52 }, 18, 0, FX(0, 14, 28, 56), PAT(6)  },
-    { "TUCAN",      { FNA_SP_TOUCAN,      FNA_PLAY_BIOCALL, 82, 58, 66, 68, 28,  84 }, {  2, 84, 108, 48 }, 16, 0, FX(0, 12, 24, 52), PAT(6)  },
-    { "AULLADOR",   { FNA_SP_HOWLER,      FNA_PLAY_BIOCALL, 92, 68, 86, 54, 48,  84 }, { 10, 92, 116, 66 }, 18, 1, FX(4, 16, 26, 62), PAT(2)  },
+    { "SCARLET MACAW",  { FNA_SP_MACAW,       FNA_PLAY_BIOCALL, 88, 76, 64, 62, 34, 100 }, {  2, 86, 112, 52 }, 18, 0, FX(0, 14, 28, 56), PAT(6)  },
+    { "TOUCAN",      { FNA_SP_TOUCAN,      FNA_PLAY_BIOCALL, 82, 58, 66, 68, 28,  84 }, {  2, 84, 108, 48 }, 16, 0, FX(0, 12, 24, 52), PAT(6)  },
+    { "HOWLER MONKEY",   { FNA_SP_HOWLER,      FNA_PLAY_BIOCALL, 92, 68, 86, 54, 48,  84 }, { 10, 92, 116, 66 }, 18, 1, FX(4, 16, 26, 62), PAT(2)  },
     { "JAGUAR",     { FNA_SP_GROWL,       FNA_PLAY_BIOCALL, 94, 72, 68, 60, 44,  84 }, {  4, 88, 114, 50 }, 22, 1, FX(6, 12, 20, 48), PAT(1)  },
-    { "CONDOR ANDINO", { FNA_SP_BANSHEE,     FNA_PLAY_BIOCALL, 82, 62, 74, 46, 52,  94 }, { 14, 92, 116, 68 }, 16, 0, FX(0, 22, 34, 70), PAT(5)  },
+    { "ANDEAN CONDOR", { FNA_SP_BANSHEE,     FNA_PLAY_BIOCALL, 82, 62, 74, 46, 52,  94 }, { 14, 92, 116, 68 }, 16, 0, FX(0, 22, 34, 70), PAT(5)  },
 
     /* Canto de Sirena */
     { "SIREN SONG", { FNA_SP_SIREN,       FNA_PLAY_BIOCALL, 80, 62, 72, 48, 64,  96 }, { 20, 94, 118, 78 }, 16, 0, FX(0, 32, 38, 78), PAT(5)  },
 
     /* Marine */
-    { "DELFIN",     { FNA_SP_DOLPHIN,     FNA_PLAY_BIOCALL, 86, 70, 62, 68, 38, 104 }, {  2, 88, 114, 56 }, 16, 0, FX(0, 20, 32, 64), PAT(4)  },
+    { "DOLPHIN",     { FNA_SP_DOLPHIN,     FNA_PLAY_BIOCALL, 86, 70, 62, 68, 38, 104 }, {  2, 88, 114, 56 }, 16, 0, FX(0, 20, 32, 64), PAT(4)  },
     { "ORCA",       { FNA_SP_DOLPHIN,     FNA_PLAY_BIOCALL, 88, 52, 82, 54, 46,  90 }, {  4, 90, 116, 64 }, 18, 0, FX(0, 24, 34, 68), PAT(5)  },
-    { "BALLENA JOROBADA",   { FNA_SP_WHALE,       FNA_PLAY_BIOCALL, 84, 64, 96, 48, 58,  86 }, { 24, 94, 118, 82 }, 14, 0, FX(0, 30, 40, 78), PAT(5)  },
-    { "BALLENA AZUL", { FNA_SP_WHALE,       FNA_PLAY_BIOCALL, 96, 62, 78, 42, 54, 106 }, {  6, 96, 122, 86 }, 14, 1, FX(2, 26, 36, 76), PAT(2)  },
+    { "HUMPBACK WHALE",   { FNA_SP_WHALE,       FNA_PLAY_BIOCALL, 84, 64, 96, 48, 58,  86 }, { 24, 94, 118, 82 }, 14, 0, FX(0, 30, 40, 78), PAT(5)  },
+    { "BLUE WHALE", { FNA_SP_WHALE,       FNA_PLAY_BIOCALL, 96, 62, 78, 42, 54, 106 }, {  6, 96, 122, 86 }, 14, 1, FX(2, 26, 36, 76), PAT(2)  },
 
     /* Insects */
-    { "ABEJA",      { FNA_SP_BEE_BUZZ,    FNA_PLAY_BIOCALL, 84, 64, 58, 56, 58,  92 }, {  4, 86, 112, 46 }, 16, 0, FX(0, 20, 18, 40), PAT(13) },
-    { "AVISPA",     { FNA_SP_WASP,        FNA_PLAY_BIOCALL, 90, 64, 68, 76, 68, 108 }, {  2, 86, 114, 44 }, 18, 0, FX(2, 24, 20, 42), PAT(13) },
-    { "CIGARRA",    { FNA_SP_CICADA,      FNA_PLAY_BIOCALL, 86, 66, 68, 72, 74, 106 }, { 10, 90, 116, 60 }, 12, 0, FX(0, 22, 24, 56), PAT(5)  },
-    { "GRILLO",     { FNA_SP_CRICKET,     FNA_PLAY_BIOCALL, 84, 68, 70, 80, 40, 110 }, {  0, 84, 110, 46 }, 14, 0, FX(0, 14, 26, 54), PAT(7)  },
+    { "HONEY BEE",      { FNA_SP_BEE_BUZZ,    FNA_PLAY_BIOCALL, 84, 64, 58, 56, 58,  92 }, {  4, 86, 112, 46 }, 16, 0, FX(0, 20, 18, 40), PAT(13) },
+    { "WASP",     { FNA_SP_WASP,        FNA_PLAY_BIOCALL, 90, 64, 68, 76, 68, 108 }, {  2, 86, 114, 44 }, 18, 0, FX(2, 24, 20, 42), PAT(13) },
+    { "CICADA",    { FNA_SP_CICADA,      FNA_PLAY_BIOCALL, 86, 66, 68, 72, 74, 106 }, { 10, 90, 116, 60 }, 12, 0, FX(0, 22, 24, 56), PAT(5)  },
+    { "CRICKET",     { FNA_SP_CRICKET,     FNA_PLAY_BIOCALL, 84, 68, 70, 80, 40, 110 }, {  0, 84, 110, 46 }, 14, 0, FX(0, 14, 26, 54), PAT(7)  },
 
     /* Primates */
-    { "CHIMPANCE",  { FNA_SP_CHIMP,       FNA_PLAY_BIOCALL, 88, 72, 64, 68, 42,  96 }, {  4, 88, 114, 52 }, 18, 0, FX(0, 16, 24, 54), PAT(6)  },
-    { "GORILA SILVERBACK",     { FNA_SP_HOWLER,      FNA_PLAY_BIOCALL, 92, 54, 94, 46, 50,  80 }, {  8, 90, 116, 60 }, 20, 1, FX(6, 12, 18, 48), PAT(2)  },
-    { "GIBON",      { FNA_SP_GIBBON,      FNA_PLAY_BIOCALL, 82, 82, 58, 52, 36,  98 }, { 10, 90, 116, 66 }, 14, 0, FX(0, 22, 34, 68), PAT(5)  },
-    { "TITI MONO",  { FNA_SP_TITI,        FNA_PLAY_BIOCALL, 84, 80, 56, 86, 30, 104 }, {  2, 84, 108, 44 }, 16, 0, FX(0, 14, 24, 50), PAT(3)  },
+    { "CHIMPANZEE",  { FNA_SP_CHIMP,       FNA_PLAY_BIOCALL, 88, 72, 64, 68, 42,  96 }, {  4, 88, 114, 52 }, 18, 0, FX(0, 16, 24, 54), PAT(6)  },
+    { "SILVERBACK GORILLA",     { FNA_SP_HOWLER,      FNA_PLAY_BIOCALL, 92, 54, 94, 46, 50,  80 }, {  8, 90, 116, 60 }, 20, 1, FX(6, 12, 18, 48), PAT(2)  },
+    { "GIBBON",      { FNA_SP_GIBBON,      FNA_PLAY_BIOCALL, 82, 82, 58, 52, 36,  98 }, { 10, 90, 116, 66 }, 14, 0, FX(0, 22, 34, 68), PAT(5)  },
+    { "MARMOSET MONKEY",  { FNA_SP_TITI,        FNA_PLAY_BIOCALL, 84, 80, 56, 86, 30, 104 }, {  2, 84, 108, 44 }, 16, 0, FX(0, 14, 24, 50), PAT(3)  },
 
     /* Birds / Poultry */
-    { "PATO",       { FNA_SP_DUCK,        FNA_PLAY_BIOCALL, 84, 66, 62, 64, 34,  94 }, {  2, 84, 110, 42 }, 18, 0, FX(0, 12, 18, 42), PAT(6)  },
-    { "GANSO OCA",  { FNA_SP_GOOSE,       FNA_PLAY_BIOCALL, 88, 54, 78, 52, 40,  88 }, {  4, 88, 114, 50 }, 18, 0, FX(0, 14, 22, 48), PAT(6)  },
-    { "GALLO",      { FNA_SP_ROOSTER,     FNA_PLAY_BIOCALL, 90, 82, 66, 58, 36, 102 }, {  4, 90, 116, 54 }, 20, 0, FX(0, 16, 26, 56), PAT(4)  },
-    { "GALLINA",    { FNA_SP_HEN,         FNA_PLAY_BIOCALL, 80, 70, 54, 82, 32,  96 }, {  0, 82, 106, 38 }, 16, 0, FX(0, 10, 16, 38), PAT(7)  },
-    { "BUHO",       { FNA_SP_OWL_HOOT,    FNA_PLAY_BIOCALL, 82, 56, 66, 50, 32,  80 }, { 12, 92, 116, 66 }, 14, 0, FX(0, 16, 34, 68), PAT(5)  },
+    { "DUCK",       { FNA_SP_DUCK,        FNA_PLAY_BIOCALL, 84, 66, 62, 64, 34,  94 }, {  2, 84, 110, 42 }, 18, 0, FX(0, 12, 18, 42), PAT(6)  },
+    { "GOOSE",  { FNA_SP_GOOSE,       FNA_PLAY_BIOCALL, 88, 54, 78, 52, 40,  88 }, {  4, 88, 114, 50 }, 18, 0, FX(0, 14, 22, 48), PAT(6)  },
+    { "ROOSTER",      { FNA_SP_ROOSTER,     FNA_PLAY_BIOCALL, 90, 82, 66, 58, 36, 102 }, {  4, 90, 116, 54 }, 20, 0, FX(0, 16, 26, 56), PAT(4)  },
+    { "HEN",    { FNA_SP_HEN,         FNA_PLAY_BIOCALL, 80, 70, 54, 82, 32,  96 }, {  0, 82, 106, 38 }, 16, 0, FX(0, 10, 16, 38), PAT(7)  },
+    { "OWL",       { FNA_SP_OWL_HOOT,    FNA_PLAY_BIOCALL, 82, 56, 66, 50, 32,  80 }, { 12, 92, 116, 66 }, 14, 0, FX(0, 16, 34, 68), PAT(5)  },
 
     /* Canines */
-    { "LOBO",       { FNA_SP_WOLF,        FNA_PLAY_BIOCALL, 86, 70, 68, 50, 50,  88 }, { 16, 92, 116, 72 }, 14, 0, FX(0, 26, 36, 70), PAT(5)  },
-    { "PERRO GRANDE",  { FNA_SP_CANID_BARK,  FNA_PLAY_BIOCALL, 92, 54, 72, 54, 36,  78 }, {  0, 84, 110, 44 }, 22, 1, FX(4, 10, 20, 44), PAT(6)  },
-    { "PERRO PEQUENO",  { FNA_SP_DOG_SMALL,   FNA_PLAY_BIOCALL, 86, 82, 52, 74, 30, 104 }, {  0, 80, 106, 36 }, 20, 0, FX(2, 12, 22, 42), PAT(7)  },
-    { "COYOTE ZORRO", { FNA_SP_COYOTE,      FNA_PLAY_BIOCALL, 88, 78, 58, 72, 44,  98 }, {  6, 88, 114, 58 }, 16, 0, FX(0, 20, 30, 62), PAT(5)  },
+    { "WOLF",       { FNA_SP_WOLF,        FNA_PLAY_BIOCALL, 86, 70, 68, 50, 50,  88 }, { 16, 92, 116, 72 }, 14, 0, FX(0, 26, 36, 70), PAT(5)  },
+    { "LARGE DOG",  { FNA_SP_CANID_BARK,  FNA_PLAY_BIOCALL, 92, 54, 72, 54, 36,  78 }, {  0, 84, 110, 44 }, 22, 1, FX(4, 10, 20, 44), PAT(6)  },
+    { "SMALL DOG",  { FNA_SP_DOG_SMALL,   FNA_PLAY_BIOCALL, 86, 82, 52, 74, 30, 104 }, {  0, 80, 106, 36 }, 20, 0, FX(2, 12, 22, 42), PAT(7)  },
+    { "COYOTE FOX", { FNA_SP_COYOTE,      FNA_PLAY_BIOCALL, 88, 78, 58, 72, 44,  98 }, {  6, 88, 114, 58 }, 16, 0, FX(0, 20, 30, 62), PAT(5)  },
 
     /* MYTHOS Sub-Bank */
     { "MYTHOS:DRAGON",  { FNA_SP_DRAGON,  FNA_PLAY_BIOCALL, 94, 76,104, 48, 56,  86 }, { 10, 94, 118, 72 }, 22, 1, FX(2, 18, 28, 68), PAT(2)  },
     { "MYTHOS:KRAKEN",  { FNA_SP_KRAKEN,  FNA_PLAY_BIOCALL, 92, 64,116, 42, 62,  80 }, { 18, 96, 120, 78 }, 18, 1, FX(6, 24, 34, 74), PAT(2)  },
-    { "MYTHOS:GRIFO",   { FNA_SP_GRIFFIN, FNA_PLAY_BIOCALL, 88, 72, 74, 54, 48,  94 }, {  6, 88, 114, 58 }, 20, 0, FX(4, 20, 28, 60), PAT(4)  },
-    { "MYTHOS:FENIX",   { FNA_SP_PHOENIX, FNA_PLAY_BIOCALL, 86, 70, 66, 56, 62, 104 }, { 12, 92, 118, 72 }, 18, 0, FX(0, 30, 38, 76), PAT(5)  },
+    { "MYTHOS:GRIFFIN",   { FNA_SP_GRIFFIN, FNA_PLAY_BIOCALL, 88, 72, 74, 54, 48,  94 }, {  6, 88, 114, 58 }, 20, 0, FX(4, 20, 28, 60), PAT(4)  },
+    { "MYTHOS:PHOENIX",   { FNA_SP_PHOENIX, FNA_PLAY_BIOCALL, 86, 70, 66, 56, 62, 104 }, { 12, 92, 118, 72 }, 18, 0, FX(0, 30, 38, 76), PAT(5)  },
     { "MYTHOS:BANSHEE", { FNA_SP_BANSHEE, FNA_PLAY_BIOCALL, 90, 76, 72, 60, 64,  98 }, { 14, 92, 118, 76 }, 18, 0, FX(2, 28, 38, 78), PAT(5)  },
-    { "MYTHOS:LEVIATAN",  { FNA_SP_LEVIATHAN, FNA_PLAY_BIOCALL, 92, 56, 82, 42, 58,  68 }, { 22, 94, 118, 78 }, 16, 1, FX(0, 26, 36, 74), PAT(2)  },
+    { "MYTHOS:LEVIATHAN",  { FNA_SP_LEVIATHAN, FNA_PLAY_BIOCALL, 92, 56, 82, 42, 58,  68 }, { 22, 94, 118, 78 }, 16, 1, FX(0, 26, 36, 74), PAT(2)  },
     { "MYTHOS:QUETZAL",  { FNA_SP_QUETZAL, FNA_PLAY_BIOCALL, 86, 68, 78, 62, 52,  98 }, {  8, 90, 116, 68 }, 18, 0, FX(0, 24, 34, 70), PAT(4)  },
     { "MYTHOS:AMARU",   { FNA_SP_AMARU,   FNA_PLAY_BIOCALL, 84, 66, 84, 48, 56,  94 }, { 14, 92, 118, 72 }, 16, 0, FX(0, 28, 36, 72), PAT(5)  },
 
     /* 67..85: FAUNA v2 Overhaul +16 Animal/Mythos + 3 Cosmic Horror Sub-Bank */
     { "SIREN SONG 2",   { FNA_SP_SIREN_VOX,  FNA_PLAY_BIOCALL, 82, 58, 66, 52, 54,  98 }, { 18, 94, 118, 82 }, 12, 0, FX(0, 28, 36, 82), PAT(5)  },
-    { "AGUILA REAL",    { FNA_SP_EAGLE,      FNA_PLAY_BIOCALL, 88, 72, 62, 60, 42, 108 }, {  4, 88, 114, 64 }, 18, 0, FX(0, 18, 32, 68), PAT(4)  },
-    { "ELEFANTE",       { FNA_SP_ELEPHANT,   FNA_PLAY_BIOCALL, 92, 74, 72, 54, 40,  88 }, {  6, 92, 116, 62 }, 22, 1, FX(4, 14, 24, 58), PAT(2)  },
-    { "HIENA",          { FNA_SP_CANID_BARK, FNA_PLAY_BIOCALL, 90, 84, 52, 86, 46, 102 }, {  0, 84, 110, 46 }, 22, 0, FX(4, 16, 26, 52), PAT(6)  },
-    { "CIERVO BRAMA",   { FNA_SP_BELLOW,     FNA_PLAY_BIOCALL, 88, 66, 76, 48, 44,  84 }, { 12, 92, 116, 66 }, 18, 1, FX(2, 18, 28, 64), PAT(5)  },
-    { "BALLENA BELUGA", { FNA_SP_DOLPHIN,    FNA_PLAY_BIOCALL, 82, 58, 72, 58, 52,  98 }, {  8, 90, 116, 72 }, 16, 0, FX(0, 28, 36, 76), PAT(5)  },
+    { "GOLDEN EAGLE",    { FNA_SP_EAGLE,      FNA_PLAY_BIOCALL, 88, 72, 62, 60, 42, 108 }, {  4, 88, 114, 64 }, 18, 0, FX(0, 18, 32, 68), PAT(4)  },
+    { "ELEPHANT",       { FNA_SP_ELEPHANT,   FNA_PLAY_BIOCALL, 92, 74, 72, 54, 40,  88 }, {  6, 92, 116, 62 }, 22, 1, FX(4, 14, 24, 58), PAT(2)  },
+    { "HYENA",          { FNA_SP_CANID_BARK, FNA_PLAY_BIOCALL, 90, 84, 52, 86, 46, 102 }, {  0, 84, 110, 46 }, 22, 0, FX(4, 16, 26, 52), PAT(6)  },
+    { "STAG CALL",   { FNA_SP_BELLOW,     FNA_PLAY_BIOCALL, 88, 66, 76, 48, 44,  84 }, { 12, 92, 116, 66 }, 18, 1, FX(2, 18, 28, 64), PAT(5)  },
+    { "BELUGA WHALE", { FNA_SP_DOLPHIN,    FNA_PLAY_BIOCALL, 82, 58, 72, 58, 52,  98 }, {  8, 90, 116, 72 }, 16, 0, FX(0, 28, 36, 76), PAT(5)  },
     { "COYOTE YIP",     { FNA_SP_COYOTE,     FNA_PLAY_BIOCALL, 86, 78, 58, 76, 44, 100 }, {  2, 86, 112, 52 }, 18, 0, FX(0, 18, 28, 60), PAT(6)  },
-    { "PUMA GRITO",     { FNA_SP_BARN_OWL,   FNA_PLAY_BIOCALL, 92, 74, 72, 54, 48,  96 }, {  4, 88, 114, 58 }, 20, 1, FX(4, 20, 32, 66), PAT(5)  },
-    { "CASCABEL",       { FNA_SP_SERPENT,    FNA_PLAY_BIOCALL, 88, 72, 64, 78, 46, 116 }, {  0, 84, 112, 48 }, 16, 0, FX(0, 16, 26, 56), PAT(7)  },
-    { "MYTHOS:CERBERO", { FNA_SP_CANID_BARK, FNA_PLAY_BIOCALL, 96, 76, 86, 58, 68,  84 }, {  4, 90, 116, 60 }, 24, 1, FX(6, 24, 30, 66), PAT(2)  },
-    { "MYTHOS:BASILISCO",{ FNA_SP_SERPENT,   FNA_PLAY_BIOCALL, 92, 74, 76, 66, 56, 108 }, {  2, 88, 114, 58 }, 20, 0, FX(4, 22, 32, 68), PAT(6)  },
+    { "PUMA SCREAM",     { FNA_SP_BARN_OWL,   FNA_PLAY_BIOCALL, 92, 74, 72, 54, 48,  96 }, {  4, 88, 114, 58 }, 20, 1, FX(4, 20, 32, 66), PAT(5)  },
+    { "RATTLESNAKE",       { FNA_SP_SERPENT,    FNA_PLAY_BIOCALL, 88, 72, 64, 78, 46, 116 }, {  0, 84, 112, 48 }, 16, 0, FX(0, 16, 26, 56), PAT(7)  },
+    { "MYTHOS:CERBERUS", { FNA_SP_CANID_BARK, FNA_PLAY_BIOCALL, 96, 76, 86, 58, 68,  84 }, {  4, 90, 116, 60 }, 24, 1, FX(6, 24, 30, 66), PAT(2)  },
+    { "MYTHOS:BASILISK",{ FNA_SP_SERPENT,   FNA_PLAY_BIOCALL, 92, 74, 76, 66, 56, 108 }, {  2, 88, 114, 58 }, 20, 0, FX(4, 22, 32, 68), PAT(6)  },
     { "MYTHOS:WENDIGO", { FNA_SP_WOLF,       FNA_PLAY_BIOCALL, 90, 76, 74, 50, 58,  92 }, { 12, 92, 116, 74 }, 18, 0, FX(4, 28, 38, 76), PAT(5)  },
     { "MYTHOS:BEHEMOTH",{ FNA_SP_ELEPHANT,   FNA_PLAY_BIOCALL, 96, 72, 92, 42, 62,  78 }, { 14, 96, 120, 74 }, 22, 1, FX(6, 20, 28, 70), PAT(2)  },
-    { "MYTHOS:HIDRA",   { FNA_SP_DRAGON,     FNA_PLAY_BIOCALL, 94, 78, 88, 58, 76,  88 }, {  8, 92, 118, 70 }, 20, 0, FX(4, 30, 34, 72), PAT(2)  },
-    { "MYTHOS:QUIMERA", { FNA_SP_LION_ROAR,  FNA_PLAY_BIOCALL, 94, 76, 80, 56, 60,  88 }, {  6, 90, 116, 62 }, 22, 1, FX(6, 22, 30, 66), PAT(2)  },
-    { "MYTHOS:AVE TRUENO",{ FNA_SP_EAGLE,    FNA_PLAY_BIOCALL, 92, 74, 74, 52, 64, 106 }, {  6, 92, 116, 72 }, 18, 0, FX(2, 26, 36, 78), PAT(4)  },
+    { "MYTHOS:HYDRA",   { FNA_SP_DRAGON,     FNA_PLAY_BIOCALL, 94, 78, 88, 58, 76,  88 }, {  8, 92, 118, 70 }, 20, 0, FX(4, 30, 34, 72), PAT(2)  },
+    { "MYTHOS:CHIMERA", { FNA_SP_LION_ROAR,  FNA_PLAY_BIOCALL, 94, 76, 80, 56, 60,  88 }, {  6, 90, 116, 62 }, 22, 1, FX(6, 22, 30, 66), PAT(2)  },
+    { "MYTHOS:THUNDERBIRD",{ FNA_SP_EAGLE,    FNA_PLAY_BIOCALL, 92, 74, 74, 52, 64, 106 }, {  6, 92, 116, 72 }, 18, 0, FX(2, 26, 36, 78), PAT(4)  },
     { "COSMIC:CTHULHU", { FNA_SP_ELDRITCH,   FNA_PLAY_BIOCALL, 94, 70, 96, 40, 74,  78 }, { 28, 98, 122, 88 }, 16, 0, FX(4, 32, 42, 88), PAT(5)  },
     { "COSMIC:DAGON",   { FNA_SP_ELDRITCH,   FNA_PLAY_BIOCALL, 90, 66, 88, 48, 66,  84 }, { 22, 96, 120, 84 }, 16, 0, FX(2, 30, 40, 84), PAT(5)  },
     { "COSMIC:TIAMAT",  { FNA_SP_ELDRITCH,   FNA_PLAY_TUNED,   92, 74, 84, 52, 78,  86 }, { 24, 96, 120, 86 }, 18, 0, FX(4, 34, 38, 86), PAT(5)  },
+    /* 86..93: v5.27 Bioacoustics 2026 Frontier Models (Bilateral Syrinx, 2-Mass ODE, Multi-Rib, IPI Coda, Elastic Sac) */
+    { "LYREBIRD BIPHONIC",    { FNA_SP_SONGBIRD,  FNA_PLAY_BIOCALL, 90, 78, 72, 76, 98, 108 }, {  4, 88, 114, 58 }, 18, 0, FX(0, 22, 34, 68), PAT(4) },
+    { "WHALE IPI CODA",       { FNA_SP_WHALE,     FNA_PLAY_BIOCALL, 92, 66, 86, 44, 84,  88 }, { 14, 96, 120, 82 }, 16, 0, FX(0, 28, 38, 78), PAT(5) },
+    { "TERMINAL BUZZ",        { FNA_SP_DOLPHIN,   FNA_PLAY_BIOCALL, 94, 76, 68, 112, 62, 112 }, {  0, 82, 110, 48 }, 20, 0, FX(0, 24, 32, 62), PAT(13) },
+    { "CICADA MULTI-RIB",     { FNA_SP_CICADA,    FNA_PLAY_BIOCALL, 96, 72, 74, 84, 88, 114 }, {  6, 90, 114, 58 }, 14, 0, FX(0, 24, 28, 60), PAT(5) },
+    { "TWO-MASS ROAR",        { FNA_SP_LION_ROAR, FNA_PLAY_BIOCALL, 98, 82, 80, 52, 56,  84 }, {  6, 92, 116, 62 }, 24, 1, FX(6, 14, 22, 54), PAT(2) },
+    { "TUNGARA SAC CHUCK",    { FNA_SP_TREEFROG,  FNA_PLAY_BIOCALL, 88, 74, 64, 92, 38,  98 }, {  2, 84, 110, 46 }, 22, 0, FX(0, 18, 28, 56), PAT(6) },
+    { "GIBBON GREAT CALL",    { FNA_SP_GIBBON,    FNA_PLAY_BIOCALL, 86, 84, 62, 56, 66, 102 }, {  8, 92, 118, 72 }, 16, 0, FX(0, 26, 36, 74), PAT(5) },
+    { "ALPINE MARMOT WHISTLE",{ FNA_SP_TITI,      FNA_PLAY_BIOCALL, 92, 86, 58, 78, 42, 112 }, {  0, 82, 108, 44 }, 20, 0, FX(0, 18, 30, 62), PAT(4) },
 };
 
 static const engine_t ENG_FAUNA = {

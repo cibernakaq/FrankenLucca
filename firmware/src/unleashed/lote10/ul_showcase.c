@@ -9,21 +9,35 @@
 #define UNLEASHED_UL_SHOWCASE_C
 
 #include "unleashed/lote10/ul_preset_trim_tab.h"
+#include "unleashed/ul_preset_rigs.h"
 
 static uint8_t ul_showcase_active[NTRK];
 
-static void ul_showcase_clear(uint32_t ti)
+static void ul_track_reset_ext(uint32_t ti)
 {
     ti %= NTRK;
-    if (!ul_showcase_active[ti]) return;
     memset(&ul_ext.duell[ti], 0, sizeof ul_ext.duell[ti]);
     memset(&ul_ext.ins2[ti], 0, sizeof ul_ext.ins2[ti]);
     memset(&ul_ins3[ti], 0, sizeof ul_ins3[ti]);
     memset(&ul_ar_cfg[ti], 0, sizeof ul_ar_cfg[ti]);
     memset(&ul_dual_cfg[ti], 0, sizeof ul_dual_cfg[ti]);
     memset(&ul_mseg_cfg[ti], 0, sizeof ul_mseg_cfg[ti]);
+    memset(&lfo2_cfg[ti], 0, sizeof lfo2_cfg[ti]);
+    lfo2_cfg[ti].p[L2_RATE] = 48u;
+    ul_ext.sk[ti].eg2_atk = 0u;
+    ul_ext.sk[ti].eg2_dec = 0u;
+    ul_ext.sk[ti].eg2_sus = 0u;
+    ul_ext.sk[ti].eg2_rel = 0u;
     memset(&ul_smat[ti], 0, sizeof ul_smat[ti]);
+    ul_smat_refresh_flags(ti);
     ul_showcase_active[ti] = 0u;
+}
+
+static void ul_showcase_clear(uint32_t ti)
+{
+    ti %= NTRK;
+    if (!ul_showcase_active[ti]) return;
+    ul_track_reset_ext(ti);
 }
 
 static void ul_showcase_set_mseg_pad(ul_mseg_t *m)
@@ -56,7 +70,14 @@ static void ul_showcase_apply(track_t *t, uint32_t ti, uint32_t eng, uint32_t pi
     int is_ul = (pnm[0] == 'U' && pnm[1] == 'L' && pnm[2] == ' ');
     int is_sx = (pnm[0] == 'S' && pnm[1] == 'X' && pnm[2] == ' ');
     int is_sx_pack = (eng == ENGI_SURGE && pi >= 28u && pi < 28u + NELEM(UL_SX_PACK_CFG));
-    if (!is_ul && !is_sx && !is_sx_pack) return;
+    if (!is_ul && !is_sx && !is_sx_pack) {
+        if (ul_preset_rig_apply(t, ti, eng, pi)) {
+            ul_smat_refresh_flags(ti);
+            ul_showcase_active[ti] = 1u;
+            ui.force = 1;
+        }
+        return;
+    }
     uint32_t slot = 0u;
     if (is_ul && pi > 0u && en->presets[pi - 1u].name &&
         en->presets[pi - 1u].name[0] == 'U' && en->presets[pi - 1u].name[1] == 'L' && en->presets[pi - 1u].name[2] == ' ')
@@ -92,6 +113,8 @@ static void ul_showcase_apply(track_t *t, uint32_t ti, uint32_t eng, uint32_t pi
         t->p[P_IC] = c->ins1[3]; t->p[P_IMIX] = c->ins1[4];
         i2->type = c->ins2[0]; i2->a = c->ins2[1]; i2->b = c->ins2[2]; i2->c = c->ins2[3]; i2->mix = c->ins2[4];
         i3->type = c->ins3[0]; i3->a = c->ins3[1]; i3->b = c->ins3[2]; i3->c = c->ins3[3]; i3->mix = c->ins3[4];
+        ul_smat_refresh_flags(ti);
+        ul_showcase_active[ti] = 1u;
         ui.force = 1;
         return;
     }
@@ -384,8 +407,10 @@ static void ul_showcase_apply(track_t *t, uint32_t ti, uint32_t eng, uint32_t pi
         break;
     }
 
-    if (hit)
+    if (hit) {
+        ul_smat_refresh_flags(ti);
         ul_showcase_active[ti] = 1u;
+    }
 }
 
 #endif /* UNLEASHED_UL_SHOWCASE_C */

@@ -35,6 +35,7 @@
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
 #include "../ul_dsp_compat.h"
+#include "../../fl_simd.h"
 
 #ifndef ENGI_TEXTURA
 #define ENGI_TEXTURA 73u
@@ -629,6 +630,8 @@ static void textura_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     float swell_inc = (bc->swell_hz * (0.50f + 1.25f * cur_motion)) * inv_fs;
 
     uint32_t i;
+    float s1_a1l = 0.0f, s1_a2l = 0.0f, s1_a3l = 0.0f, s1_a1r = 0.0f, s1_a2r = 0.0f, s1_a3r = 0.0f;
+    float s2_a1l = 0.0f, s2_a2l = 0.0f, s2_a3l = 0.0f, s2_a1r = 0.0f, s2_a2r = 0.0f, s2_a3r = 0.0f;
     for (i = 0u; i < n; i++) {
         float dens   = ul_tpt_smooth_step(&vs->sm_dens,   tgt_dens,   sm_g);
         float tone   = ul_tpt_smooth_step(&vs->sm_tone,   tgt_tone,   sm_g);
@@ -695,12 +698,13 @@ static void textura_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         float fc2_l = (bc->shear2_hz + bc->shear2_span * (0.25f + 0.65f * bright) * (0.5f + 0.45f * t_l)) * (0.45f + 0.90f * bright);
         float fc2_r = (bc->shear2_hz + bc->shear2_span * (0.25f + 0.65f * bright) * (0.5f + 0.45f * t_r * spread + 0.45f * t_l * (1.0f - spread))) * (0.45f + 0.90f * bright);
 
-        float s1_a1l, s1_a2l, s1_a3l, s1_a1r, s1_a2r, s1_a3r;
-        float s2_a1l, s2_a2l, s2_a3l, s2_a1r, s2_a2r, s2_a3r;
-        tx_svf_coef(fc1_l, bc->shear1_k, inv_fs, &s1_a1l, &s1_a2l, &s1_a3l);
-        tx_svf_coef(fc1_r, bc->shear1_k, inv_fs, &s1_a1r, &s1_a2r, &s1_a3r);
-        tx_svf_coef(fc2_l, bc->shear2_k, inv_fs, &s2_a1l, &s2_a2l, &s2_a3l);
-        tx_svf_coef(fc2_r, bc->shear2_k, inv_fs, &s2_a1r, &s2_a2r, &s2_a3r);
+        /* v5.28: Sub-block SVF coef update every 8 samples (~5.5 kHz control rate) — cuts 4x fm_tanf by 8x */
+        if ((i & 7u) == 0u) {
+            tx_svf_coef(fc1_l, bc->shear1_k, inv_fs, &s1_a1l, &s1_a2l, &s1_a3l);
+            tx_svf_coef(fc1_r, bc->shear1_k, inv_fs, &s1_a1r, &s1_a2r, &s1_a3r);
+            tx_svf_coef(fc2_l, bc->shear2_k, inv_fs, &s2_a1l, &s2_a2l, &s2_a3l);
+            tx_svf_coef(fc2_r, bc->shear2_k, inv_fs, &s2_a1r, &s2_a2r, &s2_a3r);
+        }
 
         float lp1_l, bp1_l, lp1_r, bp1_r;
         float lp2_l, bp2_l, lp2_r, bp2_r;
@@ -715,31 +719,29 @@ static void textura_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         float bed_l = (lp1_l * 0.72f + bp1_l * 0.45f + bp2_l * (0.35f + 0.55f * bright) + sub_lp_l * bc->bed_brown_w) * gust_l * swell_mod;
         float bed_r = (lp1_r * 0.72f + bp1_r * 0.45f + bp2_r * (0.35f + 0.55f * bright) + sub_lp_r * bc->bed_brown_w) * gust_r * swell_mod;
 
-        /* Layer 1b: Pitched Sub-Drone + 4-Partial Harmonic Halo (TONE_TRACK) */
+        /* Layer 1b: Pitched Sub-Drone + v5.28 4-lane SIMD 4-Partial Harmonic Halo (TONE_TRACK) */
         float halo_l = 0.0f, halo_r = 0.0f;
         if (tone > 0.002f) {
             float det_off = 0.0028f * spread + 0.0012f * g_l * motion;
             float r1 = (biome == TX_BIOME_FOREST || biome == TX_BIOME_OCEAN) ? 1.5f : 2.0f;
             float r2 = 3.0f;
             float r3 = (biome == TX_BIOME_URBAN || biome == TX_BIOME_WIND) ? 4.0f : 5.0f;
-            vs->halo_ph[0] += dt_halo;
-            vs->halo_ph[1] += dt_halo * r1 * (1.0f + det_off);
-            vs->halo_ph[2] += dt_halo * r2 * (1.0f - det_off);
-            vs->halo_ph[3] += dt_halo * r3 * (1.0f + 1.4f * det_off);
-            uint32_t h;
-            for (h = 0u; h < 4u; h++) {
-                if (vs->halo_ph[h] >= 1.0f)
-                    vs->halo_ph[h] -= 1.0f;
-            }
-            float s0 = fm_sin_turns(vs->halo_ph[0]);
-            float s1 = fm_sin_turns(vs->halo_ph[1]);
-            float s2 = fm_sin_turns(vs->halo_ph[2]);
-            float s3 = fm_sin_turns(vs->halo_ph[3]);
+            FL_ALIGN16 float inc4[4] = {
+                dt_halo,
+                dt_halo * r1 * (1.0f + det_off),
+                dt_halo * r2 * (1.0f - det_off),
+                dt_halo * r3 * (1.0f + 1.4f * det_off)
+            };
+            fl_f32x4_t v_ph = fl_vwrap01_4(fl_vadd4(fl_vloadu4(vs->halo_ph), fl_vload4(inc4)));
+            fl_vstoreu4(vs->halo_ph, v_ph);
+            fl_f32x4_t v_s = fl_vsin_turns4(v_ph);
             float w1 = 0.42f * (0.4f + 0.6f * bright);
             float w2 = 0.24f * bright;
             float w3 = 0.14f * bright * (0.35f + 0.65f * reso);
-            float h_m = s0 * 0.56f + s1 * w1 + s2 * w2 + s3 * w3;
-            float h_s = (s1 * w1 - s2 * w2 + s3 * w3 * 0.7f) * spread;
+            FL_ALIGN16 float wm[4] = { 0.56f, w1, w2, w3 };
+            FL_ALIGN16 float ws[4] = { 0.0f, w1 * spread, -w2 * spread, w3 * 0.7f * spread };
+            float h_m = fl_vhsum4(fl_vmul4(v_s, fl_vload4(wm)));
+            float h_s = fl_vhsum4(fl_vmul4(v_s, fl_vload4(ws)));
             float h_sw = 0.75f + 0.25f * swell_mod;
             halo_l = (h_m - h_s) * h_sw * 0.56f;
             halo_r = (h_m + h_s) * h_sw * 0.56f;

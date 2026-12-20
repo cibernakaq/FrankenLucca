@@ -553,6 +553,55 @@ static void fs1_on_auto_sf2_done(int rc, uint32_t bytes)
 }
 #endif
 
+static uint32_t fs1_tts_trk = 0u;
+
+static void fs1_on_tts_done(int rc, uint32_t bytes)
+{
+    int ok = 0;
+    if (rc == FS1_OK && bytes > 0u) {
+        if (ul_sing_load_wav_mem(fs1_tts_trk % NTRK, fs1.buf, bytes) > 0) {
+            ok = 1;
+            ui_message("TTS WAV LOADED");
+        }
+    }
+    if (!ok)
+        ui_message(rc == FS1_ENOENT ? "TTS WAV MISSING" : "TTS WAV ERR");
+    fs1.ui_ver++;
+    ui.force = 1;
+}
+
+static int fs1_tts_start_read(uint32_t ti)
+{
+    uint32_t i = 0u, j = 0u, chunk;
+    const char *dir = FS1_VOCODER_DIR;
+    const char *name = "tts_slot.wav";
+    fs1_tts_trk = ti % NTRK;
+    if (fs1_busy())
+        return FS1_EBUSY;
+    while (dir[j] && i + 2u < sizeof(fs1.job_path))
+        fs1.job_path[i++] = dir[j++];
+    fs1.job_path[i++] = '/';
+    for (j = 0u; name[j] && i + 1u < sizeof(fs1.job_path); j++)
+        fs1.job_path[i++] = name[j];
+    fs1.job_path[i] = 0;
+    fs1.job = FS1_JOB_READ;
+    fs1.job_kind = FS1_KIND_SMP;
+    fs1.job_len = 0u;
+    fs1.job_off = 0u;
+    fs1.cb = fs1_on_tts_done;
+    chunk = FS1_BUF_CAP > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : FS1_BUF_CAP;
+    fs1.req_id = rfm1_fs_request(FS1_OP_READ, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
+                                 0, fs1.buf, (int32_t)chunk);
+    if (fs1.req_id <= 0) {
+        int32_t rc = fs1.req_id;
+        if (rc == FS1_ENOFOLDER) fs1.available = 0;
+        fs1.job = FS1_JOB_NONE;
+        fs1.cb = 0;
+        return rc;
+    }
+    return 1;
+}
+
 static void fs1_on_voc_done(int rc, uint32_t bytes)
 {
     int ok = 0;
@@ -1476,6 +1525,31 @@ static uint32_t ul_ulp2_pack(const track_t *t, const char *name, const char *aut
             pos += 8u + clen;
         }
     }
+    /* v5.28 "SMVA" TLV: per-slot VIA secondary depth modulator (1B count + N * 2B {slot, via_src}) */
+    {
+        uint32_t n_via = 0u;
+        for (i = 0u; i < UL_SMAT_SLOTS; i++) {
+            if (ul_smat_via[ti][i] != 0u)
+                n_via++;
+        }
+        if (n_via > 0u) {
+            uint32_t clen = 1u + n_via * 2u;
+            if (pos + 8u + clen <= cap) {
+                uint32_t w = 0u;
+                memcpy(dst + pos, "SMVA", 4u);
+                ul_ulp2_wr32(dst + pos + 4u, clen);
+                dst[pos + 8u] = (uint8_t)n_via;
+                for (i = 0u; i < UL_SMAT_SLOTS && w < n_via; i++) {
+                    if (ul_smat_via[ti][i] != 0u) {
+                        dst[pos + 9u + w * 2u] = (uint8_t)i;
+                        dst[pos + 10u + w * 2u] = ul_smat_via[ti][i];
+                        w++;
+                    }
+                }
+                pos += 8u + clen;
+            }
+        }
+    }
 
     /* "MODQ" TLV */
     {
@@ -1616,6 +1690,7 @@ static int fs1_lib_apply(track_t *t, uint32_t idx)
             return 1;
         }
         memset(ul_smat[ti], 0, sizeof ul_smat[ti]);
+        memset(ul_smat_via[ti], 0, sizeof ul_smat_via[ti]);
         ul_smat_refresh_flags(ti);
         ul_duell_reset_macros(ti);
 #ifdef UNLEASHED_UL_SURGE2_STATE_H
@@ -1625,6 +1700,7 @@ static int fs1_lib_apply(track_t *t, uint32_t idx)
             ul_ulp2_apply_sgtx(ti, blob + 4u, 64u);
     } else {
         memset(ul_smat[ti], 0, sizeof ul_smat[ti]);
+        memset(ul_smat_via[ti], 0, sizeof ul_smat_via[ti]);
         ul_smat_refresh_flags(ti);
         ul_duell_reset_macros(ti);
 #ifdef UNLEASHED_UL_SURGE2_STATE_H

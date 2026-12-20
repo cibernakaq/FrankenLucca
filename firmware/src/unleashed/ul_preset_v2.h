@@ -339,8 +339,9 @@ static void ul_ulp2_apply_payload(track_t *t, const ul_ulp2_hdr_t *hdr,
     ti = trk_index(t) % NTRK;
     memset(meta_macros, 0, sizeof meta_macros);
 
-    /* Always clear SMAT and macros on ULP2 load so unused slots never linger */
+    /* Always clear SMAT, VIA, and macros on ULP2 load so unused slots never linger */
     memset(ul_smat[ti], 0, sizeof ul_smat[ti]);
+    memset(ul_smat_via[ti], 0, sizeof ul_smat_via[ti]);
 #ifdef UNLEASHED_UL_SMAT_C
     ul_smat_refresh_flags(ti);
 #endif
@@ -385,6 +386,15 @@ static void ul_ulp2_apply_payload(track_t *t, const ul_ulp2_hdr_t *hdr,
 #ifdef UNLEASHED_UL_SMAT_C
             ul_smat_refresh_flags(ti);
 #endif
+        } else if (memcmp(tag, "SMVA", 4u) == 0 && len >= 1u) {
+            uint32_t cnt = data[0];
+            uint32_t w;
+            for (w = 0u; w < cnt && 1u + (w + 1u) * 2u <= len; w++) {
+                uint8_t slot = data[1u + w * 2u];
+                uint8_t vsrc = data[2u + w * 2u];
+                if (slot < UL_SMAT_SLOTS)
+                    ul_smat_via[ti][slot] = vsrc < SM_SRC_N ? vsrc : 0u;
+            }
         } else if (memcmp(tag, "MODQ", 4u) == 0 && len >= sizeof(ul_ulp2_modq_t)) {
             ul_ulp2_modq_t mq;
             memcpy(&mq, data, sizeof mq);

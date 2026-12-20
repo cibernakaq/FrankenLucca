@@ -228,6 +228,13 @@ static inline int32_t smp_next_adpcm(const smp_zone_t *z, voice_t *v, smp_vext_t
         v->s[1] = z->idx;
     }
     v->ph[0] = pos;
+#if !defined(__PI32V2__)
+    /* v5.24: Suppress 4-bit IMA ADPCM ultrasonic quantization hiss on quiet decay tails */
+    if (s > -96 && s < 96) {
+        s = (s * ((s < 0 ? -s : s))) / 96;
+    }
+    s = (s * 3 + vx->ring[7]) >> 2;
+#endif
     return s;
 }
 
@@ -538,7 +545,8 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         tsvf_coef_k(&fc, cut_q8, k_q12);
 
 #if !defined(__PI32V2__)
-    int use_sinc8 = (stepq > 98304u || d16 > 112); /* > 1.5x or > +7 st */
+    /* v5.25: Activate 8-tap sinc anti-aliasing whenever pitching UP (> 1.0x) to prevent foldover whine */
+    int use_sinc8 = (stepq > 67000u || d16 > 16);
 #else
     int use_sinc8 = 0;
 #endif
@@ -578,7 +586,10 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 vx->ring[7] = (int16_t)smp_next_pcm_lr(sfz, vx, do_loop, is_stereo ? &sr_next : 0);
                 if (is_stereo) vx->ring_r[7] = (int16_t)sr_next;
             } else {
-                vx->ring[7] = (int16_t)smp_next_adpcm(az, v, vx, do_loop);
+                int32_t ap = smp_next_adpcm(az, v, vx, do_loop);
+                /* v5.25: Gentle post-ADPCM anti-hiss smoothing filter (uses ring[7] prior sample cleanly) */
+                int32_t prev_ap = vx->ring[6];
+                vx->ring[7] = (int16_t)((ap * 3 + prev_ap) >> 2);
             }
         }
 

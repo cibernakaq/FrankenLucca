@@ -34,6 +34,7 @@
 #define UNLEASHED_ENG_COLLIDE_NL_C
 
 #include "../dsp_float.h"
+#include "../../fl_simd.h"
 #include "../ul_vapro_wdf.h"
 #include "../ul_dsp_compat.h"
 
@@ -270,9 +271,10 @@ static void collide_nl_note_on(track_t *t, voice_t *v)
     vs->exc_phase = 0.0f;
     vs->exc_inc   = 1.0f / pulse_len;
 
-    /* Target modal displacement ~0.30*vel01 independent of pitch; integral of Hann(0..1) = 0.5 * pulse_len */
-    float w0 = 2.0f * fm_sinf(FM_PI * cnl_clampf(vs->dt, 0.0010f, 0.34f));
-    float disp_tgt = 0.30f * (0.35f + 0.65f * vs->vel01);
+    /* Pitch-scaled target modal displacement so low notes (e.g. TAKO SPRING) don't blast contact_buzz */
+    float w0 = 2.0f * fm_sinf(FM_PI * cnl_clampf(vs->dt, 0.0005f, 0.34f));
+    float disp_scale = cnl_clampf(vs->dt / 0.006f, 0.25f, 1.0f);
+    float disp_tgt = 0.22f * (0.35f + 0.65f * vs->vel01) * disp_scale;
     if (p[P_ATK] > 24)
         disp_tgt /= (1.0f + 0.012f * (float)(p[P_ATK] - 24));
     vs->exc_amp = (disp_tgt * w0) / (0.5f * pulse_len);
@@ -368,8 +370,8 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
         sum_wB2  += topo->wB[k] * topo->wB[k];
     }
 
-    /* Pitch-invariant Bilbao coupling & collision barrier parameters */
-    float w_ref = 2.0f * fm_sinf(FM_PI * cnl_clampf(f0, 48.0f, fs * 0.30f) * inv_fs);
+    /* Pitch-invariant Bilbao coupling & collision barrier parameters (24 Hz floor avoids bass stiffness bloat) */
+    float w_ref = 2.0f * fm_sinf(FM_PI * cnl_clampf(f0, 24.0f, fs * 0.30f) * inv_fs);
     float k_ref = w_ref * w_ref;
     float inv_massB = 0.25f + 2.25f * (1.0f - mass_c);
     float M_eff = sum_wA2 + inv_massB * sum_wB2;
@@ -448,12 +450,26 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
 
         float exc_tot = strike_f + bow_f + sc_f;
 
-        /* 2. Unconstrained Modal Steps */
+        /* 2. v5.28 4-lane SIMD Unconstrained Modal Steps (Body A[0..3] vectorized + tail) */
         float xA_cur = 0.0f, xB_cur = 0.0f;
         float dd_star = 0.0f, dxA_star = 0.0f;
         float vA_star[COLLIDE_BODY_A], vB_star[COLLIDE_BODY_B];
-
-        for (k = 0u; k < COLLIDE_BODY_A; k++) {
+        fl_f32x4_t v_exc = fl_vsplat4(exc_tot);
+        fl_f32x4_t v_xA = fl_vsplat4(0.0f), v_dxA = fl_vsplat4(0.0f);
+        for (k = 0u; k + 4u <= COLLIDE_BODY_A; k += 4u) {
+            fl_f32x4_t vw = fl_vloadu4(&topo->wA[k]);
+            fl_f32x4_t vu = fl_vloadu4(&vs->uA[k]);
+            fl_f32x4_t vv = fl_vloadu4(&vs->vA[k]);
+            fl_f32x4_t vd = fl_vloadu4(&dampA[k]);
+            fl_f32x4_t vk = fl_vloadu4(&kA[k]);
+            v_xA = fl_vfma4(vw, vu, v_xA);
+            fl_f32x4_t vs_new = fl_vsub4(fl_vfma4(vd, vv, fl_vmul4(v_exc, vw)), fl_vmul4(vk, vu));
+            fl_vstoreu4(&vA_star[k], vs_new);
+            v_dxA = fl_vfma4(vw, vs_new, v_dxA);
+        }
+        xA_cur = fl_vhsum4(v_xA);
+        dxA_star = fl_vhsum4(v_dxA);
+        for (; k < COLLIDE_BODY_A; k++) {
             xA_cur += topo->wA[k] * vs->uA[k];
             float f_m = exc_tot * topo->wA[k];
             float v_s = dampA[k] * vs->vA[k] - kA[k] * vs->uA[k] + f_m;
@@ -545,8 +561,10 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
         }
 
         /* 5. Stereo Modal Pickup Dispersion, Contact Micro-Buzz Pickup, DC Blocker & ADAA1 Limiter */
-        /* pen_norm is > 0 strictly during unilateral barrier penetration/rattle; rest/clean sustain stays 0 */
-        float contact_buzz = col_c * pen_norm * (0.075f * n_lp + 0.08f * fm_tanhf(F_cpl / (k_ref + 1e-6f)));
+        /* pen_norm is > 0 strictly during unilateral barrier penetration/rattle; smoothly scaled to avoid bass buzz */
+        float buzz_gate = cnl_clampf(pen_norm * 0.35f, 0.0f, 0.35f);
+        float buzz_pitch = cnl_clampf(dt_v / 0.005f, 0.20f, 1.0f);
+        float contact_buzz = col_c * buzz_gate * buzz_pitch * (0.045f * n_lp + 0.045f * fm_tanhf(F_cpl / (k_ref + 1e-6f)));
         float mono_sig = s_A_even + s_A_odd + 0.50f * (s_B_l + s_B_r)
                        + contact_buzz + 0.06f * sc_c * sc_in;
         float side_sig = wid_c * (0.42f * (s_A_odd - 0.30f * s_A_even) + 0.58f * (s_B_l - s_B_r)
@@ -577,8 +595,9 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
             fade_rem--;
         }
 
-        yl = cnl_clampf(yl, -0.50f, 0.50f);
-        yr = cnl_clampf(yr, -0.50f, 0.50f);
+        /* Smooth soft-knee ceiling instead of ±0.50f hard-clip */
+        yl = fm_tanhf(yl * 1.15f) * 0.80f;
+        yr = fm_tanhf(yr * 1.15f) * 0.80f;
         last_l = yl;
         last_r = yr;
 

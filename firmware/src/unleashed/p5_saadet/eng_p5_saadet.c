@@ -297,8 +297,8 @@ static void p5s_note_on(track_t *t, voice_t *v)
 #endif
         /* Thermal excitation seeds filter self-oscillation when mixer is shut */
         if (p[P5S_RESONANCE] >= 110u && !p[P5S_LEVEL_A] && !p[P5S_LEVEL_B] && !p[P5S_NOISE]) {
-            s->z[0] = 0.5f;
-            s->z[2] = -0.5f;
+            s->z[0] = 0.25f;
+            s->z[2] = -0.25f;
         }
         s->noise = (int32_t)(0x5A1793u + v->age * 17u + (uint32_t)(v - t->v) * 101u);
         s->vel_amp = p[P5S_VEL_AMP] ? (int32_t)v->mvel * 258 : 32767;

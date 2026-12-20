@@ -38,7 +38,9 @@ typedef struct {
     float           dc_xs, dc_ys;
 #if !defined(__PI32V2__)
     dsp_hiir_2x_t   hiir_l;
+    dsp_hiir_2x_t   hiir_dn_l;
     dsp_hiir_2x_t   hiir_s;
+    dsp_hiir_2x_t   hiir_dn_s;
     fm_adaa2_t      adaa_body_l;
     fm_adaa2_t      adaa_body_s;
     fm_adaa2_t      adaa_out_l;
@@ -216,9 +218,41 @@ static void scanned_physics_step(float *pos, float *vel, uint32_t topo,
     }
 }
 
-/* Sample 64-node membrane at phase u in [0, 1) with Cubic Hermite + crossfaded physics snapshot */
+/* Sample 64-node membrane at phase u in [0, 1) with Cubic Hermite + crossfaded physics snapshot.
+ * For 2D 8x8 topologies (TORUS/MEMB2D), trace a smooth closed Lissajous orbit with bilinear
+ * interpolation so the scanner never jumps across row boundaries 8x/cycle. */
 static inline float scanned_sample_hermite(const float *p0, const float *p1, float alpha, float u, uint32_t topo)
 {
+    if (topo == SCN_TORUS || topo == SCN_MEMB2D) {
+        float uu = scanned_wrap01(u);
+        float rx = 3.5f + 2.8f * fm_sin_turns(uu + 0.25f);
+        float ry = 3.5f + 2.8f * fm_sin_turns(uu);
+        if (topo == SCN_MEMB2D) {
+            rx = scanned_clampf(rx, 0.25f, 6.75f);
+            ry = scanned_clampf(ry, 0.25f, 6.75f);
+        } else {
+            if (rx < 0.0f) rx += 8.0f;
+            if (ry < 0.0f) ry += 8.0f;
+        }
+        uint32_t x0 = (uint32_t)rx & 7u;
+        uint32_t y0 = (uint32_t)ry & 7u;
+        uint32_t x1 = (topo == SCN_MEMB2D) ? (x0 < 7u ? x0 + 1u : 7u) : ((x0 + 1u) & 7u);
+        uint32_t y1 = (topo == SCN_MEMB2D) ? (y0 < 7u ? y0 + 1u : 7u) : ((y0 + 1u) & 7u);
+        float fx = rx - (float)(uint32_t)rx;
+        float fy = ry - (float)(uint32_t)ry;
+        uint32_t i00 = (y0 << 3) | x0;
+        uint32_t i10 = (y0 << 3) | x1;
+        uint32_t i01 = (y1 << 3) | x0;
+        uint32_t i11 = (y1 << 3) | x1;
+        float v00 = p0[i00] + (p1[i00] - p0[i00]) * alpha;
+        float v10 = p0[i10] + (p1[i10] - p0[i10]) * alpha;
+        float v01 = p0[i01] + (p1[i01] - p0[i01]) * alpha;
+        float v11 = p0[i11] + (p1[i11] - p0[i11]) * alpha;
+        float vx0 = v00 + (v10 - v00) * fx;
+        float vx1 = v01 + (v11 - v01) * fx;
+        return vx0 + (vx1 - vx0) * fy;
+    }
+
     float pos_f = scanned_wrap01(u) * (float)SCANNED_NODES;
     uint32_t idx1 = (uint32_t)pos_f & 63u;
     float frac = pos_f - (float)(uint32_t)pos_f;
@@ -266,17 +300,26 @@ static void scanned_note_on(track_t *t, voice_t *v)
     vs->rms_env = 0.35f;
     vs->sub_cnt = 0u;
 
-    /* Initial fundamental + overtone modal strike across the 64 nodes */
-    for (i = 0u; i < SCANNED_NODES; i++) {
-        float u = (float)i * (1.0f / (float)SCANNED_NODES);
-        float base = fm_sin_turns(u) * 0.45f
-                   + fm_sin_turns(u * 2.0f) * (0.20f + 0.18f * exc01)
-                   + fm_sin_turns(u * 3.0f) * (0.08f + 0.16f * exc01);
-        if (topo == SCN_PINNED && (i == 0u || i == SCANNED_NODES - 1u))
-            base = 0.0f;
-        vs->pos[i] = base;
-        vs->pos_prev[i] = base;
-        vs->vel[i] = 0.06f * fm_sin_turns(u * (1.0f + 2.0f * exc01));
+    /* Diversified initial mass profile based on topology + STIFF/EXCITE/CENTER */
+    {
+        float stiff01 = (float)clamp(t->p[P_E1], 0, 127) * (1.0f / 127.0f);
+        float ctr01   = (float)clamp(t->p[P_E5], 0, 127) * (1.0f / 127.0f);
+        float h1 = (topo == SCN_MEMB2D) ? 0.35f : 0.48f;
+        float h2 = (0.12f + 0.34f * exc01) * ((topo == SCN_TORUS) ? -1.0f : 1.0f);
+        float h3 = (0.04f + 0.28f * stiff01);
+        float h4 = 0.20f * ctr01;
+        for (i = 0u; i < SCANNED_NODES; i++) {
+            float u = (float)i * (1.0f / (float)SCANNED_NODES);
+            float base = fm_sin_turns(u) * h1
+                       + fm_sin_turns(u * (2.0f + (float)(topo & 1u))) * h2
+                       + fm_sin_turns(u * (3.0f + 2.0f * (float)(ctr01 > 0.5f))) * h3
+                       + fm_sin_turns(u * 5.0f) * h4;
+            if (topo == SCN_PINNED && (i == 0u || i == SCANNED_NODES - 1u))
+                base = 0.0f;
+            vs->pos[i] = scanned_clampf(base, -1.2f, 1.2f);
+            vs->pos_prev[i] = vs->pos[i];
+            vs->vel[i] = 0.05f * fm_sin_turns(u * (1.0f + 3.0f * exc01));
+        }
     }
     /* Localized pluck/mallet impulse */
     scanned_pluck_nodes(vs->pos, vs->vel, (16u + (vi * 7u)) & 63u, 0.55f + 0.45f * exc01, exc01, topo);
@@ -285,7 +328,9 @@ static void scanned_note_on(track_t *t, voice_t *v)
 
 #if !defined(__PI32V2__)
     dsp_hiir_2x_init(&vs->hiir_l);
+    dsp_hiir_2x_init(&vs->hiir_dn_l);
     dsp_hiir_2x_init(&vs->hiir_s);
+    dsp_hiir_2x_init(&vs->hiir_dn_s);
     fm_adaa2_init(&vs->adaa_body_l);
     fm_adaa2_init(&vs->adaa_body_s);
     fm_adaa2_init(&vs->adaa_out_l);
@@ -435,7 +480,7 @@ static void scanned_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         dsp_hiir_2x_up(&vs->hiir_l, mid_b, &u0, &u1);
         d0 = fm_tanh_adaa2(u0 * drv_gain, &vs->adaa_body_l) * drv_comp;
         d1 = fm_tanh_adaa2(u1 * drv_gain, &vs->adaa_body_l) * drv_comp;
-        float mid_drv = dsp_hiir_2x_down(&vs->hiir_l, d0, d1);
+        float mid_drv = dsp_hiir_2x_down(&vs->hiir_dn_l, d0, d1);
         float mid_dc = mid_drv - dc_x + 0.9965f * dc_y;
         dc_x = mid_drv; dc_y = mid_dc;
         float y_mid = fm_tanh_adaa2(mid_dc * 1.20f, &vs->adaa_out_l);
@@ -455,7 +500,7 @@ static void scanned_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             dsp_hiir_2x_up(&vs->hiir_s, side_b, &su0, &su1);
             sd0 = fm_tanh_adaa2(su0 * drv_gain, &vs->adaa_body_s) * drv_comp;
             sd1 = fm_tanh_adaa2(su1 * drv_gain, &vs->adaa_body_s) * drv_comp;
-            float side_drv = dsp_hiir_2x_down(&vs->hiir_s, sd0, sd1);
+            float side_drv = dsp_hiir_2x_down(&vs->hiir_dn_s, sd0, sd1);
             float side_dc = side_drv - dc_xs + 0.9965f * dc_ys;
             dc_xs = side_drv; dc_ys = side_dc;
             float y_side = fm_tanh_adaa2(side_dc * 1.20f, &vs->adaa_out_s);

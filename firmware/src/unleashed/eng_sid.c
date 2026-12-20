@@ -127,7 +127,14 @@ static void sid_render(track_t *t, voice_t *v, int32_t *__restrict out, uint32_t
                 int32_t dbp = (wd * vhp) >> 14, dlp = (wd * vbp) >> 14;
                 vbp -= dbp;
                 vlp -= dlp;
-                vhp = ((vbp * q) >> 10) - vlp - vi;
+                /* v5.28: Authentic 6581 MOSFET V_gs nonlinear filter saturation (warm asymmetric knee) */
+                if (!model) {
+                    int32_t bp_nl = soft_knee(vbp + (vbp >> 4), 22000);
+                    vhp = ((bp_nl * q) >> 10) - vlp - vi;
+                    vhp = soft_knee(vhp, 26000);
+                } else {
+                    vhp = ((vbp * q) >> 10) - vlp - vi;
+                }
             }
             vbp = clamp(vbp, -100000, 100000);
             vlp = clamp(vlp, -100000, 100000);

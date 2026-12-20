@@ -73,6 +73,8 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
     int32_t mod_scaled[CTL], car_scaled[CTL];
     uint32_t i;
     int32_t pk = 0;
+    static int32_t s_sib_lp[NTRK]; /* v5.24: >4 kHz unvoiced sibilant bypass state */
+    static uint32_t s_int_ph[NTRK]; /* v5.24: quick internal saw carrier phase */
 
     ul_voc_bypassed[ti] = 0u;
 
@@ -138,6 +140,22 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
         mod_ptr = ul_voc_trk_buf[mti];
     }
 
+    /* v5.24: 1-tap quick internal saw carrier fallback if track carrier buffer is silent while modulating */
+    int32_t car_energy = 0;
+    for (i = 0u; i < n; i++) {
+        int32_t a = b[i] < 0 ? -b[i] : b[i];
+        if (a > car_energy) car_energy = a;
+    }
+    if (car_energy < 64 && (vc->flags & 2u)) {
+        uint32_t note = trk[ti].v[0].note ? trk[ti].v[0].note : 48u;
+        uint32_t inc = pitch_inc(note << 4);
+        if (!inc) inc = 12700000u;
+        for (i = 0u; i < n; i++) {
+            s_int_ph[ti] += inc;
+            b[i] = (int32_t)((s_int_ph[ti] >> 17) - 16384);
+        }
+    }
+
     int32_t mg = 64 + (int32_t)vc->mod_gain; /* 14..114 */
     float rel01 = (float)vc->release * 0.01f;
     float frm01 = clamp((int32_t)vc->formant + 50, 0, 100) * 0.01f;
@@ -181,9 +199,13 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
     }
 
     int32_t mix_q15 = ((int32_t)vc->mix * 32767) / 100;
+    int32_t sib_lp = s_sib_lp[ti];
     for (i = 0u; i < n; i++) {
-        /* Scale back to Felucca's pre-level track domain cleanly */
-        int32_t w = wet_buf[i] << 1;
+        /* v5.24: HPF unvoiced sibilant bypass (>4 kHz fricatives mixed gently for crisp consonants) */
+        int32_t ms = (mod_ptr[i] >> 1) * mg / 64;
+        sib_lp += ((ms - sib_lp) * 10200) >> 15;
+        int32_t sib_hp = (ms - sib_lp) >> 2;
+        int32_t w = (wet_buf[i] << 1) + sib_hp;
         int32_t aw = wet_buf[i] < 0 ? -wet_buf[i] : wet_buf[i];
         if (aw > pk) pk = aw;
         if (vc->mix >= 100u) {
@@ -194,6 +216,7 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
             if (d) d[i] += mulq15((side_buf[i] << 1) - d[i], mix_q15);
         }
     }
+    s_sib_lp[ti] = sib_lp;
     ul_voc_telem[ti] = (int16_t)clamp(pk, 0, 32767);
 }
 

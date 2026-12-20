@@ -26,6 +26,7 @@
 
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
+#include "../../fl_simd.h"
 #include "../ul_dsp_compat.h"
 
 #ifndef ENGI_RAVE_AI
@@ -541,9 +542,10 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
 
     float h_hid[RAVE_MLP_HID];
     for (j = 0u; j < RAVE_MLP_HID; j++) {
-        float acc = RAVE_B1[j];
-        for (k = 0u; k < RAVE_MLP_IN; k++)
-            acc += RAVE_W1[j][k] * x_in[k];
+        /* v5.28: 4-lane SIMD MLP dot product (first 8 latent dims) */
+        fl_f32x4_t v_acc = fl_vfma4(fl_vloadu4(&RAVE_W1[j][0]), fl_vloadu4(&x_in[0]),
+                                    fl_vmul4(fl_vloadu4(&RAVE_W1[j][4]), fl_vloadu4(&x_in[4])));
+        float acc = RAVE_B1[j] + fl_vhsum4(v_acc) + RAVE_W1[j][8] * x_in[8] + RAVE_W1[j][9] * x_in[9];
         h_hid[j] = fm_tanhf(acc);
     }
 

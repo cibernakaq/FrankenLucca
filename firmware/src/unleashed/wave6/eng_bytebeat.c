@@ -29,16 +29,533 @@
 #define ENGI_BYTEBEAT 80u
 #endif
 
-#define BYTEBEAT_FORMULA_N 16u
+#define BYTEBEAT_FORMULA_N 17u
 #define BYTEBEAT_DLY_LEN   64u
 #define N_BYTEBEAT_PRESETS 26u
+#define BB_MAX_OPS         64u
+#define BB_EXPR_CAP        96u
 
 static const char *const N_BYTEBEAT_FORMULA[BYTEBEAT_FORMULA_N] = {
     "42 MELOD", "SIERPNSK", "ATARI BS", "GLITCH T",
     "CHIP LD",  "CYBER IN", "DRONE MX", "FM BITWS",
     "POLY BIT", "ACID BYT", "BELL BIT", "CHOIR GL",
-    "PERC LOG", "8BIT HRO", "XOR ORGN", "CHAOS LT"
+    "PERC LOG", "8BIT HRO", "XOR ORGN", "CHAOS LT",
+    "USER EXP"
 };
+
+/* RT-safe zero-alloc RPN bytecode VM for live editable Bytebeat math expressions (v5.27 JIANT-BYTE). */
+enum {
+    BB_OP_CONST = 0, BB_OP_T, BB_OP_PA, BB_OP_PB, BB_OP_PC, BB_OP_PD,
+    BB_OP_ADD, BB_OP_SUB, BB_OP_MUL, BB_OP_DIV, BB_OP_MOD,
+    BB_OP_AND, BB_OP_OR, BB_OP_XOR, BB_OP_SHL, BB_OP_SHR,
+    BB_OP_LT, BB_OP_GT, BB_OP_EQ, BB_OP_TERN,
+    BB_OP_NOT, BB_OP_NEG,
+    BB_OP_SIN, BB_OP_COS, BB_OP_TRI, BB_OP_ABS, BB_OP_TANH
+};
+enum { BB_OUT_BYTE = 0, BB_OUT_SBYTE = 1, BB_OUT_FLOAT = 2, BB_OUT_N = 3 };
+enum { BB_CLK_KEY  = 0, BB_CLK_LOCK  = 1, BB_CLK_11K   = 2, BB_CLK_SYNC = 3, BB_CLK_N = 4 };
+typedef struct { uint8_t op; uint32_t val; } bb_ins_t;
+typedef struct {
+    bb_ins_t code[BB_MAX_OPS];
+    uint8_t  len;
+    uint8_t  valid;
+    uint8_t  has_float_ops;
+    char     src[BB_EXPR_CAP];
+} bb_user_vm_t;
+
+static bb_user_vm_t bb_user_vm[2];
+static volatile uint32_t bb_user_vm_idx = 0u;
+static volatile uint8_t  bb_out_mode = BB_OUT_BYTE;
+static volatile uint8_t  bb_clk_mode = BB_CLK_KEY;
+static volatile uint8_t  bb_chaos    = 0u;
+static uint32_t          bb_last_seed = 42u;
+
+static inline const bb_user_vm_t *bb_vm_read(void)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    uint32_t idx = __atomic_load_n(&bb_user_vm_idx, __ATOMIC_ACQUIRE) & 1u;
+#else
+    uint32_t idx = bb_user_vm_idx & 1u;
+#endif
+    return &bb_user_vm[idx];
+}
+
+static inline bb_user_vm_t *bb_vm_write_slot(uint32_t *next_idx)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    uint32_t cur = __atomic_load_n(&bb_user_vm_idx, __ATOMIC_ACQUIRE) & 1u;
+#else
+    uint32_t cur = bb_user_vm_idx & 1u;
+#endif
+    *next_idx = cur ^ 1u;
+    return &bb_user_vm[*next_idx];
+}
+
+static inline void bb_vm_publish(uint32_t next_idx)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    __atomic_store_n(&bb_user_vm_idx, next_idx & 1u, __ATOMIC_RELEASE);
+#else
+    bb_user_vm_idx = next_idx & 1u;
+#endif
+}
+
+static int bb_op_prec(uint8_t op)
+{
+    switch (op) {
+    case BB_OP_SIN: case BB_OP_COS: case BB_OP_TRI: case BB_OP_ABS: case BB_OP_TANH: return 10;
+    case BB_OP_NOT: case BB_OP_NEG: return 9;
+    case BB_OP_MUL: case BB_OP_DIV: case BB_OP_MOD: return 8;
+    case BB_OP_ADD: case BB_OP_SUB: return 7;
+    case BB_OP_SHL: case BB_OP_SHR: return 6;
+    case BB_OP_LT:  case BB_OP_GT:  case BB_OP_EQ:  return 5;
+    case BB_OP_AND: return 4;
+    case BB_OP_XOR: return 3;
+    case BB_OP_OR:  return 2;
+    case BB_OP_TERN: return 1;
+    default: return 0;
+    }
+}
+
+static inline int bb_is_ident_ch(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+static int bb_match_fn(const char *s, const char *kw, uint32_t kwlen)
+{
+    uint32_t k;
+    for (k = 0u; k < kwlen; k++) {
+        char c = s[k];
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        if (c != kw[k]) return 0;
+    }
+    return !bb_is_ident_ch(s[kwlen]);
+}
+
+/* Compiles infix bytebeat expression (<=95 chars, <=64 RPN ops). Returns 0 on success, >0 on error.
+ * Supports vars t,a,b,c,d (p1..p4), ops + - * / % & | ^ << >> ~ - < > == ? :, fns sin cos tri abs tanh. */
+static int bb_compile_to(const char *expr, bb_ins_t *out, uint8_t *out_len, uint8_t *out_fops)
+{
+    uint8_t opstk[32];
+    uint32_t nout = 0u, nstk = 0u;
+    int expect_val = 1;
+    const char *s = expr;
+    uint8_t has_f = 0u;
+
+    if (!expr || !expr[0]) return 1;
+    while (*s) {
+        while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
+        if (!*s) break;
+        if (expect_val) {
+            if (*s == '(') {
+                if (nstk >= 32u) return 2;
+                opstk[nstk++] = 0xFEu;
+                s++;
+            } else if (*s == '~' || *s == '-') {
+                if (nstk >= 32u) return 2;
+                opstk[nstk++] = (*s == '~') ? BB_OP_NOT : BB_OP_NEG;
+                s++;
+            } else if (bb_match_fn(s, "tanh", 4u)) {
+                if (nstk >= 32u) return 2; opstk[nstk++] = BB_OP_TANH; has_f = 1u; s += 4;
+            } else if (bb_match_fn(s, "sin", 3u)) {
+                if (nstk >= 32u) return 2; opstk[nstk++] = BB_OP_SIN;  has_f = 1u; s += 3;
+            } else if (bb_match_fn(s, "cos", 3u)) {
+                if (nstk >= 32u) return 2; opstk[nstk++] = BB_OP_COS;  has_f = 1u; s += 3;
+            } else if (bb_match_fn(s, "tri", 3u)) {
+                if (nstk >= 32u) return 2; opstk[nstk++] = BB_OP_TRI;  has_f = 1u; s += 3;
+            } else if (bb_match_fn(s, "abs", 3u)) {
+                if (nstk >= 32u) return 2; opstk[nstk++] = BB_OP_ABS;  has_f = 1u; s += 3;
+            } else if ((*s == 't' || *s == 'T') && !bb_is_ident_ch(s[1])) {
+                if (nout >= BB_MAX_OPS) return 3;
+                out[nout].op = BB_OP_T; out[nout].val = 0u; nout++;
+                s++; expect_val = 0;
+            } else if (((*s == 'a' || *s == 'A') && !bb_is_ident_ch(s[1])) || ((*s == 'p' || *s == 'P') && s[1] == '1')) {
+                if (nout >= BB_MAX_OPS) return 3;
+                out[nout].op = BB_OP_PA; out[nout].val = 0u; nout++;
+                s += (*s == 'p' || *s == 'P') ? 2 : 1; expect_val = 0;
+            } else if (((*s == 'b' || *s == 'B') && !bb_is_ident_ch(s[1])) || ((*s == 'p' || *s == 'P') && s[1] == '2')) {
+                if (nout >= BB_MAX_OPS) return 3;
+                out[nout].op = BB_OP_PB; out[nout].val = 0u; nout++;
+                s += (*s == 'p' || *s == 'P') ? 2 : 1; expect_val = 0;
+            } else if (((*s == 'c' || *s == 'C') && !bb_is_ident_ch(s[1])) || ((*s == 'p' || *s == 'P') && s[1] == '3')) {
+                if (nout >= BB_MAX_OPS) return 3;
+                out[nout].op = BB_OP_PC; out[nout].val = 0u; nout++;
+                s += (*s == 'p' || *s == 'P') ? 2 : 1; expect_val = 0;
+            } else if (((*s == 'd' || *s == 'D') && !bb_is_ident_ch(s[1])) || ((*s == 'p' || *s == 'P') && s[1] == '4')) {
+                if (nout >= BB_MAX_OPS) return 3;
+                out[nout].op = BB_OP_PD; out[nout].val = 0u; nout++;
+                s += (*s == 'p' || *s == 'P') ? 2 : 1; expect_val = 0;
+            } else if (*s >= '0' && *s <= '9') {
+                uint32_t v = 0u;
+                if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+                    s += 2;
+                    while ((*s >= '0' && *s <= '9') || (*s >= 'a' && *s <= 'f') || (*s >= 'A' && *s <= 'F')) {
+                        uint32_t d = (*s <= '9') ? (uint32_t)(*s - '0') :
+                                     (*s <= 'F') ? (uint32_t)(*s - 'A' + 10) : (uint32_t)(*s - 'a' + 10);
+                        v = (v << 4) | d;
+                        s++;
+                    }
+                } else {
+                    while (*s >= '0' && *s <= '9') {
+                        v = v * 10u + (uint32_t)(*s - '0');
+                        s++;
+                    }
+                }
+                if (nout >= BB_MAX_OPS) return 3;
+                out[nout].op = BB_OP_CONST; out[nout].val = v; nout++;
+                expect_val = 0;
+            } else {
+                return 4;
+            }
+        } else {
+            uint8_t op = 0xFFu;
+            if (*s == ')') {
+                s++;
+                while (nstk > 0u && opstk[nstk - 1u] != 0xFEu) {
+                    if (nout >= BB_MAX_OPS) return 3;
+                    out[nout].op = opstk[--nstk]; out[nout].val = 0u; nout++;
+                }
+                if (nstk == 0u) return 5;
+                nstk--;
+                /* Apply pending unary function right after closing paren (e.g. sin(...)) */
+                if (nstk > 0u && opstk[nstk - 1u] >= BB_OP_SIN && opstk[nstk - 1u] <= BB_OP_TANH) {
+                    if (nout >= BB_MAX_OPS) return 3;
+                    out[nout].op = opstk[--nstk]; out[nout].val = 0u; nout++;
+                }
+                continue;
+            }
+            if (*s == '?') {
+                while (nstk > 0u && opstk[nstk - 1u] != 0xFEu && opstk[nstk - 1u] != 0xFDu && bb_op_prec(opstk[nstk - 1u]) > 1) {
+                    if (nout >= BB_MAX_OPS) return 3;
+                    out[nout].op = opstk[--nstk]; out[nout].val = 0u; nout++;
+                }
+                if (nstk >= 32u) return 2;
+                opstk[nstk++] = 0xFDu; /* ternary '?' marker */
+                s++; expect_val = 1; continue;
+            }
+            if (*s == ':') {
+                while (nstk > 0u && opstk[nstk - 1u] != 0xFDu && opstk[nstk - 1u] != 0xFEu) {
+                    if (nout >= BB_MAX_OPS) return 3;
+                    out[nout].op = opstk[--nstk]; out[nout].val = 0u; nout++;
+                }
+                if (nstk == 0u || opstk[nstk - 1u] != 0xFDu) return 9;
+                opstk[nstk - 1u] = BB_OP_TERN;
+                s++; expect_val = 1; continue;
+            }
+            if (s[0] == '<' && s[1] == '<') { op = BB_OP_SHL; s += 2; }
+            else if (s[0] == '>' && s[1] == '>') { op = BB_OP_SHR; s += 2; }
+            else if (s[0] == '=' && s[1] == '=') { op = BB_OP_EQ;  s += 2; }
+            else if (*s == '<') { op = BB_OP_LT;  s++; }
+            else if (*s == '>') { op = BB_OP_GT;  s++; }
+            else if (*s == '+') { op = BB_OP_ADD; s++; }
+            else if (*s == '-') { op = BB_OP_SUB; s++; }
+            else if (*s == '*') { op = BB_OP_MUL; s++; }
+            else if (*s == '/') { op = BB_OP_DIV; s++; }
+            else if (*s == '%') { op = BB_OP_MOD; s++; }
+            else if (*s == '&') { op = BB_OP_AND; s++; }
+            else if (*s == '|') { op = BB_OP_OR;  s++; }
+            else if (*s == '^') { op = BB_OP_XOR; s++; }
+            else return 6;
+            while (nstk > 0u && opstk[nstk - 1u] != 0xFEu && opstk[nstk - 1u] != 0xFDu &&
+                   bb_op_prec(opstk[nstk - 1u]) >= bb_op_prec(op)) {
+                if (nout >= BB_MAX_OPS) return 3;
+                out[nout].op = opstk[--nstk]; out[nout].val = 0u; nout++;
+            }
+            if (nstk >= 32u) return 2;
+            opstk[nstk++] = op;
+            expect_val = 1;
+        }
+    }
+    if (expect_val || nout == 0u) return 7;
+    while (nstk > 0u) {
+        if (opstk[nstk - 1u] == 0xFEu || opstk[nstk - 1u] == 0xFDu) return 8;
+        if (nout >= BB_MAX_OPS) return 3;
+        out[nout].op = opstk[--nstk]; out[nout].val = 0u; nout++;
+    }
+    *out_len = (uint8_t)nout;
+    *out_fops = has_f;
+    return 0;
+}
+
+int ul_bytebeat_set_expr(const char *expr)
+{
+    bb_ins_t out[BB_MAX_OPS];
+    uint8_t nout = 0u, has_f = 0u;
+    int rc = bb_compile_to(expr, out, &nout, &has_f);
+    if (rc != 0) return rc;
+    {
+        uint32_t next_idx = 0u, slen = 0u;
+        bb_user_vm_t *dst = bb_vm_write_slot(&next_idx);
+        for (uint32_t k = 0u; k < nout; k++)
+            dst->code[k] = out[k];
+        dst->len = nout;
+        dst->valid = 1u;
+        dst->has_float_ops = has_f;
+        while (expr[slen] && slen + 1u < BB_EXPR_CAP) {
+            dst->src[slen] = expr[slen];
+            slen++;
+        }
+        dst->src[slen] = '\0';
+        bb_vm_publish(next_idx);
+    }
+    return 0;
+}
+
+const char *ul_bytebeat_get_expr(void)
+{
+    const bb_user_vm_t *vm = bb_vm_read();
+    if (!vm->valid) {
+        ul_bytebeat_set_expr("t*((t>>12|t>>8)&63&t>>4)");
+        vm = bb_vm_read();
+    }
+    return vm->src;
+}
+
+uint32_t ul_bytebeat_get_op_count(void) { return bb_vm_read()->len; }
+
+/* Non-committing syntax validator for live on-core NK_BB_EXPR editing. Returns 0 if valid. */
+int ul_bytebeat_validate_expr(const char *expr, uint32_t *out_ops)
+{
+    bb_ins_t tmp[BB_MAX_OPS];
+    uint8_t nout = 0u, hf = 0u;
+    int rc = bb_compile_to(expr, tmp, &nout, &hf);
+    if (out_ops) *out_ops = (rc == 0) ? (uint32_t)nout : 0u;
+    return rc;
+}
+
+static inline uint32_t bb_eval_user_vm_ex(uint32_t t, uint32_t pa, uint32_t pb, uint32_t pc, uint32_t pd)
+{
+    uint32_t stk[16];
+    int sp = 0;
+    uint32_t k;
+    const bb_user_vm_t *vm = bb_vm_read();
+    if (!vm->valid)
+        return t * ((t >> 12 | t >> 8) & 63u & (t >> 4));
+    for (k = 0u; k < vm->len; k++) {
+        uint8_t op = vm->code[k].op;
+        if (op == BB_OP_CONST) { if (sp < 16) stk[sp++] = vm->code[k].val; }
+        else if (op == BB_OP_T)  { if (sp < 16) stk[sp++] = t; }
+        else if (op == BB_OP_PA) { if (sp < 16) stk[sp++] = pa; }
+        else if (op == BB_OP_PB) { if (sp < 16) stk[sp++] = pb; }
+        else if (op == BB_OP_PC) { if (sp < 16) stk[sp++] = pc; }
+        else if (op == BB_OP_PD) { if (sp < 16) stk[sp++] = pd; }
+        else if (op == BB_OP_NOT && sp >= 1) stk[sp - 1] = ~stk[sp - 1];
+        else if (op == BB_OP_NEG && sp >= 1) stk[sp - 1] = 0u - stk[sp - 1];
+        else if (op == BB_OP_SIN && sp >= 1) stk[sp - 1] = (uint32_t)(int32_t)(fm_sin_turns((float)stk[sp - 1] * (1.0f / 256.0f)) * 127.0f + 128.0f);
+        else if (op == BB_OP_COS && sp >= 1) stk[sp - 1] = (uint32_t)(int32_t)(fm_sin_turns((float)stk[sp - 1] * (1.0f / 256.0f) + 0.25f) * 127.0f + 128.0f);
+        else if (op == BB_OP_TRI && sp >= 1) {
+            float p0 = (float)(stk[sp - 1] & 255u) * (1.0f / 256.0f);
+            float tr = (p0 < 0.5f) ? (p0 * 4.0f - 1.0f) : (3.0f - p0 * 4.0f);
+            stk[sp - 1] = (uint32_t)(int32_t)(tr * 127.0f + 128.0f);
+        } else if (op == BB_OP_ABS && sp >= 1) {
+            int32_t iv = (int32_t)stk[sp - 1];
+            stk[sp - 1] = (uint32_t)(iv < 0 ? -iv : iv);
+        } else if (op == BB_OP_TANH && sp >= 1) {
+            float x = ((float)(stk[sp - 1] & 255u) - 127.5f) * (1.0f / 64.0f);
+            stk[sp - 1] = (uint32_t)(int32_t)(fm_tanhf(x) * 127.0f + 128.0f);
+        } else if (op == BB_OP_TERN && sp >= 3) {
+            uint32_t fval = stk[--sp];
+            uint32_t tval = stk[--sp];
+            uint32_t cond = stk[sp - 1];
+            stk[sp - 1] = cond ? tval : fval;
+        } else if (sp >= 2) {
+            uint32_t rhs = stk[--sp];
+            uint32_t lhs = stk[sp - 1];
+            switch (op) {
+            case BB_OP_ADD: stk[sp - 1] = lhs + rhs; break;
+            case BB_OP_SUB: stk[sp - 1] = lhs - rhs; break;
+            case BB_OP_MUL: stk[sp - 1] = lhs * rhs; break;
+            case BB_OP_DIV: stk[sp - 1] = rhs ? (lhs / rhs) : 0u; break;
+            case BB_OP_MOD: stk[sp - 1] = rhs ? (lhs % rhs) : 0u; break;
+            case BB_OP_AND: stk[sp - 1] = lhs & rhs; break;
+            case BB_OP_OR:  stk[sp - 1] = lhs | rhs; break;
+            case BB_OP_XOR: stk[sp - 1] = lhs ^ rhs; break;
+            case BB_OP_SHL: stk[sp - 1] = lhs << (rhs & 31u); break;
+            case BB_OP_SHR: stk[sp - 1] = lhs >> (rhs & 31u); break;
+            case BB_OP_LT:  stk[sp - 1] = (lhs < rhs) ? 1u : 0u; break;
+            case BB_OP_GT:  stk[sp - 1] = (lhs > rhs) ? 1u : 0u; break;
+            case BB_OP_EQ:  stk[sp - 1] = (lhs == rhs) ? 1u : 0u; break;
+            default: break;
+            }
+        }
+    }
+    return sp > 0 ? stk[sp - 1] : 0u;
+}
+
+static inline uint32_t bb_eval_user_vm(uint32_t t, uint32_t pa, uint32_t pb)
+{
+    return bb_eval_user_vm_ex(t, pa, pb, 48u, 64u);
+}
+
+static inline float bb_eval_user_vm_f32(uint32_t t, uint32_t pa, uint32_t pb, uint32_t pc, uint32_t pd)
+{
+    float stk[16];
+    int sp = 0;
+    uint32_t k;
+    const bb_user_vm_t *vm = bb_vm_read();
+    if (!vm->valid)
+        return (((t * ((t >> 12 | t >> 8) & 63u & (t >> 4))) & 255u) - 127.5f) * (1.0f / 128.0f);
+    for (k = 0u; k < vm->len; k++) {
+        uint8_t op = vm->code[k].op;
+        if (op == BB_OP_CONST) { if (sp < 16) stk[sp++] = (float)vm->code[k].val; }
+        else if (op == BB_OP_T)  { if (sp < 16) stk[sp++] = (float)(t & 0xFFFFu); }
+        else if (op == BB_OP_PA) { if (sp < 16) stk[sp++] = (float)pa; }
+        else if (op == BB_OP_PB) { if (sp < 16) stk[sp++] = (float)pb; }
+        else if (op == BB_OP_PC) { if (sp < 16) stk[sp++] = (float)pc; }
+        else if (op == BB_OP_PD) { if (sp < 16) stk[sp++] = (float)pd; }
+        else if (op == BB_OP_NOT && sp >= 1) stk[sp - 1] = (float)(~((uint32_t)(int32_t)stk[sp - 1]) & 255u);
+        else if (op == BB_OP_NEG && sp >= 1) stk[sp - 1] = -stk[sp - 1];
+        else if (op == BB_OP_SIN && sp >= 1) stk[sp - 1] = fm_sin_turns(stk[sp - 1] * (1.0f / 256.0f)) * 127.0f;
+        else if (op == BB_OP_COS && sp >= 1) stk[sp - 1] = fm_sin_turns(stk[sp - 1] * (1.0f / 256.0f) + 0.25f) * 127.0f;
+        else if (op == BB_OP_TRI && sp >= 1) {
+            float p0 = stk[sp - 1] * (1.0f / 256.0f);
+            p0 -= fm_floorf(p0);
+            stk[sp - 1] = ((p0 < 0.5f) ? (p0 * 4.0f - 1.0f) : (3.0f - p0 * 4.0f)) * 127.0f;
+        } else if (op == BB_OP_ABS && sp >= 1) stk[sp - 1] = stk[sp - 1] < 0.0f ? -stk[sp - 1] : stk[sp - 1];
+        else if (op == BB_OP_TANH && sp >= 1) stk[sp - 1] = fm_tanhf(stk[sp - 1] * (1.0f / 64.0f)) * 127.0f;
+        else if (op == BB_OP_TERN && sp >= 3) {
+            float fval = stk[--sp], tval = stk[--sp], cond = stk[sp - 1];
+            stk[sp - 1] = (cond != 0.0f) ? tval : fval;
+        } else if (sp >= 2) {
+            float rhs = stk[--sp], lhs = stk[sp - 1];
+            switch (op) {
+            case BB_OP_ADD: stk[sp - 1] = lhs + rhs; break;
+            case BB_OP_SUB: stk[sp - 1] = lhs - rhs; break;
+            case BB_OP_MUL: stk[sp - 1] = lhs * rhs; break;
+            case BB_OP_DIV: stk[sp - 1] = (rhs > 0.5f || rhs < -0.5f) ? (lhs / rhs) : 0.0f; break;
+            case BB_OP_MOD: {
+                int32_t ri = (int32_t)rhs;
+                stk[sp - 1] = ri ? (float)(((int32_t)lhs) % ri) : 0.0f;
+                break;
+            }
+            case BB_OP_AND: stk[sp - 1] = (float)(((uint32_t)(int32_t)lhs) & ((uint32_t)(int32_t)rhs)); break;
+            case BB_OP_OR:  stk[sp - 1] = (float)(((uint32_t)(int32_t)lhs) | ((uint32_t)(int32_t)rhs)); break;
+            case BB_OP_XOR: stk[sp - 1] = (float)(((uint32_t)(int32_t)lhs) ^ ((uint32_t)(int32_t)rhs)); break;
+            case BB_OP_SHL: stk[sp - 1] = (float)(((uint32_t)(int32_t)lhs) << (((uint32_t)(int32_t)rhs) & 15u)); break;
+            case BB_OP_SHR: stk[sp - 1] = (float)(((uint32_t)(int32_t)lhs) >> (((uint32_t)(int32_t)rhs) & 15u)); break;
+            case BB_OP_LT:  stk[sp - 1] = (lhs < rhs) ? 1.0f : 0.0f; break;
+            case BB_OP_GT:  stk[sp - 1] = (lhs > rhs) ? 1.0f : 0.0f; break;
+            case BB_OP_EQ:  stk[sp - 1] = (lhs == rhs) ? 1.0f : 0.0f; break;
+            default: break;
+            }
+        }
+    }
+    if (sp <= 0) return 0.0f;
+    float r = stk[sp - 1] * (1.0f / 128.0f);
+    if (!(r >= -16.0f && r <= 16.0f)) return 0.0f;
+    return fm_tanhf(r * 0.85f);
+}
+
+/* 256-sample anti-silence / anti-DC / anti-NaN validation filter for generated/mutated formulas */
+static int bb_expr_passes_audio_filter(const char *expr)
+{
+    if (ul_bytebeat_set_expr(expr) != 0) return 0;
+    uint32_t i;
+    float sum = 0.0f, sq = 0.0f;
+    for (i = 0u; i < 256u; i++) {
+        uint32_t tv = 0x1200u + i * 7u;
+        float s = (((bb_eval_user_vm_ex(tv, 48u, 32u, 16u, 80u) & 255u) - 127.5f) * (1.0f / 128.0f));
+        if (!(s >= -2.0f && s <= 2.0f)) return 0;
+        sum += s;
+        sq += s * s;
+    }
+    float mean = sum * (1.0f / 256.0f);
+    float var = sq * (1.0f / 256.0f) - mean * mean;
+    if (mean < 0.0f) mean = -mean;
+    return (var > 0.002f && mean < 0.72f);
+}
+
+static inline uint32_t bb_seed_rng(uint32_t *s)
+{
+    uint32_t x = *s ? *s : 0xB7EBEA75u;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    *s = x;
+    return x;
+}
+
+int ul_bytebeat_generate(uint32_t seed)
+{
+    static const char *const OPS[4] = { "^", "&", "|", "+" };
+    static const char *const SH1[4] = { "4", "6", "8", "10" };
+    static const char *const SH2[4] = { "7", "9", "11", "13" };
+    static const char *const MSK[4] = { "63", "127", "31", "255" };
+    uint32_t rng = seed ^ 0x9E3779B9u;
+    uint32_t tries;
+    bb_last_seed = seed;
+    for (tries = 0u; tries < 16u; tries++) {
+        char buf[BB_EXPR_CAP];
+        uint32_t r0 = bb_seed_rng(&rng);
+        uint32_t r1 = bb_seed_rng(&rng);
+        uint32_t r2 = bb_seed_rng(&rng);
+        uint32_t tmpl = r0 & 3u;
+        const char *o1 = OPS[r1 & 3u];
+        const char *o2 = OPS[(r1 >> 2) & 3u];
+        const char *s1 = SH1[r2 & 3u];
+        const char *s2 = SH2[(r2 >> 2) & 3u];
+        const char *mk = MSK[(r2 >> 4) & 3u];
+        if (tmpl == 0u)
+            snprintf(buf, sizeof buf, "t*((t>>%s%st>>%s)&%s%st>>4)", s2, o1, s1, mk, o2);
+        else if (tmpl == 1u)
+            snprintf(buf, sizeof buf, "((t*(1+(a>>4)))%s(t>>%s))%s((t>>%s)&%s)", o1, s1, o2, s2, mk);
+        else if (tmpl == 2u)
+            snprintf(buf, sizeof buf, "(t%s(t>>%s))*((t>>%s)|%s)+(b>>1)", o1, s1, s2, mk);
+        else
+            snprintf(buf, sizeof buf, "((t>>%s)*((t>>%s)%s%s))%s(t&%s)", s1, s2, o1, mk, o2, mk);
+        if (bb_expr_passes_audio_filter(buf))
+            return 0;
+    }
+    return ul_bytebeat_set_expr("t*((t>>12|t>>8)&63&t>>4)");
+}
+
+int ul_bytebeat_mutate(uint32_t seed)
+{
+    char base[BB_EXPR_CAP];
+    const char *cur = ul_bytebeat_get_expr();
+    uint32_t len = 0u, rng = seed ^ 0x517CC1B7u, tries;
+    bb_last_seed = seed;
+    while (cur && cur[len] && len + 1u < BB_EXPR_CAP) { base[len] = cur[len]; len++; }
+    base[len] = '\0';
+    for (tries = 0u; tries < 12u; tries++) {
+        char cand[BB_EXPR_CAP];
+        uint32_t i;
+        for (i = 0u; i <= len; i++) cand[i] = base[i];
+        uint32_t pos = bb_seed_rng(&rng) % (len ? len : 1u);
+        uint32_t k;
+        for (k = 0u; k < len; k++) {
+            uint32_t idx = (pos + k) % len;
+            char ch = cand[idx];
+            if (ch == '&' || ch == '|' || ch == '^') {
+                const char alts[3] = { '&', '|', '^' };
+                cand[idx] = alts[bb_seed_rng(&rng) % 3u];
+                break;
+            } else if (ch >= '1' && ch <= '8') {
+                int delta = (bb_seed_rng(&rng) & 1u) ? 1 : -1;
+                int nv = (ch - '0') + delta;
+                if (nv >= 1 && nv <= 9) cand[idx] = (char)('0' + nv);
+                break;
+            }
+        }
+        if (bb_expr_passes_audio_filter(cand))
+            return 0;
+    }
+    return ul_bytebeat_set_expr(base);
+}
+
+void ul_bytebeat_set_cfg(uint8_t out_mode, uint8_t clk_mode, uint8_t chaos)
+{
+    bb_out_mode = (uint8_t)(out_mode % BB_OUT_N);
+    bb_clk_mode = (uint8_t)(clk_mode % BB_CLK_N);
+    bb_chaos    = (uint8_t)(chaos & 127u);
+}
+
+void ul_bytebeat_get_cfg(uint8_t *out_mode, uint8_t *clk_mode, uint8_t *chaos, uint32_t *seed)
+{
+    if (out_mode) *out_mode = bb_out_mode;
+    if (clk_mode) *clk_mode = bb_clk_mode;
+    if (chaos)    *chaos    = bb_chaos;
+    if (seed)     *seed     = bb_last_seed;
+}
 
 typedef struct {
     float           dly[BYTEBEAT_DLY_LEN];
@@ -95,7 +612,13 @@ static inline float bb_eval(uint32_t t, uint32_t formula, uint32_t pa, uint32_t 
     uint32_t a4 = (pa >> 3) & 15u;  /* 0..15 */
     uint32_t b4 = (pb >> 3) & 15u;  /* 0..15 */
 
-    switch (formula & 15u) {
+    if (formula == 16u) {
+        const bb_user_vm_t *vm = bb_vm_read();
+        if (bb_out_mode == BB_OUT_FLOAT || vm->has_float_ops) {
+            return bb_eval_user_vm_f32(t, pa, pb, mask_v, 64u);
+        }
+        v = bb_eval_user_vm_ex(t, pa, pb, mask_v, 64u);
+    } else switch (formula & 15u) {
     case 0: /* 42 MELOD: classic Viznut algorithmic melody */
         v = t * (((t >> 12) | (t >> (8u + (a1 & 3u)))) & ((47u + b4) & (t >> 4)));
         v = (v & 255u) ^ ((t << 1) & 128u);
@@ -157,6 +680,10 @@ static inline float bb_eval(uint32_t t, uint32_t formula, uint32_t pa, uint32_t 
             uint32_t drop = (mask_v >> 2) & 0x3Cu;
             uint32_t xorm = (mask_v << 1) & 0x7Eu;
             b = ((b & (~drop | 0x81u)) ^ xorm) & 0xFFu;
+        }
+        if (bb_out_mode == BB_OUT_SBYTE) {
+            int8_t sb = (int8_t)(b & 0xFFu);
+            return (float)sb * (1.0f / 128.0f);
         }
         return ((float)b - 127.5f) * (1.0f / 128.0f);
     }
@@ -237,11 +764,18 @@ static void bytebeat_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     float dt_fs = bb_clampf((float)base_inc * (1.0f / 4294967296.0f), 1e-5f, 0.42f);
     float f0_hz = dt_fs * fs;
 
-    /* Musical rate divider / multiplier (-2 oct .. +2 oct around 256 * f_note) */
+    /* Clock modes (v5.27 JIANT-BYTE): KEY (pitch-tracked), LOCK (8kHz), 11K (11.025kHz), SYNC (BPM) */
     float rate_oct = (abs(rate_raw) <= 2) ? 0.0f : ((float)rate_raw * (2.0f / 63.0f));
     float rate_mul = fm_exp2f(rate_oct);
-    float dt_t_os  = f0_hz * 256.0f * rate_mul * inv_2fs;
-    dt_t_os = bb_clampf(dt_t_os, 0.01f, 32.0f);
+    float eff_hz = f0_hz * 256.0f * rate_mul;
+    if (bb_clk_mode == BB_CLK_LOCK) eff_hz = 8000.0f * rate_mul;
+    else if (bb_clk_mode == BB_CLK_11K) eff_hz = 11025.0f * rate_mul;
+    else if (bb_clk_mode == BB_CLK_SYNC) {
+        float bpm = (float)clamp(song.g[G_BPM], 40, 240);
+        eff_hz = 8000.0f * (bpm / 120.0f) * rate_mul;
+    }
+    float dt_t_os = bb_clampf(eff_hz * inv_2fs, 0.01f, 32.0f);
+    uint32_t chaos_m = bb_chaos;
 
     float g_sm = ul_tpt_smooth_G(80.0f, fs);
     float amp0 = m ? ((float)m->amp0 * (1.0f / 32768.0f)) : 1.0f;
@@ -271,11 +805,21 @@ static void bytebeat_render_f32(track_t *t, voice_t *v, float *out_l, float *out
                     vs->t_cnt += steps - 1u;
                     vs->y_prev = bb_eval(vs->t_cnt, formula, pa_i, pb_i, mask_v);
                     vs->t_cnt++;
-                    vs->y_curr = bb_eval(vs->t_cnt, formula, pa_i, pb_i, mask_v);
+                    uint32_t teval = vs->t_cnt;
+                    if (chaos_m > 0u) {
+                        uint32_t h = (teval * 2654435761u) >> 24;
+                        if (h < chaos_m) teval ^= (1u << (h & 7u));
+                    }
+                    vs->y_curr = bb_eval(teval, formula, pa_i, pb_i, mask_v);
                 } else {
                     vs->t_cnt++;
                     vs->y_prev = vs->y_curr;
-                    vs->y_curr = bb_eval(vs->t_cnt, formula, pa_i, pb_i, mask_v);
+                    uint32_t teval = vs->t_cnt;
+                    if (chaos_m > 0u) {
+                        uint32_t h = (teval * 2654435761u) >> 24;
+                        if (h < chaos_m) teval ^= (1u << (h & 7u));
+                    }
+                    vs->y_curr = bb_eval(teval, formula, pa_i, pb_i, mask_v);
                 }
             }
             /* Blend between ZOH stepped bytebeat (crush_cur=0) and smooth linear interp (crush_cur=1) */

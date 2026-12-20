@@ -411,7 +411,10 @@ static void fm6_note_on(track_t *t, voice_t *v)
     fm6_lfo_key(&fm6_lfo[tr]);
 }
 
-static void fm6_block(track_t *t)       /* once a block and part: the macros, the LFO */
+static float fm6_at_sm[NTRK] __attribute__((section(".pool")));
+static float fm6_poly_g[NTRK] __attribute__((section(".pool")));
+
+static void fm6_block(track_t *t)       /* once a block and part: the macros, the LFO, smoothed AT & poly gain */
 {
     uint32_t tr = (uint32_t)(t - trk);
     if (tr >= NTRK)
@@ -419,6 +422,26 @@ static void fm6_block(track_t *t)       /* once a block and part: the macros, th
     fm6_sync(t);
     fm6_lfo_v[tr] = fm6_lfo_sample(&fm6_lfo[tr]);
     fm6_lfo_d[tr] = fm6_lfo_delay(&fm6_lfo[tr]);
+    /* v5.28: Thread-safe per-track AT smoothing & poly headroom ramp (moved out of fm6_render) */
+    fm6_at_sm[tr] += ((float)t->at - fm6_at_sm[tr]) * 0.20f;
+    if (fm6_at_sm[tr] < 0.25f) fm6_at_sm[tr] = 0.0f;
+    {
+        uint32_t n_act = 0u, vi_c;
+        for (vi_c = 0u; vi_c < NVOICE; vi_c++)
+            if (t->v[vi_c].active) n_act++;
+        float target_ps = 1.0f;
+        if (n_act > 1u) {
+            float d = 1.0f + 0.78f * (float)(n_act - 1u);
+#if defined(FELUCCA_FASTMATH_H)
+            target_ps = 1.0f / fm_sqrtf(d);
+#else
+            target_ps = 1.0f / d;
+#endif
+        }
+        float prev_ps = fm6_poly_g[tr];
+        if (prev_ps <= 0.05f || prev_ps > 1.2f) prev_ps = target_ps;
+        fm6_poly_g[tr] = prev_ps + (target_ps - prev_ps) * 0.25f;
+    }
 }
 
 /* every carrier has gone silent for good: the voice ends (voice.c, engine_t.done) */
@@ -439,7 +462,7 @@ static void fm6_render(track_t *t, voice_t *v, int32_t *out, uint32_t len, const
     fm6_note_t *n = fm6_note_of(t, v);
     uint32_t tr = (uint32_t)(t - trk), i;
     const uint8_t *p;
-    int32_t bus[FM6_N], lf, fb, lvl, k, a, da;
+    int32_t bus[FM6_N], lf, fb, lvl, a, da;
     if (!n || !n->live || len != FM6_N)
         return;
     p = fm6_eff[tr].p;
@@ -447,18 +470,41 @@ static void fm6_render(track_t *t, voice_t *v, int32_t *out, uint32_t len, const
         fm6_note_key(n, p, 0);
     lf = fm6_note_logfreq(m->pitch16 + (p[FP_TRNSP] - 24) * 16, m->fine);
     fb = clamp(fm6_eff[tr].fb + ((m->shape - (64 << 8)) >> 11), 0, 7);
-    lvl = clamp(t->p[P_E2], -64, 63) * 24 + clamp(m->cutoff >> 8, -150, 150) * 16;   /* microsteps */
+    /* v5.28 DX1: Thread-safe read of block-smoothed Aftertouch brightness */
+    uint32_t ti_at = tr % NTRK;
+    int32_t at_mod = (t->p[P_ATDST] == 2 /* MD_CUT */ && t->p[P_ATAMT] > 0) ? 0 : clamp((int32_t)(fm6_at_sm[ti_at] * 2.0f), 0, 256);
+    lvl = clamp(t->p[P_E2], -64, 63) * 24 + clamp(m->cutoff >> 8, -150, 150) * 16 + at_mod;   /* microsteps */
     if (!fm6_note_compute(n, p, bus, fm6_lfo_v[tr], fm6_lfo_d[tr], lf, fm6_eff[tr].alg, fb, fm6_eff[tr].dt, lvl << 16))
         return;                                         /* every carrier below the threshold */
-    /* the voice's amplitude ramp x VOICE_FS (one carrier at full: VOICE_FS / 2), six voices in unison ~ one */
-    k = t->p[P_VOICE] == V_UNISON ? (VOICE_FS * 27) / 50 : (VOICE_FS * 27) / 20;
-    a = mulq15(m->amp0, k);
-    da = (mulq15(m->amp1, k) - a) >> FM6_LG_N;
-    for (i = 0; i < FM6_N; i++) {
-        int32_t x = bus[i] - n->dc;
-        n->dc += x >> 10;                                 /* a one-pole high-pass, ~7 Hz: FM puts sidebands at 0 Hz */
-        a += da;
-        out[i] += (int32_t)(((int64_t)x * a) >> 26);
+    /* v5.28: Thread-safe read of block-smoothed polyphonic headroom scaling */
+    int32_t k0, k1;
+    if (t->p[P_VOICE] == V_UNISON) {
+        k0 = k1 = (VOICE_FS * 24) / 50;
+    } else {
+        float ps = fm6_poly_g[ti_at];
+        if (ps <= 0.05f || ps > 1.2f) ps = 1.0f;
+        k0 = k1 = (int32_t)((float)VOICE_FS * 0.80f * ps);
+    }
+    a = mulq15(m->amp0, k0);
+    da = (mulq15(m->amp1, k1) - a) >> FM6_LG_N;
+    {
+        uint32_t vi = (uint32_t)(v - t->v);
+        int32_t *vside = ul_voice_side_ptr();
+        int32_t dt_pan = (t->p[P_VOICE] == V_MONO) ? 0 : (((vi & 1u) ? 1 : -1) * clamp(t->p[P_E6], 0, 127) * 80);
+        int has_side = 0;
+        for (i = 0; i < FM6_N; i++) {
+            int32_t x = bus[i] - n->dc;
+            n->dc += x >> 10;                                 /* a one-pole high-pass, ~7 Hz: FM puts sidebands at 0 Hz */
+            a += da;
+            int32_t y = (int32_t)(((int64_t)x * a) >> 26);
+            out[i] += y;
+            if (vside && dt_pan != 0) {
+                vside[i] = (y * dt_pan) >> 15;
+                has_side = 1;
+            }
+        }
+        if (has_side)
+            ul_voice_side_commit();
     }
 }
 

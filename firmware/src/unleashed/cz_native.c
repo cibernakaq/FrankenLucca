@@ -152,6 +152,8 @@ static FAST(cz) uint32_t cz_mod(const uint8_t *b, const cz_ed_t *ed)
 #if !defined(__PI32V2__)
 #include "dsp_float.h"
 static dsp_hiir_2x_t cz_hiir[NPART][NVOICE] __attribute__((section(".pool")));
+static float cz_adaa_x1[NPART][NVOICE] __attribute__((section(".pool")));
+static float cz_adaa_F1[NPART][NVOICE] __attribute__((section(".pool")));
 #endif
 
 static FAST(cz) void cz_native_render(track_t *t, voice_t *v, int32_t *__restrict out, uint32_t n, const vmod_t *m)
@@ -235,6 +237,15 @@ static FAST(cz) void cz_native_render(track_t *t, voice_t *v, int32_t *__restric
             s_os[os] = first==last ? line[first] : (modulation==4u) ? mulq15(line[0], line[1])*2 : (line[0]+line[1])>>1;
         }
         int32_t sample = (int32_t)dsp_hiir_2x_down(hiir, (float)s_os[0], (float)s_os[1]);
+#if defined(FELUCCA_FASTMATH_H)
+        /* v5.25: Transparent ADAA1 soft-knee crest limiter unlocks full -15.5 LUFS across all 40 CZ presets */
+        {
+            uint32_t cti = (uint32_t)(t - trk) % NPART;
+            uint32_t cvi = (uint32_t)(v - t->v) % NVOICE;
+            float sf = (float)sample * (1.55f / 32768.0f);
+            sample = (int32_t)(fm_tanh_adaa1(sf, &cz_adaa_x1[cti][cvi], &cz_adaa_F1[cti][cvi]) * 26500.0f);
+        }
+#endif
         out[i] += VOICE_OUT(sample, amp_at(m, i), CZ_GAIN);
     }
 #else

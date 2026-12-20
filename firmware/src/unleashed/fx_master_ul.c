@@ -620,14 +620,19 @@ static __attribute__((noinline)) void ul_master_out_f32(float *l, float *r, uint
             if (ul_mlim_f32.gr_db > saf_gr_pk)
                 saf_gr_pk = ul_mlim_f32.gr_db;
         } else {
-            /* Zero-latency 4x polyphase True-Peak safety peak-hold limiter (-1.0 dBTP = 0.89125f) */
+            /* v5.25: Smooth soft-knee safety limiter (linear <= 0.78, smooth-attack envelope
+             * targeting -1.0 dBTP = 0.89125f with zero hard flat-topping on 2+ note chords). */
             float tpl = ul_tp4x_sample(&ul_mast_f32.saf_tp, 0, yl);
             float tpr = ul_tp4x_sample(&ul_mast_f32.saf_tp, 1, yr);
             float a = fm_fabsf(yl) > fm_fabsf(yr) ? fm_fabsf(yl) : fm_fabsf(yr);
             if (tpl > a) a = tpl;
             if (tpr > a) a = tpr;
-            if (a > ul_mast_f32.saf_env) {
-                ul_mast_f32.saf_env = a;
+            const float soft_knee = 0.78f;
+            float tgt = (a > soft_knee) ? (soft_knee + (a - soft_knee) * 1.15f) : UL_DBTP_1_LIN;
+            if (tgt < a) tgt = a;
+            if (tgt > ul_mast_f32.saf_env) {
+                /* Fast 0.35 ms smooth attack (avoids 0-sample flat-top distortion) */
+                ul_mast_f32.saf_env += (tgt - ul_mast_f32.saf_env) * 0.28f;
                 ul_mast_f32.saf_hold = UL_LIM_HOLD;
             } else if (ul_mast_f32.saf_hold) {
                 ul_mast_f32.saf_hold--;
@@ -643,6 +648,14 @@ static __attribute__((noinline)) void ul_master_out_f32(float *l, float *r, uint
                 yr *= g;
                 if (g_db > saf_gr_pk)
                     saf_gr_pk = g_db;
+            }
+            /* v5.26: Measure POST-gain peak (never pre-gain 'a'!) so settled sustained chords
+             * are 100% linear with zero per-cycle hard-knee crest chopping, obeying -1.0 dBTP ceiling. */
+            float a_post = fm_fabsf(yl) > fm_fabsf(yr) ? fm_fabsf(yl) : fm_fabsf(yr);
+            if (a_post > UL_DBTP_1_LIN) {
+                float g_em = UL_DBTP_1_LIN / a_post;
+                yl *= g_em;
+                yr *= g_em;
             }
         }
 

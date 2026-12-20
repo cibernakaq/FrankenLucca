@@ -27,3 +27,13 @@ Optional flags:
 3. Installs the signed Release APK via `adb install -r`.
 4. Verifies `adb shell dumpsys package org.frankenlucca.studio` reports target `versionName` / `versionCode` and **no** `DEBUGGABLE` flag.
 5. Pushes shipped Data Packs (`felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, and any expansion packs if present) to `/sdcard/Documents/felucca_unleashed/` and `/sdcard/Download/` **without touching** `States/` or `RemoteFM1/`.
+
+## Automated Tablet QA Runner (`run_tablet_qa.ps1` — v5.27)
+Runs instrumented tests inside `try { ... } finally { deploy_tablet_release.ps1 }` so `OPD2514` (`1b0f0788`) is **always** restored to signed Release even on failure:
+```powershell
+powershell -ExecutionPolicy Bypass -File "C:\Users\leonh\Desktop\Professional\Software Projects\Felucca Unleashed\.agents\plugins\frankenlucca-devkit\skills\tablet-release-deploy\scripts\run_tablet_qa.ps1" -Serial 1b0f0788 -Tier smoke
+powershell -ExecutionPolicy Bypass -File "C:\Users\leonh\Desktop\Professional\Software Projects\Felucca Unleashed\.agents\plugins\frankenlucca-devkit\skills\tablet-release-deploy\scripts\run_tablet_qa.ps1" -Serial 1b0f0788 -Tier full
+```
+- **`smoke` (8 classes, Tier 1):** `CoreTest`, `firmware.NativeAudioNonSilenceTest`, `UserDspAndNeuralInstrumentedTest`, `PanelMidiTest`, `PresetBrowserUiTest`, `MidiFileSheetUiTest`, `WorkstationFaceplateUiTest`, `UiControlsExhaustiveTest`.
+- **`full` (16 classes, Tier 1+2):** Tier 1 + `FaceplateUiTest`, `firmware.FrankenLuccaStressTest`, `firmware.PerfTest`, `AudioControlDeviceTest`, `RecompositionTest`, `SkinDeviceTest`, `midi.MidiEngineTest`, `folder.SafRemoteFolderTest`.
+- Also wired in `tools/run_qa.py --profile tablet-smoke` and `--profile tablet-full`.

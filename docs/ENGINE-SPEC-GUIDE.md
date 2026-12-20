@@ -1,6 +1,15 @@
-# FrankenLucca Unleashed — Engine Specification Guide (72 Consolidated Engines Across 8 Families)
+# FrankenLucca Unleashed — Engine Specification Guide (64 Active Engines Across 8 Families)
 
-FrankenLucca Unleashed organizes **72 curated synthesis engines** across **8 Flagship-First families** (`NENGINES = 88`). Legacy engine IDs remain intact internally (`core.h`): the 15 retired redundant engines redirect automatically to their consolidated parents via `ul_engine_resolve_alias()` so existing `.f11`/`.f12` projects, `.ulp2`/`.u3p` presets, user slots, and SysEx scripts continue to load without breakage.
+FrankenLucca Unleashed v5.25 organizes **64 active synthesis engines** across **8 Flagship-First families** (`NENGINES = 88`). Legacy engine IDs remain intact internally (`core.h`): all **23 retired redundant engines** redirect automatically to their consolidated parents via `ul_engine_resolve_alias()` so existing `.f11`/`.f12` projects, `.ulp2`/`.u3p` presets, user slots, and SysEx scripts continue to load without breakage.
+
+> [!NOTE]
+> **v5.24 Engine Upgrades & Architecture:**
+> - **Retired in v5.24 (`72 -> 63`):** `3 LOFI -> 23 SID`, `31 TONE -> 55 HYPER8`, `41 SVF-ANALOG -> 56 VA PRO`, `42 BASS-DRIVE -> 59 BS-MONO`, `44 RODEO -> 56 VA PRO`, `46 FMX -> 55 HYPER8`, `47 -> 53 SURGE`, `67 -> 84 RAVE-AI`.
+> - **Un-retired in v5.25 (`63 -> 64`):** `#54 TTS-VOX` (hybrid bilingual ES/EN C11 formant/FOF + offline Chotu-TTS EN / Piper-MeloTTS ES neural WAV slot).
+> - **Unified `float32` Audio Bus & `DUAL ENG` v2:** Stereo `float32` voice rendering + ADAA1/ADAA2 double-precision antialiasing + 14-engine Tier-D compatibility matrix (`ul_dual_eng_compat`).
+> - **New v5.24 Highlights:** `PHYS 2` v3 (true `2*pi` modal bells, Charango double-course/rasgueo, re-voiced Arpa Andina, Electric Guitars, Yaybahar), `TAPE-TRON` (fixed rewind, capstan sag, head bump, azimuth, dropouts), `ATTRACTOR` (free chaotic orbits + slow X/Y/Z drift), `BYTEBEAT` (live RT-safe RPN bytecode compiler/VM `USER EXP`), `VOX PRO v3` (diphonic Khoomei/Sygyt/Kargyraa + microtonal choir + diphthongs), `FM6 -> DX1` (Poly-AT + stereo Dual-Side spread), `WSEQ v2` (4 polyrhythmic lanes + stereo pan), `VOCODER` (>4 kHz sibilant bypass + quick internal carrier), `ARP v2` (`LSYS`, `CA1D`, `MARKOV2`, `NEUCLD`), and new inserts **`INHARM`** (`51`) & **`P12`** (`52`).
+> - **Dual Offline TTS (Studio host, zero RT ONNX):** **Chotu-TTS** (EN) + **Piper / MeloTTS** (ES) synthesizing playable 16-bit PCM buffers offline into `VOCODER` / `SAMPLE`.
+> - **Honest Ceiling Note:** Classic fixed-point engines (`RINGS`, `BRAIDS`, `PLAITS`, `SID`, `CZ`, `SAMPLE`, `SLICE`, `DRUM`, `DRUM-X`, `HEX`) intentionally retain fixed-point arithmetic to preserve their authentic character, while physical/modal/spectral/analog flagships (`PHYS 2`, `MARE`, `VOX PRO v3`, `TAPE-TRON`, `ATTRACTOR`, `BYTEBEAT`, `SURGE`, `VITALIS`, `HYPER8`, `CHEBYSHEV`, `PLATE-2D`, `COLLIDE-NL`, `SWARM-3D`, `WAVELET`) run cleanly in `float32` with double-precision ADAA.
 
 ---
 
@@ -86,7 +95,7 @@ FrankenLucca Unleashed organizes **72 curated synthesis engines** across **8 Fla
 | 13 | **SLICE** | 16-slice transient loop chopper (`AUTO`/`MAN`/`REV`/`LOOP`) | Tight tempo-locked breakbeat chopping and rhythmic stutters | Drum break chops, piano riff slices, user loop mangling |
 | 60 | **GRIMM** | Dark ambient oscillator + 3-band ghost formants + tape dust + 4-line Hadamard FDN | Deep cavernous atmosphere right out of the voice | Dungeon synth pads, dark choirs, lo-fi tape drones |
 | 52 | **VOX PRO** | 5-formant FOF vocal synthesizer across 7 calibrated vocal tracts | Expressive choir swells, throat singing, talkbox & formant basses | Cathedral choirs, solo vocal leads, talkbox, monster/alien FX |
-| 54 | **VOX SING** | Bilingual Spanish/English G2P text-to-singing phoneme synthesizer (up to 60 chars) | Programmable sung phrases & melodic lyric synthesis | Sung choir hooks, vocoder-like vocal phrasing, spoken melodies |
+| 54 | **TTS-VOX** | Hybrid bilingual ES/EN C11 G2P formant/FOF synthesizer + offline Chotu-TTS EN / Piper-MeloTTS ES WAV playback | Programmable sung phrases, spoken melodies & neural voice samples | Sung choir hooks, vocoder-like vocal phrasing, offline TTS playback |
 | 19 | **DRONE** | Self-sustaining harmonic drone & CELL ambient engine | Continuous hands-free harmonic beds and subtle motion | Ambient drones, meditative beds, textural layers |
 | 47 | **HYBRID** | 3-oscillator wavetable + dual filter + 16-slot matrix + 4 macros | Deep self-contained hybrid modulation architecture | Complex evolving leads, layered hybrid pads, cinematic keys |
 | 79 | **LPC-BEND** | Wave 6 Linear Predictive Coding formant filter bank + bent excitation (`30` presets) | Crisp vocal tract articulation with glitch, whisper & pitch-warped formants | Talkboxes, vintage speech synths, whispered choirs, warped electro basses |

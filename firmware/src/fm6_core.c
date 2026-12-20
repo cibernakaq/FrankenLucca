@@ -471,22 +471,44 @@ static __attribute__((noinline)) void fm6_op_run_ul(int32_t *out, const int32_t 
 }
 
 static __attribute__((noinline)) void fm6_op_fb_ul(int32_t *out, int32_t phase, int32_t freq, int32_t g1, int32_t g2,
-                                                   int32_t *fb, int32_t shift, int add)
+                                                   int32_t *fb, int32_t shift, int add, dsp_hiir_2x_t *fb_hiir)
 {
     float gf = (float)g1;
     float dgf = (float)(g2 - g1) * (1.0f / (float)FM6_N);
     uint32_t ph = (uint32_t)phase;
     int32_t y0 = fb[0], y = fb[1];
     uint32_t i;
-    for (i = 0; i < FM6_N; i++) {
-        int32_t s = (y0 + y) >> (shift + 1);
-        int32_t v;
-        gf += dgf;
-        y0 = y;
-        v = (int32_t)(fm6_sin_f32(ph + (uint32_t)s) * gf);
-        y = v;
-        out[i] = add ? out[i] + v : v;
-        ph += (uint32_t)freq;
+    if (shift <= 3 && fb_hiir) {
+        /* v5.25: 2x oversampled self-feedback with HIIR halfband decimation for fb >= 4 (anti-aliasing). */
+        uint32_t f_half = (uint32_t)freq >> 1;
+        float dgf2 = dgf * 0.5f;
+        for (i = 0; i < FM6_N; i++) {
+            int32_t s0 = (y0 + y) >> (shift + 1);
+            gf += dgf2;
+            y0 = y;
+            float v0 = fm6_sin_f32(ph + (uint32_t)s0) * gf;
+            y = (int32_t)v0;
+            ph += f_half;
+            int32_t s1 = (y0 + y) >> (shift + 1);
+            gf += dgf2;
+            y0 = y;
+            float v1 = fm6_sin_f32(ph + (uint32_t)s1) * gf;
+            y = (int32_t)v1;
+            ph += f_half;
+            int32_t vd = (int32_t)dsp_hiir_2x_down(fb_hiir, v0, v1);
+            out[i] = add ? out[i] + vd : vd;
+        }
+    } else {
+        for (i = 0; i < FM6_N; i++) {
+            int32_t s = (y0 + y) >> (shift + 1);
+            int32_t v;
+            gf += dgf;
+            y0 = y;
+            v = (int32_t)(fm6_sin_f32(ph + (uint32_t)s) * gf);
+            y = v;
+            out[i] = add ? out[i] + v : v;
+            ph += (uint32_t)freq;
+        }
     }
     fb[0] = y0;
     fb[1] = y;
@@ -509,7 +531,7 @@ static int fm6_core_render_ul(fm6_note_t *n, int32_t *out, uint32_t alg, int32_t
                 add = 0;
             if (inbus == 0u || !has[inbus]) {
                 if ((f & 0xc0u) == 0xc0u && fb_shift < 16)
-                    fm6_op_fb_ul(o, n->op[k].phase, n->op[k].freq, g1, g2, n->fb, fb_shift, add);
+                    fm6_op_fb_ul(o, n->op[k].phase, n->op[k].freq, g1, g2, n->fb, fb_shift, add, &n->fb_hiir);
                 else
                     fm6_op_run_ul(o, 0, n->op[k].phase, n->op[k].freq, g1, g2, add);
             } else {
@@ -522,12 +544,25 @@ static int fm6_core_render_ul(fm6_note_t *n, int32_t *out, uint32_t alg, int32_t
         n->op[k].phase = (int32_t)((uint32_t)n->op[k].phase + ((uint32_t)n->op[k].freq << FM6_LG_N));
     }
     if (has[0]) {
-        /* 2.5x * 2^27 headroom keeps multi-carrier DX7 chords linear without burying fast modulators */
-        const float scl_fs = 2.5f * (float)(1 << 27);
+        /* v5.26: Strictly linear below |x| <= 0.72 at 6.0x headroom (0% cubic THD on normal
+         * 1..6-carrier patches); smooth C1 ADAA2 soft saturation only on extreme over-modulation. */
+        const float scl_fs = 6.0f * (float)(1 << 27);
         const float inv_fs = 1.0f / scl_fs;
         uint32_t i;
         for (i = 0; i < FM6_N; i++) {
-            float s = fm_tanh_adaa2((float)out[i] * inv_fs, &n->out_adaa);
+            float x = (float)out[i] * inv_fs;
+            float ax = x < 0.0f ? -x : x;
+            float s;
+            if (ax <= 0.72f) {
+                s = x;
+                n->out_adaa.x2 = n->out_adaa.x1;
+                n->out_adaa.x1 = x;
+            } else {
+                float excess = (ax - 0.72f) / 0.28f;
+                float sat = fm_tanh_adaa2(x, &n->out_adaa);
+                float bl = excess >= 1.0f ? 1.0f : excess * excess * (3.0f - 2.0f * excess);
+                s = x + (sat - x) * bl;
+            }
             out[i] = (int32_t)(s * scl_fs);
         }
     }

@@ -184,7 +184,8 @@ static inline float ul_ov_b3_click_tick(ul_ov_b3_click_t *c, float fs_hz)
     float wn = ((int32_t)(x >> 16) - 32768) * (1.0f / 32768.0f);
     float dec = (fs_hz > 1000.0f) ? fm_expf(-1.0f / (0.0015f * fs_hz)) : 0.985f;
     float r = c->ramp;
-    c->ramp = (r + 0.0625f >= 1.0f) ? 1.0f : (r + 0.0625f);
+    /* Softened ~36-sample (0.8 ms) onset ramp avoids harsh DC/click pop while retaining B3 snap */
+    c->ramp = (r + 0.028f >= 1.0f) ? 1.0f : (r + 0.028f);
     c->env *= dec;
     float hp = wn - c->hp_z;
     c->hp_z = c->hp_z * 0.72f + wn * 0.28f;

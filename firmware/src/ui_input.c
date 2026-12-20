@@ -2038,6 +2038,24 @@ static int ul_edit_row2_knob(uint32_t k, int32_t s)
         ui.hot_t = 40;
         return 1;
     }
+    if (!ui.home && pg->graph == GR_BB_EXPR) {
+        if (k == 3u && s != 0)
+            name_open(NK_BB_EXPR, song.sel % NTRK);
+        ui.force = 1;
+        return 1;
+    }
+    if (!ui.home && pg->graph == GR_ATTR_MOD) {
+        uint32_t ti = song.sel % NTRK;
+        ul_attr_mod_ensure_init();
+        ul_attr_mod_cfg_t *amc = &ul_attr_mod_cfg[ti];
+        uint8_t *ptrs[8] = { &amc->depth, &amc->rate, &amc->d_pit, &amc->d_flt, &amc->d_fld, &amc->d_amp, &amc->d_pan, &amc->d_sub };
+        uint32_t idx = (lock_held() ? 4u : 0u) + (k & 3u);
+        *ptrs[idx] = (uint8_t)clamp((int32_t)*ptrs[idx] + s * 4, 0, 127);
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
+        ui.force = 1;
+        return 1;
+    }
     if (!ui.home && pg->graph == GR_H8_TMPL) {
         uint32_t ti = song.sel % NTRK;
         if (k == 0u) {

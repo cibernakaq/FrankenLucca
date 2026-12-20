@@ -88,6 +88,67 @@ static __attribute__((noinline)) uint32_t ul_arp_pick(track_t *t, uint32_t m, co
         rt->strum_pos = (uint8_t)idx;
         return idx;
     }
+    case AM_LSYS: {
+        /* v5.24 L-System rewriting motif (A->AB, B->A Fibonacci word -> self-similar golden-ratio contour) */
+        static const uint8_t FIB[34] = {
+            0,1,0,0,1,0,1,0,0,1,0,0,1,0,1,0,0,1,0,1,0,0,1,0,0,1,0,1,0,0,1,0,0,1
+        };
+        uint32_t cur = rt->markov_st % len;
+        uint32_t sym = FIB[i % 34u];
+        cur = sym ? ((cur + 2u) % len) : ((cur + 1u) % len);
+        rt->markov_st = (uint8_t)cur;
+        return cur;
+    }
+    case AM_CA1D: {
+        /* v5.24 1D Elementary Cellular Automaton (Rule 110 / Rule 30 glide step sequencer) */
+        static uint16_t s_ca[NTRK];
+        if (s_ca[ti] == 0u) s_ca[ti] = (uint16_t)(0x0249u ^ (ti * 0x131u));
+        if ((i & 7u) == 0u) {
+            uint16_t cur = s_ca[ti], nxt = 0u;
+            uint32_t rule = (ac->mutate > 50u) ? 30u : ((ac->roam > 50u) ? 90u : 110u);
+            for (uint32_t b = 0u; b < 16u; b++) {
+                uint32_t pat = (((cur >> ((b + 15u) & 15u)) & 1u) << 2)
+                             | (((cur >> b) & 1u) << 1)
+                             | ((cur >> ((b + 1u) & 15u)) & 1u);
+                if ((rule >> pat) & 1u) nxt |= (uint16_t)(1u << b);
+            }
+            s_ca[ti] = nxt ? nxt : 0x0555u;
+        }
+        uint32_t bit = i & 15u;
+        if (!((s_ca[ti] >> bit) & 1u)) {
+            rt->skip_step = 1u;
+            return 0u;
+        }
+        return (bit + ((s_ca[ti] >> ((bit + 3u) & 15u)) & 3u)) % len;
+    }
+    case AM_MARKOV2: {
+        /* v5.24 2nd-order Markov with voice-leading distance cost (prefers stepwise & thirds) */
+        static uint8_t s_prev[NTRK];
+        uint32_t cur = rt->markov_st % len;
+        int32_t vel_dir = (int32_t)cur - (int32_t)(s_prev[ti] % len);
+        uint32_t r = rng() % 100u;
+        uint32_t best = cur;
+        if (len > 1u) {
+            if (r < 48u)      best = (cur + (vel_dir >= 0 ? 1u : (len - 1u))) % len; /* momentum */
+            else if (r < 76u) best = (cur + (vel_dir >= 0 ? (len - 1u) : 1u)) % len; /* turnaround */
+            else if (r < 90u) best = (cur + 2u) % len;
+            else              best = (cur + len - 2u) % len;
+        }
+        s_prev[ti] = (uint8_t)cur;
+        rt->markov_st = (uint8_t)best;
+        return best;
+    }
+    case AM_NEUCLID: {
+        /* v5.24 Nested Euclidean polyrhythms: E(k,16) AND shifted E(5,12) */
+        uint32_t k_a = ac->euclid_k ? (uint32_t)ac->euclid_k : 7u;
+        uint32_t h1 = (uint32_t)ul_arp_euclid_hit(i, k_a, 16u);
+        uint32_t h2 = (uint32_t)ul_arp_euclid_hit(i + 2u, 5u, 12u);
+        if (!h1 && !h2) {
+            rt->skip_step = 1u;
+            return 0u;
+        }
+        return ((i * (h1 + 2u * h2)) % len);
+    }
     default:
         return i % len;
     }

@@ -18,8 +18,8 @@
 #define WG_DLEN  960u
 #define WG_SYM_N 512u
 
-enum { WG_BOW = 0, WG_JET, WG_PLK, WG_BAR, WG_OCARINA, WG_MOD_N };
-static const char *const N_WG_MODEL[WG_MOD_N] = { "STRBOW", "AIRJET", "PLUCK+", "BARBEL", "OCARNA" };
+enum { WG_BOW = 0, WG_JET, WG_PLK, WG_BAR, WG_OCARINA, WG_EGTR, WG_MOD_N };
+static const char *const N_WG_MODEL[WG_MOD_N] = { "STRBOW", "AIRJET", "PLUCK+", "BARBEL", "OCARNA", "E-GTR" };
 
 #if !defined(__PI32V2__)
 #define WG_BAR_MODES  8u
@@ -33,7 +33,18 @@ typedef struct {
     int32_t ap_x[3], ap_y[3];
     int32_t lp_z, dc_x, dc_y;
     int32_t jet_lp;
+#if !defined(__PI32V2__)
+    union {
+        int32_t bar_s1[WG_BAR_MODES];
+        float   bar_f1[WG_BAR_MODES];
+    };
+    union {
+        int32_t bar_s2[WG_BAR_MODES];
+        float   bar_f2[WG_BAR_MODES];
+    };
+#else
     int32_t bar_s1[WG_BAR_MODES], bar_s2[WG_BAR_MODES];
+#endif
     int32_t nz_lp, nz_hp;
     uint32_t wp, ex_rem, rng;
     uint32_t oca_age, oca_vib_ph;
@@ -100,6 +111,7 @@ static void wg_note_on(track_t *t, voice_t *v)
         for (i = 0; i < WG_BAR_MODES; i++) st->bar_s1[i] = st->bar_s2[i] = 0;
 #if !defined(__PI32V2__)
         st->th_s1 = st->th_s2 = st->body_shelf = 0.0f;
+        for (i = 0; i < WG_BAR_MODES; i++) st->bar_f1[i] = st->bar_f2[i] = 0.0f;
 #endif
         /* Seed warm initial Helmholtz cavity energy so speech starts on sample 0 */
         int32_t seed = 650000 + exct * 3000 + vel * 2000;
@@ -141,6 +153,7 @@ static void wg_note_on(track_t *t, voice_t *v)
     for (i = 0; i < WG_BAR_MODES; i++) st->bar_s1[i] = st->bar_s2[i] = 0;
 #if !defined(__PI32V2__)
     st->th_s1 = st->th_s2 = st->body_shelf = 0.0f;
+    for (i = 0; i < WG_BAR_MODES; i++) st->bar_f1[i] = st->bar_f2[i] = 0.0f;
 #endif
 
     if (model == WG_PLK)
@@ -156,21 +169,47 @@ static void wg_note_on(track_t *t, voice_t *v)
     st->oca_vib_ph = 0u;
     st->oca_scoop = 0;
 
-    /* Pre-seed KS/Mallet burst right into the delay line for instant snappy transient */
-    if (model == WG_PLK || model == WG_BAR) {
+        /* Pre-seed KS/Mallet burst right into the delay line for instant snappy transient */
+    if (model == WG_PLK || model == WG_BAR || model == WG_EGTR) {
         uint32_t pos = (uint32_t)clamp((t->p[P_E3] * (int32_t)ex_len) >> 8, 2, (int32_t)(ex_len - 1u));
-        int32_t b_gain = (model == WG_PLK) ? (140 + ((t->p[P_E1] * 3) >> 2)) : (120 + ((t->p[P_E1] * 3) >> 2));
-        int32_t prev = 0;
+        int32_t b_gain = (model == WG_EGTR) ? (190 + ((t->p[P_E1] * 3) >> 2))
+                       : (model == WG_PLK)  ? (150 + ((t->p[P_E1] * 3) >> 2))
+                                            : (120 + ((t->p[P_E1] * 3) >> 2));
+        int32_t prev = 0, prev2 = 0;
         for (i = 0; i < ex_len && i < WG_DLEN; i++) {
             int32_t nz = (int32_t)(wg_rng(&st->rng) & 0xFFFFu) - 32768;
-            prev = prev + (((nz - prev) * (1000 + t->p[P_E1] * 14)) >> 12);
-            int32_t shaped = prev - (i >= pos ? (prev >> 1) : 0);
+            /* v5.25: 2-pole LP-filtered plectrum/mallet burst (zero harsh white-noise step fizz) */
+            prev  = prev  + (((nz   - prev)  * (720 + t->p[P_E1] * 10)) >> 12);
+            prev2 = prev2 + (((prev - prev2) * (960 + t->p[P_E1] * 8))  >> 12);
+            int32_t win = (i >= pos && ex_len > pos) ? (int32_t)(ex_len - i) : (int32_t)i;
+            int32_t env_w = (win < 4) ? (win * 64) : 256;
+            int32_t shaped = (prev2 * env_w) >> 8;
             int32_t idx = (int32_t)st->wp - (int32_t)i;
             while (idx < 0) idx += (int32_t)WG_DLEN;
             wm->dl[vi][idx] = (int16_t)clamp((wm->dl[vi][idx] + ((shaped * b_gain) >> 8)), -18000, 18000);
         }
-        int32_t imp = (11000 * b_gain) >> 7;
-        for (i = 0; i < 4u; i++) st->bar_s1[i] += imp >> (i > 1u ? 1u : 0u);
+#if !defined(__PI32V2__)
+        if (model == WG_BAR) {
+            /* v5.25: Unit-gain damped complex-phasor init (re, im) — ZERO 1/sin(w) explosion, ZERO FS/4 screech! */
+            float strk = (0.30f + 0.50f * ((float)t->p[P_E1] * (1.0f / 127.0f))) *
+                         ((float)clamp((int32_t)v->vel, 16, 127) * (1.0f / 127.0f));
+            for (i = 0; i < WG_BAR_MODES; i++) {
+                float mw = 1.0f / (1.0f + 0.45f * (float)i);
+                st->bar_f1[i] = strk * mw * (i == 0u ? 0.52f : 0.30f); /* re */
+                st->bar_f2[i] = 0.0f;                                  /* im */
+            }
+        } else if (model == WG_EGTR) {
+            for (i = 0; i < WG_BAR_MODES; i++) {
+                st->bar_f1[i] = 0.0f;
+                st->bar_f2[i] = 0.0f;
+            }
+        }
+#else
+        if (model == WG_BAR) {
+            int32_t imp = (11000 * b_gain) >> 7;
+            for (i = 0; i < 4u; i++) st->bar_s1[i] += imp >> (i > 1u ? 1u : 0u);
+        }
+#endif
     }
     v->s[0] = 1;
 }
@@ -400,32 +439,64 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
         if (d_q8 > ap3_dc_q8 + (8u << 8))
             d_q8 -= ap3_dc_q8;
     }
+    /* Register loudness/body compensation (v5.24): keeps >C4 plucked strings rich & balanced */
+    float f0_hz = ((float)inc * (1.0f / 4294967296.0f)) * (float)FS;
+    float reg_up = (f0_hz > 261.63f) ? ((f0_hz - 261.63f) * (1.0f / 780.0f)) : 0.0f;
+    if (reg_up > 1.0f) reg_up = 1.0f;
+    float reg_gain = 1.0f + ((model == WG_PLK) ? (0.62f * reg_up) : (0.18f * reg_up));
+    /* Activate TIMB in WG_PLK: brightens loop damping & shapes comb pluck position */
+    int32_t plk_timb_boost = (model == WG_PLK) ? ((timb - 48) * 32) : 0;
+    int32_t reg_lp_boost = (model == WG_PLK) ? (int32_t)(reg_up * 3400.0f) : 0;
     /* One-pole loop lowpass: higher damp_p = brighter sustain */
-    int32_t lp_g = 3600 + ((damp_p * 12000) / 127);
-    if (lp_g > 15800) lp_g = 15800;
+    int32_t lp_g = 3600 + ((damp_p * 12000) / 127) + plk_timb_boost + reg_lp_boost;
+    if (lp_g < 1800) lp_g = 1800;
+    if (lp_g > 16100) lp_g = 16100;
     /* Feedback decay: continuous models high while gate down; release attenuates cleanly */
     int32_t fb_q14 = (model == WG_BOW || model == WG_JET)
         ? (v->gate ? 16260 : 15600)
-        : (16180 + (symp * 180) / 127);
-    if (fb_q14 > 16360) fb_q14 = 16360;
+        : (model == WG_EGTR)
+            ? (16290 + (timb * 82) / 127 - (v->gate ? 0 : 380))
+            : (16180 + (symp * 180) / 127 + (int32_t)(reg_up * 70.0f));
+    if (fb_q14 > 16372) fb_q14 = 16372;
 
-    /* Bar/Bell modal ratios (4..8 modes interpolated marimba -> gamelan bell via timb) */
+    /* Bar/Bell modal ratios (unit-gain damped complex-phasor bank; mute modes >= 0.40 * FS) */
 #if !defined(__PI32V2__)
-    static const uint16_t MAR_R[8] = { 256u, 706u, 1383u, 2286u, 3412u, 4760u, 6330u, 8120u };
-    static const uint16_t BEL_R[8] = { 256u, 512u,  624u,  986u, 1210u, 1580u, 1940u, 2410u };
+    static const float MAR_RF[8] = { 1.000f, 2.756f, 5.404f, 8.933f, 13.34f, 18.60f, 24.70f, 31.60f };
+    static const float BEL_RF[8] = { 1.000f, 2.000f, 2.756f, 3.850f,  4.070f,  5.404f,  6.780f,  8.150f };
+    float bar_rc[WG_BAR_MODES], bar_rs[WG_BAR_MODES], bar_mg[WG_BAR_MODES];
+    float timb01 = (float)timb * (1.0f / 127.0f);
+    float damp01 = (float)damp_p * (1.0f / 127.0f);
+    float inv_fs = 1.0f / (float)FS;
+    uint32_t k, i;
+    for (k = 0u; k < WG_BAR_MODES; k++) {
+        float ratio = MAR_RF[k] * (1.0f - timb01) + BEL_RF[k] * timb01;
+        float fc = f0_hz * ratio;
+        if (fc >= (float)FS * 0.40f) {
+            bar_rc[k] = 0.0f; bar_rs[k] = 0.0f; bar_mg[k] = 0.0f;
+            continue;
+        }
+        float bw = (1.2f + 9.0f * (1.0f - damp01)) * (1.0f + 0.55f * (float)k);
+        float r = fm_expf(-FM_PI * bw * inv_fs);
+        float w = FM_TWO_PI * fc * inv_fs;
+        bar_rc[k] = r * fm_cosf(w);
+        bar_rs[k] = r * fm_sinf(w);
+        float hf_t = fc / ((float)FS * 0.40f);
+        float taper = (hf_t > 0.65f) ? (1.0f - (hf_t - 0.65f) / 0.35f) : 1.0f;
+        bar_mg[k] = (k == 0u ? 0.58f : (k < 4u ? 0.28f : 0.14f)) * taper;
+    }
 #else
     static const uint16_t MAR_R[4] = { 256u, 706u, 1383u, 2286u }; /* 1.0, 2.756, 5.40, 8.93 Q8 */
     static const uint16_t BEL_R[4] = { 256u, 512u, 624u,  986u  }; /* 1.0, 2.0, 2.44, 3.85 Q8 */
-#endif
     int32_t bar_g[WG_BAR_MODES], bar_q;
     uint32_t k, i;
     bar_q = 16320 - ((127 - damp_p) * 180) / 127;
     for (k = 0; k < WG_BAR_MODES; k++) {
         uint32_t ratio = ((uint32_t)MAR_R[k] * (127u - (uint32_t)timb) + (uint32_t)BEL_R[k] * (uint32_t)timb) / 127u;
-        uint32_t mf = ((uint64_t)inc * ratio) >> 24; /* Q16 normalized */
-        int32_t f = clamp((int32_t)(mf >> 2), 16, 11800);
+        uint32_t mf = ((uint64_t)inc * ratio) >> 24;
+        int32_t f = clamp((int32_t)((mf * 6u) >> 2), 16, 11800);
         bar_g[k] = f;
     }
+#endif
 
     uint32_t bridge_tap_q8 = (uint32_t)clamp((int32_t)((d_q8 * (uint32_t)(16 + pos_p)) >> 8), 2 << 8, ((int32_t)WG_DLEN - 4) << 8);
     /* WG_JET: pitch-tracked bandpass (~1.8x-2.8x f0) & 2-stage TIMB-scaled breath; WG_BOW: soft rosin LP */
@@ -433,7 +504,9 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
     int32_t jet_lp_g = clamp((int32_t)(((inc >> 14) * (8 + (timb >> 5))) >> 3), 180, 11800);
     int32_t jet_t_curve = 6 + ((timb * timb) >> 7) + (timb >> 3);
     int32_t jet_nz_g = ((40 + exct) * jet_t_curve) >> 5;
-    int32_t bow_lp_g = clamp(6000 + timb * 36 + exct * 12, 5600, 11800);
+    int32_t body_p = clamp(t->p[P_E6], 0, 127);
+    int is_yb_bow = (model == WG_BOW && body_p >= 108 && symp >= 96);
+    int32_t bow_lp_g = is_yb_bow ? 1850 : clamp(6000 + timb * 36 + exct * 12, 5600, 11800);
     uint32_t wp = st->wp;
 
     for (i = 0; i < n; i++) {
@@ -514,10 +587,12 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 int32_t drv = 10 + (exct >> 3) + (timb >> 4);
                 st->nz_lp += ((nz - st->nz_lp) * bow_lp_g) >> 14;
                 st->nz_hp += ((st->nz_lp - st->nz_hp) * bow_lp_g) >> 14;
-                int32_t rosin_nz = (st->nz_hp * (30 + timb + (exct >> 2))) >> 11;
+                int32_t rosin_nz = is_yb_bow
+                    ? ((st->nz_lp * (18 + (timb >> 2))) >> 12) /* v5.28 Yaybahar: 0.18x warm LP rosin (~1.5 kHz, zero hiss) */
+                    : ((st->nz_hp * (30 + timb + (exct >> 2))) >> 11);
                 if (st->ex_rem > 0u) {
                     st->ex_rem--;
-                    rosin_nz += (st->nz_lp * (16 + (exct >> 2))) >> 11;
+                    rosin_nz += is_yb_bow ? ((st->nz_lp * 6) >> 12) : ((st->nz_lp * (16 + (exct >> 2))) >> 11);
                 }
                 ex = wg_bow_pump(y_pick, amp_tgt, drv) + rosin_nz;
             }
@@ -532,6 +607,11 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 st->nz_hp += ((st->nz_lp - st->nz_hp) * jet_hp_g) >> 14;
                 int32_t nz_bp = st->nz_lp - st->nz_hp;
                 int32_t breath = (nz_bp * jet_nz_g) >> 10;
+                if (exct >= 98 && timb >= 80) {
+                    /* v5.28 Clean-room SiZhu Dizi dimo bamboo membrane buzz coupling */
+                    int32_t buzz = (y_pick * y_pick) >> 15;
+                    breath += (buzz * (timb - 72)) >> 8;
+                }
                 if (st->ex_rem > 0u) {
                     st->ex_rem--;
                     int32_t chiff_env = (int32_t)(st->ex_rem > 2048u ? 2048u : st->ex_rem);
@@ -543,11 +623,12 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 loop_s = softclip_adaa1(clamp(-((loop_s * 15400) >> 14), -48000, 48000), &st->adaa_loop);
             }
         } else {
-            /* PLUCK+ and BAR/BEL smoothed tapered noise excitation during initial strike burst */
+            /* PLUCK+, BAR/BEL & E-GTR smoothed LP-filtered excitation during initial strike burst */
             if (st->ex_rem > 0u) {
                 int32_t taper = (int32_t)(st->ex_rem > 32u ? 32u : st->ex_rem);
                 st->ex_rem--;
-                ex = (((nz * (24 + (exct >> 1))) >> 11) * taper) >> 5;
+                st->nz_lp += ((nz - st->nz_lp) * (model == WG_EGTR ? 780 : 540)) >> 12;
+                ex = (((st->nz_lp * (18 + (exct >> 1))) >> 11) * taper) >> 5;
             }
             loop_s = softclip_adaa1(clamp(loop_s + ex, -48000, 48000), &st->adaa_loop);
         }
@@ -557,7 +638,29 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
 
         int32_t dry = y_pick;
         if (model == WG_BAR) {
-            /* Mix resonant bar/bell modal bank driven by waveguide impulse */
+#if !defined(__PI32V2__)
+            /* v5.25: Unconditionally stable unit-gain damped complex-phasor bell/bar bank! */
+            float b_acc = 0.0f;
+            float drv_f = ((float)y_dl * (1.0f / 32768.0f)) * 0.032f;
+            for (k = 0u; k < WG_BAR_MODES; k++) {
+                float mg = bar_mg[k];
+                if (mg <= 0.0f) {
+                    st->bar_f1[k] = 0.0f;
+                    st->bar_f2[k] = 0.0f;
+                    continue;
+                }
+                float re = st->bar_f1[k], im = st->bar_f2[k];
+                float rc = bar_rc[k], rs = bar_rs[k];
+                float re_n = rc * re - rs * im + drv_f * (k == 0u ? 1.0f : 0.45f);
+                float im_n = rs * re + rc * im;
+                st->bar_f1[k] = re_n;
+                st->bar_f2[k] = im_n;
+                b_acc += re_n * mg;
+            }
+            int32_t bell_i = clamp((int32_t)(b_acc * 18000.0f), -28000, 28000);
+            int32_t bmix = clamp(56 + ((timb * 68) / 127), 0, 124);
+            dry = (dry * (127 - bmix) + bell_i * bmix) >> 7;
+#else
             int32_t b_acc = 0;
             int32_t drv = y_dl >> 1;
             for (k = 0; k < WG_BAR_MODES; k++) {
@@ -569,13 +672,96 @@ static void wg_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vm
                 b_acc += st->bar_s2[k] >> (k == 0u ? 0 : (k < 4u ? 1 : 2));
             }
             dry = (dry * (127 - (timb >> 1)) + b_acc * (80 + (timb >> 1))) >> 7;
+#endif
         }
-        /* Healthy musical level normalization into host ADSR + ModMatrix ramp */
-        dry = (dry * 3) >> 1;
-        out[i] += voice_amp(softclip_adaa1(dry, &st->adaa_out), m, i);
+#if !defined(__PI32V2__)
+        if (model == WG_EGTR) {
+            /* v5.25 Electric Guitar Amp & 4x12 Cabinet Chain (zero-alloc float32 using bar_f1/bar_f2 union):
+             * DISP = Amp Gain/Overdrive, POS = Pickup Position/Coil, DAMP = Amp Tone/Presence, BODY = Cab Profile. */
+            float gain01 = (float)clamp(t->p[P_E2], 0, 127) * (1.0f / 127.0f);
+            float body01 = (float)clamp(t->p[P_E6], 0, 127) * (1.0f / 127.0f);
+            float tone01 = (float)clamp(t->p[P_E4], 0, 127) * (1.0f / 127.0f);
+            float gx = (float)dry * (1.0f / 20000.0f);
+            float hpf_k = 0.011f + 0.022f * gain01 * gain01;
+            st->bar_f1[0] += hpf_k * (gx - st->bar_f1[0]);
+            gx -= st->bar_f1[0];
+            float pk_k = 0.30f + 0.16f * (1.0f - (float)t->p[P_E3] * (1.0f / 127.0f));
+            st->bar_f2[0] += pk_k * (gx - st->bar_f2[0]);
+            st->bar_f2[1] += pk_k * (st->bar_f2[0] - st->bar_f2[1]);
+            gx = gx * 0.55f + (st->bar_f2[0] - st->bar_f2[1]) * 1.45f;
+            float drv1 = 0.85f + 16.0f * gain01 * gain01;
+            float drv2 = 0.70f + 7.5f  * gain01;
+            float s1 = fm_tanh_adaa1((gx * drv1) + (0.14f * gain01), &st->bar_f2[4], &st->bar_f2[5]);
+            st->bar_f1[1] += 0.026f * (s1 - st->bar_f1[1]);
+            s1 -= st->bar_f1[1];
+            st->bar_f1[2] += 0.44f * (s1 - st->bar_f1[2]);
+            float sag_a = s1 < 0.0f ? -s1 : s1;
+            st->bar_f1[7] += 0.008f * (sag_a - st->bar_f1[7]);
+            float sag_g = 1.0f / (1.0f + 0.35f * gain01 * st->bar_f1[7]);
+            float s2 = fm_tanh_adaa1(st->bar_f1[2] * drv2 * sag_g - 0.06f * gain01, &st->bar_f2[6], &st->bar_f2[7]);
+            st->bar_f2[2] += 0.085f * (s2 - st->bar_f2[2]);
+            float mid_scoop = (body01 > 0.45f) ? (0.36f * (body01 - 0.45f) / 0.55f) : 0.0f;
+            s2 = s2 - mid_scoop * (st->bar_f2[2] * 0.55f) + (tone01 - 0.5f) * 0.28f * (s2 - st->bar_f2[2]);
+            float cab_k = 0.34f + 0.16f * (1.0f - body01 * 0.55f) + 0.08f * tone01;
+            if (cab_k > 0.58f) cab_k = 0.58f;
+            st->bar_f1[3] += cab_k * (s2 - st->bar_f1[3]);
+            st->bar_f1[4] += cab_k * (st->bar_f1[3] - st->bar_f1[4]);
+            st->bar_f1[5] += cab_k * (st->bar_f1[4] - st->bar_f1[5]);
+            st->bar_f1[6] += cab_k * (st->bar_f1[5] - st->bar_f1[6]);
+            st->bar_f2[3] += 0.016f * (st->bar_f1[6] - st->bar_f2[3]);
+            float cab_out = st->bar_f1[6] + 0.18f * st->bar_f2[3];
+            float gain_norm = 0.92f / (1.0f + 0.28f * gain01);
+            dry = clamp((int32_t)(cab_out * gain_norm * 24000.0f), -29000, 29000);
+        }
+#endif
+        /* Healthy musical level normalization + upper-register body compensation */
+        float wg_gain = (model == WG_EGTR) ? 1.15f : ((model == WG_BOW) ? 1.55f : 1.85f);
+        dry = (int32_t)((float)dry * (wg_gain * reg_gain));
+        out[i] += voice_amp(softclip_adaa1(clamp(dry, -48000, 48000), &st->adaa_out), m, i);
     }
     st->wp = wp;
+    /* Charango & double-course retrigger strum: gentle rhythmic secondary burst */
+    if (model == WG_PLK && exct >= 92 && symp >= 70 && (st->oca_age == (uint32_t)(FS / 12u) || st->oca_age == (uint32_t)(FS / 6u))) {
+        st->ex_rem = 18u;
+    }
+    st->oca_age += n;
 }
+
+#if !defined(__PI32V2__)
+#define YB_SP1_N     1852u /* ~42.0 ms helical spring @ 44.1 kHz */
+#define YB_SP2_N     2249u /* ~51.0 ms asymmetric coil spring */
+#define YB_AP_STAGES 12u   /* 12 stretched AP stages/spring (24 total) */
+#define YB_AP_D      4u    /* 4-sample inner stretch -> ~30-45 ms chirp < 3 kHz */
+#define YB_MEM_MODES 6u    /* v5.28: 6-mode circular Bessel + wood frame-drum radiator (78..950 Hz) */
+
+typedef struct {
+    float    dl1[YB_SP1_N];
+    float    dl2[YB_SP2_N];
+    float    ap1[YB_AP_STAGES][YB_AP_D];
+    float    ap2[YB_AP_STAGES][YB_AP_D];
+    float    lp1, lp2;
+    float    dc_x1, dc_y1, dc_x2, dc_y2;
+    float    mem_re[YB_MEM_MODES];
+    float    mem_im[YB_MEM_MODES];
+    float    env_prev;
+    uint16_t wp1, wp2;
+    uint8_t  ap_idx;
+    uint8_t  last_preset;
+    uint8_t  last_eng;
+    uint8_t  inited;
+} yb_spring_t;
+
+static yb_spring_t yb_sp[NTRK] __attribute__((section(".pool")));
+
+static void yb_spring_reset(uint32_t p, uint8_t eng, uint8_t preset)
+{
+    yb_spring_t *ys = &yb_sp[p % NTRK];
+    memset(ys, 0, sizeof(*ys));
+    ys->last_eng = eng;
+    ys->last_preset = preset;
+    ys->inited = 1u;
+}
+#endif
 
 static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
 {
@@ -636,13 +822,129 @@ static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
         wm->tail_env = active ? 1u : 0u;
         return active ? 1u : 0u;
     }
-    /* Wooden/metallic body resonator modes + sympathetic tail */
+    if (model == WG_EGTR) return 0u; /* bypass acoustic wooden body resonators for electric guitars */
+    /* Wooden/metallic body resonator modes (6 selectable acoustic body profiles via BODY range) + sympathetic tail */
 #if !defined(__PI32V2__)
-    static const int32_t B_G[6] = { 1600, 3700, 8100, 2350, 5600, 10800 };
+    static const int32_t B_G_TAB[6][6] = {
+        { 1400, 3200, 7400, 2100, 5100, 9800 },  /* 0: Classical Guitar */
+        { 1150, 2600, 6200, 1850, 4400, 8900 },  /* 1: Dreadnought */
+        { 2250, 4900, 9600, 3200, 6800, 11400 }, /* 2: Charango (bright small armadillo bowl) */
+        { 1250, 2850, 6700, 2150, 4800, 9200 },  /* 3: Andean Harp */
+        { 1700, 3900, 8200, 2650, 5800, 10200 }, /* 4: Hollow Electric */
+        {  900, 2400, 5800, 3800, 7900, 12200 }, /* 5: Metallic Bell */
+    };
+    int is_yaybahar = (model == WG_BOW && body >= 108 && symp >= 96);
+    uint32_t bprof = (model == WG_BAR || is_yaybahar) ? 5u : (uint32_t)((body * 5) / 128);
+    if (bprof > 4u && model != WG_BAR && !is_yaybahar) bprof = 4u;
+    const int32_t *B_G = B_G_TAB[bprof];
     static const int32_t B_Q[6] = { 15400, 15100, 14600, 15250, 14800, 14100 };
 #else
+    int is_yaybahar = (model == WG_BOW && body >= 108 && symp >= 96);
     static const int32_t B_G[3] = { 1600, 3700, 8100 };
     static const int32_t B_Q[3] = { 15400, 15100, 14600 };
+#endif
+#if !defined(__PI32V2__)
+    if (is_yaybahar) {
+        /* Real acoustic Yaybahar (v5.27):
+         * Series path: Bowed String -> Dual Asymmetric Helical Coil Springs (42/51 ms)
+         * -> 24-stage Stretched Allpass Dispersion (~30-45 ms chirp < 3.0 kHz)
+         * -> 4-Mode Circular Bessel Frame-Drum Radiator (78 Hz x {1, 1.593, 2.136, 2.295})
+         * -> Air (15% direct dry + 85% spring->membrane coupling). */
+        yb_spring_t *ys = &yb_sp[p % NTRK];
+        if (!ys->inited || ys->last_preset != t->preset || ys->last_eng != t->engine) {
+            yb_spring_reset(p, t->engine, t->preset);
+        }
+        /* v5.28: 6-mode circular Bessel + wood frame-drum modes @ 44.1 kHz (78..950 Hz) */
+        static const float BM_C[YB_MEM_MODES] = { 0.9996857f, 0.9995029f, 0.9992835f, 0.9991698f, 0.9980500f, 0.9901000f };
+        static const float BM_S[YB_MEM_MODES] = { 0.0111101f, 0.0176963f, 0.0237254f, 0.0254890f, 0.0568000f, 0.1350000f };
+        static const float BM_G[YB_MEM_MODES] = { 0.0300f,    0.0210f,    0.0145f,    0.0115f,    0.0085f,    0.0055f    };
+        static const float BM_O[YB_MEM_MODES] = { 0.98f,      0.66f,      0.42f,      0.32f,      0.24f,      0.16f      };
+        const float fb_s = 0.72f * ((float)symp * (1.0f / 127.0f));
+        const float body_g = (float)body * (1.0f / 127.0f);
+        const float lp_k = 0.240f; /* fc ~ 2.0 kHz warm acoustic spring chirp */
+        const float ap_a1 = 0.78f;
+        const float ap_a2 = 0.74f;
+        const float x_cross = 0.14f;
+        float max_e = 0.0f;
+
+        for (i = 0; i < n; i++) {
+            int32_t xi = clamp(out[i], -65535, 65535);
+            float xf = (float)xi * (1.0f / 32768.0f);
+            float axf = xf < 0.0f ? -xf : xf;
+            /* Smooth continuous velocity-sensitive strike coupling (zero hard-gate click!) */
+            float diff_e = axf - ys->env_prev;
+            ys->env_prev += (diff_e > 0.0f ? 0.12f : 0.002f) * diff_e;
+            float s_ramp = (diff_e > 0.0f) ? (diff_e * 8.0f) : 0.0f;
+            if (s_ramp > 1.0f) s_ramp = 1.0f;
+            float strike = xf * 0.30f * s_ramp;
+
+            float d1 = ys->dl1[ys->wp1];
+            float d2 = ys->dl2[ys->wp2];
+            uint32_t ai = ys->ap_idx;
+            uint32_t k;
+            float s1 = d1, s2 = d2;
+            for (k = 0u; k < YB_AP_STAGES; k++) {
+                float z1 = ys->ap1[k][ai];
+                float y1 = -ap_a1 * s1 + z1;
+                ys->ap1[k][ai] = s1 + ap_a1 * y1;
+                s1 = y1;
+
+                float z2 = ys->ap2[k][ai];
+                float y2 = -ap_a2 * s2 + z2;
+                ys->ap2[k][ai] = s2 + ap_a2 * y2;
+                s2 = y2;
+            }
+            ys->ap_idx = (uint8_t)((ai + 1u) & (YB_AP_D - 1u));
+
+            /* Lowpass < 3.0 kHz keeps coil chirp warm & acoustic (zero harsh hiss) */
+            ys->lp1 += lp_k * (s1 - ys->lp1);
+            ys->lp2 += lp_k * (s2 - ys->lp2);
+            /* DC blockers inside spring loops */
+            float c1 = ys->lp1 - ys->dc_x1 + 0.997f * ys->dc_y1;
+            ys->dc_x1 = ys->lp1; ys->dc_y1 = c1;
+            float c2 = ys->lp2 - ys->dc_x2 + 0.997f * ys->dc_y2;
+            ys->dc_x2 = ys->lp2; ys->dc_y2 = c2;
+
+            float in_sp = xf + strike;
+            float fb1 = (c1 * (1.0f - x_cross) + c2 * x_cross) * fb_s;
+            float fb2 = (c2 * (1.0f - x_cross) + c1 * x_cross) * fb_s;
+            /* Smooth algebraic limiter prevents runaway buildup during sustained bowing */
+            float w1 = in_sp * 0.52f + fb1 / (1.0f + 0.22f * (fb1 < 0.0f ? -fb1 : fb1));
+            float w2 = in_sp * 0.48f - fb2 / (1.0f + 0.22f * (fb2 < 0.0f ? -fb2 : fb2));
+            ys->dl1[ys->wp1] = w1;
+            ys->dl2[ys->wp2] = w2;
+            ys->wp1++; if (ys->wp1 >= YB_SP1_N) ys->wp1 = 0u;
+            ys->wp2++; if (ys->wp2 >= YB_SP2_N) ys->wp2 = 0u;
+
+            float spr_out = 0.54f * (c1 + c2);
+            /* 4-mode circular Bessel frame-drum radiator excited in series by the helical springs */
+            float mem_exc = spr_out + 0.22f * strike;
+            float mem_out = 0.0f;
+            for (k = 0u; k < YB_MEM_MODES; k++) {
+                float re = ys->mem_re[k];
+                float im = ys->mem_im[k];
+                float nre = re * BM_C[k] - im * BM_S[k] + mem_exc * BM_G[k];
+                float nim = re * BM_S[k] + im * BM_C[k];
+                ys->mem_re[k] = nre;
+                ys->mem_im[k] = nim;
+                mem_out += nre * BM_O[k];
+            }
+            mem_out *= body_g;
+
+            /* v5.28 TRUE SERIES radiation: 4% dry bowed string + 96% helical spring -> 6-mode frame-drum membrane */
+            float y = 0.04f * xf + 0.96f * (0.28f * spr_out + 0.88f * mem_out);
+            /* Gentle acoustic headroom ceiling */
+            float ay = y < 0.0f ? -y : y;
+            if (ay > 0.90f) y = y / (1.0f + 0.5f * (ay - 0.90f));
+            int32_t yi = clamp((int32_t)(y * 32768.0f), -65535, 65535);
+            out[i] = yi;
+            float e_chk = ay + (c1 < 0.0f ? -c1 : c1) + (mem_out < 0.0f ? -mem_out : mem_out);
+            if (e_chk > max_e) max_e = e_chk;
+        }
+        active = (max_e > 1.5e-4f) ? 1 : 0;
+        wm->tail_env = active ? 1u : 0u;
+        return active ? 1u : 0u;
+    }
 #endif
     int32_t sym_g = (symp * 9500) / 127;
     uint32_t sym_tap_q8 = (140u << 8) + ((uint32_t)clamp(t->p[P_E3], 0, 127) * 444u);
@@ -663,7 +965,7 @@ static uint32_t wg_post(track_t *t, int32_t *out, uint32_t n)
             int32_t nw = clamp((x >> 2) + ((wm->sym_lp * sym_g) >> 14), -30000, 30000);
             wm->sym[wm->sym_wp] = (int16_t)nw;
             wm->sym_wp = (wm->sym_wp + 1u) % WG_SYM_N;
-            acc += (sy * symp) >> 7;
+            acc += (wm->sym_lp * symp) >> 7;
         }
         if (body) {
             int32_t b_sum = 0, k;
@@ -743,11 +1045,11 @@ static const preset_t PHYS2_PRESETS[] = {
     {"TOYO BASS ZAMPONA",   {WG_JET,    104, 46, 86,  44, 84, 124, 54}, {26, 84, 108, 50}, 12, 1, FX(2, 10, 22, 56), PAT(8)},
     {"ZANKA SIKU",          {WG_JET,     86, 30, 30,  82, 60,  86, 62}, {10, 74, 112, 34}, 18, 0, FX(0, 22, 28, 52), PAT(5)},
     {"RONDADOR ECUADOR",    {WG_JET,     82, 36, 48,  94, 52,  76, 116}, { 4, 72, 110, 40}, 20, 0, FX(0, 26, 34, 58), PAT(5)},
-    {"CHARANGO TREMOLO",    {WG_PLK,     96, 32, 24, 104, 72,  84, 82}, { 0, 54,  14, 26}, 26, 0, FX(0, 22, 18, 36), PAT(3)},
-    {"RONROCO BARITONE",    {WG_PLK,     78, 20, 56,  72, 46, 114, 88}, { 0, 78,  28, 46}, 18, 0, FX(0, 18, 22, 46), PAT(3)},
-    {"BANDURRIA CUSQUENA",  {WG_PLK,    114, 58, 14, 116, 84,  66, 74}, { 0, 66,  18, 34}, 32, 0, FX(2, 28, 20, 40), PAT(13)},
-    {"ARPA ANDINA PERU",    {WG_PLK,     70, 10, 48,  86, 36, 118, 66}, { 2, 86,  36, 64}, 16, 0, FX(0, 16, 28, 54), PAT(4)},
-    {"CHILLADOR CHARANGO",  {WG_PLK,    120, 66, 10, 122, 96,  52, 72}, { 0, 58,  16, 30}, 34, 0, FX(4, 24, 16, 34), PAT(13)},
+    {"CHARANGO TREMOLO",    {WG_PLK,    102, 28, 18, 114, 82,  54, 86}, { 0, 52,  14, 24}, 26, 0, FX(0, 20, 16, 36), PAT(3)},
+    {"RONROCO BARITONE",    {WG_PLK,     78, 20, 56,  76, 46, 110, 88}, { 0, 78,  28, 46}, 18, 0, FX(0, 18, 22, 46), PAT(3)},
+    {"BANDURRIA CUSQUENA",  {WG_PLK,    114, 58, 14, 116, 84,  62, 74}, { 0, 66,  18, 34}, 32, 0, FX(2, 28, 20, 40), PAT(13)},
+    {"ARPA ANDINA PERU",    {WG_PLK,     56, 12, 66,  92, 24,  96, 62}, { 4, 92,  46, 74}, 14, 0, FX(0, 18, 30, 62), PAT(4)},
+    {"CHILLADOR CHARANGO",  {WG_PLK,    118, 62, 10, 122, 98,  52, 78}, { 0, 56,  16, 28}, 34, 0, FX(4, 24, 16, 34), PAT(13)},
 
     /* 56..69: Global Traditional Instruments (14) */
     {"ARABIC OUD",          {WG_PLK,     74,  8, 62,  66, 34, 122, 38}, { 2, 74,  28, 44}, 14, 1, FX(0,  8, 20, 44), PAT(4)},
@@ -764,6 +1066,28 @@ static const preset_t PHYS2_PRESETS[] = {
     {"MONGOLIAN MORIN KHUUR", {WG_BOW,   94, 24, 30,  70, 62, 112, 64}, {34, 88, 120, 52}, 18, 1, FX(0, 12, 24, 58), PAT(4)},
     {"CHINESE XIAO FLUTE",  {WG_JET,     76, 20, 54,  68, 40,  72, 26}, {22, 80, 116, 46}, 14, 1, FX(0, 10, 28, 66), PAT(4)},
     {"IRISH TIN WHISTLE",   {WG_JET,     94, 16, 28, 114, 18,  38, 16}, { 4, 70, 118, 24}, 20, 0, FX(0, 12, 20, 44), PAT(5)},
+    /* 70..79: Electric Guitars (WG_EGTR preamp + 4x12 cab) & Yaybahar (v5.25) */
+    {"CLEAN TWIN E-GTR",    {WG_EGTR,    88, 18, 42,  92, 72,  16, 20}, { 0, 82,  46, 52}, 22, 0, FX(0, 24, 24, 52), PAT(3)},
+    {"JAZZ HOLLOW GTR",     {WG_EGTR,    74, 12, 86,  52, 68,  34, 14}, { 2, 78,  44, 46}, 14, 0, FX(0, 18, 20, 44), PAT(6)},
+    {"CRUNCH HUMBUCKER",    {WG_EGTR,   108, 72, 22,  82, 84,  72, 22}, { 0, 84,  58, 44}, 28, 0, FX(8, 12, 18, 34), PAT(1)},
+    {"SURF REVERB GTR",     {WG_EGTR,   102, 26, 16, 106, 76,  20, 18}, { 0, 74,  34, 44}, 26, 0, FX(2, 28, 40, 78), PAT(3)},
+    {"YAYBAHAR",            {WG_BOW,     88, 56, 34,  58, 56, 118,116}, {32, 98, 122, 88}, 16, 0, FX(0, 14, 24, 34), PAT(5)},
+    {"BLUES TWEED CRUNCH",  {WG_EGTR,    96, 48, 36,  78, 80,  44, 18}, { 0, 82,  52, 46}, 24, 0, FX(6, 12, 20, 38), PAT(2)},
+    {"METAL DJENT 4X12",    {WG_EGTR,   118,104, 18,  86, 88, 112, 12}, { 0, 72,  42, 24}, 30, 0, FX(10, 8, 14, 24), PAT(1)},
+    {"FUZZ SHOEGAZE",       {WG_EGTR,   106,122, 54,  70, 96,  84, 34}, { 4, 92,  68, 72}, 22, 0, FX(12,32, 42, 76), PAT(4)},
+    {"STRAT QUACK FUNK",    {WG_EGTR,   112, 22, 58,  98, 54,  28, 16}, { 0, 62,  26, 30}, 26, 0, FX(0, 18, 16, 28), PAT(13)},
+    {"LEAD SUSTAIN SOLO",   {WG_EGTR,   104, 86, 78,  80,108,  78, 28}, { 0, 96,  72, 64}, 24, 1, FX(8, 20, 36, 56), PAT(5)},
+    /* 80..89: v5.28 Clean-room Silk & Bamboo (SiZhu-inspired, ZERO AGPL/GPL code) */
+    {"DIZI BAMBOO DIMO",    {WG_JET,    102, 42, 46,  92, 92,  76, 36}, { 8, 78, 118, 38}, 22, 1, FX(0, 12, 26, 52), PAT(4)},
+    {"PIPA SILK TREMOLO",   {WG_PLK,    108, 46, 16, 108, 78,  68, 84}, { 0, 62,  18, 32}, 28, 0, FX(0, 14, 22, 40), PAT(3)},
+    {"ZHENG PENTATONIC",    {WG_PLK,     92, 34, 28, 104, 62,  86, 98}, { 0, 86,  30, 60}, 24, 0, FX(0, 18, 28, 52), PAT(3)},
+    {"GAOHU SILK BOW",      {WG_BOW,     94, 28, 22,  96, 74,  72, 48}, {20, 82, 120, 44}, 24, 1, FX(0, 18, 28, 54), PAT(4)},
+    {"YANGQIN HAMMER",      {WG_BAR,     96, 44, 24, 112, 72,  78, 96}, { 0, 80,  16, 58}, 22, 0, FX(0, 16, 26, 48), PAT(7)},
+    {"SHENG FREE REED",     {WG_JET,     88, 36, 34,  86, 68,  84, 64}, {14, 84, 122, 46}, 18, 0, FX(0, 22, 28, 56), PAT(5)},
+    {"SANXIAN PLUCK",       {WG_PLK,    112, 54, 14,  98, 88,  92, 52}, { 0, 56,  14, 28}, 30, 1, FX(4,  8, 16, 32), PAT(13)},
+    {"RUAN MOON LUTE",      {WG_PLK,     84, 22, 42,  88, 46, 108, 66}, { 0, 74,  24, 44}, 18, 0, FX(0, 12, 22, 44), PAT(3)},
+    {"BAWU FREE REED",      {WG_JET,     78, 20, 52,  68, 38,  94, 34}, {16, 80, 118, 44}, 14, 1, FX(0, 10, 24, 52), PAT(4)},
+    {"XUN CLAY VESSEL",     {WG_OCARINA, 80, 26, 44,  72, 48, 110, 22}, {18, 82, 114, 48}, 12, 1, FX(0, 12, 26, 58), PAT(4)},
 };
 
 static const engine_t ENG_PHYS2 = {

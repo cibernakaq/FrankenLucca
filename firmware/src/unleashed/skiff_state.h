@@ -53,6 +53,7 @@ static int32_t sk_dpan_side[NPART][CTL] __attribute__((section(".pool")));
 static uint8_t sk_dpan_on[NPART] __attribute__((section(".pool")));
 static int32_t sk_dv_last[NPART][8] __attribute__((section(".pool")));
 static int32_t sk_dv_dc[NPART][8] __attribute__((section(".pool")));
+static uint8_t sk_dv_ramp[NPART][8] __attribute__((section(".pool")));
 
 /* CHORD STRUM deferred note queue */
 #define SK_STRUM_Q 32u

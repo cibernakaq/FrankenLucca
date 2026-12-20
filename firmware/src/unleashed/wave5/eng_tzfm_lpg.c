@@ -250,6 +250,9 @@ static void tzfm_lpg_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         ? (0.048f + 0.240f * dec01 * dec01 + 0.070f * tzfm_clampf(cut_tgt, 0.0f, 1.0f))
         : (0.080f + 0.600f * dec01 * dec01 + 0.200f * tzfm_clampf(cut_tgt, 0.0f, 1.0f));
     float tau_slow = tau_fast * ((lpg_mode == TZFM_LPG_PING) ? 1.95f : 2.35f);
+    float dec_slow = fm_expf(-inv_fs / (tau_slow > 0.020f ? tau_slow : 0.020f));
+    float dec_fast_blk = fm_expf(-inv_fs / (tau_fast > 0.008f ? tau_fast : 0.008f));
+    float a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
     float ping_dec = fm_expf(-inv_fs / (0.012f + 0.022f * dec01));
     float env_q15_01 = m ? tzfm_clampf((float)m->envq15 * (1.0f / 32768.0f), 0.0f, 1.0f) : 1.0f;
 
@@ -353,16 +356,17 @@ static void tzfm_lpg_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         if (exc > vac_env) {
             vac_env += atk_g * (exc - vac_env);
         } else {
-            /* Nonlinear CdS optical decay: faster when bright, slower as cell dims */
-            float nl_mul = (lpg_mode == TZFM_LPG_PING) ? 1.35f : 1.85f;
-            float tau_nl = tau_fast * (0.46f + nl_mul * (1.0f - vac_env));
-            float dec_fast = fm_expf(-inv_fs / (tau_nl > 0.008f ? tau_nl : 0.008f));
-            vac_env *= dec_fast;
+            /* Nonlinear CdS optical decay: update expf every 8 samples (~5.5 kHz) */
+            if ((i & 7u) == 0u) {
+                float nl_mul = (lpg_mode == TZFM_LPG_PING) ? 1.35f : 1.85f;
+                float tau_nl = tau_fast * (0.46f + nl_mul * (1.0f - vac_env));
+                dec_fast_blk = fm_expf(-inv_fs / (tau_nl > 0.008f ? tau_nl : 0.008f));
+            }
+            vac_env *= dec_fast_blk;
         }
         if (vac_env > vac_slow) {
             vac_slow += (atk_g * 0.35f) * (vac_env - vac_slow);
         } else {
-            float dec_slow = fm_expf(-inv_fs / (tau_slow > 0.020f ? tau_slow : 0.020f));
             vac_slow *= dec_slow;
         }
         vac_env  = tzfm_clampf(vac_env, 0.0f, 1.15f);
@@ -374,18 +378,19 @@ static void tzfm_lpg_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         if (lpg_mode == TZFM_LPG_LPF && v->gate)
             vac_bright = fm_maxf(vac_bright, 0.16f + 0.24f * cut_cur);
 
-        /* ZDF 2-pole LPG Filter with soft liquid resonance */
-        float fc_lpg = tzfm_clampf(fc_lo + (fc_hi - fc_lo) * vac_bright, 32.0f, fs * 0.42f);
-        float g_lpg  = fm_tanf(FM_PI * fc_lpg * inv_fs);
-        float res_amt = (lpg_mode == TZFM_LPG_PING)
-            ? (0.28f + 0.52f * cut_cur)
-            : (0.14f + 0.46f * fm_maxf(0.0f, cut_cur - 0.35f) * 1.35f);
-        res_amt = tzfm_clampf(res_amt, 0.05f, 0.82f);
-        float k_lpg = 1.55f - 1.05f * res_amt; /* Damping 1.50 down to 0.50 (soft liquid resonance) */
-
-        float a1 = 1.0f / (1.0f + g_lpg * (g_lpg + k_lpg));
-        float a2 = g_lpg * a1;
-        float a3 = g_lpg * a2;
+        /* ZDF 2-pole LPG Filter with soft liquid resonance (v5.28: sub-block tanf every 8 samples) */
+        if ((i & 7u) == 0u) {
+            float fc_lpg = tzfm_clampf(fc_lo + (fc_hi - fc_lo) * vac_bright, 32.0f, fs * 0.42f);
+            float g_lpg  = fm_tanf(FM_PI * fc_lpg * inv_fs);
+            float res_amt = (lpg_mode == TZFM_LPG_PING)
+                ? (0.28f + 0.52f * cut_cur)
+                : (0.14f + 0.46f * fm_maxf(0.0f, cut_cur - 0.35f) * 1.35f);
+            res_amt = tzfm_clampf(res_amt, 0.05f, 0.82f);
+            float k_lpg = 1.55f - 1.05f * res_amt; /* Damping 1.50 down to 0.50 (soft liquid resonance) */
+            a1 = 1.0f / (1.0f + g_lpg * (g_lpg + k_lpg));
+            a2 = g_lpg * a1;
+            a3 = g_lpg * a2;
+        }
         /* Soft nonlinearity inside resonance state for warm Buchla 292 ping bloom */
         float s2_nl = fm_tanhf(s2 * 0.85f) * (1.0f / 0.85f);
         float v3 = wave_1x - s2_nl;

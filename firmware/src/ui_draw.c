@@ -393,9 +393,17 @@ static void draw_head(void)
 #if FELUCCA_UNLEASHED
     uint32_t v_act = 0u, vi, ti_hd;
     if (UI_HD) {
-        for (ti_hd = 0u; ti_hd < NTRK; ti_hd++)
-            for (vi = 0u; vi < NVOICE; vi++)
-                if (trk[ti_hd].v[vi].active) v_act++;
+        for (ti_hd = 0u; ti_hd < NTRK; ti_hd++) {
+            int is_own = ENGINES[eng_idx(trk[ti_hd].engine)]->ownenv;
+            for (vi = 0u; vi < NVOICE; vi++) {
+                const voice_t *vv = &trk[ti_hd].v[vi];
+                if (vv->active && vv->stage != 4u && (vv->env_out > 0 || is_own))
+                    v_act++;
+            }
+        }
+#ifdef UL_GM_BUS_DEFINED
+        v_act += ul_gm_bus_active_voices();
+#endif
     }
 #endif
     uint32_t sig = (uint32_t)song.playing * 3u + rec * 5u + (uint32_t)(song.octave + 8) * 11u + song.sel * 13131u +
@@ -407,7 +415,10 @@ static void draw_head(void)
                    + (uint32_t)part_off(song.sel) * 99991u + (uint32_t)UI_W * 65537u + play_src_sig() * 19997u
                    + (UI_HD ? ((uint32_t)song.g[G_SWING] * 3571u + (uint32_t)song.g[G_CLOCK] * 6151u +
                                (uint32_t)TSEL->p[P_ROOT] * 929u + (uint32_t)TSEL->p[P_SCALE] * 1297u +
-                               (uint32_t)ui.home * 4099u + (uint32_t)ui.page * 7919u + v_act * 1999u) : 0u)
+                               (uint32_t)ui.home * 4099u + (uint32_t)ui.page * 7919u + v_act * 1999u
+                               + ul_rt_notes_buf[ul_rt_notes_idx & 1u].sel_mask[1] * 131u
+                               + ul_rt_notes_buf[ul_rt_notes_idx & 1u].sel_mask[2] * 179u
+                               + ul_rt_notes_buf[ul_rt_notes_idx & 1u].flags * 293u) : 0u)
 #endif
                    ;   /* (1.5.5) */
     int msg = ui.msg_t || ui.layer;
@@ -558,13 +569,46 @@ static void draw_head(void)
                 rx_p -= tw + 6;
                 cv_rrect(rx_p, 7, tw, 24, 5, T_SURF, T_BG);
                 cv_text_in(rx_p, 7 + CAP_IN(S, 24), tw, &AF_S, tp, T_TRK(song.sel), T_SURF);
-                /* Voices pill */
-                fmt_int(vp, (int32_t)v_act);
-                str_cpy(vp + str_len(vp), "/32v", sizeof vp - str_len(vp));
-                vw = text_w(&AF_S, vp) + 14;
-                rx_p -= vw + 6;
-                cv_rrect(rx_p, 7, vw, 24, 5, T_SURF, T_BG);
-                cv_text_in(rx_p, 7 + CAP_IN(S, 24), vw, &AF_S, vp, v_act ? T_ACCENT : T_MID, T_SURF);
+                /* Voices pill with active voice mode tag [M]/[P]/[U] */
+                {
+                    int32_t vm = TSEL->p[P_VOICE];
+                    const char *vm_s = (vm == V_UNISON) ? " [U]" : (vm ? " [M]" : " [P]");
+                    fmt_int(vp, (int32_t)v_act);
+                    str_cpy(vp + str_len(vp), "/32v", sizeof vp - str_len(vp));
+                    str_cpy(vp + str_len(vp), vm_s, sizeof vp - str_len(vp));
+                    vw = text_w(&AF_S, vp) + 14;
+                    rx_p -= vw + 6;
+                    cv_rrect(rx_p, 7, vw, 24, 5, T_SURF, T_BG);
+                    cv_text_in(rx_p, 7 + CAP_IN(S, 24), vw, &AF_S, vp, v_act ? T_ACCENT : T_MID, T_SURF);
+                }
+                /* v5.27: Compact active chord/note + HOLD indicator pill left of voices pill */
+                {
+                    uint32_t rn[UL_RT_NOTES_WORDS];
+                    static const char *const NN[12] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+                    char np_b[28];
+                    uint32_t n_found = 0u, mn;
+                    ul_rt_notes_read_u32(rn);
+                    np_b[0] = 0;
+                    if (rn[8] & 0x3FFu) {
+                        str_cpy(np_b, "HOLD", sizeof np_b);
+                    }
+                    for (mn = 0u; mn < 128u && n_found < 3u; mn++) {
+                        if (rn[4u + (mn >> 5)] & (1u << (mn & 31u))) {
+                            if (np_b[0]) str_cpy(np_b + str_len(np_b), " ", sizeof np_b - str_len(np_b));
+                            str_cpy(np_b + str_len(np_b), NN[mn % 12u], sizeof np_b - str_len(np_b));
+                            fmt_int(np_b + str_len(np_b), (int32_t)(mn / 12u) - 1);
+                            n_found++;
+                        }
+                    }
+                    if (np_b[0]) {
+                        int32_t nw = text_w(&AF_S, np_b) + 12;
+                        if (rx_p - nw - 6 > 120) {
+                            rx_p -= nw + 6;
+                            cv_rrect(rx_p, 7, nw, 24, 5, (rn[8] & 0x3FFu) ? T_ACCENT : T_SURF, T_BG);
+                            cv_text_in(rx_p, 7 + CAP_IN(S, 24), nw, &AF_S, np_b, (rn[8] & 0x3FFu) ? T_BG : T_TEXT, (rn[8] & 0x3FFu) ? T_ACCENT : T_SURF);
+                        }
+                    }
+                }
             }
         }
         cv_blit(0, Y_HEAD);
@@ -1280,11 +1324,13 @@ static void draw_foot(void)
     s[str_len(s)] = (char)('1' + song.sel);
     str_cpy(s + str_len(s), pn, sizeof s - str_len(s));
     str_cpy(s + str_len(s), ti, sizeof s - str_len(s));
-    {   /* step markers: the playhead only when it is in the shown bank, the cursor only in SEQ */
-        uint32_t ph = song.playing && t->seq_idx / 16u == ui.bank ? t->seq_idx : 0xFFFFu;
+    {   /* step markers: follow live playhead bank on both HOME and SEQ pages */
+        uint32_t slen = (uint32_t)t->p[P_SLEN];
+        uint32_t disp_bank = (song.playing && slen > 16u && !follow.hold) ? (t->seq_idx / 16u) : ui.bank;
+        uint32_t ph = song.playing && t->seq_idx / 16u == disp_bank ? t->seq_idx : 0xFFFFu;
         sig = str_hash(0x9E3779B9u, s) + ph * 97u + (song.seq_mode ? ui.cursor : 0xFFFFu) * 3001u + steps_hash(t) +
               (ui.home ? 0u : page_icon(pg)) * 7121u +
-              ui.bank * 7u + (uint32_t)t->p[P_SLEN] * 13u + (uint32_t)UI_W * 131u
+              disp_bank * 7u + slen * 13u + (uint32_t)UI_W * 131u
 #if FELUCCA_UNLEASHED
               + play_src_sig() * 19997u + (uint32_t)song.playing * 4099u
 #endif
@@ -1353,12 +1399,14 @@ static void draw_foot(void)
                     cv_key_hint(rx_r - kh_w(KC_KEYS, "STEPS"), 4, KC_KEYS, "STEPS", 1, T_BG);
             } else {
                 uint32_t i;
+                uint32_t slen_f = (uint32_t)t->p[P_SLEN];
+                uint32_t disp_bank = (song.playing && slen_f > 16u && !follow.hold) ? (t->seq_idx / 16u) : ui.bank;
                 for (i = 0; i < 16u; i++) {
-                    uint32_t si = ui.bank * 16u + i;
+                    uint32_t si = disp_bank * 16u + i;
                     int32_t bw = 41;
                     int32_t sx = 12 + (int32_t)i * 47 + (int32_t)(i / 4u) * 10;
                     const step_t *st = &seq_steps(t)[si];
-                    if (si >= (uint32_t)t->p[P_SLEN])
+                    if (si >= slen_f)
                         continue;
                     if (step_on(st))
                         cv_rrect(sx, 2, bw, 14, 3, (st->flags & SF_ACCENT) ? T_ACCENT : T_THEME, T_BG);
@@ -1451,14 +1499,16 @@ static void draw_foot(void)
                 cv_key_hint(rx_r - kh_w(KC_KEYS, "STEPS"), 2, KC_KEYS, "STEPS", 1, T_BG);   /* the keys are the steps */
         } else {
             uint32_t i;
-            if ((ui.bank + 1u) * 16u <= (uint32_t)t->p[P_SLEN])
+            uint32_t slen_f = (uint32_t)t->p[P_SLEN];
+            uint32_t disp_bank = (song.playing && slen_f > 16u && !follow.hold) ? (t->seq_idx / 16u) : ui.bank;
+            if ((disp_bank + 1u) * 16u <= slen_f)
                 GFX_HOOK_ALIGN(0, 0, (int32_t)sw, 0, AL_H | AL_CELLS | AL_N(16), "footer step bars centred");
-            for (i = 0; i < 16u; i++) {                   /* row 1: the cursor's bank, 16 bars in 4 groups */
-                uint32_t si = ui.bank * 16u + i;
+            for (i = 0; i < 16u; i++) {                   /* row 1: active bank, 16 bars in 4 groups */
+                uint32_t si = disp_bank * 16u + i;
                 int32_t bw = sw >= 480u ? 22 : 9;
                 int32_t sx = sw >= 480u ? 12 + (int32_t)i * 28 + (int32_t)(i / 4u) * 6 : ox + bar_x(i);
                 const step_t *st = &seq_steps(t)[si];
-                if (si >= (uint32_t)t->p[P_SLEN])
+                if (si >= slen_f)
                     continue;
                 if (step_on(st))                          /* a note: a bar (accented: the accent) */
                     cv_rrect(sx, 1, bw, 11, 2, (st->flags & SF_ACCENT) ? T_ACCENT : T_THEME, T_BG);
@@ -1751,7 +1801,12 @@ static void draw_columns_row(void)
             fmt_int(u + 1, (int32_t)total);
         }
         draw_column(0, "No.", val, u, VAL(0u), -1, ICON_NONE);
+#if FELUCCA_UNLEASHED
+        draw_column(1, br_eng_only ? "ENG ONLY" : "ENG ALL", ENGINES[TSEL->eng_req]->name, br_eng_only ? "ENG" : "ALL",
+                    br_eng_only ? T_ACCENT : VAL(1u), -1, engine_icon(ENGINES[TSEL->eng_req]->name));
+#else
         draw_column(1, "ENG", ENGINES[TSEL->eng_req]->name, "", VAL(1u), -1, engine_icon(ENGINES[TSEL->eng_req]->name));
+#endif
         draw_column(2, "FAV", preset_favorite() ? "ON" : "OFF", "", VAL(2u), -1, ICON_X_STAR);
         draw_column(3, "LIST", list_name(list_mode()), "", VAL(3u), -1, ICON_X_FOLDER);
         return;
@@ -2730,7 +2785,7 @@ static void draw_wide_aux(void)
         {
             char rt[16];
             rt[0] = 'T'; rt[1] = (char)('1' + (song.sel % NTRK)); rt[2] = ' ';
-            str_cpy(rt + 3, TSEL->p[P_VOICE] ? "MONO" : "POLY", sizeof rt - 3);
+            str_cpy(rt + 3, TSEL->p[P_VOICE] == V_UNISON ? "UNI" : (TSEL->p[P_VOICE] ? "MONO" : "POLY"), sizeof rt - 3);
             cv_text_r((int32_t)aw - 10, 6, &AF_S, rt, T_ACCENT, T_SURF);
         }
         cv_rect(8, 29, (int32_t)aw - 16, 1, T_RAISE);
@@ -2877,7 +2932,7 @@ static void draw_wide_aux(void)
     {
         char rt[16];
         rt[0] = 'T'; rt[1] = (char)('1' + (song.sel % NTRK)); rt[2] = ' ';
-        str_cpy(rt + 3, TSEL->p[P_VOICE] ? "MONO" : "POLY", sizeof rt - 3);
+        str_cpy(rt + 3, TSEL->p[P_VOICE] == V_UNISON ? "UNI" : (TSEL->p[P_VOICE] ? "MONO" : "POLY"), sizeof rt - 3);
         cv_text_r(226, 5, &AF_S, rt, T_ACCENT, T_SURF);
     }
     cv_rect(6, 20, 222, 1, T_RAISE);

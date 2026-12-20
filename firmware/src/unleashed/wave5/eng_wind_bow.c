@@ -87,8 +87,9 @@ typedef struct {
     float           press_env;
     float           rms_env;
 
-    /* Sub-rate cubic Hermite output history */
+    /* Sub-rate cubic Hermite output history + 2-pole anti-imaging LP state */
     float           wg_y0, wg_y1, wg_y2, wg_y3;
+    float           ai_s1, ai_s2;
 
     /* 3 coupled 2-pole wooden body / bell / sympathetic bridge resonators */
     float           b_s1[WB_BODY_MODES];
@@ -662,13 +663,18 @@ static void wind_bow_render_f32(track_t *t, voice_t *v, float *out_l, float *out
             vs->wg_y0 = wb_clampf(y_wg_step, -2.5f, 2.5f);
         }
 
-        /* Sub-rate output reconstruction: direct when k_sub == 1, Hermite4 when k_sub > 1 */
+        /* Sub-rate output reconstruction: direct when k_sub == 1, Hermite4 + 2-pole anti-imaging LP when k_sub > 1 */
         float y_wg;
         if (vs->k_sub == 1u) {
             y_wg = vs->wg_y0;
         } else {
             float frac = (float)vs->sub_cnt / (float)vs->k_sub;
-            y_wg = fm_hermite4(frac, vs->wg_y3, vs->wg_y2, vs->wg_y1, vs->wg_y0);
+            float y_raw = fm_hermite4(frac, vs->wg_y3, vs->wg_y2, vs->wg_y1, vs->wg_y0);
+            float ai_fc = wb_clampf(0.42f * (float)FS / (float)vs->k_sub, 1200.0f, (float)FS * 0.42f);
+            float ai_a1, ai_a2, ai_a3, ai_lp, ai_bp;
+            wb_svf_coef(ai_fc, (float)FS, 1.4142f, &ai_a1, &ai_a2, &ai_a3);
+            wb_svf_step(y_raw, ai_a1, ai_a2, ai_a3, &vs->ai_s1, &vs->ai_s2, &ai_lp, &ai_bp);
+            y_wg = ai_lp;
         }
         vs->sub_cnt++;
         if (vs->sub_cnt >= vs->k_sub)
@@ -690,7 +696,7 @@ static void wind_bow_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         /* Gentle bounded adaptive RMS leveling (~40 ms) keeping dynamic phrasing intact */
         vs->rms_env += 0.00075f * (y_post * y_post - vs->rms_env);
         float rms_cur = fm_sqrtf(vs->rms_env > 1e-6f ? vs->rms_env : 1e-6f);
-        float norm_g = wb_clampf(0.84f / (0.045f + rms_cur), 1.25f, 5.10f);
+        float norm_g = wb_clampf(0.58f / (0.045f + rms_cur), 0.90f, 3.80f);
         float y_norm = y_post * norm_g * vel_pre;
 
         /* Stereo acoustic radiation & early room bloom scaled by TURB */
@@ -709,8 +715,8 @@ static void wind_bow_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         vs->out_dc_xr = in_r;
         vs->out_dc_yr = dcr;
 
-        float sat_l = fm_tanh_adaa1(dcl * 3.30f, &vs->adaa_l_x1, &vs->adaa_l_F1) * 0.315f;
-        float sat_r = fm_tanh_adaa1(dcr * 3.30f, &vs->adaa_r_x1, &vs->adaa_r_F1) * 0.315f;
+        float sat_l = fm_tanh_adaa1(dcl * 1.28f, &vs->adaa_l_x1, &vs->adaa_l_F1) * 0.80f;
+        float sat_r = fm_tanh_adaa1(dcr * 1.28f, &vs->adaa_r_x1, &vs->adaa_r_F1) * 0.80f;
 
         float amp = (a0 + da * (float)i) * voice_sc;
         out_l[i] += wb_clampf(sat_l * amp, -0.92f, 0.92f);
@@ -729,6 +735,7 @@ static void wind_bow_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     vs->breath_nz = wb_flushf(vs->breath_nz);
     vs->sym_coup = wb_flushf(vs->sym_coup);
     vs->st_s1 = wb_flushf(vs->st_s1); vs->st_s2 = wb_flushf(vs->st_s2);
+    vs->ai_s1 = wb_flushf(vs->ai_s1); vs->ai_s2 = wb_flushf(vs->ai_s2);
     vs->out_dc_xl = wb_flushf(vs->out_dc_xl); vs->out_dc_yl = wb_flushf(vs->out_dc_yl);
     vs->out_dc_xr = wb_flushf(vs->out_dc_xr); vs->out_dc_yr = wb_flushf(vs->out_dc_yr);
     for (k = 0u; k < WB_BODY_MODES; k++) {

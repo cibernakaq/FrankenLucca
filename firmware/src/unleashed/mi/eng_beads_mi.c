@@ -132,6 +132,79 @@ static uint32_t bsv_post(track_t *t, int32_t *out, uint32_t n)
     return pk > 8 ? 1u : 0u;
 }
 
+#if !defined(__PI32V2__)
+/* v5.28: Zero-quantization pure float32 stereo render & post paths for #39 BEADS */
+static void bsv_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)
+{
+    uint32_t pi = (uint32_t)(t - trk), vi = (uint32_t)(v - t->v), i;
+    const int16_t *p = t->p;
+    void *inst;
+    float fl[CTL], fr[CTL];
+    float note_midi, wave_pos, g_size, g_shape, g_dens, g_wet;
+    int32_t bank = clamp(p[P_E0], 0, 11);
+    int32_t qual = clamp(p[P_E5], 0, 3);
+    int32_t cut_q8 = clamp((p[P_E6] << 8) + m->cutoff, 0, 127 << 8);
+    int32_t ic1 = v->s[0], ic2 = v->s[1], ic1_s = v->s[2], ic2_s = v->s[3];
+    tsvf_t flt;
+    int use_flt = (cut_q8 < (126 << 8));
+    float a0 = m ? ((float)m->amp0 * (1.0f / 32768.0f)) : 1.0f;
+    float a1 = m ? ((float)m->amp1 * (1.0f / 32768.0f)) : a0;
+    float da = n ? (a1 - a0) / (float)n : 0.0f;
+    if (pi >= NPART || vi >= BSV_POLY || !out_l || !out_r || !n) return;
+    inst = bsv_slot(pi, vi);
+    if (!inst) return;
+    if (n > CTL) n = CTL;
+    note_midi = (float)clamp(m->pitch16, 12 * 16, 116 * 16) * (1.0f / 16.0f);
+    wave_pos = (float)clamp((p[P_E1] << 8) + m->shape - (64 << 8), 0, 127 << 8) * (1.0f / (float)(127 << 8));
+    g_wet = (float)clamp(p[P_E2], 0, 127) * (1.0f / 127.0f);
+    g_dens = (float)clamp(p[P_E3], 0, 127) * (1.0f / 127.0f);
+    g_size = 0.08f + (float)clamp(p[P_E4], 0, 127) * (0.84f / 127.0f);
+    g_shape = 0.45f;
+    mi_bsv_render(inst, bank, qual, note_midi, wave_pos, g_size, g_shape, g_dens, g_wet, 0, fl, fr, n);
+    if (use_flt) tsvf_coef(&flt, cut_q8, 16);
+    for (i = 0u; i < n; i++) {
+        float mono = (fl[i] + fr[i]) * 0.5f;
+        float side = (fr[i] - fl[i]) * 0.5f;
+        if (use_flt) {
+            int32_t x = clamp((int32_t)(mono * 28000.0f), -32767, 32767);
+            int32_t sx = clamp((int32_t)(side * 28000.0f), -32767, 32767);
+            mono = (float)(soft_knee(tsvf_lp(&flt, x >> 1, &ic1, &ic2), 16000) * 2) * (1.0f / 32768.0f);
+            side = (float)(soft_knee(tsvf_lp(&flt, sx >> 1, &ic1_s, &ic2_s), 16000) * 2) * (1.0f / 32768.0f);
+        } else {
+            mono *= (28000.0f / 32768.0f);
+            side *= (28000.0f / 32768.0f);
+        }
+        float amp = a0 + da * (float)i;
+        out_l[i] += (mono - side) * amp;
+        out_r[i] += (mono + side) * amp;
+    }
+    v->s[0] = ic1; v->s[1] = ic2; v->s[2] = ic1_s; v->s[3] = ic2_s;
+}
+
+static uint32_t bsv_post_f32(track_t *t, float *out_m, float *out_s, uint32_t n)
+{
+    uint32_t pi = (uint32_t)(t - trk), i;
+    int32_t rv = clamp(t->p[P_E7], 0, 127);
+    float fl[CTL], fr[CTL], pk = 0.0f;
+    if (pi >= NPART || rv <= 0 || !out_m || !out_s) return 0u;
+    if (n > CTL) n = CTL;
+    for (i = 0u; i < n; i++) {
+        fl[i] = out_m[i] - out_s[i];
+        fr[i] = out_m[i] + out_s[i];
+    }
+    mi_bsv_rev_process(pi, (float)rv * (1.0f / 127.0f), fl, fr, n);
+    for (i = 0u; i < n; i++) {
+        float m = (fl[i] + fr[i]) * 0.5f;
+        float sd = (fr[i] - fl[i]) * 0.5f;
+        float am = m < 0.0f ? -m : m;
+        if (am > pk) pk = am;
+        out_m[i] = m;
+        out_s[i] = sd;
+    }
+    return pk > (8.0f / 32768.0f) ? 1u : 0u;
+}
+#endif
+
 static const preset_t BSV_PRESETS[] = {
     /* 16 curated presets spanning all 12 wavetable banks & 4 bit-depth qualities
      * name, {BANK, WAVE, GRAIN, DENS, SIZE, QUAL, CUT, VERB}, {A D S R}, fenv, mono */

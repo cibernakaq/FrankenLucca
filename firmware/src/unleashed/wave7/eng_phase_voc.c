@@ -35,6 +35,7 @@
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
 #include "../ul_dsp_compat.h"
+#include "../../fl_simd.h"
 
 #ifndef ENGI_PHASE_VOC
 #define ENGI_PHASE_VOC 81u
@@ -256,10 +257,28 @@ static inline float pv_atan2_turns(float y, float x)
     return ang * (1.0f / FM_TWO_PI);
 }
 
+/* v5.28: Precomputed 256-entry half-spectrum twiddle LUT for 512-pt CFFT (zero inline trig in FFT) */
+static float pv_tw_re[PVOC_HALF >> 1];
+static float pv_tw_im[PVOC_HALF >> 1];
+static uint8_t pv_tw_ready;
+
+static void pv_ensure_twiddle(void)
+{
+    if (pv_tw_ready) return;
+    uint32_t j;
+    for (j = 0u; j < (PVOC_HALF >> 1); j++) {
+        float ang = -((float)j * (1.0f / (float)PVOC_HALF));
+        pv_tw_re[j] = pv_cos_turns(ang);
+        pv_tw_im[j] = fm_sin_turns(ang);
+    }
+    pv_tw_ready = 1u;
+}
+
 /* In-place 512-pt Radix-2 Cooley-Tukey Complex FFT (dir = +1 forward, -1 inverse unscaled) */
 static void pv_cfft512(float *re, float *im, int dir)
 {
     uint32_t i, j, len, half, k;
+    pv_ensure_twiddle();
     /* Bit-reversal permutation */
     j = 0u;
     for (i = 0u; i < PVOC_HALF; i++) {
@@ -276,14 +295,33 @@ static void pv_cfft512(float *re, float *im, int dir)
         j |= bit;
     }
 
-    float sgn = (dir > 0) ? -1.0f : 1.0f;
+    float wi_sgn = (dir > 0) ? 1.0f : -1.0f;
     for (len = 2u; len <= PVOC_HALF; len <<= 1) {
         half = len >> 1;
-        float inv_len = 1.0f / (float)len;
+        uint32_t stride = PVOC_HALF / len;
+        if (stride == 1u) {
+            /* v5.28: 4-lane SIMD final-stage butterfly (contiguous twiddles & bins) */
+            fl_f32x4_t v_ws = fl_vsplat4(wi_sgn);
+            for (j = 0u; j + 4u <= half; j += 4u) {
+                fl_f32x4_t wr = fl_vloadu4(&pv_tw_re[j]);
+                fl_f32x4_t wi = fl_vmul4(fl_vloadu4(&pv_tw_im[j]), v_ws);
+                fl_f32x4_t r1 = fl_vloadu4(&re[j]);
+                fl_f32x4_t i1 = fl_vloadu4(&im[j]);
+                fl_f32x4_t r2 = fl_vloadu4(&re[j + half]);
+                fl_f32x4_t i2 = fl_vloadu4(&im[j + half]);
+                fl_f32x4_t tr = fl_vsub4(fl_vmul4(wr, r2), fl_vmul4(wi, i2));
+                fl_f32x4_t ti = fl_vfma4(wr, i2, fl_vmul4(wi, r2));
+                fl_vstoreu4(&re[j + half], fl_vsub4(r1, tr));
+                fl_vstoreu4(&im[j + half], fl_vsub4(i1, ti));
+                fl_vstoreu4(&re[j], fl_vadd4(r1, tr));
+                fl_vstoreu4(&im[j], fl_vadd4(i1, ti));
+            }
+            continue;
+        }
         for (j = 0u; j < half; j++) {
-            float ang = sgn * ((float)j * inv_len);
-            float wr = pv_cos_turns(ang);
-            float wi = fm_sin_turns(ang);
+            uint32_t tw_i = j * stride;
+            float wr = pv_tw_re[tw_i];
+            float wi = pv_tw_im[tw_i] * wi_sgn;
             for (k = j; k < PVOC_HALF; k += len) {
                 uint32_t k2 = k + half;
                 float tr = wr * re[k2] - wi * im[k2];
@@ -1059,6 +1097,7 @@ static void phase_voc_note_on(track_t *t, voice_t *v)
         ti %= NPART;
     if (vi >= PVOC_POLY)
         return;
+    pv_ensure_twiddle();
 
     pm = (phase_voc_part_t *)ENG_MEM(ti);
     if (!pm->inited) {

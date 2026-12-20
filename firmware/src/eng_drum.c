@@ -310,6 +310,7 @@ static void drum_note_on(track_t *t, voice_t *v)
         uint32_t acc_v = (uint32_t)clamp((int32_t)v->vel + (((int32_t)t->p[P_E5] - 100) * (int32_t)v->vel) / 128, 1, 127);
         uint32_t ti = (uint32_t)(t - trk) % NPART;
         if (U[lane].alive) sk_dv_dc[ti][lane] = sk_dv_last[ti][lane];
+        sk_dv_ramp[ti][lane] = 4u;
         L->owner = (uint8_t)(i + 1u);
         L->v.live = L->v.trig = 0;
         v->s[0] = (int32_t)lane;
@@ -344,6 +345,10 @@ static void drum_note_on(track_t *t, voice_t *v)
     if (L->v.live) {
         uint32_t ti = (uint32_t)(t - trk) % NPART;
         sk_dv_dc[ti][lane] = sk_dv_last[ti][lane];
+    }
+    {
+        uint32_t ti = (uint32_t)(t - trk) % NPART;
+        sk_dv_ramp[ti][lane] = 4u;
     }
 #endif
     dv_trigger(&L->v);
@@ -457,10 +462,15 @@ static void drum_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         uint32_t ti = (uint32_t)(t - trk) % NPART;
         int32_t lpan = ul_ext.sk[ti].dlane_pan[ln];
         int32_t dc = sk_dv_dc[ti][ln];
+        uint8_t ramp = sk_dv_ramp[ti][ln];
         if (lpan) sk_dpan_on[ti] = 1u;
         for (i = 0; i < n; i++) {
             int32_t s = y[i];
             if (g) s = (softclip((s * g) >> 12) * mk) >> 15;
+            if (ramp > 0u) {
+                s = (s * (int32_t)(5u - ramp)) >> 2;
+                ramp--;
+            }
             if (dc) {
                 s += dc;
                 dc -= dc >> 5;
@@ -470,6 +480,7 @@ static void drum_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             if (lpan) sk_dpan_side[ti][i] += (vo * lpan) / 64;
             sk_dv_last[ti][ln] = s;
         }
+        sk_dv_ramp[ti][ln] = ramp;
         sk_dv_dc[ti][ln] = (dc > 8 || dc < -8) ? dc : 0;
     }
 #else
@@ -511,9 +522,9 @@ static const preset_t DRUM_PRESETS[] = {
     {"SYNTHWAVE", {DK_UL0 + 24, 64, 64, 64, 64, 100, 0, 6}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 32), PAT(12)},
     {"CHIPTUNE", {DK_UL0 + 25, 64, 64, 64, 64, 100, 0, 0}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 8), PAT(12)},
     {"JUNGLE KIT", {DK_UL0 + 17, 64, 64, 60, 68, 108, 0, 14}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(12)},
-    {"Festejo Peruano Kit", {DK_AFROPERU, 66, 74, 62, 78, 108, 0, 10}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(12)},
-    {"Lando Criollo Kit",   {DK_AFROPERU, 58, 54, 72, 56, 100, 0, 6},  {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 22), PAT(12)},
-    {"Marinera Afro Kit",   {DK_AFROPERU, 64, 68, 66, 72, 104, 0, 8},  {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 18), PAT(12)},
+    {"FESTEJO PERUVIAN KIT", {DK_AFROPERU, 66, 74, 62, 78, 108, 0, 10}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(12)},
+    {"LANDO CRIOLLO KIT",   {DK_AFROPERU, 58, 54, 72, 56, 100, 0, 6},  {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 22), PAT(12)},
+    {"MARINERA AFRO KIT",   {DK_AFROPERU, 64, 68, 66, 72, 104, 0, 8},  {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 18), PAT(12)},
 #endif
 };
 

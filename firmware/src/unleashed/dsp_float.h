@@ -31,6 +31,9 @@
 #define DSPF_FAST            /* (a unit whose RAM code calls these: their out-of-line copies there too, acid_dsp.c) */
 #endif
 #include <stdint.h>
+#if !defined(__PI32V2__)
+#include <math.h>
+#endif
 
 #ifndef FM_TANH_SHORT
 #define FM_TANH_SHORT 1      /* fm_tanhf's early stops (the same bits): on for the X0X kits, off in ACID's unit */
@@ -309,14 +312,49 @@ static inline DSPF_FAST float fm_ln_cosh(float x)
 /* 1st-order ADAA tanh saturator with Chowdhury/Parker ill-conditioning guard */
 static inline DSPF_FAST float fm_tanh_adaa1(float x, float *x1, float *F1)
 {
+#if !defined(__PI32V2__)
+    double xd = (double)x;
+    double x1d = (double)(*x1);
+    double ax = xd < 0.0 ? -xd : xd;
+    double Fx;
+    if (ax < 0.05) {
+        double x2 = xd * xd;
+        Fx = x2 * (0.5 + x2 * (-1.0 / 12.0 + x2 * (1.0 / 45.0)));
+    } else if (ax > 18.0) {
+        Fx = ax - 0.6931471805599453;
+    } else {
+        Fx = ax + log(1.0 + exp(-2.0 * ax)) - 0.6931471805599453;
+    }
+    double dx = xd - x1d;
+    double y;
+    if ((dx < 0.0 ? -dx : dx) < 5e-3) {
+        y = tanh(0.5 * (xd + x1d));
+    } else {
+        double F1d;
+        double ax1 = x1d < 0.0 ? -x1d : x1d;
+        if (ax1 < 0.05) {
+            double x2 = x1d * x1d;
+            F1d = x2 * (0.5 + x2 * (-1.0 / 12.0 + x2 * (1.0 / 45.0)));
+        } else if (ax1 > 18.0) {
+            F1d = ax1 - 0.6931471805599453;
+        } else {
+            F1d = ax1 + log(1.0 + exp(-2.0 * ax1)) - 0.6931471805599453;
+        }
+        y = (Fx - F1d) / dx;
+    }
+    *x1 = x;
+    *F1 = (float)Fx;
+    return (float)y;
+#else
     float Fx = fm_ln_cosh(x);
     float dx = x - *x1;
-    float y = fm_fabsf(dx) < 1e-4f
+    float y = fm_fabsf(dx) < 5e-3f
         ? fm_tanhf(0.5f * (x + *x1))
         : (Fx - *F1) / dx;
     *x1 = x;
     *F1 = Fx;
     return y;
+#endif
 }
 
 /* Zero-DC, unit-small-signal-gain asymmetric ADAA1 tanh saturator */
@@ -324,18 +362,48 @@ static inline DSPF_FAST float fm_asym_tanh_adaa1(float x, float bias, float *x1,
 {
     if (bias > -1e-4f && bias < 1e-4f)
         return fm_tanh_adaa1(x, x1, F1);
+#if !defined(__PI32V2__)
+    double xd = (double)x;
+    double x1d = (double)(*x1);
+    double b = (double)fm_clampf(bias, -0.55f, 0.55f);
+    double tb = tanh(b);
+    double d0 = 1.0 - tb * tb;
+    if (d0 < 0.25) d0 = 0.25;
+    double dx = xd - x1d;
+    double y;
+    {
+        double u0 = xd + b, au0 = u0 < 0.0 ? -u0 : u0;
+        double u1 = x1d + b, au1 = u1 < 0.0 ? -u1 : u1;
+        double ab = b < 0.0 ? -b : b;
+        double l0 = (au0 < 0.05) ? (u0 * u0 * (0.5 + u0 * u0 * (-1.0 / 12.0 + u0 * u0 * (1.0 / 45.0))))
+                  : ((au0 > 18.0) ? (au0 - 0.6931471805599453) : (au0 + log(1.0 + exp(-2.0 * au0)) - 0.6931471805599453));
+        double l1 = (au1 < 0.05) ? (u1 * u1 * (0.5 + u1 * u1 * (-1.0 / 12.0 + u1 * u1 * (1.0 / 45.0))))
+                  : ((au1 > 18.0) ? (au1 - 0.6931471805599453) : (au1 + log(1.0 + exp(-2.0 * au1)) - 0.6931471805599453));
+        double lb = (ab < 0.05) ? (b * b * (0.5 + b * b * (-1.0 / 12.0 + b * b * (1.0 / 45.0))))
+                  : (ab + log(1.0 + exp(-2.0 * ab)) - 0.6931471805599453);
+        double Fx = (l0 - lb - tb * xd) / d0;
+        double F1d = (l1 - lb - tb * x1d) / d0;
+        y = ((dx < 0.0 ? -dx : dx) < 5e-3)
+            ? (tanh(0.5 * (xd + x1d) + b) - tb) / d0
+            : (Fx - F1d) / dx;
+        *x1 = x;
+        *F1 = (float)Fx;
+    }
+    return (float)y;
+#else
     float b = fm_clampf(bias, -0.55f, 0.55f);
     float tb = fm_tanhf(b);
     float d0 = 1.0f - tb * tb;
     if (d0 < 0.25f) d0 = 0.25f;
     float Fx = (fm_ln_cosh(x + b) - fm_ln_cosh(b) - tb * x) / d0;
     float dx = x - *x1;
-    float y = fm_fabsf(dx) < 1e-4f
+    float y = fm_fabsf(dx) < 5e-3f
         ? (fm_tanhf(0.5f * (x + *x1) + b) - tb) / d0
         : (Fx - *F1) / dx;
     *x1 = x;
     *F1 = Fx;
     return y;
+#endif
 }
 
 /* 1st-order ADAA periodic triangle wavefolder (thresholds +-1, period 4) */
@@ -482,14 +550,47 @@ static inline DSPF_FAST float fm_tanh_adaa2(float x, fm_adaa2_t *st)
 {
     if (!(x <= 1e4f && x >= -1e4f))
         x = (x > 0.0f) ? 1e4f : ((x < 0.0f) ? -1e4f : 0.0f);
+#if !defined(__PI32V2__)
+    {
+        double xd = (double)x;
+        double x1 = (double)st->x1, x2 = (double)st->x2;
+        double ax0 = xd < 0.0 ? -xd : xd;
+        double ax1 = x1 < 0.0 ? -x1 : x1;
+        double ax2 = x2 < 0.0 ? -x2 : x2;
+        double F2_0 = (ax0 >= 1.5) ? ((xd < 0.0 ? -1.0 : 1.0) * (ax0 * (0.5 * ax0 - 0.5625) + 0.225))
+                                   : (xd * xd * xd * ((1.0 / 6.0) - (1.0 / 135.0) * xd * xd));
+        double F2_1 = (ax1 >= 1.5) ? ((x1 < 0.0 ? -1.0 : 1.0) * (ax1 * (0.5 * ax1 - 0.5625) + 0.225))
+                                   : (x1 * x1 * x1 * ((1.0 / 6.0) - (1.0 / 135.0) * x1 * x1));
+        double F2_2 = (ax2 >= 1.5) ? ((x2 < 0.0 ? -1.0 : 1.0) * (ax2 * (0.5 * ax2 - 0.5625) + 0.225))
+                                   : (x2 * x2 * x2 * ((1.0 / 6.0) - (1.0 / 135.0) * x2 * x2));
+        double d01 = xd - x1, d02 = xd - x2, d12 = x1 - x2;
+        double ad01 = d01 < 0.0 ? -d01 : d01;
+        double ad02 = d02 < 0.0 ? -d02 : d02;
+        double ad12 = d12 < 0.0 ? -d12 : d12;
+        double y;
+        if (ad02 < 1e-2 || ad01 < 1e-2 || ad12 < 1e-2) {
+            double m = (xd + x1 + x2) * (1.0 / 3.0);
+            if (m >= 1.5) y = 1.0;
+            else if (m <= -1.5) y = -1.0;
+            else y = m * (1.0 - (4.0 / 27.0) * m * m);
+        } else {
+            double D01 = (F2_0 - F2_1) / d01;
+            double D12 = (F2_1 - F2_2) / d12;
+            y = 2.0 * (D01 - D12) / d02;
+        }
+        st->x2 = st->x1; st->x1 = x;
+        st->F2_2 = st->F2_1; st->F2_1 = (float)F2_0;
+        return (float)y;
+    }
+#else
     {
         float F2_0 = fm_sc_F2(x);
         float x1 = st->x1, x2 = st->x2;
         float d01 = x - x1, d02 = x - x2, d12 = x1 - x2;
         float y;
-        if (fm_fabsf(d02) < 3e-3f || fm_fabsf(d01) < 3e-3f || fm_fabsf(d12) < 3e-3f) {
-            float a = 0.5f * (x + x1), b = 0.5f * (x1 + x2), dab = a - b;
-            y = fm_fabsf(dab) < 1e-4f ? fm_sc_f(0.5f * (a + b)) : (fm_sc_F1(a) - fm_sc_F1(b)) / dab;
+        if (fm_fabsf(d02) < 1e-2f || fm_fabsf(d01) < 1e-2f || fm_fabsf(d12) < 1e-2f) {
+            float m = (x + x1 + x2) * (1.0f / 3.0f);
+            y = fm_sc_f(m);
         } else {
             float D01 = (F2_0 - st->F2_1) / d01;
             float D12 = (st->F2_1 - st->F2_2) / d12;
@@ -499,6 +600,7 @@ static inline DSPF_FAST float fm_tanh_adaa2(float x, fm_adaa2_t *st)
         st->F2_2 = st->F2_1; st->F2_1 = F2_0;
         return y;
     }
+#endif
 }
 
 static inline DSPF_FAST float fm_fold_f(float x)

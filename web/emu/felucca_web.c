@@ -1164,28 +1164,31 @@ static uint32_t web_fx_pad_apply(uint32_t action, uint32_t pad)
 }
 
 typedef struct {
-    uint8_t  sel_trk;          /* 0..3 */
+    uint8_t  sel_trk;          /* 0..7 */
     uint8_t  engine;           /* TSEL->eng_req */
     uint8_t  preset;           /* TSEL->preset */
     uint8_t  playing;          /* 0/1 */
-    uint8_t  rec;              /* song.rec 4-bit mask */
+    uint8_t  rec;              /* song.rec 8-bit mask */
     uint8_t  ahold;            /* P_AHOLD 0/1 */
     uint8_t  cmp_has_a;        /* 0/1 */
     uint8_t  cmp_showing_a;    /* 0/1 */
     uint8_t  mut_undo_avail;   /* 0/1 */
     uint8_t  palette;          /* 0..20 */
     uint8_t  tone;             /* 0..2 */
-    uint8_t  seq_idx;          /* 0..63 */
-    uint8_t  step_bank;        /* 0..3 */
-    uint8_t  part_off_mask;    /* 4-bit part off mask */
+    uint8_t  step_bank;        /* 0..63 (1024 steps / 16) */
+    uint8_t  part_off_mask;    /* 8-bit part off mask */
     int8_t   octave;           /* -3..+3 */
-    uint8_t  rsv0;
+    uint8_t  paused;           /* 0/1 (v5.24) */
+    uint8_t  cpu_pct;          /* 0..100 estimated DSP load */
+    uint16_t seq_idx;          /* 0..1023 (v5.24) */
     uint16_t bpm_x10;          /* 400..2400 */
     uint16_t fx_pad_mask;      /* 16-bit punch-in FX mask */
-    uint16_t seq_len;          /* 1..512 */
-    uint16_t rsv1;
-    uint16_t trk_colors[4];    /* RGB565 ux.trk[0..3] */
-    uint8_t  trk_eng[4];       /* trk[0..3].eng_req */
+    uint16_t seq_len;          /* 1..1024 */
+    uint8_t  vu_l;             /* 0..255 */
+    uint8_t  vu_r;             /* 0..255 */
+    uint16_t pad_reserved;     /* align trk_colors[8] to offset 28 (matches JS decodeWsState) */
+    uint16_t trk_colors[8];    /* RGB565 ux.trk[0..7] (fixes v5.24 NTRK=8 overflow!) */
+    uint8_t  trk_eng[8];       /* trk[0..7].eng_req */
     uint8_t  step_mask[16];    /* active 16-step bank: bit0=on, bit1=accent, bit2=tie */
     char     lbl[8][8];        /* 8 under-LCD labels */
     uint8_t  val7[8];          /* 8 under-LCD 7-bit values 0..127 */
@@ -1196,14 +1199,14 @@ typedef struct {
     char     preset_name[24];  /* active preset / sound name */
 } web_ws_state_t;
 
-_Static_assert(sizeof(web_ws_state_t) == 188u, "web_ws_state_t packed size");
+_Static_assert(sizeof(web_ws_state_t) == 204u, "web_ws_state_t packed size");
 static web_ws_state_t web_ws_st;
 
 EXPORT const uint8_t *web_ws_state(void)
 {
     uint32_t ti = song.sel % NTRK;
     uint32_t cmp = web_cmp_state(ti);
-    uint32_t base = (uint32_t)(web_step_bank & 3u) * 16u;
+    uint32_t base = (uint32_t)(web_step_bank & 63u) * 16u;
     uint32_t k;
     char pbuf[36];
 
@@ -1212,22 +1215,26 @@ EXPORT const uint8_t *web_ws_state(void)
     web_ws_st.engine = trk[ti].eng_req;
     web_ws_st.preset = trk[ti].preset;
     web_ws_st.playing = song.playing ? 1u : 0u;
-    web_ws_st.rec = (uint8_t)(song.rec & 0x0Fu);
+    web_ws_st.paused = song.paused ? 1u : 0u;
+    web_ws_st.rec = (uint8_t)(song.rec & 0xFFu);
     web_ws_st.ahold = trk[ti].p[P_AHOLD] ? 1u : 0u;
     web_ws_st.cmp_has_a = (uint8_t)(cmp & 1u);
     web_ws_st.cmp_showing_a = (uint8_t)((cmp >> 1) & 1u);
     web_ws_st.mut_undo_avail = ul_mut_undo_avail(ti) ? 1u : 0u;
     web_ws_st.palette = (uint8_t)(palette_cur() & 0xFFu);
     web_ws_st.tone = (uint8_t)(ux.tone % 3u);
-    web_ws_st.seq_idx = (uint8_t)(trk[ti].seq_idx & 63u);
-    web_ws_st.step_bank = (uint8_t)(web_step_bank & 3u);
-    web_ws_st.part_off_mask = (uint8_t)(parts_off_mask() & 0x0Fu);
+    web_ws_st.seq_idx = (uint16_t)(trk[ti].seq_idx % NSTEP);
+    web_ws_st.step_bank = (uint8_t)(web_step_bank & 63u);
+    web_ws_st.part_off_mask = (uint8_t)(parts_off_mask() & 0xFFu);
     web_ws_st.octave = song.octave;
     web_ws_st.bpm_x10 = (uint16_t)(clamp(song.g[G_BPM], 40, 240) * 10);
     web_ws_st.fx_pad_mask = web_fx_pad_mask;
     web_ws_st.seq_len = (uint16_t)clamp(trk[ti].p[P_SLEN], 1, NSTEP);
+    web_ws_st.vu_l = (uint8_t)clamp((int32_t)(out_l[0] >= 0.0f ? out_l[0] * 255.0f : -out_l[0] * 255.0f), 0, 255);
+    web_ws_st.vu_r = (uint8_t)clamp((int32_t)(out_r[0] >= 0.0f ? out_r[0] * 255.0f : -out_r[0] * 255.0f), 0, 255);
+    web_ws_st.cpu_pct = 0u;
 
-    for (k = 0u; k < NTRK; k++) {
+    for (k = 0u; k < NTRK && k < 8u; k++) {
         web_ws_st.trk_colors[k] = ux.trk[k];
         web_ws_st.trk_eng[k] = trk[k].eng_req;
     }
@@ -1258,6 +1265,28 @@ EXPORT const uint8_t *web_ws_state(void)
 }
 
 EXPORT uint32_t web_ws_state_bytes(void) { return (uint32_t)sizeof(web_ws_state_t); }
+
+/* v5.24 Web UI Exports: Transport Pause/Resume/Stop, MW Range, Bytebeat Live Expr */
+EXPORT void web_transport(uint32_t cmd)
+{
+    if (cmd >= 1u && cmd <= 5u)
+        transport_req = (uint8_t)cmd;
+}
+
+EXPORT int32_t web_bytebeat_expr(const uint8_t *ptr, uint32_t len)
+{
+    char buf[96];
+    uint32_t n = len > 95u ? 95u : len;
+    if (!ptr || n == 0u) return 1;
+    memcpy(buf, ptr, n);
+    buf[n] = '\0';
+    return (int32_t)ul_bytebeat_set_expr(buf);
+}
+
+EXPORT void web_mw_range_set(uint32_t pct)
+{
+    ul_mw_range_pct = (uint8_t)(pct > 200u ? 200u : pct);
+}
 
 EXPORT void web_select_track(uint32_t t)
 {

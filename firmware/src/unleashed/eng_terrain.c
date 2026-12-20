@@ -47,7 +47,7 @@ static void terrain_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     int32_t r = p[P_E1] * 129 + (m->shape - (64 << 8)), orb = p[P_E4], ry, a8 = 0;
     int32_t ic1 = v->s[0], ic2 = v->s[1], dc = v->s[2], over = m->pitch16 - 84 * 16;
     int32_t env_abs = v->s[3] > 350 ? v->s[3] : 1400;
-    int32_t gain_q8 = clamp((7600 * 256) / env_abs, 128, 2800);
+    int32_t gain_q8 = clamp((5400 * 256) / env_abs, 128, 2200);
     int32_t abs_sum = 0;
     uint32_t i, ph = v->ph[0], inc = m->inc >> 1, cx = (uint32_t)p[P_E2] << 25, cy = (uint32_t)p[P_E3] << 25;
     tsvf_t flt;
@@ -95,7 +95,7 @@ static void terrain_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             x = tsvf_lp(&flt, y - (dc >> 9), &ic1, &ic2);
             if (sub == 0u)
                 abs_sum += (x < 0 ? -x : x);
-            os2x[sub] = fm_tanh_adaa2((float)x * ((float)gain_q8 * (1.0f / (128.0f * 32768.0f))), adaa) * 0.625f;
+            os2x[sub] = fm_tanh_adaa2((float)x * ((float)gain_q8 * (1.0f / (128.0f * 32768.0f))), adaa) * 0.88f;
         }
         {
             float yd = dsp_hiir_2x_down(hr, os2x[0], os2x[1]);
@@ -103,7 +103,7 @@ static void terrain_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             int32_t amp = amp_at(m, i);
             if (v->stage != 3u && amp > 0 && amp < 32768)
                 amp = clamp(amp + ((amp * (32768 - amp)) >> 14), 0, 32768);
-            out[i] += VOICE_OUT(x, amp, 1);
+            out[i] += VOICE_OUT(x, amp, 0);
         }
     }
     v->ph[0] = ph;

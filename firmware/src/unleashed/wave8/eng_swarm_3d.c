@@ -36,6 +36,7 @@
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
 #include "../ul_dsp_compat.h"
+#include "../../fl_simd.h"
 
 #ifndef ENGI_SWARM_3D
 #define ENGI_SWARM_3D 87u
@@ -526,96 +527,125 @@ static void sw3d_update_kinematics(swarm_3d_part_t *pm, uint32_t motion, float s
     float c_eff = 105.0f + 1.55f * scale_m;
     float itd_max = fm_clampf(0.00065f * fs, 12.0f, 58.0f);
 
-    for (j = 0u; j < SWARM3D_PARTS; j++) {
-        swarm_3d_p_t *pt = &pm->p[j];
-        sw3d_eval_trajectory(pt, motion, pm->swarm_t, scale_m,
-                             &pt->x, &pt->y, &pt->z,
-                             &pt->vx, &pt->vy, &pt->vz);
+    const fl_f32x4_t v_mx = fl_vsplat4(mx);
+    const fl_f32x4_t v_my = fl_vsplat4(my);
+    const fl_f32x4_t v_mz = fl_vsplat4(mz);
+    const fl_f32x4_t v_mvx = fl_vsplat4(mvx);
+    const fl_f32x4_t v_mvy = fl_vsplat4(mvy);
+    const fl_f32x4_t v_mvz = fl_vsplat4(mvz);
+    const fl_f32x4_t v_cy = fl_vsplat4(cos_y);
+    const fl_f32x4_t v_sy = fl_vsplat4(sin_y);
+    const fl_f32x4_t v_eff_st = fl_vsplat4(eff_stereo);
+    const fl_f32x4_t v_itd_max = fl_vsplat4(itd_max);
+    const fl_f32x4_t v_scale_comp = fl_vsplat4(fm_sqrtf(1.0f + 0.055f * scale_m));
+    const fl_f32x4_t v_air_k = fl_vsplat4(-air_cur * 0.068f);
+    const fl_f32x4_t v_fs_max = fl_vsplat4(fs * 0.42f);
+    const fl_f32x4_t v_zero = fl_vsplat4(0.0f);
+    const fl_f32x4_t v_one  = fl_vsplat4(1.0f);
+    const fl_f32x4_t v_neg1 = fl_vsplat4(-1.0f);
+    const fl_f32x4_t v_inv_r2 = fl_vsplat4(0.70710678f);
+    const fl_f32x4_t v_ild_k = fl_vsplat4(0.56f);
+    const fl_f32x4_t v_dop_k = fl_vsplat4((1.35f * dop_cur) / c_eff);
 
-        float rx = pt->x - mx;
-        float ry = pt->y - my;
-        float rz = pt->z - mz;
-        float hx = rx * cos_y + ry * sin_y;
-        float hy = -rx * sin_y + ry * cos_y;
-        float hz = rz;
+    /* 4-particle batched SIMD kinematics (SWARM3D_PARTS == 24) */
+    for (j = 0u; j < SWARM3D_PARTS; j += 4u) {
+        FL_ALIGN16 float px[4], py[4], pz[4], pvx[4], pvy[4], pvz[4];
+        FL_ALIGN16 float sin_az_a[4], r_a[4], att_a[4], gl_a[4], gr_a[4], dop_a[4], itd_a[4], fc_air_a[4], fc_hsl_a[4], fc_hsr_a[4];
+        uint32_t lane;
+        for (lane = 0u; lane < 4u; lane++) {
+            swarm_3d_p_t *pt = &pm->p[j + lane];
+            sw3d_eval_trajectory(pt, motion, pm->swarm_t, scale_m,
+                                 &pt->x, &pt->y, &pt->z,
+                                 &pt->vx, &pt->vy, &pt->vz);
+            px[lane] = pt->x; py[lane] = pt->y; pz[lane] = pt->z;
+            pvx[lane] = pt->vx; pvy[lane] = pt->vy; pvz[lane] = pt->vz;
+        }
+        fl_f32x4_t vrx = fl_vsub4(fl_vload4(px), v_mx);
+        fl_f32x4_t vry = fl_vsub4(fl_vload4(py), v_my);
+        fl_f32x4_t vrz = fl_vsub4(fl_vload4(pz), v_mz);
+        fl_f32x4_t vhx = fl_vfma4(vrx, v_cy, fl_vmul4(vry, v_sy));
+        fl_f32x4_t vhy = fl_vfma4(vry, v_cy, fl_vmul4(fl_vsub4(v_zero, vrx), v_sy));
+        fl_f32x4_t vr2 = fl_vfma4(vhx, vhx, fl_vfma4(vhy, vhy, fl_vfma4(vrz, vrz, fl_vsplat4(0.25f))));
+        fl_f32x4_t vinv_r = fl_vrsqrt4(vr2);
+        fl_f32x4_t vr = fl_vmul4(vr2, vinv_r);
+        fl_f32x4_t vsin_az = fl_vclamp4(fl_vmul4(vhx, vinv_r), v_neg1, v_one);
 
-        float r = fm_sqrtf(hx * hx + hy * hy + hz * hz + 0.25f);
-        float inv_r = 1.0f / r;
-        float sin_az = sw3d_clampf(hx * inv_r, -1.0f, 1.0f);
-
-        /* Radial velocity relative to moving listener */
-        float rvx = pt->vx - mvx;
-        float rvy = pt->vy - mvy;
-        float rvz = pt->vz - mvz;
-        float v_rad = (rx * rvx + ry * rvy + rz * rvz) * inv_r;
-
-        /* 3D Doppler frequency shift: f_obs = f_emit * clamp(1 / (1 + v_rad / c_eff), 0.72, 1.38) */
-        float dop_ratio = 1.0f;
+        fl_f32x4_t vrvx = fl_vsub4(fl_vload4(pvx), v_mvx);
+        fl_f32x4_t vrvy = fl_vsub4(fl_vload4(pvy), v_mvy);
+        fl_f32x4_t vrvz = fl_vsub4(fl_vload4(pvz), v_mvz);
+        fl_f32x4_t vv_rad = fl_vmul4(fl_vfma4(vrx, vrvx, fl_vfma4(vry, vrvy, fl_vmul4(vrz, vrvz))), vinv_r);
+        fl_f32x4_t vdop = v_one;
         if (dop_cur > 0.002f) {
-            float denom = 1.0f + (v_rad * (1.35f * dop_cur)) / c_eff;
-            if (denom < 0.25f) denom = 0.25f;
-            dop_ratio = sw3d_clampf(1.0f / denom, 0.72f, 1.38f);
+            fl_f32x4_t vden = fl_vmax4(fl_vsplat4(0.25f), fl_vfma4(vv_rad, v_dop_k, v_one));
+            vdop = fl_vclamp4(fl_vdiv4(v_one, vden), fl_vsplat4(0.72f), fl_vsplat4(1.38f));
         }
 
-        /* Distance roll-off + gentle global scale makeup so large scales stay rich */
-        float scale_comp = fm_sqrtf(1.0f + 0.055f * scale_m);
-        float atten = (1.0f / (1.0f + 0.12f * r)) * scale_comp;
+        fl_f32x4_t vatt = fl_vmul4(fl_vdiv4(v_one, fl_vfma4(vr, fl_vsplat4(0.12f), v_one)), v_scale_comp);
+        fl_f32x4_t vfc_air = (air_cur <= 0.01f)
+            ? fl_vsplat4(16000.0f)
+            : fl_vmul4(fl_vsplat4(11500.0f), fl_vexp_4(fl_vmul4(v_air_k, vr)));
+        vfc_air = fl_vclamp4(vfc_air, fl_vsplat4(650.0f), v_fs_max);
 
-        /* Rain 3D smooth vertical wrap fade so respawn at top is click-free */
-        if (motion == SW3D_MOT_RAIN3D) {
-            float z_norm = fm_fabsf(pt->z) / (scale_m > 1.0f ? scale_m : 1.0f);
-            float r_fade = sw3d_clampf((0.86f - z_norm) * 5.0f, 0.0f, 1.0f);
-            atten *= r_fade;
-        }
+        fl_f32x4_t vaz = fl_vmul4(vsin_az, v_eff_st);
+        fl_f32x4_t vback = fl_vclamp4(fl_vmul4(fl_vmul4(fl_vsub4(v_zero, vhy), vinv_r), fl_vmul4(fl_vsplat4(0.25f), v_eff_st)),
+                                      v_zero, fl_vsplat4(0.25f));
+        vback = fl_vselect_gt4(v_zero, vhy, vback, v_zero);
 
-        /* Atmospheric Air Absorption 1-pole TPT LPF: ~11.5 kHz near -> ~650 Hz far */
-        float fc_air = 11500.0f * fm_expf(-air_cur * (0.068f * r));
-        if (air_cur <= 0.01f)
-            fc_air = 16000.0f;
-        fc_air = sw3d_clampf(fc_air, 650.0f, fs * 0.42f);
-        float g_a = fm_tanf(FM_PI * fc_air * inv_fs);
-        pt->g_air = g_a / (1.0f + g_a);
+        fl_f32x4_t vild_l = fl_vmul4(v_inv_r2, fl_vsub4(v_one, fl_vmul4(v_ild_k, vaz)));
+        fl_f32x4_t vild_r = fl_vmul4(v_inv_r2, fl_vfma4(v_ild_k, vaz, v_one));
+        fl_f32x4_t vpnorm = fl_vrsqrt4(fl_vfma4(vild_l, vild_l, fl_vfma4(vild_r, vild_r, fl_vsplat4(1e-6f))));
+        fl_f32x4_t vgl = fl_vmul4(vild_l, vpnorm);
+        fl_f32x4_t vgr = fl_vmul4(vild_r, vpnorm);
 
-        /* Binaural Azimuth ILD + Contralateral Head-Shadow LPF + ITD */
-        float az = sin_az * eff_stereo;
-        /* Subtle front/back pinna darkening when behind listener (hy < 0) */
-        float back_shad = (hy < 0.0f) ? sw3d_clampf(-hy * inv_r * 0.25f * eff_stereo, 0.0f, 0.25f) : 0.0f;
+        fl_f32x4_t vsh_l = fl_vclamp4(fl_vadd4(fl_vmax4(vaz, v_zero), vback), v_zero, v_one);
+        fl_f32x4_t vsh_r = fl_vclamp4(fl_vadd4(fl_vmax4(fl_vsub4(v_zero, vaz), v_zero), vback), v_zero, v_one);
+        fl_f32x4_t vfc_hsl = fl_vclamp4(fl_vfma4(fl_vsplat4(-14000.0f), vsh_l, fl_vsplat4(16000.0f)), fl_vsplat4(1600.0f), v_fs_max);
+        fl_f32x4_t vfc_hsr = fl_vclamp4(fl_vfma4(fl_vsplat4(-14000.0f), vsh_r, fl_vsplat4(16000.0f)), fl_vsplat4(1600.0f), v_fs_max);
+        fl_f32x4_t vitd = fl_vmul4(vaz, v_itd_max);
 
-        float ild_l = 0.70710678f * (1.0f - 0.56f * az);
-        float ild_r = 0.70710678f * (1.0f + 0.56f * az);
-        float p_norm = fm_rsqrtf(ild_l * ild_l + ild_r * ild_r + 1e-6f);
-        float g_l = ild_l * p_norm;
-        float g_r = ild_r * p_norm;
+        fl_vstore4(r_a, vr); (void)r_a; (void)sin_az_a;
+        fl_vstore4(att_a, vatt);
+        fl_vstore4(gl_a, vgl);
+        fl_vstore4(gr_a, vgr);
+        fl_vstore4(dop_a, vdop);
+        fl_vstore4(itd_a, vitd);
+        fl_vstore4(fc_air_a, vfc_air);
+        fl_vstore4(fc_hsl_a, vfc_hsl);
+        fl_vstore4(fc_hsr_a, vfc_hsr);
 
-        float shad_l = sw3d_clampf((az > 0.0f ? az : 0.0f) + back_shad, 0.0f, 1.0f);
-        float shad_r = sw3d_clampf((az < 0.0f ? -az : 0.0f) + back_shad, 0.0f, 1.0f);
-        float fc_hsl = sw3d_clampf(16000.0f - 14000.0f * shad_l, 1600.0f, fs * 0.42f);
-        float fc_hsr = sw3d_clampf(16000.0f - 14000.0f * shad_r, 1600.0f, fs * 0.42f);
-        float gl_hs = fm_tanf(FM_PI * fc_hsl * inv_fs);
-        float gr_hs = fm_tanf(FM_PI * fc_hsr * inv_fs);
-        pt->g_hs_l = gl_hs / (1.0f + gl_hs);
-        pt->g_hs_r = gr_hs / (1.0f + gr_hs);
+        for (lane = 0u; lane < 4u; lane++) {
+            swarm_3d_p_t *pt = &pm->p[j + lane];
+            float atten = att_a[lane];
+            if (motion == SW3D_MOT_RAIN3D) {
+                float z_norm = fm_fabsf(pt->z) / (scale_m > 1.0f ? scale_m : 1.0f);
+                atten *= sw3d_clampf((0.86f - z_norm) * 5.0f, 0.0f, 1.0f);
+            }
+            float g_a = fm_tanf(FM_PI * fc_air_a[lane] * inv_fs);
+            float gl_hs = fm_tanf(FM_PI * fc_hsl_a[lane] * inv_fs);
+            float gr_hs = fm_tanf(FM_PI * fc_hsr_a[lane] * inv_fs);
+            pt->g_air = g_a / (1.0f + g_a);
+            pt->g_hs_l = gl_hs / (1.0f + gl_hs);
+            pt->g_hs_r = gr_hs / (1.0f + gr_hs);
 
-        float itd_smp = az * itd_max;
-
-        if (!pt->kin_inited) {
-            pt->kin_inited = 1u;
-            pt->itd_prev = pt->itd_cur = itd_smp;
-            pt->g_l_prev = pt->g_l_cur = g_l;
-            pt->g_r_prev = pt->g_r_cur = g_r;
-            pt->dop_prev = pt->dop_cur = dop_ratio;
-            pt->att_prev = pt->att_cur = atten;
-        } else {
-            pt->itd_prev = pt->itd_cur;
-            pt->g_l_prev = pt->g_l_cur;
-            pt->g_r_prev = pt->g_r_cur;
-            pt->dop_prev = pt->dop_cur;
-            pt->att_prev = pt->att_cur;
-            pt->itd_cur  = itd_smp;
-            pt->g_l_cur  = g_l;
-            pt->g_r_cur  = g_r;
-            pt->dop_cur  = dop_ratio;
-            pt->att_cur  = atten;
+            if (!pt->kin_inited) {
+                pt->kin_inited = 1u;
+                pt->itd_prev = pt->itd_cur = itd_a[lane];
+                pt->g_l_prev = pt->g_l_cur = gl_a[lane];
+                pt->g_r_prev = pt->g_r_cur = gr_a[lane];
+                pt->dop_prev = pt->dop_cur = dop_a[lane];
+                pt->att_prev = pt->att_cur = atten;
+            } else {
+                pt->itd_prev = pt->itd_cur;
+                pt->g_l_prev = pt->g_l_cur;
+                pt->g_r_prev = pt->g_r_cur;
+                pt->dop_prev = pt->dop_cur;
+                pt->att_prev = pt->att_cur;
+                pt->itd_cur  = itd_a[lane];
+                pt->g_l_cur  = gl_a[lane];
+                pt->g_r_cur  = gr_a[lane];
+                pt->dop_cur  = dop_a[lane];
+                pt->att_cur  = atten;
+            }
         }
     }
 }
@@ -697,6 +727,137 @@ static inline float sw3d_particle_osc(swarm_3d_p_t *pt, float dt, uint32_t timbr
     }
 }
 
+/* 4-lane vectorized particle oscillator (evaluates 4 consecutive samples at once via fl_vsin_turns4) */
+static inline fl_f32x4_t sw3d_particle_osc4(swarm_3d_p_t *pt,
+                                            float dt0, float dt1, float dt2, float dt3,
+                                            uint32_t timbre)
+{
+    const fl_f32x4_t v_lo  = fl_vsplat4(0.00018f);
+    const fl_f32x4_t v_hi  = fl_vsplat4(0.43f);
+    const fl_f32x4_t v_0   = fl_vsplat4(0.0f);
+    const fl_f32x4_t v_1   = fl_vsplat4(1.0f);
+    FL_ALIGN16 float dt_raw[4] = { dt0, dt1, dt2, dt3 };
+    fl_f32x4_t v_dt = fl_vclamp4(fl_vload4(dt_raw), v_lo, v_hi);
+    FL_ALIGN16 float dt_a[4], ph_a[4];
+    fl_vstore4(dt_a, v_dt);
+
+    float ph0 = sw3d_wrap01(pt->ph + dt_a[0]);
+    float ph1 = sw3d_wrap01(ph0 + dt_a[1]);
+    float ph2 = sw3d_wrap01(ph1 + dt_a[2]);
+    float ph3 = sw3d_wrap01(ph2 + dt_a[3]);
+    pt->ph = ph3;
+    ph_a[0] = ph0; ph_a[1] = ph1; ph_a[2] = ph2; ph_a[3] = ph3;
+    fl_f32x4_t v_ph = fl_vload4(ph_a);
+    fl_f32x4_t v_s1 = fl_vsin_turns4(v_ph);
+
+    if (timbre == SW3D_TMB_SUBMASS) {
+        float sp0 = sw3d_wrap01(pt->sub_ph + dt_a[0] * 0.5f);
+        float sp1 = sw3d_wrap01(sp0 + dt_a[1] * 0.5f);
+        float sp2 = sw3d_wrap01(sp1 + dt_a[2] * 0.5f);
+        float sp3 = sw3d_wrap01(sp2 + dt_a[3] * 0.5f);
+        pt->sub_ph = sp3;
+        FL_ALIGN16 float sp_a[4] = { sp0, sp1, sp2, sp3 };
+        fl_f32x4_t v_sub = fl_vsin_turns4(fl_vload4(sp_a));
+        FL_ALIGN16 float saw_a[4];
+        for (uint32_t k = 0u; k < 4u; k++) saw_a[k] = sw3d_saw_blep(ph_a[k], dt_a[k]);
+        fl_f32x4_t v_g2 = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.22f), v_dt), fl_vsplat4(10.0f)), v_0, v_1);
+        return fl_vfma4(fl_vsplat4(0.58f), v_s1,
+               fl_vfma4(fl_vsplat4(0.34f), v_sub,
+                        fl_vmul4(fl_vmul4(fl_vsplat4(0.36f), v_g2), fl_vload4(saw_a))));
+    }
+
+    if (timbre == SW3D_TMB_VOXFORM) {
+        float fr1 = 2.6f + 1.4f * pt->seed_u;
+        float fr2 = 5.2f + 2.1f * pt->seed_v;
+        fl_f32x4_t v_g1 = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.46f), fl_vmul4(v_dt, fl_vsplat4(fr1))), fl_vsplat4(16.0f)), v_0, v_1);
+        fl_f32x4_t v_g2 = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.46f), fl_vmul4(v_dt, fl_vsplat4(fr2))), fl_vsplat4(16.0f)), v_0, v_1);
+        fl_f32x4_t v_win = fl_vmul4(fl_vsplat4(0.5f), fl_vsub4(v_1, fl_vsin_turns4(fl_vadd4(v_ph, fl_vsplat4(0.25f)))));
+        v_win = fl_vmul4(v_win, v_win);
+        fl_f32x4_t v_c1 = fl_vsin_turns4(fl_vmul4(v_ph, fl_vsplat4(fr1)));
+        fl_f32x4_t v_c2 = fl_vsin_turns4(fl_vmul4(v_ph, fl_vsplat4(fr2)));
+        return fl_vfma4(fl_vsplat4(0.52f), v_s1,
+                        fl_vmul4(v_win, fl_vfma4(fl_vmul4(fl_vsplat4(0.62f), v_g1), v_c1,
+                                                 fl_vmul4(fl_vmul4(fl_vsplat4(0.36f), v_g2), v_c2))));
+    }
+
+    if (timbre == SW3D_TMB_METALFM) {
+        float ratio = 1.41421356f + 0.35f * pt->seed_u;
+        FL_ALIGN16 float dtm_a[4];
+        fl_vstore4(dtm_a, fl_vclamp4(fl_vmul4(v_dt, fl_vsplat4(ratio)), fl_vsplat4(0.0002f), fl_vsplat4(0.44f)));
+        float mp0 = sw3d_wrap01(pt->mod_ph + dtm_a[0]);
+        float mp1 = sw3d_wrap01(mp0 + dtm_a[1]);
+        float mp2 = sw3d_wrap01(mp1 + dtm_a[2]);
+        float mp3 = sw3d_wrap01(mp2 + dtm_a[3]);
+        pt->mod_ph = mp3;
+        FL_ALIGN16 float mp_a[4] = { mp0, mp1, mp2, mp3 };
+        fl_f32x4_t v_mod = fl_vsin_turns4(fl_vload4(mp_a));
+        fl_f32x4_t v_nyq = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.36f), v_dt), fl_vsplat4(4.5f)), v_0, v_1);
+        fl_f32x4_t v_fm1 = fl_vsin_turns4(fl_vfma4(fl_vmul4(fl_vsplat4(0.24f), v_nyq), v_mod, v_ph));
+        fl_f32x4_t v_p3m = fl_vselect_gt4(fl_vsplat4(0.42f), fl_vmul4(v_dt, fl_vsplat4(2.756f)), fl_vsplat4(0.28f), v_0);
+        fl_f32x4_t v_p3  = fl_vmul4(v_p3m, fl_vsin_turns4(fl_vfma4(fl_vsplat4(2.756f), v_ph, fl_vmul4(fl_vsplat4(0.12f), v_mod))));
+        return fl_vfma4(fl_vsplat4(0.78f), v_fm1, v_p3);
+    }
+
+    if (timbre == SW3D_TMB_FLUIDDRP) {
+        float mr = 0.25f + 0.15f * pt->seed_v;
+        float mp0 = sw3d_wrap01(pt->mod_ph + dt_a[0] * mr);
+        float mp1 = sw3d_wrap01(mp0 + dt_a[1] * mr);
+        float mp2 = sw3d_wrap01(mp1 + dt_a[2] * mr);
+        float mp3 = sw3d_wrap01(mp2 + dt_a[3] * mr);
+        pt->mod_ph = mp3;
+        FL_ALIGN16 float mp_a[4] = { mp0, mp1, mp2, mp3 };
+        fl_f32x4_t v_ch = fl_vsub4(v_1, v_ph);
+        fl_f32x4_t v_sch = fl_vsin_turns4(fl_vfma4(fl_vmul4(fl_vsplat4(0.32f), v_ch), v_ch, v_ph));
+        fl_f32x4_t v_g2 = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.18f), v_dt), fl_vsplat4(12.0f)), v_0, v_1);
+        fl_f32x4_t v_s2 = fl_vsin_turns4(fl_vfma4(fl_vsplat4(2.0f), v_ph, fl_vmul4(fl_vsplat4(0.25f), fl_vsin_turns4(fl_vload4(mp_a)))));
+        return fl_vfma4(fl_vsplat4(0.72f), v_sch, fl_vmul4(fl_vmul4(fl_vsplat4(0.34f), v_g2), v_s2));
+    }
+
+    if (timbre == SW3D_TMB_CHITIN) {
+        float pw = 0.16f + 0.14f * pt->seed_u;
+        float ratio = 3.5f + 1.5f * pt->seed_v;
+        FL_ALIGN16 float dtm_a[4], pls_a[4];
+        fl_vstore4(dtm_a, fl_vclamp4(fl_vmul4(v_dt, fl_vsplat4(ratio)), fl_vsplat4(0.0002f), v_hi));
+        for (uint32_t k = 0u; k < 4u; k++) pls_a[k] = sw3d_pulse_blep(ph_a[k], dt_a[k], pw);
+        float mp0 = sw3d_wrap01(pt->mod_ph + dtm_a[0]);
+        float mp1 = sw3d_wrap01(mp0 + dtm_a[1]);
+        float mp2 = sw3d_wrap01(mp1 + dtm_a[2]);
+        float mp3 = sw3d_wrap01(mp2 + dtm_a[3]);
+        pt->mod_ph = mp3;
+        FL_ALIGN16 float mp_a[4] = { mp0, mp1, mp2, mp3 };
+        fl_f32x4_t v_ghi = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.14f), v_dt), fl_vsplat4(14.0f)), v_0, v_1);
+        fl_f32x4_t v_bw = fl_vselect_gt4(fl_vsplat4(0.35f), v_ph, v_1, fl_vsplat4(0.25f));
+        fl_f32x4_t v_bu = fl_vmul4(fl_vsin_turns4(fl_vload4(mp_a)), v_bw);
+        return fl_vfma4(fl_vsplat4(0.54f), fl_vload4(pls_a),
+               fl_vfma4(fl_vmul4(fl_vsplat4(0.58f), v_ghi), v_bu, fl_vmul4(fl_vsplat4(0.32f), v_s1)));
+    }
+
+    /* SW3D_TMB_CHOIRCLD */
+    {
+        float sp0 = sw3d_wrap01(pt->sub_ph + dt_a[0] * 0.5f);
+        float sp1 = sw3d_wrap01(sp0 + dt_a[1] * 0.5f);
+        float sp2 = sw3d_wrap01(sp1 + dt_a[2] * 0.5f);
+        float sp3 = sw3d_wrap01(sp2 + dt_a[3] * 0.5f);
+        pt->sub_ph = sp3;
+        float mp0 = sw3d_wrap01(pt->mod_ph + dt_a[0] * 1.5f);
+        float mp1 = sw3d_wrap01(mp0 + dt_a[1] * 1.5f);
+        float mp2 = sw3d_wrap01(mp1 + dt_a[2] * 1.5f);
+        float mp3 = sw3d_wrap01(mp2 + dt_a[3] * 1.5f);
+        pt->mod_ph = mp3;
+        FL_ALIGN16 float sp_a[4] = { sp0, sp1, sp2, sp3 };
+        FL_ALIGN16 float mp_a[4] = { mp0, mp1, mp2, mp3 };
+        fl_f32x4_t v_sub = fl_vsin_turns4(fl_vload4(sp_a));
+        fl_f32x4_t v_15  = fl_vsin_turns4(fl_vload4(mp_a));
+        fl_f32x4_t v_s2  = fl_vsin_turns4(fl_vadd4(v_ph, v_ph));
+        fl_f32x4_t v_g15 = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.28f), v_dt), fl_vsplat4(10.0f)), v_0, v_1);
+        fl_f32x4_t v_g2  = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.20f), v_dt), fl_vsplat4(12.0f)), v_0, v_1);
+        return fl_vfma4(fl_vsplat4(0.52f), v_s1,
+               fl_vfma4(fl_vsplat4(0.32f), v_sub,
+               fl_vfma4(fl_vmul4(fl_vsplat4(0.26f), v_g15), v_15,
+                        fl_vmul4(fl_vmul4(fl_vsplat4(0.22f), v_g2), v_s2))));
+    }
+}
+
 static void swarm_3d_note_on(track_t *t, voice_t *v)
 {
     uint32_t ti = (uint32_t)(t - trk);
@@ -750,6 +911,8 @@ static void swarm_3d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         return;
     if (ti >= NPART)
         ti %= NPART;
+
+    fl_audio_ftz_state_t ftz = fl_audio_ftz_enter();
 
     pm = (swarm_3d_part_t *)ENG_MEM(ti);
     if (!pm->inited)
@@ -879,90 +1042,233 @@ static void swarm_3d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     float rms_env = vs->rms_env;
     float poly_sm = vs->poly_sm;
 
+    /* Loop-inverted particle-outer rendering: L1-hot per-particle buffers + 4-lane Hermite ITD & accumulation */
+    FL_ALIGN16 float sum_l_blk[CTL];
+    FL_ALIGN16 float sum_r_blk[CTL];
+    FL_ALIGN16 float act_w_blk[CTL];
+    uint8_t my_idx[SWARM3D_PARTS];
+    uint32_t my_cnt = 0u;
     for (i = 0u; i < n; i++) {
-        float t_blk = ((float)i + 1.0f) * inv_n;
-        float sum_l = 0.0f;
-        float sum_r = 0.0f;
-        float active_w = 0.0f;
+        sum_l_blk[i] = 0.0f;
+        sum_r_blk[i] = 0.0f;
+        act_w_blk[i] = 0.0f;
+    }
+    for (j = 0u; j < SWARM3D_PARTS; j++) {
+        if (pm->p[j].owner_vi == vi)
+            my_idx[my_cnt++] = (uint8_t)j;
+    }
 
-        for (j = 0u; j < SWARM3D_PARTS; j++) {
-            swarm_3d_p_t *pt = &pm->p[j];
-            if (pt->owner_vi != vi)
-                continue;
+    const fl_f32x4_t v_half = fl_vsplat4(0.5f);
+    const fl_f32x4_t v_c15  = fl_vsplat4(1.5f);
+    const fl_f32x4_t v_c20  = fl_vsplat4(2.0f);
+    const fl_f32x4_t v_c25  = fl_vsplat4(2.5f);
+    const fl_f32x4_t v_dlo  = fl_vsplat4(2.0f);
+    const fl_f32x4_t v_dhi  = fl_vsplat4(124.0f);
+    const fl_f32x4_t v_d64  = fl_vsplat4(64.0f);
 
-            /* Smooth particle envelope + handoff completion */
-            pt->env += env_rate * (pt->env_tgt - pt->env);
-            if (pt->pending_vi != 0xFFu && pt->env <= 0.004f) {
-                pt->owner_vi = pt->pending_vi;
-                pt->pending_vi = 0xFFu;
-                pt->env = 0.0f;
-                pt->env_tgt = 1.0f;
-                continue;
+    for (uint32_t mi = 0u; mi < my_cnt; mi++) {
+        swarm_3d_p_t *pt = &pm->p[my_idx[mi]];
+        float d_dop = (pt->dop_cur - pt->dop_prev) * inv_n;
+        float d_att = (pt->att_cur - pt->att_prev) * inv_n;
+        float d_gl  = (pt->g_l_cur - pt->g_l_prev) * inv_n;
+        float d_gr  = (pt->g_r_cur - pt->g_r_prev) * inv_n;
+        float d_itd = (pt->itd_cur - pt->itd_prev) * inv_n;
+        float base_dt_pt = dt_v * pt->pitch_off;
+        float g_air = pt->g_air, g_hsl = pt->g_hs_l, g_hsr = pt->g_hs_r;
+        float air_lp = pt->air_lp, hs_lp_l = pt->hs_lp_l, hs_lp_r = pt->hs_lp_r;
+        float env_pt = pt->env, env_tgt = pt->env_tgt;
+        uint32_t widx = pt->widx;
+
+        if (pt->pending_vi == 0xFFu && env_pt > 1e-4f && env_tgt > 0.5f && (n & 3u) == 0u) {
+            float dop_i = pt->dop_prev;
+            float att_i = pt->att_prev;
+            float gl_i  = pt->g_l_prev;
+            float gr_i  = pt->g_r_prev;
+            float itd_i = pt->itd_prev;
+
+            for (i = 0u; i < n; i += 4u) {
+                FL_ALIGN16 float osc_a[4], env_a[4], att_a[4], gl_a[4], gr_a[4], itd_a[4];
+                FL_ALIGN16 float raw_l_a[4], raw_r_a[4], hsl_a[4], hsr_a[4];
+                FL_ALIGN16 float dl_y0[4], dl_y1[4], dl_y2[4], dl_y3[4], dl_mu[4];
+                FL_ALIGN16 float dr_y0[4], dr_y1[4], dr_y2[4], dr_y3[4], dr_mu[4];
+                uint32_t lane;
+
+                for (lane = 0u; lane < 4u; lane++) {
+                    env_pt += env_rate * (env_tgt - env_pt);
+                    dop_i += d_dop;
+                    att_i += d_att;
+                    gl_i  += d_gl;
+                    gr_i  += d_gr;
+                    itd_i += d_itd;
+                    env_a[lane] = env_pt;
+                    att_a[lane] = att_i;
+                    gl_a[lane]  = gl_i;
+                    gr_a[lane]  = gr_i;
+                    itd_a[lane] = itd_i;
+                }
+                fl_vstore4(osc_a, sw3d_particle_osc4(pt,
+                    base_dt_pt * (dop_i - 3.0f * d_dop),
+                    base_dt_pt * (dop_i - 2.0f * d_dop),
+                    base_dt_pt * (dop_i - d_dop),
+                    base_dt_pt * dop_i,
+                    timbre));
+
+                /* Air absorption + ring buffer write (4 serial samples) */
+                for (lane = 0u; lane < 4u; lane++) {
+                    float sig_att = osc_a[lane] * att_a[lane] * env_a[lane];
+                    float v_air = (sig_att - air_lp) * g_air;
+                    float y_air = v_air + air_lp;
+                    air_lp = y_air + v_air;
+                    pt->dly[(widx + lane) & SWARM3D_ITD_MASK] = y_air;
+                }
+
+                /* Gather 4x4 Catmull-Rom ITD delay taps for L & R */
+                fl_f32x4_t v_itd = fl_vload4(itd_a);
+                FL_ALIGN16 float dl_a[4], dr_a[4];
+                fl_vstore4(dl_a, fl_vclamp4(fl_vadd4(v_d64, v_itd), v_dlo, v_dhi));
+                fl_vstore4(dr_a, fl_vclamp4(fl_vsub4(v_d64, v_itd), v_dlo, v_dhi));
+                for (lane = 0u; lane < 4u; lane++) {
+                    uint32_t wl = (widx + lane) & SWARM3D_ITD_MASK;
+                    float pos_l = (float)wl - dl_a[lane];
+                    if (pos_l < 0.0f) pos_l += (float)SWARM3D_ITD_LEN;
+                    uint32_t il1 = (uint32_t)pos_l & SWARM3D_ITD_MASK;
+                    dl_mu[lane] = pos_l - fm_floorf(pos_l);
+                    dl_y0[lane] = pt->dly[(il1 - 1u) & SWARM3D_ITD_MASK];
+                    dl_y1[lane] = pt->dly[il1];
+                    dl_y2[lane] = pt->dly[(il1 + 1u) & SWARM3D_ITD_MASK];
+                    dl_y3[lane] = pt->dly[(il1 + 2u) & SWARM3D_ITD_MASK];
+
+                    float pos_r = (float)wl - dr_a[lane];
+                    if (pos_r < 0.0f) pos_r += (float)SWARM3D_ITD_LEN;
+                    uint32_t ir1 = (uint32_t)pos_r & SWARM3D_ITD_MASK;
+                    dr_mu[lane] = pos_r - fm_floorf(pos_r);
+                    dr_y0[lane] = pt->dly[(ir1 - 1u) & SWARM3D_ITD_MASK];
+                    dr_y1[lane] = pt->dly[ir1];
+                    dr_y2[lane] = pt->dly[(ir1 + 1u) & SWARM3D_ITD_MASK];
+                    dr_y3[lane] = pt->dly[(ir1 + 2u) & SWARM3D_ITD_MASK];
+                }
+                widx = (widx + 4u) & SWARM3D_ITD_MASK;
+
+                /* 4-lane vectorized Catmull-Rom Hermite interpolation (L & R) */
+                {
+                    fl_f32x4_t y0 = fl_vload4(dl_y0), y1 = fl_vload4(dl_y1), y2 = fl_vload4(dl_y2), y3 = fl_vload4(dl_y3);
+                    fl_f32x4_t mu = fl_vload4(dl_mu);
+                    fl_f32x4_t c1 = fl_vmul4(v_half, fl_vsub4(y2, y0));
+                    fl_f32x4_t c2 = fl_vsub4(fl_vfma4(v_c20, y2, fl_vsub4(y0, fl_vmul4(v_c25, y1))), fl_vmul4(v_half, y3));
+                    fl_f32x4_t c3 = fl_vfma4(v_half, fl_vsub4(y3, y0), fl_vmul4(v_c15, fl_vsub4(y1, y2)));
+                    fl_vstore4(raw_l_a, fl_vfma4(fl_vfma4(fl_vfma4(c3, mu, c2), mu, c1), mu, y1));
+                }
+                {
+                    fl_f32x4_t y0 = fl_vload4(dr_y0), y1 = fl_vload4(dr_y1), y2 = fl_vload4(dr_y2), y3 = fl_vload4(dr_y3);
+                    fl_f32x4_t mu = fl_vload4(dr_mu);
+                    fl_f32x4_t c1 = fl_vmul4(v_half, fl_vsub4(y2, y0));
+                    fl_f32x4_t c2 = fl_vsub4(fl_vfma4(v_c20, y2, fl_vsub4(y0, fl_vmul4(v_c25, y1))), fl_vmul4(v_half, y3));
+                    fl_f32x4_t c3 = fl_vfma4(v_half, fl_vsub4(y3, y0), fl_vmul4(v_c15, fl_vsub4(y1, y2)));
+                    fl_vstore4(raw_r_a, fl_vfma4(fl_vfma4(fl_vfma4(c3, mu, c2), mu, c1), mu, y1));
+                }
+
+                /* Contralateral head-shadow 1-pole TPT LPF (L & R) */
+                for (lane = 0u; lane < 4u; lane++) {
+                    float v_hsl = (raw_l_a[lane] - hs_lp_l) * g_hsl;
+                    float y_hsl = v_hsl + hs_lp_l;
+                    hs_lp_l = y_hsl + v_hsl;
+                    hsl_a[lane] = y_hsl;
+
+                    float v_hsr = (raw_r_a[lane] - hs_lp_r) * g_hsr;
+                    float y_hsr = v_hsr + hs_lp_r;
+                    hs_lp_r = y_hsr + v_hsr;
+                    hsr_a[lane] = y_hsr;
+                }
+
+                /* 4-lane accumulate into block sum buffers */
+                fl_f32x4_t v_env = fl_vload4(env_a);
+                fl_vstoreu4(&sum_l_blk[i], fl_vfma4(fl_vload4(hsl_a), fl_vload4(gl_a), fl_vloadu4(&sum_l_blk[i])));
+                fl_vstoreu4(&sum_r_blk[i], fl_vfma4(fl_vload4(hsr_a), fl_vload4(gr_a), fl_vloadu4(&sum_r_blk[i])));
+                fl_vstoreu4(&act_w_blk[i], fl_vfma4(v_env, v_env, fl_vloadu4(&act_w_blk[i])));
             }
-            if (pt->env < 1e-4f && pt->env_tgt < 1e-4f) {
-                pt->env = 0.0f;
-                continue;
+            pt->env = env_pt;
+            pt->air_lp = sw3d_flushf(air_lp);
+            pt->hs_lp_l = sw3d_flushf(hs_lp_l);
+            pt->hs_lp_r = sw3d_flushf(hs_lp_r);
+            pt->widx = widx;
+        } else {
+            /* Exact scalar fallback for fading/handoff particles or non-multiple-of-4 tail */
+            for (i = 0u; i < n; i++) {
+                float t_blk = ((float)i + 1.0f) * inv_n;
+                pt->env += env_rate * (pt->env_tgt - pt->env);
+                if (pt->pending_vi != 0xFFu && pt->env <= 0.004f) {
+                    pt->owner_vi = pt->pending_vi;
+                    pt->pending_vi = 0xFFu;
+                    pt->env = 0.0f;
+                    pt->env_tgt = 1.0f;
+                    break;
+                }
+                if (pt->env < 1e-4f && pt->env_tgt < 1e-4f) {
+                    pt->env = 0.0f;
+                    continue;
+                }
+
+                float dop_i = pt->dop_prev + (pt->dop_cur - pt->dop_prev) * t_blk;
+                float att_i = pt->att_prev + (pt->att_cur - pt->att_prev) * t_blk;
+                float gl_i  = pt->g_l_prev + (pt->g_l_cur - pt->g_l_prev) * t_blk;
+                float gr_i  = pt->g_r_prev + (pt->g_r_cur - pt->g_r_prev) * t_blk;
+                float itd_i = pt->itd_prev + (pt->itd_cur - pt->itd_prev) * t_blk;
+
+                float dt_inst = base_dt_pt * dop_i;
+                float osc = sw3d_particle_osc(pt, dt_inst, timbre);
+                float sig_att = osc * att_i * pt->env;
+
+                float v_air = (sig_att - pt->air_lp) * pt->g_air;
+                float y_air = v_air + pt->air_lp;
+                pt->air_lp = sw3d_flushf(y_air + v_air);
+
+                uint32_t wl = pt->widx;
+                pt->dly[wl] = y_air;
+
+                float d_l = sw3d_clampf(64.0f + itd_i, 2.0f, 124.0f);
+                float d_r = sw3d_clampf(64.0f - itd_i, 2.0f, 124.0f);
+
+                float pos_l = (float)wl - d_l;
+                if (pos_l < 0.0f) pos_l += (float)SWARM3D_ITD_LEN;
+                uint32_t il1 = (uint32_t)pos_l & SWARM3D_ITD_MASK;
+                float mul = pos_l - fm_floorf(pos_l);
+                float raw_l = fm_hermite4(mul,
+                                          pt->dly[(il1 - 1u) & SWARM3D_ITD_MASK],
+                                          pt->dly[il1],
+                                          pt->dly[(il1 + 1u) & SWARM3D_ITD_MASK],
+                                          pt->dly[(il1 + 2u) & SWARM3D_ITD_MASK]);
+
+                float pos_r = (float)wl - d_r;
+                if (pos_r < 0.0f) pos_r += (float)SWARM3D_ITD_LEN;
+                uint32_t ir1 = (uint32_t)pos_r & SWARM3D_ITD_MASK;
+                float mur = pos_r - fm_floorf(pos_r);
+                float raw_r = fm_hermite4(mur,
+                                          pt->dly[(ir1 - 1u) & SWARM3D_ITD_MASK],
+                                          pt->dly[ir1],
+                                          pt->dly[(ir1 + 1u) & SWARM3D_ITD_MASK],
+                                          pt->dly[(ir1 + 2u) & SWARM3D_ITD_MASK]);
+
+                pt->widx = (wl + 1u) & SWARM3D_ITD_MASK;
+
+                float v_hsl = (raw_l - pt->hs_lp_l) * pt->g_hs_l;
+                float y_hsl = v_hsl + pt->hs_lp_l;
+                pt->hs_lp_l = sw3d_flushf(y_hsl + v_hsl);
+
+                float v_hsr = (raw_r - pt->hs_lp_r) * pt->g_hs_r;
+                float y_hsr = v_hsr + pt->hs_lp_r;
+                pt->hs_lp_r = sw3d_flushf(y_hsr + v_hsr);
+
+                sum_l_blk[i] += y_hsl * gl_i;
+                sum_r_blk[i] += y_hsr * gr_i;
+                act_w_blk[i] += pt->env * pt->env;
             }
-
-            /* Sample-interpolated 3D Doppler, Attenuation, ILD & ITD */
-            float dop_i = pt->dop_prev + (pt->dop_cur - pt->dop_prev) * t_blk;
-            float att_i = pt->att_prev + (pt->att_cur - pt->att_prev) * t_blk;
-            float gl_i  = pt->g_l_prev + (pt->g_l_cur - pt->g_l_prev) * t_blk;
-            float gr_i  = pt->g_r_prev + (pt->g_r_cur - pt->g_r_prev) * t_blk;
-            float itd_i = pt->itd_prev + (pt->itd_cur - pt->itd_prev) * t_blk;
-
-            float dt_inst = dt_v * pt->pitch_off * dop_i;
-            float osc = sw3d_particle_osc(pt, dt_inst, timbre);
-            float sig_att = osc * att_i * pt->env;
-
-            /* Atmospheric Air Absorption 1-pole TPT LPF */
-            float v_air = (sig_att - pt->air_lp) * pt->g_air;
-            float y_air = v_air + pt->air_lp;
-            pt->air_lp = sw3d_flushf(y_air + v_air);
-
-            /* Write to per-particle 128-sample ITD delay ring buffer */
-            uint32_t widx = pt->widx;
-            pt->dly[widx] = y_air;
-
-            /* Read fractional left/right ITD taps (+-0.65 ms around center = 64 samples) */
-            float d_l = sw3d_clampf(64.0f + itd_i, 2.0f, 124.0f);
-            float d_r = sw3d_clampf(64.0f - itd_i, 2.0f, 124.0f);
-
-            float pos_l = (float)widx - d_l;
-            if (pos_l < 0.0f) pos_l += (float)SWARM3D_ITD_LEN;
-            uint32_t il1 = (uint32_t)pos_l & SWARM3D_ITD_MASK;
-            float mul = pos_l - fm_floorf(pos_l);
-            float raw_l = fm_hermite4(mul,
-                                      pt->dly[(il1 - 1u) & SWARM3D_ITD_MASK],
-                                      pt->dly[il1],
-                                      pt->dly[(il1 + 1u) & SWARM3D_ITD_MASK],
-                                      pt->dly[(il1 + 2u) & SWARM3D_ITD_MASK]);
-
-            float pos_r = (float)widx - d_r;
-            if (pos_r < 0.0f) pos_r += (float)SWARM3D_ITD_LEN;
-            uint32_t ir1 = (uint32_t)pos_r & SWARM3D_ITD_MASK;
-            float mur = pos_r - fm_floorf(pos_r);
-            float raw_r = fm_hermite4(mur,
-                                      pt->dly[(ir1 - 1u) & SWARM3D_ITD_MASK],
-                                      pt->dly[ir1],
-                                      pt->dly[(ir1 + 1u) & SWARM3D_ITD_MASK],
-                                      pt->dly[(ir1 + 2u) & SWARM3D_ITD_MASK]);
-
-            pt->widx = (widx + 1u) & SWARM3D_ITD_MASK;
-
-            /* Contralateral Head-Shadow 1-pole TPT LPF + ILD gain */
-            float v_hsl = (raw_l - pt->hs_lp_l) * pt->g_hs_l;
-            float y_hsl = v_hsl + pt->hs_lp_l;
-            pt->hs_lp_l = sw3d_flushf(y_hsl + v_hsl);
-
-            float v_hsr = (raw_r - pt->hs_lp_r) * pt->g_hs_r;
-            float y_hsr = v_hsr + pt->hs_lp_r;
-            pt->hs_lp_r = sw3d_flushf(y_hsr + v_hsr);
-
-            sum_l += y_hsl * gl_i;
-            sum_r += y_hsr * gr_i;
-            active_w += pt->env * pt->env;
         }
+    }
+
+    for (i = 0u; i < n; i++) {
+        float sum_l = sum_l_blk[i];
+        float sum_r = sum_r_blk[i];
+        float active_w = act_w_blk[i];
 
         /* Overlap-density sqrt compensation keeps 3-particle & 24-particle swarms balanced */
         float norm_d = 1.0f / fm_sqrtf(active_w > 0.35f ? (active_w + 0.45f) : 0.80f);
@@ -1002,6 +1308,7 @@ static void swarm_3d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     vs->dc_yl = sw3d_flushf(dc_yl);
     vs->dc_xr = sw3d_flushf(dc_xr);
     vs->dc_yr = sw3d_flushf(dc_yr);
+    fl_audio_ftz_leave(ftz);
 }
 
 static void swarm_3d_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)

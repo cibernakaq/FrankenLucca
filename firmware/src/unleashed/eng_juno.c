@@ -220,14 +220,19 @@ static FAST(juno) void juno_render(track_t *t, voice_t *v, int32_t *__restrict o
             note88 = (uint32_t)v->pitch16 << 4;
             keytrk = (uint32_t)k_raw * 2u;
         }
-        c.dac = (uint16_t)juno_dac(cut14, lfo_flt >> 1, (uint32_t)m->envq15 >> 1, ea_pol * 2, keytrk, note88);
+        /* v5.28: Subtle per-voice J-106 analog card tolerance (deterministic ±0.6% cutoff offset) */
+        int32_t card_tol = (int32_t)((vi * 37u + 13u) & 31u) - 16;
+        c.dac = (uint16_t)juno_dac(clamp(cut14 + card_tol * 4, 0, 0x3FFF), lfo_flt >> 1, (uint32_t)m->envq15 >> 1, ea_pol * 2, keytrk, note88);
     }
 
     juno_run(s, &c, y, n);
     {
         int32_t acc = m->amp0 * (int32_t)CTL, step = m->amp1 - m->amp0;
-        for (i = 0; i < n; i++, acc += step)
-            out[i] += ((y[i] >> 3) * (acc >> CTL_LOG2)) >> 12;
+        for (i = 0; i < n; i++, acc += step) {
+            /* v5.28: Gentle IR3109 OTA nonlinear soft saturation */
+            int32_t yo = soft_knee(y[i] >> 3, 24000);
+            out[i] += (yo * (acc >> CTL_LOG2)) >> 12;
+        }
     }
 }
 
@@ -363,7 +368,7 @@ static const preset_t JUNO_PRESETS[] = {
     {"MARIMBA 106",       {2, 36,  0,  0,  46, 44, 60, 2}, { 0, 48,   0, 38},  36, 0, FX(0, 22, 14, 20), PAT(3)},
     {"CLAVINET 106",      {2, 80, 16,  0,  42, 48, 72, 2}, { 0, 54,  18, 24},  46, 0, FX(4, 20,  6, 10), PAT(6)},
     {"TAPE CHORD PAD",    {3, 58, 32, 12,  54, 26, 34, 2}, {62, 90, 112, 84},  14, 0, FX(4, 66, 12, 24), PAT(5)},
-    {"WHISTLE SELF",      {0,  0,  0,  0,  64,108,127, 1}, {10, 80, 116, 44},   0, 1, FX(0, 28, 18, 24), PAT(4)},
+    {"WHISTLE SELF",      {0,  0,  0,  0,  64,122,127, 1}, {10, 80, 116, 44},   0, 1, FX(0, 28, 18, 24), PAT(4)},
     {"NOISE SWEEP 106",   {0,  0,  0,116,  42, 82, 48, 2}, {38, 92,  84, 78},  44, 0, FX(0, 52, 20, 28), PAT(13)},
     {"ARP BASS 106",      {1,  0, 80,  0,  34, 46, 52, 0}, { 0, 48,  26, 18},  44, 1, FX(0, 16, 10,  8), PAT(2)},
     {"PWM SOLO 106",      {2, 72, 18,  0,  76, 42, 78, 1}, { 4, 74, 108, 36},  26, 1, FX(4, 48, 14, 18), PAT(4)},

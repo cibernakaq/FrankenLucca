@@ -34,7 +34,7 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #if FELUCCA_UNLEASHED
 #include "unleashed/stallion/stallion_banks.h"
 #endif
-#include "../engines/src/eng_analog.c"   /* Felucca-Engines (MIT): ANALOG LOFI TRIO WHEEL NOISE */
+#include "eng_analog.c"   /* Local copy of Felucca-Engines (MIT) with v5.28 BLAMP tri */
 #if FELUCCA_UNLEASHED
 #include "unleashed/ul_analog_bank.h"
 #endif
@@ -345,6 +345,9 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/wave8/eng_tapetron.c"        /* 85 TAPE-TRON: Clean-Room Mechanical Tape-Replay Synthesizer */
 #include "unleashed/wave8/eng_collide_nl.c"      /* 86 COLLIDE-NL: Nonlinear Collision & Cubic Duffing Physics */
 #include "unleashed/wave8/eng_swarm_3d.c"        /* 87 SWARM-3D: Binaural 3D Spatial Particle Swarm Synth */
+#include "unleashed/eng_modular_x.c"             /* 88 MODULAR-X: Polyphonic Semi-Modular Patchable Synth */
+#include "unleashed/wave8/eng_piano_pm.c"        /* 89 PIANO-PM: 3-String Stiff Waveguide + NEON Soundboard Piano */
+#include "unleashed/wave8/eng_additive64.c"      /* 90 ADDITIVE-64: 64-Partial NEON Additive Spectral Synth */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -470,6 +473,9 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_TAPETRON,               /* 85 (ENGI_TAPETRON) */
     &ENG_COLLIDE_NL,             /* 86 (ENGI_COLLIDE_NL) */
     &ENG_SWARM_3D,               /* 87 (ENGI_SWARM_3D) */
+    &ENG_MODULARX,               /* 88 (ENGI_MODULARX) */
+    &ENG_PIANO_PM,               /* 89 (ENGI_PIANO_PM) */
+    &ENG_ADDITIVE64,             /* 90 (ENGI_ADDITIVE64) */
 #endif
 };
 
@@ -533,28 +539,22 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_VPS,                    /* VPS */
     ENGI_TERRAIN,                /* TERRAIN */
     ENGI_MOSAIC,                 /* MOSAIC */
-    /* Family 2: Virtual Analog & Classics (14) */
+    /* Family 2: Virtual Analog & Classics (10) */
     ENGI_P5,                     /* P5 */
     ENGI_P600,                   /* POLY-600 */
     ENGI_JUNO,                   /* J-106 */
     ENGI_CS80,                   /* CS-POLY */
     ENGI_VAPRO,                  /* VA PRO */
-    ENGI_SEM,                    /* SVF-ANALOG */
-    ENGI_HADES,                  /* BASS-DRIVE */
     ENGI_BSMONO,                 /* BS-MONO */
-    ENGI_RODEO,                  /* RODEO */
     ENGI_MARE,                   /* MARE */
     0,                           /* ANALOG */
     ENGI_STRINGS,                /* STRINGS */
     ENGI_SID,                    /* SID */
-    3,                           /* LOFI */
-    /* Family 3: FM, Phase, Waveshaping & Chaos (7 + FM4) */
-    ENGI_FMX,                    /* FMX */
+    /* Family 3: FM, Phase, Waveshaping & Chaos (5 + FM4) */
     12,                          /* FM6 */
 #if FELUCCA_FM4
     1,                           /* DIGITAL */
 #endif
-    ENGI_TONE,                   /* TONE */
     ENGI_CZ,                     /* CZ */
     ENGI_CHEBYSHEV,              /* CHEBYSHEV */
     ENGI_TZFM_LPG,               /* TZFM-LPG */
@@ -563,6 +563,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_FRODHES,                /* FRODHES */
     7,                           /* TONEWHEEL */
     ENGI_TAPETRON,               /* TAPE-TRON */
+    ENGI_PIANO_PM,               /* PIANO-PM */
     ENGI_PHYS2,                  /* PHYS 2 */
     ENGI_WIND_BOW,               /* WIND-BOW */
     ENGI_BRASS_LIP,              /* BRASS-LIP */
@@ -573,17 +574,16 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_MACRO,                  /* BRAIDS */
     ENGI_SCANNED,                /* SCANNED */
     ENGI_PULSAR,                 /* PULSAR */
-    /* Family 5: Granular, Sampler & Vocoder (10) */
+    /* Family 5: Granular, Sampler & Vocoder (9) */
     ENGI_GRNSM,                  /* GRNSM */
     ENGI_BEADS,                  /* BEADS */
     4,                           /* SAMPLE */
     13,                          /* SLICE */
     ENGI_GRIMM,                  /* GRIMM */
     ENGI_VOXPRO,                 /* VOX PRO */
-    ENGI_VOXSING,                /* VOX SING */
+    ENGI_VOXSING,                /* TTS-VOX (#54 hybrid C11 ES/EN + Neural WAV) */
     ENGI_LPC_BEND,               /* LPC-BEND */
     ENGI_DRONE,                  /* DRONE */
-    ENGI_HYBRID,                 /* HYBRID */
     /* Family 6: Bio-Acoustic, Organic & Percussion (6) */
     ENGI_FAUNA,                  /* FAUNA */
     ENGI_TEXTURA,                /* TEXTURA */
@@ -593,7 +593,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     10,                          /* DRUM */
     /* Family 7: Modular, AI & User WASM (4) */
     ENGI_PRISM,                  /* PLAITS */
-    ENGI_NEURAL,                 /* NEURAL */
+    ENGI_MODULARX,               /* MODULAR-X */
     ENGI_RAVE_AI,                /* RAVE-AI */
     ENGI_USERDSP,                /* USER DSP */
     /* Family 8: Experimental, Spectral & Microsound (7) */
@@ -604,6 +604,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_PHASE_VOC,              /* PHASE-VOC */
     ENGI_WAVELET,                /* WAVELET */
     ENGI_SWARM_3D,               /* SWARM-3D */
+    ENGI_ADDITIVE64,             /* ADDITIVE-64 */
 #else
     0,                           /* ANALOG */
     12,                          /* FM6 */

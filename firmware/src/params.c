@@ -19,6 +19,7 @@ static const char *const N_AMODE[] = {"OFF", "UP", "DN", "UPDN", "RND", "ORD", "
                                        , "TURING", "INCL", "TRILL", "OROSHI"
                                        , "POLY", "EUCLID", "MARKOV", "BROKEN", "HOLLOW", "SEQARP"
                                        , "STRUM"
+                                       , "LSYS", "CA1D", "MARKOV2", "NEUCLD"
 #endif
 };
 static const char *const N_DIV[] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR", "4BAR"};
@@ -108,7 +109,7 @@ static const char *const N_MCOMP[] = {"OFF", "GLUE", "PUNCH", "PUMP", "LIMIT", "
 static const char *const N_RTYPE[] = {"ROOM", "SPRING", "HALL"};   /* G_RTYPE: the reverb bus's model (fx.c) */
 #endif
 #if FELUCCA_UNLEASHED
-static const char *const N_PMODE[] = {"MONO", "LAYER", "SPLIT", "R-RBN", "RND-R"};
+static const char *const N_PMODE[] = {"MONO", "LAYER", "SPLIT", "R-RBN", "RND-R", "DIVIDE"};
 #endif
 static const char *const N_GO[] = {"--", "GO"};
 static const char *const N_SLCR[] = {"OFF", "GATE", "STUT"};             /* SL_OFF .. SL_STUT (slicer.c) */
@@ -123,7 +124,7 @@ static const char *const N_ITYPE[] = {
     "WARPS", "FREQS",
     "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL", "TWID", "TDRV",
     "OTT", "DSTR", "PHAS8", "MAXM", "TAPE+", "ROTRY", "EXCIT", "SCMP", UL_ORBIT360_NAME,
-    "CONVL", "MBSPLT", "NNTUBE", "USER",
+    "CONVL", "MBSPLT", "NNTUBE", "USER", "INHARM", "P12", "OTT3B",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
@@ -182,7 +183,8 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "BRASS-LIP", "SUBHARM", "GENDYN", "CHEBYSHEV",
                                              "GLISSON", "LPC-BEND", "BYTEBEAT", "PHASE-VOC",
                                              "PLATE-2D", "WAVELET", "RAVE-AI", "TAPE-TRON",
-                                             "COLLIDE-NL", "SWARM-3D",
+                                             "COLLIDE-NL", "SWARM-3D", "MODULAR-X",
+                                             "PIANO-PM", "ADDITIVE-64",
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -336,6 +338,9 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("MODE", F_INT, 0, N_SPLT_MODE, 0), PU("FREQ", F_CUTOFF, 64, 0, 0), PU("ROUTE", F_INT, 96, N_SPLT_BYP, 0)}, /* 35 MBSPLT */
     {PU("MODL", F_INT, 0, N_NN_MODL, 0), PU("DRIV", F_PCT, 50, 0, 0), PU("BIAS", F_PCT, 50, 0, 0)},        /* 36 NNTUBE */
     {PU("PRM1", F_PCT, 64, 0, 0), PU("MRPH", F_PCT, 64, 0, 0), PU("LVL", F_DB, 112, 0, 0)},                /* 37 USER */
+    {PU("STRC", F_PCT, 58, 0, 0), PU("DCAY", F_PCT, 68, 0, 0), PU("DAMP", F_PCT, 48, 0, 0)},               /* 38 INHARM */
+    {PU("DRIV", F_PCT, 40, 0, 0), PU("HACK", F_PCT, 20, 0, 0), PU("TFBK", F_PCT, 32, 0, 0)},               /* 39 P12 */
+    {PU("DPTH", F_PCT, 72, 0, 0), PU("UPWD", F_PCT, 64, 0, 0), PU("TIME", F_PCT, 52, 0, 0)},               /* 40 OTT3B */
 #endif
 };
 #undef PU
@@ -371,7 +376,7 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 37) return &INS_DESC[24][k];
     if (type >= 38 && type <= 45) return &INS_DESC[type - 13][k];
     if (type == (int32_t)UL_ORBIT360_INS_ID) return &INS_DESC[33][k];
-    if (type >= 47 && type <= 50) return &INS_DESC[type - 13][k];
+    if (type >= 47 && type <= 53) return &INS_DESC[type - 13][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
@@ -737,7 +742,8 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_FORM, GR_TS_LEN, GR_TS_TIMING, GR_TS_ENERGY,
        GR_TS_MATRIX, GR_TS_KEY, GR_TS_CHAIN, GR_TS_PERF,
        GR_KOMPLEX, GR_NLOCK, GR_FFT_SPEC, GR_DIGI_FRM, GR_PLAITS_PRO, GR_BRAIDS_PRO,
-       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS, GR_GEN3, GR_GEN4, GR_FAUNA_PRO
+       GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS, GR_GEN3, GR_GEN4, GR_FAUNA_PRO,
+       GR_BB_EXPR, GR_ATTR_MOD
 }; /* (+ Skiff..Wave4) */
 
 typedef struct {
@@ -859,6 +865,8 @@ static const page_t PAGES[] = {
     {"H8 MACRO", FAM_EDIT, SC_TRACK, GR_H8_TMPL, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"FAUNA+", FAM_EDIT, SC_TRACK, GR_FAUNA_PRO, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_FAUNA + 1u},
     {"VITALIS", FAM_EDIT, SC_TRACK, GR_VITALIS, {P_E1, P_E2, P_E3, P_E4}, ENGI_VITALIS + 1u},
+    {"BB EXPR", FAM_EDIT, SC_TRACK, GR_BB_EXPR, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_BYTEBEAT + 1u},
+    {"CHAOS MOD", FAM_EDIT, SC_TRACK, GR_ATTR_MOD, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_ATTRACTOR + 1u},
     {"OP1 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}},
     {"OP2 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL}},
     {"OP3 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, P_FM3_REL}},
@@ -934,6 +942,7 @@ static const page_t PAGES[] = {
     {"STEP", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},
     {"DETAIL", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},
 #if FELUCCA_UNLEASHED
+    {"PHRASES", FAM_SEQ, SC_TRACK, GR_PATS, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"NOTES", FAM_SEQ, SC_TRACK, GR_SK_NOTES, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"FEEL", FAM_SEQ, SC_TRACK, GR_SK_FEEL, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"TAKE", FAM_SEQ, SC_TRACK, GR_SK_TAKE, {0xFF, 0xFF, 0xFF, 0xFF}},

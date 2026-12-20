@@ -1338,6 +1338,161 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         u->nn_dc_x = fm_flush(lp);
         break;
     }
+    case 51: { /* IT_INHARM: Pitch-tracked inharmonic modal/allpass stretch resonator (A=STRETCH, B=DECAY, C=DAMP) */
+        float stretch = (float)a * (1.0f / 127.0f);
+        float decay01 = (float)pb * (1.0f / 127.0f);
+        float damp01  = (float)pc * (1.0f / 127.0f);
+        /* Gentle pitch tracking from active track voice (fallback C3 ~130.8 Hz) */
+        float f0 = 130.81f;
+        if (ti < NTRK && trk[ti].v[0].note > 0u) {
+            f0 = 440.0f * fm_exp2f(((float)trk[ti].v[0].note - 69.0f) * (1.0f / 12.0f));
+        }
+        float dly_samps = fm_clampf((float)FS / (f0 > 40.0f ? f0 : 40.0f), 16.0f, (float)(IL_LEN - 4u));
+        uint32_t d_i = (uint32_t)dly_samps;
+        float ap_c = fm_clampf(0.10f + 0.72f * stretch, 0.08f, 0.84f);
+        float fb_g = fm_clampf(0.32f + 0.62f * decay01, 0.20f, 0.94f);
+        float lp_a = fm_clampf(0.88f - 0.72f * damp01, 0.10f, 0.92f);
+        float lp = u->nn_dc_x;
+        float dcx = u->nn_prev_x, dcy = u->nn_dc_y;
+        for (i = 0u; i < n; i++) {
+            int32_t x = b[i];
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            uint32_t rp = (s->wp + IL_LEN - d_i) & (IL_LEN - 1u);
+            float rd = (float)s->line[rp] * (1.0f / 16384.0f);
+            float ap_in = rd;
+            uint32_t stg;
+            /* 4-stage cascaded dispersion allpass creates authentic stiff/bell inharmonicity */
+            for (stg = 0u; stg < 4u; stg++) {
+                float x1 = u->nn_h_x1[stg];
+                float y1 = u->nn_h_F1[stg];
+                float ap_out = -ap_c * ap_in + x1 + ap_c * y1;
+                u->nn_h_x1[stg] = fm_flush(ap_in);
+                u->nn_h_F1[stg] = fm_flush(fm_clampf(ap_out, -4.0f, 4.0f));
+                ap_in = u->nn_h_F1[stg];
+            }
+            lp += lp_a * (ap_in - lp);
+            float dc = lp - dcx + 0.995f * dcy;
+            dcx = lp;
+            dcy = fm_flush(dc);
+            float xf = fm_clampf((float)x * (1.0f / 32768.0f), -4.0f, 4.0f);
+            float wr = fm_tanhf(xf * 0.45f + dcy * fb_g);
+            s->line[s->wp] = (int16_t)clamp((int32_t)(wr * 16384.0f), -30000, 30000);
+            s->wp = (uint16_t)((s->wp + 1u) & (IL_LEN - 1u));
+            b[i] = ul_ins_mix(x, clamp((int32_t)((xf * 0.55f + dcy * 0.95f) * 32768.0f), -262144, 262144), s->w);
+        }
+        u->nn_dc_x   = fm_flush(lp);
+        u->nn_prev_x = fm_flush(dcx);
+        u->nn_dc_y   = fm_flush(dcy);
+        break;
+    }
+    case 52: { /* IT_P12: Clean-room Prophet 12 Character + Tuned Feedback (A=DRIVE/GIRTH, B=HACK/DECIM, C=TFB/AIR) */
+        float drv01  = (float)a * (1.0f / 127.0f);
+        float hack01 = (float)pb * (1.0f / 127.0f);
+        float tfb01  = (float)pc * (1.0f / 127.0f);
+        /* Girth low-shelf & Air high-shelf tilt + soft asymmetric Drive (ReplicantPeak-inspired pre/post saturation) */
+        float drv_g  = 1.0f + 3.2f * drv01;
+        float mk_g   = 1.0f / (1.0f + 0.55f * drv01);
+        float girth  = 0.35f * drv01;
+        float air_g  = 0.38f * tfb01;
+        /* Hack (bit depth) & Decimate (sample-rate hold) */
+        uint32_t hold_n = 1u + (uint32_t)(hack01 * 7.0f);
+        float quant = 32.0f + (1.0f - hack01) * 4064.0f;
+        float inv_q = 1.0f / quant;
+        /* Tuned Feedback pitch-tracked comb delay */
+        float f0 = 130.81f;
+        if (ti < NTRK && trk[ti].v[0].note > 0u) {
+            f0 = 440.0f * fm_exp2f(((float)trk[ti].v[0].note - 69.0f) * (1.0f / 12.0f));
+        }
+        uint32_t d_i = (uint32_t)fm_clampf((float)FS / (f0 > 45.0f ? f0 : 45.0f), 16.0f, (float)(IL_LEN - 4u));
+        float tfb_g = 0.68f * tfb01;
+        float lp_g = u->nn_dc_x;
+        float prev_air = u->nn_prev_x;
+        float held = u->nn_dc_y;
+        uint32_t cnt = (uint32_t)(u->env & 0xFF);
+        for (i = 0u; i < n; i++) {
+            int32_t x = b[i];
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            float xf = fm_clampf((float)x * (1.0f / 32768.0f), -4.0f, 4.0f);
+            /* Subtle analog pre-drive + Tuned Feedback injection */
+            uint32_t rp = (s->wp + IL_LEN - d_i) & (IL_LEN - 1u);
+            float tfb = (float)s->line[rp] * (1.0f / 16384.0f);
+            float sig = fm_tanhf((xf + tfb * tfb_g) * drv_g) * mk_g;
+            /* Girth (low boost) + Air (high tilt) */
+            lp_g += 0.045f * (sig - lp_g);
+            float air = sig - prev_air;
+            prev_air = sig;
+            sig = sig + girth * lp_g + air_g * air;
+            /* Hack + Decimate */
+            if (hack01 > 0.02f) {
+                if (cnt == 0u) {
+                    held = fm_floorf(sig * quant + 0.5f) * inv_q;
+                    cnt = hold_n;
+                }
+                cnt--;
+                sig = sig + hack01 * (held - sig);
+            }
+            /* Post-filter analog warm clip + write TFB comb */
+            float out_f = fm_tanhf(sig * 1.15f) * 0.90f;
+            s->line[s->wp] = (int16_t)clamp((int32_t)(out_f * 16384.0f), -30000, 30000);
+            s->wp = (uint16_t)((s->wp + 1u) & (IL_LEN - 1u));
+            b[i] = ul_ins_mix(x, clamp((int32_t)(out_f * 32768.0f), -262144, 262144), s->w);
+        }
+        u->nn_dc_x   = fm_flush(lp_g);
+        u->nn_prev_x = fm_flush(prev_air);
+        u->nn_dc_y   = fm_flush(held);
+        u->env       = (int32_t)(cnt & 0xFFu);
+        break;
+    }
+    case 53: { /* IT_OTT3B: Clean-room 3-band upwards/downwards OTT compressor (A=DEPTH, B=UPWARD, C=TIME) */
+        float depth = (float)a * (1.0f / 127.0f);
+        float upwd  = (float)pb * (1.0f / 127.0f);
+        float t01   = (float)pc * (1.0f / 127.0f);
+        float k_lo  = 0.0308f;   /* ~220 Hz at 44.1 kHz */
+        float k_hi  = 0.2896f;   /* ~2.4 kHz at 44.1 kHz */
+        float atk_c = 0.018f - 0.014f * t01;
+        float rel_c = 0.0022f - 0.0018f * t01;
+        float lp_l  = u->nn_dc_x;
+        float lp_h  = u->nn_prev_x;
+        float el    = u->nn_dc_y;
+        float em    = (float)(u->env & 0xFFFF) * (1.0f / 32768.0f);
+        float eh    = (float)((uint32_t)u->env >> 16) * (1.0f / 32768.0f);
+        float makeup = 1.0f + 0.35f * upwd;
+        for (i = 0u; i < n; i++) {
+            int32_t x = b[i];
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            float xf = fm_clampf((float)x * (1.0f / 32768.0f), -4.0f, 4.0f);
+            lp_l += k_lo * (xf - lp_l);
+            lp_h += k_hi * (xf - lp_h);
+            float bl = lp_l;
+            float bm = lp_h - lp_l;
+            float bh = xf - lp_h;
+            float al = bl < 0.0f ? -bl : bl;
+            float am = bm < 0.0f ? -bm : bm;
+            float ah = bh < 0.0f ? -bh : bh;
+            el += (al > el ? atk_c : rel_c) * (al - el);
+            em += (am > em ? atk_c : rel_c) * (am - em);
+            eh += (ah > eh ? atk_c : rel_c) * (ah - eh);
+            /* Upwards lift on quiet signal (<0.12) + downwards squash on loud signal (>0.32) */
+            float gl = (el > 0.32f) ? (0.32f + (el - 0.32f) * 0.28f) / (el + 1e-4f)
+                     : (el < 0.12f ? (1.0f + upwd * 1.15f * (0.12f - el) / (0.12f + 1e-4f)) : 1.0f);
+            float gm = (em > 0.28f) ? (0.28f + (em - 0.28f) * 0.25f) / (em + 1e-4f)
+                     : (em < 0.10f ? (1.0f + upwd * 1.25f * (0.10f - em) / (0.10f + 1e-4f)) : 1.0f);
+            float gh = (eh > 0.22f) ? (0.22f + (eh - 0.22f) * 0.22f) / (eh + 1e-4f)
+                     : (eh < 0.08f ? (1.0f + upwd * 1.10f * (0.08f - eh) / (0.08f + 1e-4f)) : 1.0f);
+            float comp = (bl * fm_clampf(gl, 0.2f, 2.4f) +
+                          bm * fm_clampf(gm, 0.2f, 2.6f) +
+                          bh * fm_clampf(gh, 0.2f, 2.4f)) * makeup;
+            float sig = xf + depth * (comp - xf);
+            float out_f = fm_tanhf(sig * 0.92f) * 1.04f;
+            b[i] = ul_ins_mix(x, clamp((int32_t)(out_f * 32768.0f), -262144, 262144), s->w);
+        }
+        u->nn_dc_x   = fm_flush(lp_l);
+        u->nn_prev_x = fm_flush(lp_h);
+        u->nn_dc_y   = fm_flush(el);
+        u->env = (int32_t)(((uint32_t)clamp((int32_t)(em * 32768.0f), 0, 65535)) |
+                           (((uint32_t)clamp((int32_t)(eh * 32768.0f), 0, 65535)) << 16));
+        break;
+    }
     default:
         break;
     }

@@ -14,7 +14,7 @@
 #define MAR_MAX_V 16u
 #define MAR_VOFF (-25)
 #define MAR_SATB 12000
-#define MAR_AC_K 187
+#define MAR_AC_K 96
 #define MAR_AP_C (-30515)
 
 enum { MTW_TRI = 0, MTW_SAW = 42, MTW_SQR = 85, MTW_PLS = 127 };
@@ -303,7 +303,12 @@ static inline int32_t mar_u(const mtl_t *c, int32_t in, const int32_t *s)
     q = (int32_t)(u >> 12);
     if (q <= -65536 || q >= 65536)
         return softclip(q < 0 ? -65536 : 65536) << 12;
-    return (softclip(q) << 12) + ((int32_t)u & 4095);
+    {
+        int32_t y0 = softclip(q);
+        int32_t y1 = softclip(q + 1);
+        int32_t frac = (int32_t)u & 4095;
+        return (y0 << 12) + (y1 - y0) * frac;
+    }
 }
 
 static void mar_lp(const mtl_t *c, const int32_t *x, int32_t *y, uint32_t n, int32_t *s)
@@ -652,8 +657,8 @@ static void mare_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         mar_post(yb, xb, (one || fil == MTF_SER) ? 0u : n, n, dk, A ? &A->adaa[vi][2] : 0);
 
     for (i = 0; i < n; i++) {
-        int32_t yl = soft_knee(fil == MTF_SER ? yb[i] : yb[i] >> 1, 16000);
-        int32_t yr = (one || fil == MTF_SER) ? yl : soft_knee(xb[i] >> 1, 16000);
+        int32_t yl = soft_knee(fil == MTF_SER ? yb[i] : yb[i] >> 1, 21000);
+        int32_t yr = (one || fil == MTF_SER) ? yl : soft_knee(xb[i] >> 1, 21000);
         yb[i] = yl;
         xb[i] = yr;
         if (bal) {
@@ -697,9 +702,9 @@ static void mare_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
 
     for (i = 0; i < n; i++) {
         int32_t yl = yb[i], yr = xb[i], a = (amp_at(m, i) * VOICE_FS) >> 15;
-        out[i] += ((yl + yr) * a) >> 14;
+        out[i] += (((yl + yr) * a) >> 15) * 3 / 2;
         if (sd)
-            sd[i] += ((yl - yr) * a) >> 14;
+            sd[i] += (((yl - yr) * a) >> 15) * 3 / 2;
     }
 
     v->ph[0] = ph1;

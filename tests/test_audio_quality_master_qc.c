@@ -269,6 +269,13 @@ static void reset_all(void)
     memset(ul_user_dsp_cfg, 0, sizeof ul_user_dsp_cfg);
     memset(ul_smat, 0, sizeof ul_smat);
     memset(ul_smat_has, 0, sizeof ul_smat_has);
+    memset(ul_dual_cfg, 0, sizeof ul_dual_cfg);
+    memset(ul_ar_cfg, 0, sizeof ul_ar_cfg);
+    memset(ul_ins3, 0, sizeof ul_ins3);
+    memset(ul_mseg_cfg, 0, sizeof ul_mseg_cfg);
+#ifdef UNLEASHED_UL_SHOWCASE_C
+    memset(ul_showcase_active, 0, sizeof ul_showcase_active);
+#endif
 #ifdef UNLEASHED_UL_V220_ENGINES_H
     memset(ul_v220_hex_fallback, 0, sizeof ul_v220_hex_fallback);
     memset(ul_pulsar_vis, 0, sizeof ul_pulsar_vis);
@@ -650,6 +657,20 @@ int main(int argc, char **argv)
                        (unsigned)e, N_ENGNAME[e], trk[0].p[P_DLY], trk[0].p[P_REV]);
             }
             ul_preset_fx_mode = old_mode;
+        }
+    }
+
+    /* Regression check: switching away from SURGE SX Pack preset (is_sx_pack) must clear Dual-Engine B / AR / Ins3 state */
+    {
+        reset_all();
+        trk_init_sound(&trk[0], ENGI_SURGE, 28u);
+        trk_init_sound(&trk[0], 0u /* ANALOG */, 1u /* plain non-rig preset */);
+        if (ul_dual_cfg[0].eng != 0u || ul_ar_cfg[0].fold_amt != 0u ||
+            ul_ins3[0].type != 0u || ul_showcase_active[0] != 0u) {
+            drywet_bad++;
+            printf("  [SHOWCASE_LEAK_FAIL] dual=%u fold=%u ins3=%u active=%u after SURGE:28 -> ANALOG:1\n",
+                   (unsigned)ul_dual_cfg[0].eng, (unsigned)ul_ar_cfg[0].fold_amt,
+                   (unsigned)ul_ins3[0].type, (unsigned)ul_showcase_active[0]);
         }
     }
 

@@ -20,6 +20,7 @@
 #if !defined(__PI32V2__)
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
+#include "../../fl_simd.h"
 #define VXP_POLY 16u
 #else
 #define VXP_POLY 12u
@@ -163,6 +164,15 @@ static const preset_t VOXPRO_PRESETS[] = {
     {"SCOOP LYRIC",  {VXT_TENR,  16, 30, 14, 64, 18,  4, 48}, {14, 84, 118, 50}, 20, 1, FX(0, 18, 24, 54), PAT(4)},
     {"LEGATO OOH",  {VXT_CONTRL,92, 24, 10, 62, 12,  0, 56}, {22, 88, 120, 58}, 16, 1, FX(0, 24, 24, 60), PAT(4)},
     {"CHORAL STRINGS",  {VXT_ALTO,  12, 22, 14, 64, 16,  0,108}, {32, 92, 122, 72}, 18, 0, FX(0, 38, 28, 76), PAT(5)},
+    /* v5.25 VOX PRO v3: 8 Differentiated Multitonal, Diphonic & Throat-Singing Presets (74..81) */
+    {"TUVAN KHOOMEI",   {VXT_BARITN,56, 20,104, 88, 16, 82, 26}, {26, 94, 122, 58}, 18, 1, FX(4, 14, 24, 56), PAT(5)},
+    {"SYGYT WHISTLE",   {VXT_TENR,  38, 16,122,114, 10, 30, 18}, {20, 92, 122, 54}, 16, 1, FX(0, 12, 28, 62), PAT(4)},
+    {"KARGYRAA SUB",    {VXT_BASS,  96, 14, 88, 36, 20,124, 22}, {28, 96, 122, 62}, 14, 1, FX(6, 10, 22, 54), PAT(8)},
+    {"SARDINIAN TENORE",{VXT_BARITN,64, 26, 78, 52, 24, 62, 92}, {18, 90, 120, 56}, 20, 0, FX(2, 26, 24, 68), PAT(5)},
+    {"BULGARIAN DIAPHO",{VXT_SOPR,  28, 22, 86, 84, 14, 48, 86}, {10, 86, 120, 48}, 22, 0, FX(0, 20, 22, 60), PAT(4)},
+    {"TIBETAN GYUTO",   {VXT_BASS,  82, 18, 94, 44, 16,108, 98}, {44, 98, 124, 84}, 14, 0, FX(0, 34, 38, 88), PAT(5)},
+    {"HARMONIC CHOIR",  {VXT_ALTO,  62, 30, 68, 72, 14, 56,118}, {38, 96, 122, 82}, 16, 0, FX(0, 40, 36, 84), PAT(5)},
+    {"MAQAM QTR-TONE",  {VXT_TENR,  18, 62, 54, 70, 22, 38, 58}, {16, 88, 118, 52}, 20, 1, FX(0, 22, 26, 62), PAT(4)},
 };
 
 /* Extended VOX PRO v2 config table corresponding 1:1 with VOXPRO_PRESETS[0..73] */
@@ -255,6 +265,15 @@ static const ul_vxp2_cfg_t VXP2_PRESET_EXT[] = {
     {VXP2_REG_MIXED,    VXP2_ARTIC_NONE,     VXP2_DIPH_OFF, VXP2_MEL_IN_SCOOP,    VXP2_MEL_OUT_TRAILING_VIB,64, VXP2_POLY_SOLO,     24, 28, 58, 48, 24}, /* 71 SCOOP LYR */
     {VXP2_REG_HEAD,     VXP2_ARTIC_LIQUID,   VXP2_DIPH_OFF, 0,                    0,                        0,  VXP2_POLY_SOLO,     36, 36, 52, 42, 30}, /* 72 LEGTO OOH */
     {VXP2_REG_HEAD,     VXP2_ARTIC_NONE,     VXP2_DIPH_OFF, 0,                    0,                        0,  VXP2_POLY_SATB_OCT, 124,42, 48, 40, 84}, /* 73 CHORL STG */
+    /* ---- 74..81 v5.25 VOX PRO v3 8 Differentiated Multitonal / Diphonic / Throat-Singing Presets ---- */
+    {VXP2_REG_MIXED,    VXP2_ARTIC_NASAL,    VXP2_DIPH_OFF, 0,                    0,                        0,  VXP2_POLY_SOLO,     18, 42, 34, 14, 18}, /* 74 TUVAN KHOOMEI */
+    {VXP2_REG_HEAD,     VXP2_ARTIC_NASAL,    VXP2_DIPH_OFF, 0,                    0,                        0,  VXP2_POLY_SOLO,     12, 38, 28, 12, 16}, /* 75 SYGYT WHISTLE */
+    {VXP2_REG_FRY,      VXP2_ARTIC_NASAL,    VXP2_DIPH_OFF, 0,                    0,                        0,  VXP2_POLY_SOLO,     22, 44, 32, 16, 22}, /* 76 KARGYRAA SUB */
+    {VXP2_REG_CHEST,    VXP2_ARTIC_NASAL,    VXP2_DIPH_OFF, 0,                    0,                        0,  VXP2_POLY_SATB,    102, 48, 44, 32, 74}, /* 77 SARDINIAN TENORE */
+    {VXP2_REG_HEAD,     VXP2_ARTIC_NONE,     VXP2_DIPH_OFF, VXP2_MEL_IN_GRACE_UP, 0,                        38, VXP2_POLY_SOLO,     24, 32, 58, 42, 30}, /* 78 BULGARIAN DIAPHO */
+    {VXP2_REG_FRY,      VXP2_ARTIC_NASAL,    VXP2_DIPH_OFF, 0,                    0,                        0,  VXP2_POLY_SATB_OCT,116, 56, 36, 20, 86}, /* 79 TIBETAN GYUTO */
+    {VXP2_REG_HEAD,     VXP2_ARTIC_NONE,     VXP2_DIPH_OFF, 0,                    0,                        0,  VXP2_POLY_SATB_OCT,120, 44, 48, 44, 92}, /* 80 HARMONIC CHOIR */
+    {VXP2_REG_MIXED,    VXP2_ARTIC_NONE,     VXP2_DIPH_AI,  VXP2_MEL_IN_TURN,     VXP2_MEL_OUT_TRAILING_VIB,42, VXP2_POLY_SOLO,     28, 30, 56, 46, 24}, /* 81 MAQAM QTR-TONE */
 };
 
 _Static_assert(NELEM(VXP2_PRESET_EXT) == NELEM(VOXPRO_PRESETS), "VXP2_PRESET_EXT matches VOXPRO_PRESETS");
@@ -487,6 +506,7 @@ typedef struct {
     float vib_ph, drift_ph;
     float drift_g0, drift_g1;
     float fof_p1, fof_p2, fof_e1, fof_e2;
+    float ot_ph;
 
     float s1[5], s2[5];
     float nas_s1, nas_s2;
@@ -1075,6 +1095,31 @@ static void voxpro_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
             e0 += 0.22f * eo;
             e_side += (((vi & 1u) ? 0.14f : -0.14f) * eo);
         }
+        /* v5.28 Clean-room Khoomei / Kargyraa overtone singing (zero GPLv3/AGPL code):
+         * Integer-locked overtone whistle H2..H13 + Kargyraa f0/2,f0/3 subharmonic + ModW/XYZ Y control. */
+        if (eff_nasal > 0.45f && fshft_p != 64) {
+            float mw_y = (float)t->mw * (1.0f / 127.0f);
+            float ot_sel = (fshft_p > 64)
+                ? (2.0f + (float)(fshft_p - 64) * (11.0f / 63.0f) + mw_y * 3.0f)
+                : (0.5f + (float)fshft_p * (0.5f / 64.0f));
+            /* Quantize whistle partial to exact integer harmonic H2..H13 (Khoomei throat lock!) */
+            float d_mul = (fshft_p > 64) ? (float)((int32_t)(ot_sel + 0.5f)) : ot_sel;
+            if (fshft_p > 64 && d_mul > 13.0f) d_mul = 13.0f;
+            float ot_dt = dt * d_mul;
+            if (ot_dt < 0.42f) {
+                vs->ot_ph += ot_dt;
+                if (vs->ot_ph >= 1.0f) vs->ot_ph -= fm_floorf(vs->ot_ph);
+                float q_w = (fshft_p > 64) ? (0.48f + 0.34f * mw_y) : 0.42f;
+                float e_b = fm_sin_turns(vs->ot_ph) * (eff_nasal - 0.42f) * q_w;
+                if (eff_tract == VXT_BASS || eff_tract == VXT_BARITN || eff_tract == VXT_MONSTR) {
+                    /* Kargyraa false-vocal-fold undertone f0/2 + subtle f0/3 resonance */
+                    float sub_k = 0.24f * fm_sin_turns(vs->sub_ph) + 0.12f * fm_sin_turns(vs->sub_ph * (2.0f / 3.0f));
+                    e_b += sub_k * (eff_nasal - 0.42f);
+                }
+                e0 += e_b;
+                e_side += ((vi & 1u) ? 0.28f : -0.28f) * e_b;
+            }
+        }
 
         vs->tilt_lp += (e0 - vs->tilt_lp) * tilt_g;
         vs->ch_lp   += (e_side - vs->ch_lp) * tilt_g;
@@ -1168,7 +1213,10 @@ static void voxpro_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
         if (voice_bar_lp > 0.01f)
             x_in *= (1.0f - 0.65f * voice_bar_lp);
 
+        /* v5.28: 4-lane SIMD formant output mix (F0..F3 + F4 tail) */
         float form_sum = 0.0f, form_side = 0.0f;
+        FL_ALIGN16 float fw_a[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        FL_ALIGN16 static const float FS_PAN[4] = { 0.0f, -0.22f, 0.22f, -0.35f };
         for (k = 0u; k < 5u; k++) {
             float flp, fbp;
             vxp2_svf_step(x_in, fa1[k], fa2[k], fa3[k], &vs->s1[k], &vs->s2[k], &flp, &fbp);
@@ -1178,19 +1226,24 @@ static void voxpro_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
             if (k == 2u && artic == VXP2_ARTIC_LIQUID && samp_el < cons_dur)
                 bp_norm *= (0.45f + 0.55f * u_cons);
             float fw = bp_norm * f_w[k];
-            form_sum += fw;
-            if (k == 1u) form_side -= fw * 0.22f;
-            else if (k == 2u) form_side += fw * 0.22f;
-            else if (k == 3u) form_side -= fw * 0.35f;
+            if (k < 4u) fw_a[k] = fw;
+            else form_sum += fw;
+        }
+        {
+            fl_f32x4_t v_fw = fl_vload4(fw_a);
+            form_sum += fl_vhsum4(v_fw);
+            form_side = fl_vhsum4(fl_vmul4(v_fw, fl_vload4(FS_PAN)));
         }
 
-        float fof1 = fm_sin_turns(vs->fof_p1) * vs->fof_e1 * 0.16f;
-        float fof2 = fm_sin_turns(vs->fof_p2) * vs->fof_e2 * 0.09f;
+        /* v5.25: Smooth raised-cosine onset skirt on FOF grains + Nyquist guard on SPECTRAL */
+        float fof_sk = (vs->fof_e1 > 0.90f) ? (1.0f - (vs->fof_e1 - 0.90f) * 10.0f) : 1.0f;
+        float fof1 = fm_sin_turns(vs->fof_p1) * vs->fof_e1 * fof_sk * 0.16f;
+        float fof2 = fm_sin_turns(vs->fof_p2) * vs->fof_e2 * fof_sk * 0.09f;
         float fof_mix = (fof1 + fof2) * voi_g;
         if (eff_tract == VXT_BARITN || eff_tract == VXT_CONTRL)
             fof_mix += fof1 * 0.45f * voi_g;
-        else if (eff_tract == VXT_SPECTR)
-            fof_mix += fm_sin_turns(vs->fof_p2 * 2.0f) * vs->fof_e2 * (0.5f + 0.5f * fm_sin_turns(vs->rob_ph)) * 0.14f * voi_g;
+        else if (eff_tract == VXT_SPECTR && fof_dt2 < 0.22f)
+            fof_mix += fm_sin_turns(vs->fof_p2 * 2.0f) * vs->fof_e2 * fof_sk * (0.5f + 0.5f * fm_sin_turns(vs->rob_ph)) * 0.14f * voi_g;
 
         float nas_out = 0.0f;
         if (nasal_mul > 0.005f) {
@@ -1203,7 +1256,8 @@ static void voxpro_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
 
         vs->rms_env += 0.00120f * (y_post * y_post - vs->rms_env);
         float rms_cur = fm_sqrtf(vs->rms_env > 1e-6f ? vs->rms_env : 1e-6f);
-        float norm_g = vxp2_clampf(0.39f / (0.032f + rms_cur), 0.72f, 5.20f);
+        /* v5.25: Cap AGC at 2.6x with higher noise floor to stop aspiration hiss pumping (+14 -> +8 dB max) */
+        float norm_g = vxp2_clampf(0.39f / (0.065f + rms_cur), 0.72f, 2.60f);
         float y_mono = y_post * norm_g;
 
         float side_v = ((vi & 1u) ? -form_side : form_side) * 0.16f * (0.25f + 0.75f * choir01);

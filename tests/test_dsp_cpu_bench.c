@@ -177,6 +177,13 @@ static void reset_all(void)
     memset(ul_user_dsp_cfg, 0, sizeof ul_user_dsp_cfg);
     memset(ul_smat, 0, sizeof ul_smat);
     memset(ul_smat_has, 0, sizeof ul_smat_has);
+    memset(ul_dual_cfg, 0, sizeof ul_dual_cfg);
+    memset(ul_ar_cfg, 0, sizeof ul_ar_cfg);
+    memset(ul_ins3, 0, sizeof ul_ins3);
+    memset(ul_mseg_cfg, 0, sizeof ul_mseg_cfg);
+#ifdef UNLEASHED_UL_SHOWCASE_C
+    memset(ul_showcase_active, 0, sizeof ul_showcase_active);
+#endif
 #ifdef UNLEASHED_UL_V220_ENGINES_H
     memset(ul_v220_hex_fallback, 0, sizeof ul_v220_hex_fallback);
     memset(ul_pulsar_vis, 0, sizeof ul_pulsar_vis);

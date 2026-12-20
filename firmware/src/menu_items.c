@@ -35,7 +35,7 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
 #endif
        MI_MFOLLOW, MI_SCRWAKE,
 #if FELUCCA_UNLEASHED
-       MI_MKNOBS, MI_MWDEF,
+       MI_MKNOBS, MI_MWDEF, MI_MWRANGE,
 #endif
        MI_LCLEAR, MI_SERIAL, MI_RESTORE,
 #if FELUCCA_UNLEASHED
@@ -90,7 +90,7 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
 #endif
                                               "AUTO SELECT", "SCREEN WAKE",
 #if FELUCCA_UNLEASHED
-                                              "MIDI KNOBS", "MW DEFAULT",
+                                              "MIDI KNOBS", "MW DEFAULT", "MW RANGE",
 #endif
                                               "LEARN CLEAR", "USB SERIAL", "RESTORE LAST",
 #if FELUCCA_UNLEASHED
@@ -149,6 +149,7 @@ static const uint8_t MI_TAB[MI_COUNT] = {
 #if FELUCCA_UNLEASHED
     MTAB_MIDI,                                                              /* MIDI KNOBS (Guru-600) */
     MTAB_MIDI,                                                              /* MW DEFAULT (Lote 0) */
+    MTAB_MIDI,                                                              /* MW RANGE (v5.24) */
 #endif
     MTAB_MIDI,                                                              /* LEARN CLEAR (1.5) */
     MTAB_SYSTEM, MTAB_SYSTEM,                                               /* USB SERIAL, RESTORE LAST */
@@ -283,7 +284,7 @@ static uint32_t menu_n(uint32_t row)
            row == MI_HOLD ? 4u : row == MI_LEDS ? LEDS_ROWS : row == MI_SCROFF ? NELEM(SCROFF_N) :
            row == MI_TUNE ? TUNE_N : row == MI_MIDIIN ? NELEM(N_ROUTE) : MI_TCH(row) ? MCH_N : row == MI_ANIM ? 3u : row == MI_HOME ? HV_COUNT :
 #if FELUCCA_UNLEASHED
-           row == MI_3D ? NELEM(G3D_N) : row == MI_TONE ? 3u : row == MI_TEMPER ? FUMI_TN_N : row == MI_PRSTFX ? 3u : row == MI_MWDEF ? 4u :
+           row == MI_3D ? NELEM(G3D_N) : row == MI_TONE ? 3u : row == MI_TEMPER ? FUMI_TN_N : row == MI_PRSTFX ? 3u : row == MI_MWDEF ? 4u : row == MI_MWRANGE ? 21u :
 #endif
            row == MI_SELECT ? SEL_N : 2u;
 }
@@ -315,6 +316,7 @@ static uint32_t menu_get(uint32_t row)
     case MI_FXOFF: return (ui_ul_prefs & UL_PREF_FX_OFF) != 0u;
     case MI_MKNOBS: return (ui_ul_prefs & UL_PREF_MKNOBS_OFF) != 0u;
     case MI_MWDEF: return mw_default_mode & 3u;
+    case MI_MWRANGE: return (uint32_t)clamp((int32_t)(ul_mw_range_pct + 5u) / 10, 0, 20);
     case MI_TEMPER: return ul_ext.fumi_temper % FUMI_TN_N;
     case MI_PRSTFX: return ul_preset_fx_mode <= 2u ? ul_preset_fx_mode : 0u;
 #endif
@@ -359,6 +361,7 @@ static const char *menu_vname(uint32_t row, uint32_t v)
     case MI_FXOFF: return N_ONOFF[(v & 1u) ^ 1u];   /* 0 = EFFECTS ON, 1 = EFFECTS OFF */
     case MI_MKNOBS: return N_ONOFF[(v & 1u) ^ 1u];  /* 0 = MIDI KNOBS ON, 1 = OFF */
     case MI_MWDEF: return MWDEF_N[v & 3u];
+    case MI_MWRANGE: { static char mwb[6]; fmt_int(mwb, (int32_t)(v % 21u) * 10); str_cpy(mwb + str_len(mwb), "%", sizeof mwb - str_len(mwb)); return mwb; }
     case MI_TEMPER: return FUMI_TN_NAMES[v % FUMI_TN_N];
     case MI_PRSTFX: return PRSTFX_N[v % 3u];
 #endif
@@ -499,6 +502,10 @@ static void menu_put(uint32_t row, uint32_t v)
     case MI_MWDEF:
         mw_default_mode = (uint8_t)(v & 3u);
         favorites.factory[ENGI_DIGITAL][28] = (uint8_t)((favorites.factory[ENGI_DIGITAL][28] & 0xCFu) | ((mw_default_mode & 3u) << 4));
+        ui.force = 1;
+        break;
+    case MI_MWRANGE:
+        ul_mw_range_pct = (uint8_t)(clamp((int32_t)v, 0, 20) * 10);
         ui.force = 1;
         break;
     case MI_TEMPER:

@@ -73,6 +73,63 @@ static void strings_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     v->s[1] = ic2;
 }
 
+#if !defined(__PI32V2__)
+/* v5.28: Stereo F32 3-phase Solina BBD Ensemble for #16 STRINGS */
+static void strings_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)
+{
+    const int16_t *p = t->p;
+    float acc_l[CTL], acc_r[CTL];
+    uint32_t part = (uint32_t)(t - trk) % NPART, i, k;
+    float g16 = (float)p[P_E0] * (34.0f / 32768.0f);
+    float g8  = (float)p[P_E1] * (34.0f / 32768.0f);
+    float g4  = (float)p[P_E2] * (34.0f / 32768.0f);
+    float ens = (float)p[P_E3];
+    int32_t shp = p[P_E6] * 258;
+    int32_t ic1 = v->s[0], ic2 = v->s[1];
+    int32_t ic1_r = v->s[2], ic2_r = v->s[3];
+    uint32_t inc16 = m->inc >> 1;
+    tsvf_t flt;
+    const str_mem_t *sm = &str_st[part];
+    float a0 = m ? ((float)m->amp0 * (1.0f / 32768.0f)) : 1.0f;
+    float a1 = m ? ((float)m->amp1 * (1.0f / 32768.0f)) : a0;
+    float da = n ? (a1 - a0) / (float)n : 0.0f;
+    /* 3-phase stereo Solina BBD pan weights (0 deg = L, 120 deg = C, 240 deg = R) */
+    static const float PAN_L[3] = { 0.88f, 0.50f, 0.16f };
+    static const float PAN_R[3] = { 0.16f, 0.50f, 0.88f };
+    if (n > CTL || !out_l || !out_r) return;
+    for (i = 0u; i < n; i++) { acc_l[i] = 0.0f; acc_r[i] = 0.0f; }
+    for (k = 0u; k < 3u; k++) {
+        int32_t s1 = osc_sine(sm->lfo[0] + k * 0x55555555u);
+        int32_t s2 = osc_sine(sm->lfo[1] + k * 0x55555555u);
+        int32_t dq = ((s1 * 14 + s2 * 4) >> 4) * (int32_t)ens;
+        int32_t fq = dq * 38 / 260096;
+        uint32_t inc = inc16 + (uint32_t)(((int64_t)(int32_t)inc16 * fq) >> 16), ph = v->ph[k];
+        float pl = PAN_L[k] * 1.32f, pr = PAN_R[k] * 1.32f;
+        for (i = 0u; i < n; i++, ph += inc) {
+            float sf = 0.0f;
+            if (g16 > 0.0f) sf += (float)str_reg(ph, inc, shp) * (g16 * (1.0f / 32768.0f));
+            if (g8  > 0.0f) sf += (float)str_reg(ph << 1, inc << 1, shp) * (g8  * (1.0f / 32768.0f));
+            if (g4  > 0.0f) sf += (float)str_reg(ph << 2, inc << 2, shp) * (g4  * (1.0f / 32768.0f));
+            acc_l[i] += sf * pl;
+            acc_r[i] += sf * pr;
+        }
+        v->ph[k] = ph;
+    }
+    tsvf_coef(&flt, (p[P_E4] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 3), p[P_E7]);
+    float vfs = (float)VOICE_FS * (1.0f / 32768.0f);
+    for (i = 0u; i < n; i++) {
+        int32_t xl = clamp((int32_t)(acc_l[i] * 16384.0f), -65535, 65535);
+        int32_t xr = clamp((int32_t)(acc_r[i] * 16384.0f), -65535, 65535);
+        float yl = (float)(soft_knee(tsvf_lp(&flt, xl, &ic1, &ic2), 16000) << 1) * (1.0f / 32768.0f);
+        float yr = (float)(soft_knee(tsvf_lp(&flt, xr, &ic1_r, &ic2_r), 16000) << 1) * (1.0f / 32768.0f);
+        float amp = (a0 + da * (float)i) * vfs;
+        out_l[i] += yl * amp;
+        out_r[i] += yr * amp;
+    }
+    v->s[0] = ic1; v->s[1] = ic2; v->s[2] = ic1_r; v->s[3] = ic2_r;
+}
+#endif
+
 static const preset_t STRINGS_PRESETS[] = {
     /* {16', 8', 4', ENS, CUT, RATE, SHP, RES}, {A D S R}, fenv, mono */
     {"SOLINA",      { 40, 127,  70, 100,  92, 50,   0, 10}, { 50, 100, 120,  80},  0, 0, FX(0, 10, 10, 50), PAT(5)},

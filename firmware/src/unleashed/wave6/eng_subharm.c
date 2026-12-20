@@ -23,6 +23,7 @@
 #define UNLEASHED_ENG_SUBHARM_C
 
 #include "../dsp_float.h"
+#include "../../fl_simd.h"
 #include "../ul_vapro_wdf.h"
 #include "../ul_dsp_compat.h"
 
@@ -309,6 +310,7 @@ static void subharm_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
 
     float ph_main = vs->ph_main;
     float ph_s0 = vs->ph_sub[0], ph_s1 = vs->ph_sub[1], ph_s2 = vs->ph_sub[2], ph_s3 = vs->ph_sub[3];
+    float fa1 = 0.0f, fa2 = 0.0f, fa3 = 0.0f, fb1 = 0.0f, fb2 = 0.0f, fb3 = 0.0f;
     uint32_t i;
 
     for (i = 0u; i < n; i++) {
@@ -322,10 +324,11 @@ static void subharm_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         if (ph_main >= 1.0f) ph_main -= fm_floorf(ph_main);
         float osc_main = sh_osc_blep(ph_main, dt, wave_cur);
 
-        ph_s0 += dt_sub[0]; if (ph_s0 >= 1.0f) ph_s0 -= fm_floorf(ph_s0);
-        ph_s1 += dt_sub[1]; if (ph_s1 >= 1.0f) ph_s1 -= fm_floorf(ph_s1);
-        ph_s2 += dt_sub[2]; if (ph_s2 >= 1.0f) ph_s2 -= fm_floorf(ph_s2);
-        ph_s3 += dt_sub[3]; if (ph_s3 >= 1.0f) ph_s3 -= fm_floorf(ph_s3);
+        /* v5.28: 4-lane SIMD sub-oscillator phase advance & wrap */
+        FL_ALIGN16 float sp_arr[4] = { ph_s0, ph_s1, ph_s2, ph_s3 };
+        fl_f32x4_t v_sp = fl_vwrap01_4(fl_vadd4(fl_vload4(sp_arr), fl_vloadu4(dt_sub)));
+        fl_vstore4(sp_arr, v_sp);
+        ph_s0 = sp_arr[0]; ph_s1 = sp_arr[1]; ph_s2 = sp_arr[2]; ph_s3 = sp_arr[3];
 
         float s0 = sh_osc_blep(ph_s0, dt_sub[0], wave_cur) * sub_w[0];
         float s1 = sh_osc_blep(ph_s1, dt_sub[1], wave_cur) * sub_w[1];
@@ -340,12 +343,13 @@ static void subharm_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         float mix_r = osc_main * main_w * main_pr
                     + sub_g * (s0 * sub_pan_r[0] + s1 * sub_pan_r[1] + s2 * sub_pan_r[2] + s3 * sub_pan_r[3]);
 
-        /* 3-Band Trautonium Parallel Formant Resonator Bank */
-        float fc1 = 175.0f * fm_exp2f(f1_cur * 3.85f);
-        float fc2 = 490.0f * fm_exp2f(f2_cur * 3.35f);
-        float fa1, fa2, fa3, fb1, fb2, fb3;
-        sh_svf_coef(fc1, fs, k_fmt1, &fa1, &fa2, &fa3);
-        sh_svf_coef(fc2, fs, k_fmt2, &fb1, &fb2, &fb3);
+        /* 3-Band Trautonium Parallel Formant Resonator Bank (v5.28: sub-block every 8 samples) */
+        if ((i & 7u) == 0u) {
+            float fc1 = 175.0f * fm_exp2f(f1_cur * 3.85f);
+            float fc2 = 490.0f * fm_exp2f(f2_cur * 3.35f);
+            sh_svf_coef(fc1, fs, k_fmt1, &fa1, &fa2, &fa3);
+            sh_svf_coef(fc2, fs, k_fmt2, &fb1, &fb2, &fb3);
+        }
 
         float l_lp1, l_bp1, l_lp2, l_bp2, l_lp3, l_bp3;
         float r_lp1, r_bp1, r_lp2, r_bp2, r_lp3, r_bp3;

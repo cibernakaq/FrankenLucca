@@ -481,6 +481,10 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--edg
         <option value="levia">Leviathan Teal</option>
         <option value="titan">Titanium MK2</option>
       </select>
+      <button class="tb-ctrl" id="toneBtn" type="button" title="Cycle LCD Tone (FULL / SOFT / NIGHT)">TONE: FULL</button>
+      <button class="tb-ctrl" id="themeModeBtn" type="button" title="Toggle Dark / Light theme">Theme</button>
+      <button class="tb-ctrl" id="bbExprBtn" type="button" title="Edit #80 BYTEBEAT live math expression">BB Expr</button>
+      <span class="tb-ctrl" id="vuHealthPill" title="Live stereo VU meters &amp; audio health">VU 0%</span>
       <button class="tb-ctrl" id="loadMidBtn" type="button" title="Load .mid, .sf2, .wav, .mp3, .flac, .ogg, or .wt (or drag &amp; drop anywhere)">Load File</button>
       <input type="file" id="midFileIn" accept=".mid,.midi,.sf2,.wav,.mp3,.flac,.ogg,.wt,audio/midi,audio/wav,audio/mpeg,audio/flac,audio/ogg" hidden>
       <button class="tb-ctrl" id="loadVocBtn" type="button" title="Load .wav / .mp3 / .flac / .ogg into Vocoder File Modulator Deck">Voc Mod</button>
@@ -510,9 +514,6 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--edg
         <div class="lcd-stage">
           <div class="lcd-wrap">
             <canvas id="screen" width="800" height="600" role="img" aria-label="800x600 FrankenLucca Touchscreen"></canvas>
-            <div class="lcd-overlay-pills">
-              <button class="tone-chip" id="toneBtn" type="button" title="Cycle LCD Tone (FULL / SOFT / NIGHT)">TONE: FULL</button>
-            </div>
             <div class="start" id="start">
               <button id="go" type="button">Switch on</button>
               <p id="status" role="alert" hidden></p>
@@ -532,6 +533,8 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--edg
               <button class="act-btn" id="undoBtn" type="button">UNDO</button>
               <button class="act-btn" id="cmpBtn" type="button" title="Click: Save/Swap A-B · Right-click: Clear">CMP</button>
               <button class="act-btn" id="rstBtn" type="button" title="Reset active page parameters">RST</button>
+              <button class="act-btn" id="playPauseBtn" type="button" title="Play / Pause sequence">▶ / ❚❚</button>
+              <button class="act-btn warn" id="stopSeqBtn" type="button" title="Stop sequence">■ STOP</button>
             </div>
             <button class="act-btn warn" id="panicBtn" type="button">&#9679; PANIC</button>
             <button class="act-btn" id="labHomeBtn" type="button">HOME / LAB</button>
@@ -1314,6 +1317,21 @@ document.getElementById("toneBtn").addEventListener("click", () => {
   const next = currentState ? (currentState.tone + 1) % 3 : 1;
   send({ type: "ws_action", op: 9, a0: next, a1: 0 });
 });
+document.getElementById("playPauseBtn")?.addEventListener("click", () => {
+  const cmd = currentState?.paused ? 5 : (currentState?.playing ? 4 : 1);
+  send({ type: "transport", cmd });
+});
+document.getElementById("stopSeqBtn")?.addEventListener("click", () => {
+  send({ type: "transport", cmd: 2 });
+});
+document.getElementById("themeModeBtn")?.addEventListener("click", () => {
+  const light = document.body.classList.toggle("light-theme");
+  document.documentElement.style.colorScheme = light ? "light" : "dark";
+});
+document.getElementById("bbExprBtn")?.addEventListener("click", () => {
+  const expr = window.prompt("BYTEBEAT formula (t, a, b, + - * / % & | ^ << >>):", "t*((t>>12|t>>8)&63&t>>4)");
+  if (expr && expr.trim()) send({ type: "bytebeat_expr", expr: expr.trim() });
+});
 
 // Quick Engine Demos
 const qdButtons = [...document.querySelectorAll(".qd-btn")];
@@ -1465,19 +1483,22 @@ function decodeWsState(u8) {
   const st = {
     selTrk: u8[0], engine: u8[1], preset: u8[2], playing: u8[3], rec: u8[4], ahold: u8[5],
     cmpHasA: u8[6], cmpShowingA: u8[7], mutUndoAvail: u8[8], palette: u8[9], tone: u8[10],
-    seqIdx: u8[11], stepBank: u8[12], partOffMask: u8[13], octave: dv.getInt8(14),
-    bpmX10: dv.getUint16(16, true), fxPadMask: dv.getUint16(18, true), seqLen: dv.getUint16(20, true),
-    trkEng: [u8[32], u8[33], u8[34], u8[35]],
-    stepMask: Array.from(u8.subarray(36, 52)),
+    stepBank: u8[11], partOffMask: u8[12], octave: dv.getInt8(13),
+    paused: u8[14], cpuPct: u8[15],
+    seqIdx: dv.getUint16(16, true), bpmX10: dv.getUint16(18, true),
+    fxPadMask: dv.getUint16(20, true), seqLen: dv.getUint16(22, true),
+    vuL: u8[24], vuR: u8[25],
+    trkEng: Array.from(u8.subarray(44, 52)),
+    stepMask: Array.from(u8.subarray(52, 68)),
     lbl: [], val7: [], modDelta: [], joinDir: [], mac: [],
-    engName: decAscii(u8, 148, 16), presetName: decAscii(u8, 164, 24)
+    engName: decAscii(u8, 164, 16), presetName: decAscii(u8, 180, 24)
   };
   for (let k = 0; k < 8; k++) {
-    st.lbl.push(decAscii(u8, 52 + k * 8, 8));
-    st.val7.push(u8[116 + k]);
-    st.modDelta.push(u8[124 + k]);
-    st.joinDir.push(u8[132 + k]);
-    st.mac.push(dv.getInt8(140 + k));
+    st.lbl.push(decAscii(u8, 68 + k * 8, 8));
+    st.val7.push(u8[132 + k]);
+    st.modDelta.push(u8[140 + k]);
+    st.joinDir.push(u8[148 + k]);
+    st.mac.push(dv.getInt8(156 + k));
   }
   return st;
 }
@@ -1488,6 +1509,14 @@ function applyWsState(st) {
     `<strong>T${st.selTrk + 1} · ${st.engName || "SYNTH"}</strong> · <span>${st.presetName || "INIT"}</span> · <span class="bpm-tag">${(st.bpmX10 / 10).toFixed(1)} BPM</span>`;
   document.getElementById("engCenterBtn").textContent = st.engName || "ENGINE";
   document.getElementById("toneBtn").textContent = `TONE: ${TONE_NAMES[st.tone % 3]}`;
+  const vuPct = Math.round(Math.max(st.vuL || 0, st.vuR || 0) * 100 / 255);
+  const vuPill = document.getElementById("vuHealthPill");
+  if (vuPill) vuPill.textContent = `VU ${vuPct}%`;
+  const ppBtn = document.getElementById("playPauseBtn");
+  if (ppBtn) {
+    ppBtn.classList.toggle("active", !!st.playing && !st.paused);
+    ppBtn.textContent = st.paused ? "▶ RESUME" : (st.playing ? "❚❚ PAUSE" : "▶ PLAY");
+  }
   document.getElementById("latchBtn").classList.toggle("active", !!st.ahold);
   document.getElementById("undoBtn").disabled = !st.mutUndoAvail;
   cmpBtn.classList.toggle("active", !!st.cmpHasA && !st.cmpShowingA);

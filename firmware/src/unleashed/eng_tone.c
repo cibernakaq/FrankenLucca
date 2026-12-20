@@ -14,10 +14,10 @@ static dsp_hiir_2x_t tone_hiir[NPART][NVOICE] __attribute__((section(".pool")));
 
 AINL uint32_t tone_ratio_inc(uint32_t inc, uint32_t r)
 {
-    uint32_t lim = 0x73000000u / r;
-    return (inc >> 8) > lim ? 0x73000000u : (inc >> 8) * r;
+    uint32_t lim = 0x3E000000u / r;
+    return (inc >> 8) > lim ? 0x3E000000u : (inc >> 8) * r;
 }
-AINL uint32_t tone_mod(int32_t x, int32_t idx) { return (uint32_t)(x * idx) * 2065u; }
+AINL uint32_t tone_mod(int32_t x, int32_t idx) { return (uint32_t)(x * idx) * 516u; }
 
 static void tone_note_on(track_t *t, voice_t *v)
 {
@@ -53,31 +53,38 @@ static void tone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     }
     int32_t la = (clamp(p[P_E4] + mod, 0, 127) * nyq_scale_q8) >> 8;
     int32_t lb = (clamp(((p[P_E5] * (m->envq15 >> 7)) >> 8) + mod, 0, 127) * nyq_scale_q8) >> 8;
-    int32_t fb = p[P_E6], mix = clamp(p[P_E7], -64, 63), gy = (mix + 64) * 256, gx = 32767 - gy;
+    int32_t fb = (p[P_E6] * nyq_scale_q8) >> 8;
+    int32_t mix = clamp(p[P_E7], -64, 63), gy = (mix + 64) * 256, gx = 32767 - gy;
+    static int32_t tone_lb_prev[NPART][NVOICE];
+    int32_t lb_cur_q8 = tone_lb_prev[ti][vi] << 8;
+    int32_t lb_step_q8 = ((lb << 8) - lb_cur_q8) / (int32_t)(n ? n : 1u);
+    tone_lb_prev[ti][vi] = lb;
     uint32_t pc = v->ph[0], pa = v->ph[1], p1 = v->ph[2], p2 = (uint32_t)v->s[7];
     int32_t fb1 = v->s[5], fb2 = v->s[6];
     for (i = 0; i < n; i++) {
+        lb_cur_q8 += lb_step_q8;
+        int32_t lb_i = clamp(lb_cur_q8 >> 8, 0, 127);
         float os2x[2];
         uint32_t sub;
         for (sub = 0; sub < 2u; sub++) {
             int32_t a, b1, b2, c, x, y, f = tone_mod((fb1 + fb2) >> 1, fb);
             switch (alg) {
             case 0:  a = sine_i(pa + f); fb2 = fb1; fb1 = a;
-                     c = sine_i(pc + tone_mod(a, la)); b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb));
+                     c = sine_i(pc + tone_mod(a, la)); b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb_i));
                      x = c; y = b1; break;
             case 1:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
-                     b1 = sine_i(p1 + tone_mod(b2, lb)); a = sine_i(pa + tone_mod(b1, lb));
+                     b1 = sine_i(p1 + tone_mod(b2, lb_i)); a = sine_i(pa + tone_mod(b1, lb_i));
                      c = sine_i(pc + tone_mod(a, la)); x = c; y = a; break;
             case 2:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
-                     b1 = sine_i(p1 + tone_mod(b2, lb)); a = sine_i(pa);
-                     c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb)); x = c; y = b1; break;
-            case 3:  a = sine_i(pa + f); fb2 = fb1; fb1 = a; b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb));
-                     c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb)); x = c; y = b2; break;
+                     b1 = sine_i(p1 + tone_mod(b2, lb_i)); a = sine_i(pa);
+                     c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb_i)); x = c; y = b1; break;
+            case 3:  a = sine_i(pa + f); fb2 = fb1; fb1 = a; b2 = sine_i(p2); b1 = sine_i(p1 + tone_mod(b2, lb_i));
+                     c = sine_i(pc + tone_mod(a, la) + tone_mod(b1, lb_i)); x = c; y = b2; break;
             case 4:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2;
-                     c = sine_i(pc + tone_mod(b2, la)); a = sine_i(pa + tone_mod(b2, lb)); b1 = sine_i(p1 + tone_mod(b2, lb));
+                     c = sine_i(pc + tone_mod(b2, la)); a = sine_i(pa + tone_mod(b2, lb_i)); b1 = sine_i(p1 + tone_mod(b2, lb_i));
                      x = c; y = (a + b1) >> 1; break;
             case 5:  a = sine_i(pa + f); fb2 = fb1; fb1 = a; c = sine_i(pc + tone_mod(a, la));
-                     b1 = sine_i(p1); b2 = sine_i(p2); x = c; y = mulq15((b1 + b2) >> 1, lb << 8); break;
+                     b1 = sine_i(p1); b2 = sine_i(p2); x = c; y = mulq15((b1 + b2) >> 1, lb_i << 8); break;
             case 6:  b2 = sine_i(p2 + f); fb2 = fb1; fb1 = b2; a = sine_i(pa);
                      b1 = sine_i(p1 + tone_mod(a, la));
                      c = sine_i(pc + tone_mod((b1 + b2) >> 1, lb)); x = c; y = b1; break;

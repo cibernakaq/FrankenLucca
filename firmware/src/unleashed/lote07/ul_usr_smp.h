@@ -8,7 +8,11 @@
 #define UNLEASHED_UL_USR_SMP_H
 
 #define UL_USR_SMP_SLOTS  4u
+#if !defined(__PI32V2__)
+#define UL_USR_SMP_MAX    1048576u /* ~23.77 s @ 44.1 kHz per slot (4 x 2 MiB = 8 MiB in .pool) */
+#else
 #define UL_USR_SMP_MAX    524288u  /* ~11.88 s @ 44.1 kHz per slot (4 x 1 MiB = 4 MiB in .pool) */
+#endif
 #define UL_USR_NAME_LEN   24u
 
 typedef struct {

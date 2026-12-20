@@ -14,7 +14,7 @@
  *     Per-track SPLIT zone (lo, hi): (0,0)=---, (1,0)=LOW, (0,1)=HI, (1,1)=FULL.
  *     G_ENGGO == 0 means fresh/legacy project -> auto-normalized cleanly. */
 
-enum { PT_MONO = 0, PT_LAYER = 1, PT_SPLIT = 2, PT_RR = 3, PT_RND = 4, PT_N = 5 };
+enum { PT_MONO = 0, PT_LAYER = 1, PT_SPLIT = 2, PT_RR = 3, PT_RND = 4, PT_DIVIDE = 5, PT_N = 6 };
 enum { SPLZ_NONE = 0, SPLZ_LOW = 1, SPLZ_HI = 2, SPLZ_FULL = 3 };
 #define PARTS_SPLIT_BASE 60
 #define PARTS_DEFAULT_PACK 0x2130u   /* off=0, lyr=T1+T2 (0x3), spl_lo=T1 (0x1), spl_hi=T2 (0x2) */
@@ -35,8 +35,50 @@ typedef struct {
     uint16_t synced_raw;
     uint8_t  inited;
     uint8_t  raw_zero_authored;
+    /* v5.24 DIVIDE: 3..8 custom octave/semi-octave key zones */
+    uint8_t  div_lo[NTRK];
+    uint8_t  div_hi[NTRK];
+    int8_t   div_oct[NTRK];
+    uint8_t  div_inited;
 } parts_ext_t;
 static parts_ext_t parts_ext;
+
+static void parts_div_ensure_init(void)
+{
+    if (parts_ext.div_inited)
+        return;
+    parts_ext.div_inited = 1u;
+    /* Default 4 contiguous musical zones (T1 C1..B2, T2 C3..B3, T3 C4..B4, T4 C5..G9; T5..T8 off) */
+    static const uint8_t DEF_LO[8] = { 0u, 48u, 60u, 72u, 128u, 128u, 128u, 128u };
+    static const uint8_t DEF_HI[8] = { 47u, 59u, 71u, 127u, 0u, 0u, 0u, 0u };
+    for (uint32_t i = 0u; i < NTRK; i++) {
+        parts_ext.div_lo[i] = (i < 8u) ? DEF_LO[i] : 128u;
+        parts_ext.div_hi[i] = (i < 8u) ? DEF_HI[i] : 0u;
+        parts_ext.div_oct[i] = 0;
+    }
+}
+
+static inline uint32_t parts_div_active_mask(void)
+{
+    uint32_t m = 0u;
+    parts_div_ensure_init();
+    for (uint32_t i = 0u; i < NTRK; i++)
+        if (parts_ext.div_lo[i] <= parts_ext.div_hi[i] && parts_ext.div_hi[i] <= 127u)
+            m |= (1u << i);
+    return m;
+}
+
+static inline uint32_t parts_div_mask_for_note(int32_t note)
+{
+    uint32_t m = 0u;
+    parts_div_ensure_init();
+    for (uint32_t i = 0u; i < NTRK; i++) {
+        if (parts_ext.div_lo[i] <= parts_ext.div_hi[i] && parts_ext.div_hi[i] <= 127u &&
+            note >= (int32_t)parts_ext.div_lo[i] && note <= (int32_t)parts_ext.div_hi[i])
+            m |= (1u << i);
+    }
+    return m;
+}
 
 /* All 11 multi-layer combinations of 2, 3, or 4 tracks (bits 0..3 = T1..T4). */
 static const uint8_t PARTS_STACKS[11] = {

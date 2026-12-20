@@ -396,6 +396,9 @@ static const char *const PRESET_CAT[] = {
     "DKKDDBPPFPFFPDUBUKDDLLBKBDUKLUPF", /* 86 COLLIDE-NL (32 presets) */
     "PFFOPFFFBBBBOOOOKKKKUUUULLLLPPPP"
     "FFFPFPFP",                         /* 87 SWARM-3D (40 presets) */
+    "KPPKLPPLPKUBDKPKLFLPKLFO",         /* 88 MODULAR-X (24 presets) */
+    "KKKKKKKKKKKKKKKKKKKKKKKK",         /* 89 PIANO-PM (24 presets) */
+    "KPUBPPPPPLPPBPPPKPKPPPPP",         /* 90 ADDITIVE-64 (24 presets) */
 #endif
 };
 #if FELUCCA_UNLEASHED

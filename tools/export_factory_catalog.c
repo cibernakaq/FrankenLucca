@@ -100,12 +100,12 @@ static void     smp_user_meta(uint32_t k, uint32_t *r, uint32_t *l, uint32_t *e)
 static const char *family_for_rank(uint32_t rank)
 {
     if (rank < 11u) return "Flagship Hybrid & Wavetable";
-    if (rank < 25u) return "Virtual Analog & Classics";
-    if (rank < 32u) return "FM, Phase & Chaos";
-    if (rank < 45u) return "Physical Modeling, Keys & Organs";
-    if (rank < 55u) return "Granular, Sampler & Vocoder";
-    if (rank < 61u) return "Bio-Acoustic, Organic & Percussion";
-    if (rank < 65u) return "Modular, AI & User WASM";
+    if (rank < 21u) return "Virtual Analog & Classics";
+    if (rank < 26u) return "FM, Phase & Chaos";
+    if (rank < 40u) return "Physical Modeling, Keys & Organs";
+    if (rank < 49u) return "Granular, Sampler & Vocoder";
+    if (rank < 55u) return "Bio-Acoustic, Organic & Percussion";
+    if (rank < 59u) return "Modular, AI & User WASM";
     return "Spectral & Experimental";
 }
 

@@ -197,6 +197,8 @@ static inline float bs2_sub_wave(float p, float dt, uint32_t sub_mode)
     }
 }
 
+static float bs2_diode_fb[NPART][NVOICE][3] __attribute__((section(".pool")));
+
 static void bs2_note_on(track_t *t, voice_t *v)
 {
     uint32_t p_idx = (uint32_t)(t - trk) % NPART;
@@ -210,6 +212,11 @@ static void bs2_note_on(track_t *t, voice_t *v)
 
     /* Preserve filter states on legato retrigger when voice is already sounding */
     if (!v->env && !v->env_out) {
+        uint32_t pi_fb = (uint32_t)(t - trk) % NPART;
+        uint32_t vi_fb = (uint32_t)(v - t->v) % NVOICE;
+        bs2_diode_fb[pi_fb][vi_fb][0] = 0.0f;
+        bs2_diode_fb[pi_fb][vi_fb][1] = 0.0f;
+        bs2_diode_fb[pi_fb][vi_fb][2] = 0.0f;
         memset(vs, 0, sizeof *vs);
         vs->ph1 = (float)v->ph[0] * (1.0f / 4294967296.0f);
         vs->ph2 = bs2_wrap01(vs->ph1 + 0.27f);
@@ -315,12 +322,14 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     uint32_t i;
     uint32_t os_n = 1u;
 #if !defined(__PI32V2__)
-    if (is_diode || flt_fm01 > 0.01f)
+    /* v5.25: Enable 2x OS on resonant OTA, hard-sync & drive (kills 1x resonance/sync whine) */
+    if (is_diode || flt_fm01 > 0.01f || res01 > 0.50f || sync_on || drv01 > 0.40f)
         os_n = 2u;
 #endif
     float os_inv = (os_n == 2u) ? 0.5f : 1.0f;
     float dt1_s = dt1 * os_inv, dt2_s = dt2 * os_inv, dt_sub_s = dt_sub * os_inv, lfo_dt_s = lfo_dt * os_inv;
     float fs_eff = (os_n == 2u) ? (2.0f * (float)FS) : (float)FS;
+    float G_blk = 0.0f;
 
     for (i = 0; i < n; i++) {
         float sat_arr[2] = {0.0f, 0.0f};
@@ -374,10 +383,14 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             float fm_cut = (osc2 + 0.35f * sub_s) * (flt_fm01 * 70.0f);
             float cut_c = bs2_clampf(cut_base + wob_cut + fm_cut, 0.0f, 127.0f);
 
-            float fc_hz = 28.0f * fm_exp2f(cut_c * (9.20f / 127.0f));
-            if (fc_hz > (float)FS * 0.40f) fc_hz = (float)FS * 0.40f;
-            float g = fm_tanf(FM_PI * fc_hz / fs_eff);
-            float G = g / (1.0f + g);
+            float G;
+            if (flt_fm01 > 0.001f || (os == 0u && (i & 7u) == 0u) || G_blk <= 0.0f) {
+                float fc_hz = 28.0f * fm_exp2f(cut_c * (9.20f / 127.0f));
+                if (fc_hz > (float)FS * 0.40f) fc_hz = (float)FS * 0.40f;
+                float g = fm_tanf(FM_PI * fc_hz / fs_eff);
+                G_blk = g / (1.0f + g);
+            }
+            G = G_blk;
 
             float fout;
             if (is_12db) {
@@ -394,8 +407,14 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
                 float y1 = G * u1 + (1.0f - G) * s1;
                 s1 = bs2_clampf(2.0f * y1 - s1, -4.0f, 4.0f);
                 fout = y1;
+            } else if (is_diode) {
+                /* v5.28: Exact 1D ZDF NR2 TB-303 diode ladder with persistent per-voice feedback state */
+                float *dfb = bs2_diode_fb[(uint32_t)(t - trk) % NPART][(uint32_t)(v - t->v) % NVOICE];
+                fout = ul_nr2_diode_tick(&s0, &s1, &s2, &s3, &dfb[0], &dfb[1], &dfb[2],
+                                         xin, G * (1.0f / (1.0f - G + 1e-4f)), res01,
+                                         1.0f + drv01 * 1.4f, 0.14f);
             } else {
-                /* 4-pole (24 dB/oct) Zero-Delay Ladder (OTA or Diode) */
+                /* 4-pole (24 dB/oct) Zero-Delay Ladder (OTA) */
                 float G2 = G * G;
                 float G4 = G2 * G2;
                 float sig = (1.0f - G) * (s3 + G * (s2 + G * (s1 + G * s0)));
@@ -441,7 +460,7 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         dc_y = dc;
 
         float out_f = bs2_clampf(dc, -1.0f, 1.0f);
-        int32_t samp = (int32_t)(out_f * 42000.0f);
+        int32_t samp = (int32_t)(out_f * 30000.0f);
         out[i] += voice_amp(samp, m, i);
         agc += dagc;
     }
@@ -451,8 +470,9 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.045f;
         vs->rms_sq = bs2_flushf(vs->rms_sq + 0.12f * (blk_ms - vs->rms_sq));
         float rms_est = fm_sqrtf(vs->rms_sq + 1e-6f);
-        float tgt = 0.68f / (rms_est > 0.030f ? rms_est : 0.030f);
-        vs->agc_tgt = bs2_clampf(tgt, 1.40f, 7.00f);
+        /* v5.25: Tamed AGC range [0.75, 2.80] eliminates resonant whistle saturation & REESE over-boost */
+        float tgt = 0.42f / (rms_est > 0.045f ? rms_est : 0.045f);
+        vs->agc_tgt = bs2_clampf(tgt, 0.75f, 2.80f);
         vs->agc_g = bs2_flushf(agc);
     }
 
@@ -512,6 +532,15 @@ static const preset_t BSMONO_PRESETS[] = {
     { "ACID DUB", { 38,   0, BS2_SUB_M1_SIN, 10, 32, 74,  52, BS2_GRID_OFF  }, { 0,  82,  92, 24 }, 46, 1, FX( 4,  0, 48, 28), PAT(1) },
     { "BASS STATION POLY", { 56,   7, BS2_SUB_M1_SAW, 14, 78, 36,  32, BS2_GRID_OFF  }, { 6,  82, 110, 44 }, 32, 0, FX( 4, 28, 22, 40), PAT(6) },
     { "ACID POLY",{ 84,  12, BS2_SUB_OFF,    18, 58, 92,  78, BS2_GRID_OFF  }, { 0,  74,  88, 28 }, 48, 0, FX( 8, 22, 26, 32), PAT(3) },
+    /* v5.24 Modern BASS Repertoire & Clean-Room Prophet 12 Character Presets */
+    { "REESE NEURO",    { 64,  28, BS2_SUB_M1_SAW, 34, 62, 68,  92, BS2_GRID_1_16 }, { 0,  80, 118, 26 }, 42, 1, FX(14, 24, 18, 22), PAT(2) },
+    { "FM GROWL BS",    { 78, -12, BS2_SUB_M1_PLS, 84, 58, 86, 108, BS2_GRID_1_8  }, { 0,  74, 102, 20 }, 56, 1, FX(18, 14, 16, 18), PAT(1) },
+    { "SUB ACID 303",   { 46,   0, BS2_SUB_M1_SIN, 12, 40,108,  88, BS2_GRID_OFF  }, { 0,  66,  72, 16 }, 62, 1, FX(10,  0, 22, 12), PAT(1) },
+    { "PLUCK SUB BS",   { 52,   5, BS2_SUB_M1_SIN, 16, 48, 52,  64, BS2_GRID_OFF  }, { 0,  58,  28, 22 }, 52, 1, FX( 6, 10, 14, 18), PAT(3) },
+    { "P12 BRASS POLY", { 60,   9, BS2_SUB_M1_SAW, 24, 74, 48,  46, BS2_GRID_OFF  }, { 8,  84, 114, 48 }, 38, 0, FX( 8, 28, 24, 46), PAT(6) },
+    { "P12 HACK LEAD",  { 88,  14, BS2_SUB_OFF,    46, 86, 62,  84, BS2_GRID_OFF  }, { 0,  76, 108, 28 }, 46, 1, FX(16, 18, 28, 36), PAT(4) },
+    { "P12 TFB PAD",    { 54,  18, BS2_SUB_M1_PLS, 20, 68, 54,  42, BS2_GRID_OFF  }, {28,  94, 120, 74 }, 24, 0, FX( 4, 34, 36, 68), PAT(5) },
+    { "P12 GIRTH BASS", { 48,  -8, BS2_SUB_M1_SAW, 28, 50, 64,  96, BS2_GRID_OFF  }, { 0,  72, 104, 22 }, 54, 1, FX(14, 12, 14, 20), PAT(2) },
 };
 
 static const engine_t ENG_BSMONO = {

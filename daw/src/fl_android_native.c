@@ -420,6 +420,30 @@ FM1CORE_EXPORT int32_t fl_rave_inject_latent(uint32_t track_idx, const float *la
 #endif
 }
 
+FM1CORE_EXPORT void fl_rt_telem_read(float *out48)
+{
+#if FELUCCA_UNLEASHED
+    ul_rt_telem_read_f32(out48);
+#else
+    if (out48) {
+        uint32_t i;
+        for (i = 0u; i < 48u; i++) out48[i] = 0.0f;
+    }
+#endif
+}
+
+FM1CORE_EXPORT void fl_rt_notes_read(uint32_t *out9)
+{
+#if FELUCCA_UNLEASHED
+    ul_rt_notes_read_u32(out9);
+#else
+    if (out9) {
+        uint32_t i;
+        for (i = 0u; i < 9u; i++) out9[i] = 0u;
+    }
+#endif
+}
+
 /* ------------------------------------------------ ABI 6 descriptor --- */
 static fm1core_t FRANKENLUCCA_CORE = {
     .abi_version = FM1CORE_ABI,

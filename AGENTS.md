@@ -11,12 +11,13 @@ description: Core invariants for FrankenLucca Unleashed (portable C/C++ synth co
 
 ## Physical Test Tablet Deployment Policy (Release-Only)
 Whenever work or `connectedDebugAndroidTest` finishes on a connected physical tablet (e.g. `OPD2514` / `1b0f0788`):
+0. **Always bump local version labels before building a new milestone test APK** (`versions.lock.json` in both repos, `firmware/src/felucca.c`, `firmware/src/generated/about_meta.h` via `python tools/sync_github_about.py --sync-in-app --local-only`, top `README.md` badges, and `RemoteFM1Android/app/build.gradle.kts` `versionName`/`versionCode`), so the core UI and Android APK unmistakably display the milestone under test (never confuse users with the previous version label).
 1. Remove all `debug` and `.test` packages (`org.frankenlucca.studio.test` and any debug-signed `org.frankenlucca.studio`).
 2. Install the signed Release APK (`.\gradlew.bat releaseApk` -> `build/release/FrankenLuccaStudio-<versionName>.apk`) and verify `dumpsys package org.frankenlucca.studio` shows target `versionName`/`versionCode` with **no** `DEBUGGABLE` flag.
 3. Push shipped companion Data Packs (`felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, and any expansion packs/demo `.mid` files) to `/sdcard/Documents/felucca_unleashed/` and `/sdcard/Download/` **without deleting** `States/` or `RemoteFM1/`.
 
 ## Quality Gates & Modular Skills (`frankenlucca-devkit`)
-Run deterministic verification via `python tools/run_qa.py --profile <quick|dsp|bench|sbc|all>` whenever changing core, DSP, or platform code. Detailed runbooks live in `.agents/plugins/frankenlucca-devkit/skills/` (load on demand):
+Run deterministic verification via `python tools/run_qa.py --profile <quick|dsp|bench|sbc|all|realism|tablet-smoke|tablet-full>` whenever changing core, DSP, or platform code. Detailed runbooks live in `.agents/plugins/frankenlucca-devkit/skills/` (load on demand):
 - **`dsp-neon-engineering`**: C/C++ RT-audio rules, `fl_simd.h` (ARM64 NEON/SSE2/scalar), CPU benchmarking, and all mandatory audio audits.
 - **`sbc-portability-gate`**: ARM64 Linux SBC cross-compilation (`linux-arm64-sbc`), `fl_hal.h`, header-leak checks, and DAW/Wasm parity.
 - **`studio-flagship-ui`**: Kotlin/Compose flagship hardware UI craft, light/dark contrast, 4:3 unobstructed display, `compose-preview`, and `UiControlsExhaustiveTest`.

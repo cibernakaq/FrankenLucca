@@ -13,6 +13,7 @@
 
 #include "../dsp_float.h"
 #include "../stallion/fmx_mipmap.h"
+#include "../../fl_simd.h"
 
 #define H8_COMB_LEN 128u
 
@@ -2578,6 +2579,7 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
     cfg = &ul_h8_cfg[tr];
     if (!f->ok)
         return;
+    fl_audio_ftz_state_t ftz = fl_audio_ftz_enter();
     fmx_mip_ensure();
     if (!h8_ext_wt_ready)
         h8_build_ext_tables();
@@ -2754,8 +2756,12 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
         if (outg_f[k] <= 0.01f) lv += f->elvl_bias;
         float g = (float)FMX_LVL[clamp(lv, 0, 127)] * (1.0f / 32768.0f);
         g *= (float)e_q15 * (1.0f / 32768.0f);
-        if (op->vel_sens)
-            g *= 1.0f - ((float)op->vel_sens * (1.0f / 127.0f)) * (1.0f - vel01) * 0.85f;
+        /* Avoid double-attenuating carrier amplitude: voice.c m.amp1 already applies v->vel.
+         * Keep vel_sens strongly expressive on modulators and gentle on carriers. */
+        if (op->vel_sens) {
+            float vs_w = (outg_f[k] > 0.01f) ? 0.22f : 0.85f;
+            g *= 1.0f - ((float)op->vel_sens * (1.0f / 127.0f)) * (1.0f - vel01) * vs_w;
+        }
         if (op->kbd_scale != 0)
             g *= fm_exp2f(fm_clampf((float)op->kbd_scale * (1.0f / 64.0f) * (semi_c4 * (1.0f / 12.0f)) * 0.5f, -3.0f, 1.5f));
 
@@ -2926,18 +2932,187 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
     }
 
     /* 6. Per-Sample 1x/2x Oversampled Synthesis + Stereo Dual Filter + Clean Headroom */
+    FL_ALIGN16 float outg_l[H8_NOP];
+    FL_ALIGN16 float outg_r[H8_NOP];
+    FL_ALIGN16 float g_cur_a[H8_NOP];
+    FL_ALIGN16 float dg_a[H8_NOP];
+    FL_ALIGN16 float y_a[H8_NOP];
+    FL_ALIGN16 float op_pre[H8_NOP][CTL * 2u];
+    uint8_t is_pre[H8_NOP];
+    uint32_t total_os = n * os_n;
+
+    for (k = 0u; k < H8_NOP; k++) {
+        outg_l[k] = has_stereo ? (outg_f[k] * pan_l[k]) : outg_f[k];
+        outg_r[k] = has_stereo ? (outg_f[k] * pan_r[k]) : outg_f[k];
+        g_cur_a[k] = g0_f[k];
+        dg_a[k] = dg_f[k];
+        y_a[k] = 0.0f;
+        is_pre[k] = 0u;
+    }
+
+    /* Topological feedforward DAG SIMD pre-render (k = 7 down to 0) */
+    for (k = H8_NOP; k-- > 0;) {
+        if (!((act >> k) & 1u) || has_fb[k] || (f->mode[k] & 7u) != H8M_PM)
+            continue;
+        const int16_t *T = wt_ptr[k];
+        if (!T && f->wave[k] != H8W_SINE)
+            continue;
+        int deps_ok = 1;
+        for (uint32_t j = 0u; j < n_mod[k]; j++) {
+            uint32_t q = src_mod[k][j];
+            if (!(q > k && is_pre[q])) { deps_ok = 0; break; }
+        }
+        if (!deps_ok)
+            continue;
+
+        uint32_t ph_u = x->ph[k];
+        uint32_t inc_u = inc_os_u32[k];
+        float g_k = g0_f[k];
+        float dg_k = dg_f[k];
+        float nbl = nyq_bl_k[k];
+        float mod_k = 0.48f * mod_taper_k[k];
+        uint32_t idx = 0u;
+        is_pre[k] = 1u;
+
+        if (!T) {
+            const float inv_u32 = 1.0f / 4294967296.0f;
+            const float dt_s = (float)inc_u * inv_u32;
+            float ph01 = (float)ph_u * inv_u32;
+            for (; idx + 4u <= total_os; idx += 4u) {
+                uint32_t i0 = (os_n == 2u) ? (idx >> 1) : idx;
+                uint32_t i1 = (os_n == 2u) ? ((idx + 1u) >> 1) : (idx + 1u);
+                uint32_t i2 = (os_n == 2u) ? ((idx + 2u) >> 1) : (idx + 2u);
+                uint32_t i3 = (os_n == 2u) ? ((idx + 3u) >> 1) : (idx + 3u);
+                FL_ALIGN16 float phs[4] = { ph01, ph01 + dt_s, ph01 + 2.0f * dt_s, ph01 + 3.0f * dt_s };
+                fl_f32x4_t v_ph = fl_vload4(phs);
+                if (n_mod[k] > 0u) {
+                    fl_f32x4_t v_acc = fl_vsplat4(0.0f);
+                    for (uint32_t j = 0u; j < n_mod[k]; j++) {
+                        uint32_t q = src_mod[k][j];
+                        v_acc = fl_vfma4(fl_vloadu4(&op_pre[q][idx]), fl_vsplat4(amt_f[k][j]), v_acc);
+                    }
+                    v_ph = fl_vfma4(v_acc, fl_vsplat4(mod_k), v_ph);
+                }
+                FL_ALIGN16 float gs[4] = { g_k + dg_k * (float)i0, g_k + dg_k * (float)i1,
+                                           g_k + dg_k * (float)i2, g_k + dg_k * (float)i3 };
+                fl_vstoreu4(&op_pre[k][idx], fl_vmul4(fl_vsin_turns4(v_ph), fl_vload4(gs)));
+                ph01 += 4.0f * dt_s;
+                if (ph01 >= 1.0f) ph01 -= fm_floorf(ph01);
+            }
+            for (; idx < total_os; idx++) {
+                float acc = 0.0f;
+                for (uint32_t j = 0u; j < n_mod[k]; j++)
+                    acc += op_pre[src_mod[k][j]][idx] * amt_f[k][j];
+                uint32_t ii = (os_n == 2u) ? (idx >> 1) : idx;
+                op_pre[k][idx] = fm_sin_turns(ph01 + acc * mod_k) * (g_k + dg_k * (float)ii);
+                ph01 += dt_s;
+            }
+        } else {
+            const float inv_s15 = 1.0f / 32768.0f;
+            const float inv_u32 = 1.0f / 4294967296.0f;
+            uint32_t p_cur = ph_u;
+            for (; idx + 4u <= total_os; idx += 4u) {
+                uint32_t p0 = p_cur, p1 = p0 + inc_u, p2 = p1 + inc_u, p3 = p2 + inc_u;
+                p_cur = p3 + inc_u;
+                if (n_mod[k] > 0u) {
+                    fl_f32x4_t v_acc = fl_vsplat4(0.0f);
+                    for (uint32_t j = 0u; j < n_mod[k]; j++) {
+                        uint32_t q = src_mod[k][j];
+                        v_acc = fl_vfma4(fl_vloadu4(&op_pre[q][idx]), fl_vsplat4(amt_f[k][j]), v_acc);
+                    }
+                    FL_ALIGN16 float pm_off[4];
+                    fl_vstore4(pm_off, fl_vmul4(v_acc, fl_vsplat4(mod_k * 4294967296.0f)));
+                    p0 += (uint32_t)(int32_t)pm_off[0];
+                    p1 += (uint32_t)(int32_t)pm_off[1];
+                    p2 += (uint32_t)(int32_t)pm_off[2];
+                    p3 += (uint32_t)(int32_t)pm_off[3];
+                }
+                uint32_t j0 = p0 >> 24, j1 = p1 >> 24, j2 = p2 >> 24, j3 = p3 >> 24;
+                FL_ALIGN16 float a_v[4] = { (float)T[j0], (float)T[j1], (float)T[j2], (float)T[j3] };
+                FL_ALIGN16 float b_v[4] = { (float)T[(j0 + 1u) & 255u], (float)T[(j1 + 1u) & 255u],
+                                            (float)T[(j2 + 1u) & 255u], (float)T[(j3 + 1u) & 255u] };
+                FL_ALIGN16 float mu_v[4] = { (float)((p0 >> 9) & 0x7FFFu) * inv_s15,
+                                             (float)((p1 >> 9) & 0x7FFFu) * inv_s15,
+                                             (float)((p2 >> 9) & 0x7FFFu) * inv_s15,
+                                             (float)((p3 >> 9) & 0x7FFFu) * inv_s15 };
+                fl_f32x4_t va = fl_vload4(a_v);
+                fl_f32x4_t vw = fl_vmul4(fl_vfma4(fl_vsub4(fl_vload4(b_v), va), fl_vload4(mu_v), va),
+                                         fl_vsplat4(inv_s15));
+                if (nbl > 0.0f) {
+                    FL_ALIGN16 float sph[4] = { (float)p0 * inv_u32, (float)p1 * inv_u32,
+                                                (float)p2 * inv_u32, (float)p3 * inv_u32 };
+                    fl_f32x4_t vs = fl_vsin_turns4(fl_vload4(sph));
+                    vw = fl_vfma4(fl_vsplat4(nbl), fl_vsub4(vs, vw), vw);
+                }
+                uint32_t i0 = (os_n == 2u) ? (idx >> 1) : idx;
+                uint32_t i1 = (os_n == 2u) ? ((idx + 1u) >> 1) : (idx + 1u);
+                uint32_t i2 = (os_n == 2u) ? ((idx + 2u) >> 1) : (idx + 2u);
+                uint32_t i3 = (os_n == 2u) ? ((idx + 3u) >> 1) : (idx + 3u);
+                FL_ALIGN16 float gs[4] = { g_k + dg_k * (float)i0, g_k + dg_k * (float)i1,
+                                           g_k + dg_k * (float)i2, g_k + dg_k * (float)i3 };
+                fl_vstoreu4(&op_pre[k][idx], fl_vmul4(vw, fl_vload4(gs)));
+            }
+            for (; idx < total_os; idx++) {
+                float acc = 0.0f;
+                for (uint32_t j = 0u; j < n_mod[k]; j++)
+                    acc += op_pre[src_mod[k][j]][idx] * amt_f[k][j];
+                uint32_t pe = p_cur + (uint32_t)(int32_t)(acc * mod_k * 4294967296.0f);
+                uint32_t jj0 = pe >> 24;
+                uint32_t jj1 = (jj0 + 1u) & 255u;
+                float mu = (float)((pe >> 9) & 0x7FFFu) * inv_s15;
+                float a = (float)T[jj0];
+                float w = (a + ((float)T[jj1] - a) * mu) * inv_s15;
+                if (nbl > 0.0f) {
+                    float s = fm_sin_turns((float)pe * inv_u32);
+                    w += nbl * (s - w);
+                }
+                uint32_t ii = (os_n == 2u) ? (idx >> 1) : idx;
+                op_pre[k][idx] = w * (g_k + dg_k * (float)ii);
+                p_cur += inc_u;
+            }
+        }
+        x->ph[k] = ph_u + inc_u * total_os;
+    }
+
+    int all_active_pre = 1;
+    for (k = 0u; k < H8_NOP; k++) {
+        if (((act >> k) & 1u) && !is_pre[k]) { all_active_pre = 0; break; }
+    }
+    (void)all_active_pre;
+
+    const fl_f32x4_t v_ol0 = fl_vload4(&outg_l[0]);
+    const fl_f32x4_t v_ol1 = fl_vload4(&outg_l[4]);
+    const fl_f32x4_t v_or0 = fl_vload4(&outg_r[0]);
+    const fl_f32x4_t v_or1 = fl_vload4(&outg_r[4]);
+    const fl_f32x4_t v_dg0 = fl_vload4(&dg_a[0]);
+    const fl_f32x4_t v_dg1 = fl_vload4(&dg_a[4]);
+    const fl_f32x4_t v_y_lo = fl_vsplat4(-1.5f);
+    const fl_f32x4_t v_y_hi = fl_vsplat4(1.5f);
+    fl_f32x4_t v_g0 = fl_vload4(&g_cur_a[0]);
+    fl_f32x4_t v_g1 = fl_vload4(&g_cur_a[4]);
+
     for (i = 0u; i < n; i++) {
         float lo_os_l[2] = {0.0f, 0.0f}, lo_os_r[2] = {0.0f, 0.0f};
         float hi_os_l[2] = {0.0f, 0.0f}, hi_os_r[2] = {0.0f, 0.0f};
         uint32_t os;
 
+        if (i > 0u) {
+            v_g0 = fl_vadd4(v_g0, v_dg0);
+            v_g1 = fl_vadd4(v_g1, v_dg1);
+            fl_vstore4(&g_cur_a[0], v_g0);
+            fl_vstore4(&g_cur_a[4], v_g1);
+        }
+
         for (os = 0u; os < os_n; os++) {
-            float y[H8_NOP];
-            float ll = 0.0f, lr = 0.0f, hl = 0.0f, hr = 0.0f;
+            uint32_t os_idx = i * os_n + os;
 
             for (k = H8_NOP; k-- > 0;) {
                 if (!((act >> k) & 1u)) {
-                    y[k] = 0.0f;
+                    y_a[k] = 0.0f;
+                    continue;
+                }
+                if (is_pre[k]) {
+                    y_a[k] = op_pre[k][os_idx];
                     continue;
                 }
                 uint32_t ph_u = x->ph[k];
@@ -2950,7 +3125,7 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
 
                 for (j = 0u; j < n_mod[k]; j++) {
                     uint32_t q = src_mod[k][j];
-                    float in_q = (q > k) ? y[q] : x->y1_f[q];
+                    float in_q = (q > k) ? y_a[q] : x->y1_f[q];
                     acc += in_q * amt_f[k][j];
                 }
 
@@ -2969,7 +3144,7 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
                     x->ph[k] = ph_u + (uint32_t)(int32_t)(dt_inst * 4294967296.0f);
                 } else if (md == H8M_SYNC) {
                     uint32_t m_q = n_mod[k] ? src_mod[k][0] : k;
-                    float m_sig = (m_q > k) ? y[m_q] : x->y1_f[m_q];
+                    float m_sig = (m_q > k) ? y_a[m_q] : x->y1_f[m_q];
                     if (n_mod[k] && m_sig >= 0.0f && x->sync_prev[k] < 0.0f) {
                         float denom = m_sig - x->sync_prev[k];
                         float frac = (denom > 1e-6f) ? fm_clampf(m_sig / denom, 0.0f, 1.0f) : 0.0f;
@@ -3014,37 +3189,37 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
                 if (sb != 0.0f)
                     w = fm_clampf(w + sb, -1.0f, 1.0f);
 
-                float g_cur = g0_f[k] + dg_f[k] * (float)i;
-                float yo = w * g_cur;
-                y[k] = yo;
-
-                if (outg_f[k] > 0.001f) {
-                    if (has_stereo) {
-                        float cl = yo * outg_f[k] * pan_l[k];
-                        float cr = yo * outg_f[k] * pan_r[k];
-                        if (k < 4u) { ll += cl; lr += cr; }
-                        else        { hl += cl; hr += cr; }
-                    } else {
-                        float cl = yo * outg_f[k];
-                        if (k < 4u) ll += cl;
-                        else        hl += cl;
-                    }
-                }
+                y_a[k] = w * g_cur_a[k];
             }
 
-            for (k = 0u; k < H8_NOP; k++) {
-                if ((act >> k) & 1u) {
-                    x->y2_f[k] = x->y1_f[k];
-                    x->y1_f[k] = fm_clampf(y[k], -1.5f, 1.5f);
-                }
-            }
+            /* 4-lane SIMD state shift + clamp and stereo carrier reductions */
+            fl_f32x4_t vy0 = fl_vload4(&y_a[0]);
+            fl_f32x4_t vy1 = fl_vload4(&y_a[4]);
+            fl_vstoreu4(&x->y2_f[0], fl_vloadu4(&x->y1_f[0]));
+            fl_vstoreu4(&x->y2_f[4], fl_vloadu4(&x->y1_f[4]));
+            fl_vstoreu4(&x->y1_f[0], fl_vclamp4(vy0, v_y_lo, v_y_hi));
+            fl_vstoreu4(&x->y1_f[4], fl_vclamp4(vy1, v_y_lo, v_y_hi));
+
+            float ll = fl_vhsum4(fl_vmul4(vy0, v_ol0));
+            float hl = fl_vhsum4(fl_vmul4(vy1, v_ol1));
 
             if (flt_route == H8_FLT_SPLIT_OP_03_47) {
-                lo_os_l[os] = ll; lo_os_r[os] = has_stereo ? lr : ll;
-                hi_os_l[os] = hl; hi_os_r[os] = has_stereo ? hr : hl;
+                lo_os_l[os] = ll;
+                hi_os_l[os] = hl;
+                if (has_stereo) {
+                    lo_os_r[os] = fl_vhsum4(fl_vmul4(vy0, v_or0));
+                    hi_os_r[os] = fl_vhsum4(fl_vmul4(vy1, v_or1));
+                } else {
+                    lo_os_r[os] = ll;
+                    hi_os_r[os] = hl;
+                }
             } else {
                 lo_os_l[os] = ll + hl;
-                lo_os_r[os] = has_stereo ? (lr + hr) : lo_os_l[os];
+                if (has_stereo) {
+                    lo_os_r[os] = fl_vhsum4(fl_vmul4(vy0, v_or0)) + fl_vhsum4(fl_vmul4(vy1, v_or1));
+                } else {
+                    lo_os_r[os] = lo_os_l[os];
+                }
             }
         }
 
@@ -3143,6 +3318,7 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
         uint32_t np_pos = (uint32_t)x->fade_pos + n;
         x->fade_pos = (np_pos > x->fade_len) ? x->fade_len : (uint16_t)np_pos;
     }
+    fl_audio_ftz_leave(ftz);
 }
 
 #endif /* !__PI32V2__ */

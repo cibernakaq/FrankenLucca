@@ -19,10 +19,16 @@
 
 #if FELUCCA_UNLEASHED
 typedef void (*ul_render_f32_fn)(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m);
+typedef uint32_t (*ul_post_f32_fn)(track_t *t, float *out_m, float *out_s, uint32_t n);
 #ifdef UL_ENG_RENDER_F32_INIT
 static ul_render_f32_fn ENG_RENDER_F32[NENGINES] = { UL_ENG_RENDER_F32_INIT };
 #else
 static ul_render_f32_fn ENG_RENDER_F32[NENGINES];
+#endif
+#ifdef UL_ENG_POST_F32_INIT
+static ul_post_f32_fn ENG_POST_F32[NENGINES] = { UL_ENG_POST_F32_INIT };
+#else
+static ul_post_f32_fn ENG_POST_F32[NENGINES];
 #endif
 
 static inline void ul_reg_render_f32(uint32_t ei, ul_render_f32_fn fn)

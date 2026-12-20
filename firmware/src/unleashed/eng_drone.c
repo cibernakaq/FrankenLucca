@@ -19,6 +19,8 @@ typedef struct {
     uint32_t c_breath[4], c_slow, c_ready;
     int32_t bi_cur, st_mix;
     uint8_t last_cell, snap_fade;
+    uint16_t xf_rem;
+    uint8_t xf_to_cell;
 #if !defined(__PI32V2__) && defined(FELUCCA_FASTMATH_H)
     dsp_hiir_2x_t hiir_ear[2];
     fm_adaa2_t adaa_ear[2];
@@ -129,6 +131,7 @@ static void drone_block(track_t *t)
         if (!v->active) {
             drone_vpt[k][i].ready = 0;
             drone_vpt[k][i].c_ready = 0;
+            drone_vpt[k][i].xf_rem = 0u;
         } else if (!(v->stage == 2 && !v->env && !v->env_out)) {
             nact++;
         }
@@ -239,11 +242,11 @@ static int32_t drone_rough_of(int32_t cents)
 
 static inline int32_t drone_hf_damp(uint32_t inc)
 {
-    if (inc <= 0x18000000u)
+    if (inc <= 0x0C000000u)
         return 32768;
     if (inc >= (uint32_t)DRONE_MAXINC)
         return 8192;
-    return 32768 - (int32_t)(((inc - 0x18000000u) >> 16) * 24576u / (((uint32_t)DRONE_MAXINC - 0x18000000u) >> 16));
+    return 32768 - (int32_t)(((inc - 0x0C000000u) >> 16) * 24576u / (((uint32_t)DRONE_MAXINC - 0x0C000000u) >> 16));
 }
 
 static void drone_cell_slow_tick(drone_pt_t *d, const int32_t *rough_goal, int32_t drift)
@@ -510,12 +513,20 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
         if (d->bi_cur != (int32_t)bi)
             d->bi_cur = drone_follow_s(d->bi_cur, (int32_t)bi, 8);
         bi_s = d->bi_cur < 0 ? 0 : d->bi_cur;
-        st_tgt = (bi || bi_s) ? 32768 : 0;
+        /* v5.24: Preserve subtle stereo width & ear phase spread even when BEAT=0 (unless V_MONO). */
+        st_tgt = (bi || bi_s) ? 32768 : ((p[P_VOICE] == V_MONO) ? 0 : 12288);
         if (d->st_mix != st_tgt)
             d->st_mix = drone_follow_s(d->st_mix, st_tgt, 6);
         run_r = (bi_s > 0 || d->st_mix > 0);
-        if (run_r && !was_run_r)
+        if (run_r && !was_run_r) {
             drone_sync_ear1(d);
+            if (!bi && !bi_s) {
+                d->ph[1][0] += 0x18000000u;
+                d->ph[1][1] += 0x3C000000u;
+                d->ph[1][2] += 0x62000000u;
+                d->ph[1][3] += 0xA8000000u;
+            }
+        }
 
         for (e = 0; e < DR_NC; e++) {
             if (d->ctl[e] != tg[e]) {
@@ -598,12 +609,12 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
             yr = soft_knee(d->low[1], 16000);
             if (d->st_mix < 32768)
                 yr = yl + mulq15(yr - yl, d->st_mix);
-            sd[i] += mulq15(yl - yr, a);
-            out[i] += mulq15(yl + yr, a);
+            sd[i] += mulq15(((yl - yr) * 23593) >> 15, a);
+            out[i] += mulq15(((yl + yr) * 23593) >> 15, a);
         } else {
             if (was_run_r)
                 drone_sync_ear1(d);
-            out[i] += mulq15(yl * 2, a);
+            out[i] += mulq15((yl * 47186) >> 15, a);
         }
 #else
         int32_t sum_l = 0, sum_r = 0;
@@ -649,12 +660,12 @@ static void drone_cell_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, 
             yr = soft_knee(d->low[1], 16000);
             if (d->st_mix < 32768)
                 yr = yl + mulq15(yr - yl, d->st_mix);
-            sd[i] += mulq15(yl - yr, a);
-            out[i] += mulq15(yl + yr, a);
+            sd[i] += mulq15(((yl - yr) * 23593) >> 15, a);
+            out[i] += mulq15(((yl + yr) * 23593) >> 15, a);
         } else {
             if (was_run_r)
                 drone_sync_ear1(d);
-            out[i] += mulq15(yl * 2, a);
+            out[i] += mulq15((yl * 47186) >> 15, a);
         }
 #endif
         was_run_r = run_r;
@@ -687,12 +698,20 @@ static void drone_std_render(drone_mem_t *dm, drone_pt_t *d, const int16_t *p, c
         if (d->bi_cur != (int32_t)bi)
             d->bi_cur = drone_follow_s(d->bi_cur, (int32_t)bi, 8);
         bi_s = d->bi_cur < 0 ? 0 : d->bi_cur;
-        st_tgt = (bi || bi_s) ? 32768 : 0;
+        /* v5.24: Preserve subtle stereo width & ear phase spread even when BEAT=0 (unless V_MONO). */
+        st_tgt = (bi || bi_s) ? 32768 : ((p[P_VOICE] == V_MONO) ? 0 : 12288);
         if (d->st_mix != st_tgt)
             d->st_mix = drone_follow_s(d->st_mix, st_tgt, 6);
         run_r = (bi_s > 0 || d->st_mix > 0);
-        if (run_r && !was_run_r)
+        if (run_r && !was_run_r) {
             drone_sync_ear1(d);
+            if (!bi && !bi_s) {
+                d->ph[1][0] += 0x18000000u;
+                d->ph[1][1] += 0x3C000000u;
+                d->ph[1][2] += 0x62000000u;
+                d->ph[1][3] += 0xA8000000u;
+            }
+        }
         for (e = 0; e < DR_NC; e++) {
             if (d->ctl[e] != tg[e]) {
                 d->ctl[e] = drone_follow(d->ctl[e], tg[e]);
@@ -774,17 +793,22 @@ static void drone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         d->ready = 1;
     }
     sd = dm->side + (CTL - n);
-    if ((bi || d->bi_cur || d->st_mix) && !dm->sd) {
+    if ((bi || d->bi_cur || d->st_mix || p[P_VOICE] != V_MONO) && !dm->sd) {
         for (i = 0; i < CTL; i++)
             dm->side[i] = 0;
         dm->sd = 1;
     }
-    if (want_cell == d->last_cell) {
+    if (want_cell != d->last_cell && d->xf_rem == 0u) {
+        d->xf_rem = 256u;
+        d->xf_to_cell = want_cell;
+    }
+    if (d->xf_rem == 0u) {
         if (want_cell)
             drone_cell_render(dm, d, p, m, out, sd, n, tg, fq, bi);
         else
             drone_std_render(dm, d, p, m, out, sd, n, tg, fq, bi);
     } else {
+        /* v5.27: Smooth 256-sample (5.8 ms) crossfade between STD and CELL topologies */
         drone_pt_t d_old = *d;
         int32_t tmp_old[CTL], tmp_new[CTL], sd_old[CTL], sd_new[CTL];
         for (i = 0; i < n; i++)
@@ -796,12 +820,17 @@ static void drone_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             drone_std_render(dm, &d_old, p, m, tmp_old, sd_old, n, tg, fq, bi);
             drone_cell_render(dm, d, p, m, tmp_new, sd_new, n, tg, fq, bi);
         }
+        uint32_t rem = d->xf_rem;
         for (i = 0; i < n; i++) {
-            int32_t w = (int32_t)((i * 32768u) / n);
+            uint32_t done = (rem <= 256u) ? (256u - rem) : 256u;
+            int32_t w = (int32_t)((done * 32768u) / 256u);
             out[i] += tmp_old[i] + mulq15(tmp_new[i] - tmp_old[i], w);
             sd[i] += sd_old[i] + mulq15(sd_new[i] - sd_old[i], w);
+            if (rem > 0u) rem--;
         }
-        d->last_cell = want_cell;
+        d->xf_rem = (uint16_t)rem;
+        if (rem == 0u)
+            d->last_cell = d->xf_to_cell;
     }
     d->snap_fade = 0u;
 }
@@ -829,6 +858,25 @@ static const preset_t DRONE_PRESETS[] = {
     {"STATIC",     { 15, 127, 3,  90,  13, 120,   0, 0}, { 75,  90, 112,  95}, 0, 1, FX(0,  0, 25, 65), PAT(5)},
     {"RUST",       { 75,  70, 5, 102,  45, 127,   0, 0}, { 60,  90, 110, 100}, 0, 1, FX(0,  0, 20, 60), PAT(5)},
     {"MOON PULSE", {  0,  89, 5,   0,  19,  26,   0, 0}, { 85,  90, 115, 105}, 0, 1, FX(0,  0, 30, 75), PAT(5)},
+    /* v5.26 Expansion: 18 distinct polyphonic, CELL+BEAT, sub-bass, metallic/chaotic & HOLD=1 presets (20..37) */
+    {"POLY GLASS PAD", { 92,  36, 0,  24,  58, 116,   0, 0}, { 88,  94, 118, 106}, 0, 0, FX(0, 28, 30, 82), PAT(5)},
+    {"POLY BRASS DRN", {118,  64, 1,  82,  42,  68,   0, 0}, { 68,  86, 114,  92}, 0, 0, FX(4, 18, 16, 64), PAT(5)},
+    {"POLY CHORD CEL", {104,  52, 3,  44,  66,  94,   0, 0}, { 82,  92, 116, 104}, 0, 0, FX(0, 32, 28, 86), PAT(5)},
+    {"POLY SHIMMER",   {127,  88, 5,  62,  98, 124,   0, 0}, { 96,  98, 120, 112}, 0, 0, FX(0, 40, 38, 92), PAT(5)},
+    {"CELL THETA",     { 18,  34, 3,  26,  38,  86,  91, 0}, { 84,  88, 122,  96}, 0, 1, FX(0, 16, 22, 68), PAT(5)},
+    {"CELL ALPHA",     { 42,  58, 4,  34,  28,  98, 101, 0}, { 78,  84, 124,  94}, 0, 1, FX(0, 22, 26, 72), PAT(5)},
+    {"CELL DELTA",     { 84,  22, 5,  48,  52,  64,  70, 0}, { 92,  94, 126, 108}, 0, 1, FX(0, 14, 24, 78), PAT(5)},
+    {"CELL GAMMA",     { 28,  76, 3,  56,  44, 118, 127, 0}, { 54,  72, 120,  86}, 0, 1, FX(2, 20, 18, 62), PAT(5)},
+    {"ABYSS SUB",      { 12,  18, 1,  38,  16,  12,   0, 0}, { 72,  96, 127,  98}, 0, 1, FX(8,  0, 10, 48), PAT(5)},
+    {"TECTONIC BASS",  { 64,  84, 2,  92,  32,  24,  54, 0}, { 62,  90, 122,  90}, 0, 1, FX(14, 8, 14, 52), PAT(2)},
+    {"SUB REACTOR",    { 36,  96, 4,  68,  24,  18,  82, 0}, { 80,  94, 126, 100}, 0, 1, FX(12, 0, 18, 60), PAT(5)},
+    {"FERRO RING",     {122, 118, 2, 114,  84, 108,   0, 0}, { 36,  88, 108,  96}, 0, 1, FX(16, 18, 32, 74), PAT(7)},
+    {"VOID SCRAPE",    { 96, 127, 4, 122, 116,  88,  46, 0}, { 48,  92, 112, 102}, 0, 1, FX(18, 24, 28, 78), PAT(8)},
+    {"PLASMA SWARM",   { 44, 106, 5, 108, 127, 114, 112, 0}, { 58,  88, 114,  94}, 0, 0, FX(10, 34, 34, 82), PAT(5)},
+    {"HOLD CATHEDRAL", {116,  48, 3,  32,  54,  96,   0, 1}, {108,  96, 124, 118}, 0, 0, FX(0, 36, 42, 96), PAT(5)},
+    {"HOLD FACTORY",   { 88, 112, 4, 116,  68,  52,  86, 1}, { 52,  90, 120, 104}, 0, 1, FX(22, 14, 26, 70), PAT(8)},
+    {"HOLD VAPOR",     {127,  26, 0,  14,  86,  82,   0, 1}, {112,  98, 122, 116}, 0, 0, FX(0, 42, 38, 94), PAT(5)},
+    {"HOLD MONOLITH",  { 52, 124, 2,  98,  22,  34,  62, 1}, { 86,  94, 126, 112}, 0, 1, FX(16, 12, 32, 84), PAT(5)},
 };
 
 static const engine_t ENG_DRONE = {

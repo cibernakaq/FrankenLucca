@@ -175,8 +175,17 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_SWARM_3D
     /* 87 SWARM-3D  */ {"3D BINAURAL SPATIAL PARTICLE SWARM", "24-particle 3D trajectories w/ ITD/ILD head-shadow, Doppler & moving mic.", "EDIT 1..2, TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_MODULARX
+    /* 88 MODULAR-X */ {"14-MODULE SEMI-MODULAR PATCHBAY", "3 VCO, noise, wavefolder, ring mod, S&H, ZDF SVF, LPG & 16 z^-1 cords.", "EDIT 1..2, PATCHBAY, VOICE"},
+#endif
+#ifdef ENGI_PIANO_PM
+    /* 89 PIANO-PM  */ {"STIFF-STRING PHYSICAL PIANO", "3-string unison waveguide, dispersion allpass, hammer & NEON soundboard.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_ADDITIVE64
+    /* 90 ADDITIVE-64 */ {"64-PARTIAL NEON ADDITIVE SYNTH", "64 SIMD harmonic oscillators w/ tilt, stretch, comb, warp & stereo spread.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
 };
-#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA) && defined(ENGI_RAVE_AI) && defined(ENGI_TAPETRON) && defined(ENGI_COLLIDE_NL) && defined(ENGI_SWARM_3D) && FELUCCA_SLICE && FELUCCA_ADPCM
+#if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA) && defined(ENGI_RAVE_AI) && defined(ENGI_TAPETRON) && defined(ENGI_COLLIDE_NL) && defined(ENGI_SWARM_3D) && defined(ENGI_MODULARX) && defined(ENGI_PIANO_PM) && defined(ENGI_ADDITIVE64) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");
 #endif
 

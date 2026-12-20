@@ -415,14 +415,34 @@ static int32_t ul_touch_list_tap(uint32_t g, int32_t x, int32_t y)
         int32_t star_x = hd ? (gw - 44) : 204;
         int32_t row;
         uint32_t total = 0u, cur;
+        if (g == GR_BROWSE && hd && ry >= 8 && ry < 34 && rx >= 360 && rx < 452) {
+            br_eng_only = (uint8_t)!br_eng_only;
+            br_sig = 0u;
+            ui.force = 1;
+            return 1;
+        }
         if (g == GR_BFIND) {
             if (hd && ry >= 8 && ry < 36 && rx >= 218 && rx < 314) {
                 br_sort_az = (uint8_t)!br_sort_az;
+                br_sig = 0u;
+                ui.force = 1;
+                return 1;
+            }
+            if (hd && ry >= 8 && ry < 36 && rx >= 322 && rx < 410) {
+                br_eng_only = (uint8_t)!br_eng_only;
+                br_sig = 0u;
                 ui.force = 1;
                 return 1;
             }
             if (!hd && ry >= 2 && ry < 19 && rx >= 116 && rx < 162) {
                 br_sort_az = (uint8_t)!br_sort_az;
+                br_sig = 0u;
+                ui.force = 1;
+                return 1;
+            }
+            if (!hd && ry >= 2 && ry < 19 && rx >= 164 && rx < 196) {
+                br_eng_only = (uint8_t)!br_eng_only;
+                br_sig = 0u;
                 ui.force = 1;
                 return 1;
             }
@@ -1259,6 +1279,12 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
         if (zone == TOUCH_Z_CARD && !dragged && !ui.home) {
             uint32_t eff_g = (ul_touch_st.row == 1u && ul_view_dense_active() && ul_lay.comp_page < NPAGES)
                              ? PAGES[ul_lay.comp_page].graph : g;
+            if ((eff_g == GR_BROWSE || eff_g == GR_BFIND) && ul_touch_st.col == 1u) {
+                br_eng_only = (uint8_t)!br_eng_only;
+                br_sig = 0u;
+                ui.force = 1;
+                return 1;
+            }
             if ((eff_g == GR_BROWSE || eff_g == GR_BFIND) && ul_touch_st.col == 2u) {
                 preset_mark(!preset_favorite());
                 return 1;

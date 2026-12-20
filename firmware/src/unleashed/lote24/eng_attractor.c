@@ -28,6 +28,8 @@
 
 typedef struct {
     float           x, y, z;        /* 3D chaotic ODE state */
+    float           lx, ly, lz;     /* v5.25 Dedicated LF chaotic modulator (0.35..10 Hz, all 6 systems) */
+    float           mod_x, mod_y, mod_z; /* Slow smoothed chaos modulators */
     float           ph;             /* Fundamental phase [0, 1) */
     float           ph_cr, ph_ci;   /* Unit-circle complex phasor for GRAY-RD */
     ul_tpt_smooth_t sm_chaos;
@@ -69,6 +71,38 @@ ENG_MEM_FITS("ATTRACTOR", sizeof(attractor_mem_t));
 #else
 _Static_assert(sizeof(attractor_mem_t) <= 34816u, "ATTRACTOR state over ENG_MEM_PART");
 #endif
+
+/* v5.25 ATTRACTOR CHAOS MOD per-track configuration (6 sonic destinations + master depth/rate). */
+typedef struct {
+    uint8_t depth;  /* 0..127 master chaos modulation depth (default 84) */
+    uint8_t rate;   /* 0..127 LF chaotic orbit speed (0.35..10 Hz, default 52) */
+    uint8_t d_pit;  /* 0..127 pitch drift/vibrato depth (default 58) */
+    uint8_t d_flt;  /* 0..127 ZDF SVF cutoff & res depth (default 96) */
+    uint8_t d_fld;  /* 0..127 wavefold/PM symmetry depth (default 72) */
+    uint8_t d_amp;  /* 0..127 amplitude breathing/tremolo depth (default 44) */
+    uint8_t d_pan;  /* 0..127 3D orbital stereo pan depth (default 78) */
+    uint8_t d_sub;  /* 0..127 chaotic sub-harmonic depth (default 38) */
+} ul_attr_mod_cfg_t;
+
+static ul_attr_mod_cfg_t ul_attr_mod_cfg[NTRK];
+static uint8_t ul_attr_mod_inited;
+
+static void ul_attr_mod_ensure_init(void)
+{
+    if (ul_attr_mod_inited) return;
+    uint32_t k;
+    for (k = 0u; k < NTRK; k++) {
+        ul_attr_mod_cfg[k].depth = 84u;
+        ul_attr_mod_cfg[k].rate  = 52u;
+        ul_attr_mod_cfg[k].d_pit = 58u;
+        ul_attr_mod_cfg[k].d_flt = 96u;
+        ul_attr_mod_cfg[k].d_fld = 72u;
+        ul_attr_mod_cfg[k].d_amp = 44u;
+        ul_attr_mod_cfg[k].d_pan = 78u;
+        ul_attr_mod_cfg[k].d_sub = 38u;
+    }
+    ul_attr_mod_inited = 1u;
+}
 
 static inline float att_clampf(float x, float lo, float hi)
 {
@@ -288,6 +322,11 @@ static void attractor_note_on(track_t *t, voice_t *v)
     vs->ph = 0.0f;
     vs->ph_cr = 1.0f;
     vs->ph_ci = 0.0f;
+    /* v5.25: Seed LF chaotic Lorenz modulator uniquely per voice for lush stereo orbital drift */
+    vs->lx = 0.8f + 0.45f * (float)((vi & 3u) + 1u);
+    vs->ly = -1.1f + 0.35f * (float)(vi % 5u);
+    vs->lz = 18.0f + 1.5f * (float)(vi & 3u);
+    ul_attr_mod_ensure_init();
 
     att_seed_system(vs, sys, vi, chaos01, sync01, bifurc01);
 
@@ -357,7 +396,7 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
     int has_stereo = (spread01 > 0.01f);
     float drv_gain = 1.0f + 1.55f * drive01;
     float drv_comp = 1.0f / (1.0f + 0.42f * drive01);
-    float k_sync = 0.08f + 0.92f * sync01;
+    float k_sync = 0.04f + 0.72f * sync01;
 
     /* For GRAY-RD, step reaction-diffusion once per control block and prepare phasor rotation */
     float tgt_harm[16];
@@ -386,6 +425,7 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
 
     float vis_ox = 0.0f, vis_oy = 0.0f;
     uint8_t ca_pushed = 0u;
+    float a1_svf = 0.0f, a2_svf = 0.0f, a3_svf = 0.0f;
     uint32_t i;
 
     for (i = 0u; i < n; i++) {
@@ -394,7 +434,36 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
         float bifurc = att_clampf(ul_tpt_smooth_step(&vs->sm_bifurc, tgt_bifurc, g_sm), 0.0f, 1.0f);
         float damp   = att_clampf(ul_tpt_smooth_step(&vs->sm_damp,   tgt_damp,   g_sm), 0.0f, 1.0f);
 
-        float ph_next = ph + dt_base;
+        /* v5.25: Dedicated LF Chaotic Lorenz Modulator (0.35..10 Hz) driving 6 vivid sonic dimensions! */
+        ul_attr_mod_ensure_init();
+        const ul_attr_mod_cfg_t *amc = &ul_attr_mod_cfg[(uint32_t)(t - trk) % NTRK];
+        float lf_rate_hz = 0.35f * fm_exp2f(((float)amc->rate * (1.0f / 127.0f)) * 4.8f);
+        float lh = (lf_rate_hz / fs) * 1.45f;
+        float lx = vs->lx, ly = vs->ly, lz = vs->lz;
+        float ldx = 10.0f * (ly - lx);
+        float ldy = lx * ((27.0f + 4.0f * chaos) - lz) - ly;
+        float ldz = lx * ly - 2.6667f * lz;
+        lx = att_clampf(lx + lh * ldx, -32.0f, 32.0f);
+        ly = att_clampf(ly + lh * ldy, -36.0f, 36.0f);
+        lz = att_clampf(lz + lh * ldz,  0.0f, 54.0f);
+        vs->lx = lx; vs->ly = ly; vs->lz = lz;
+        float mx = att_clampf(lx * 0.055f, -1.0f, 1.0f);
+        float my = att_clampf(ly * 0.048f, -1.0f, 1.0f);
+        float mz = att_clampf((lz - 25.0f) * 0.055f, -1.0f, 1.0f);
+        vs->mod_x += 0.008f * (mx - vs->mod_x);
+        vs->mod_y += 0.008f * (my - vs->mod_y);
+        vs->mod_z += 0.008f * (mz - vs->mod_z);
+        float c_depth = att_clampf(((float)amc->depth * (1.0f / 127.0f)) * (0.45f + 0.55f * chaos) *
+                                   (1.0f - 0.55f * sync01) + 0.35f * ((float)t->mw * (1.0f / 127.0f)), 0.0f, 1.25f);
+        float d_pit = c_depth * ((float)amc->d_pit * (1.0f / 127.0f));
+        float d_flt = c_depth * ((float)amc->d_flt * (1.0f / 127.0f));
+        float d_fld = c_depth * ((float)amc->d_fld * (1.0f / 127.0f));
+        float d_amp = c_depth * ((float)amc->d_amp * (1.0f / 127.0f));
+        float d_pan = c_depth * ((float)amc->d_pan * (1.0f / 127.0f));
+        float d_sub = c_depth * ((float)amc->d_sub * (1.0f / 127.0f));
+        /* Pitch drift: +-18..90 cents alive chaotic pitch vibrato (tracks tightly at high SYNC) */
+        float pitch_drift = 1.0f + (0.042f * d_pit * (1.0f - 0.72f * sync01)) * vs->mod_x;
+        float ph_next = ph + dt_base * pitch_drift;
         uint8_t wrapped = 0u;
         if (ph_next >= 1.0f) {
             ph_next -= fm_floorf(ph_next);
@@ -574,11 +643,12 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
                 vis_oy = oz;
             }
 
-            /* Gentle bifurcation harmonic wavefold */
+            /* Gentle bifurcation harmonic wavefold modulated asymmetrically by chaotic state */
             if (bifurc > 0.08f) {
                 float fld_amt = 0.38f * bifurc;
-                sig_l = sig_l * (1.0f - 0.35f * bifurc) + fld_amt * fm_sin_pi(fm_clampf(sig_l * 2.2f, -2.5f, 2.5f));
-                sig_r = sig_r * (1.0f - 0.35f * bifurc) + fld_amt * fm_sin_pi(fm_clampf(sig_r * 2.2f, -2.5f, 2.5f));
+                float fld_bias = 0.28f * d_fld * vs->mod_z;
+                sig_l = sig_l * (1.0f - 0.35f * bifurc) + fld_amt * fm_sin_pi(fm_clampf(sig_l * 2.2f + fld_bias, -2.5f, 2.5f));
+                sig_r = sig_r * (1.0f - 0.35f * bifurc) + fld_amt * fm_sin_pi(fm_clampf(sig_r * 2.2f - fld_bias, -2.5f, 2.5f));
             }
         } else if (sys == ATT_CA_R110) {
             /* 1D Elementary Cellular Automata Rule 30/110 wavetable-step osc + cubic smoothing */
@@ -637,16 +707,19 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
             vis_oy = sig_r;
         }
 
-        /* Key-tracked ZDF SVF spectral damping */
-        float bright = att_clampf(1.0f - damp * 0.86f, 0.05f, 1.0f);
-        float fc_base = 240.0f * fm_exp2f(bright * 5.8f);
-        float fc_kt = f0_hz * (1.8f + 4.2f * bright);
-        float fc = att_clampf(fc_base > fc_kt ? fc_base : fc_kt, 110.0f, fs * 0.42f);
-        float g_svf = fm_tanf(FM_PI * fc / fs);
-        float k_svf = 1.50f - 0.55f * couple;
-        float a1_svf = 1.0f / (1.0f + g_svf * (g_svf + k_svf));
-        float a2_svf = g_svf * a1_svf;
-        float a3_svf = g_svf * a2_svf;
+        /* Key-tracked ZDF SVF spectral damping + v5.28 sub-block chaotic cutoff/res update every 8 samples */
+        if ((i & 7u) == 0u) {
+            float bright = att_clampf(1.0f - damp * 0.86f, 0.05f, 1.0f);
+            float fc_base = 240.0f * fm_exp2f(bright * 5.8f);
+            float fc_kt = f0_hz * (1.8f + 4.2f * bright);
+            float fc_c = (fc_base > fc_kt ? fc_base : fc_kt) * fm_exp2f(vs->mod_y * 1.85f * d_flt);
+            float fc = att_clampf(fc_c, 95.0f, fs * 0.42f);
+            float g_svf = fm_tanf(FM_PI * fc / fs);
+            float k_svf = att_clampf((1.50f - 0.55f * couple) - 0.50f * d_flt * vs->mod_z, 0.25f, 1.85f);
+            a1_svf = 1.0f / (1.0f + g_svf * (g_svf + k_svf));
+            a2_svf = g_svf * a1_svf;
+            a3_svf = g_svf * a2_svf;
+        }
 
         float v3_l = sig_l - svf_s2;
         float v1_l = a1_svf * svf_s1 + a2_svf * v3_l;
@@ -665,17 +738,23 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
             filt_r = v2_r + 0.12f * couple * v1_r;
         }
 
-        float mid_in  = att_clampf(has_stereo ? (filt_l + 0.5f * spread01 * (filt_r - filt_l)) : filt_l, -2.0f, 2.0f);
-        float side_in = att_clampf(has_stereo ? (0.5f * spread01 * (filt_r - filt_l)) : 0.0f, -2.0f, 2.0f);
+        /* v5.25: Chaotic amplitude breathing, 3D orbital stereo pan, wavefold bias & sub-harmonic companion */
+        float fold_drv = drv_gain * (1.0f + 0.65f * d_fld * (0.5f + 0.5f * vs->mod_z));
+        float fold_bias = 0.28f * d_fld * vs->mod_x;
+        float amp_mod = 1.0f - 0.28f * d_amp * (0.5f - 0.5f * vs->mod_z);
+        float sub_s = d_sub > 0.01f ? (fm_sin_turns(ph * 0.5f) * 0.22f * d_sub * (0.4f + 0.6f * (vs->mod_z > 0.0f ? vs->mod_z : -vs->mod_z))) : 0.0f;
+        float mid_in  = att_clampf((has_stereo ? (filt_l + 0.5f * spread01 * (filt_r - filt_l)) : filt_l) + sub_s, -2.0f, 2.0f);
+        float pan_orb = 0.55f * d_pan * vs->mod_x + 0.25f * d_pan * vs->mod_y;
+        float side_in = att_clampf((has_stereo ? (0.5f * spread01 * (filt_r - filt_l)) : 0.0f) + mid_in * pan_orb, -2.0f, 2.0f);
 
 #if !defined(__PI32V2__)
         float u0, u1, d0, d1;
         dsp_hiir_2x_up(&vs->hiir_l, mid_in, &u0, &u1);
-        d0 = fm_tanh_adaa2(u0 * drv_gain, &vs->adaa_l) * drv_comp;
-        d1 = fm_tanh_adaa2(u1 * drv_gain, &vs->adaa_l) * drv_comp;
+        d0 = fm_tanh_adaa2(u0 * fold_drv + fold_bias, &vs->adaa_l) * drv_comp * amp_mod;
+        d1 = fm_tanh_adaa2(u1 * fold_drv + fold_bias, &vs->adaa_l) * drv_comp * amp_mod;
         float mid_drv = dsp_hiir_2x_down(&vs->hiir_l, d0, d1);
 #else
-        float mid_drv = fm_tanh_adaa1(mid_in * drv_gain, &vs->adaa_l_x1, &vs->adaa_l_F1) * drv_comp;
+        float mid_drv = fm_tanh_adaa1(mid_in * fold_drv + fold_bias, &vs->adaa_l_x1, &vs->adaa_l_F1) * drv_comp * amp_mod;
 #endif
         float mid_dc = mid_drv - dc_x + 0.9965f * dc_y;
         dc_x = mid_drv; dc_y = mid_dc;
@@ -756,35 +835,35 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
 /* 24 Diverse Musical Factory Presets (ZERO "INIT"):
  * {SYSTEM, CHAOS, COUPLE, BIFURC, DAMP, SYNC, SPREAD, DRIVE}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t ATTRACTOR_PRESETS[N_ATTRACTOR_PRESETS] = {
-    { "WARM LORENZ",   { ATT_LORENZ,   62,  46,  38,  42,  76,  54,  34 }, {  2, 88, 112, 46 }, 22, 0, FX(2, 28, 26, 62), PAT(4)  },
-    { "CHUA CIRCUIT",  { ATT_CHUA,     56,  52,  64,  38,  84,  28,  52 }, {  0, 76, 108, 28 }, 30, 1, FX(6, 14, 18, 24), PAT(2)  },
-    { "HALVORSEN PAD", { ATT_HALVOR,   64,  68,  44,  52,  62,  86,  24 }, { 34, 96, 118, 82 }, 14, 0, FX(0, 44, 38, 78), PAT(5)  },
-    { "RULE110 CHIP",  { ATT_CA_R110,  28,  96,  24,  22,  92,  48,  38 }, {  0, 74,  96, 30 }, 24, 0, FX(4, 18, 32, 42), PAT(13) },
-    { "REACTION BELL", { ATT_GRAY_RD,  58,  64,  52,  18,  86,  72,  24 }, {  0, 94,  72, 78 }, 16, 0, FX(0, 32, 42, 76), PAT(7)  },
-    { "SUB ATTRACTOR", { ATT_ROSSLER,  38,  32,  22,  78,  96,  18,  58 }, {  0, 72, 114, 26 }, 28, 1, FX(8,  8,  0, 16), PAT(2)  },
-    { "BUTTERFLY LEAD",  { ATT_LORENZ,   78,  58,  56,  28,  82,  46,  44 }, {  2, 82, 106, 40 }, 26, 1, FX(4, 24, 28, 48), PAT(1)  },
-    { "DOUBLE SCROLL", { ATT_CHUA,     72,  62,  48,  34,  68,  64,  48 }, {  4, 84, 110, 48 }, 24, 0, FX(4, 30, 26, 54), PAT(6)  },
+    { "WARM LORENZ",   { ATT_LORENZ,   74,  58,  48,  40,  28,  68,  34 }, {  2, 88, 112, 46 }, 22, 0, FX(2, 28, 26, 62), PAT(4)  },
+    { "CHUA CIRCUIT",  { ATT_CHUA,     68,  62,  72,  36,  34,  48,  52 }, {  0, 76, 108, 28 }, 30, 1, FX(6, 14, 18, 24), PAT(2)  },
+    { "HALVORSEN PAD", { ATT_HALVOR,   76,  74,  54,  48,  20,  94,  24 }, { 34, 96, 118, 82 }, 14, 0, FX(0, 44, 38, 78), PAT(5)  },
+    { "RULE110 CHIP",  { ATT_CA_R110,  42,  96,  36,  22,  46,  56,  38 }, {  0, 74,  96, 30 }, 24, 0, FX(4, 18, 32, 42), PAT(13) },
+    { "REACTION BELL", { ATT_GRAY_RD,  68,  72,  58,  18,  38,  80,  24 }, {  0, 94,  72, 78 }, 16, 0, FX(0, 32, 42, 76), PAT(7)  },
+    { "SUB ATTRACTOR", { ATT_ROSSLER,  52,  44,  34,  74,  52,  32,  56 }, {  0, 72, 114, 26 }, 28, 1, FX(8,  8,  0, 16), PAT(2)  },
+    { "BUTTERFLY LEAD",  { ATT_LORENZ,   86,  66,  64,  28,  32,  58,  44 }, {  2, 82, 106, 40 }, 26, 1, FX(4, 24, 28, 48), PAT(1)  },
+    { "DOUBLE SCROLL", { ATT_CHUA,     80,  68,  56,  34,  24,  74,  48 }, {  4, 84, 110, 48 }, 24, 0, FX(4, 30, 26, 54), PAT(6)  },
 
-    { "ROSSLER SPIRAL",{ ATT_ROSSLER,  68,  48,  62,  36,  74,  74,  28 }, { 16, 90, 114, 66 }, 18, 0, FX(0, 36, 34, 70), PAT(5)  },
-    { "CYCLIC ORBIT",  { ATT_HALVOR,   74,  42,  68,  32,  78,  62,  42 }, {  4, 86, 104, 52 }, 22, 0, FX(2, 28, 30, 58), PAT(3)  },
-    { "RULE30 MATRIX", { ATT_CA_R110,  84,  88,  46,  30,  78,  66,  44 }, {  0, 78,  92, 34 }, 26, 0, FX(4, 22, 36, 48), PAT(12) },
-    { "MORPHOGENESIS", { ATT_GRAY_RD,  76,  74,  38,  34,  72,  82,  26 }, { 26, 94, 118, 76 }, 14, 0, FX(0, 42, 36, 74), PAT(5)  },
-    { "ATTRACTOR BASS",  { ATT_CHUA,     48,  40,  72,  66,  94,  22,  64 }, {  0, 74, 104, 24 }, 32, 1, FX(8, 12, 14, 22), PAT(1)  },
-    { "STRANGE DRIFT", { ATT_LORENZ,   88,  72,  66,  44,  48,  84,  36 }, { 28, 94, 120, 80 }, 14, 0, FX(0, 44, 40, 80), PAT(5)  },
-    { "SPIRAL PLUCK",  { ATT_ROSSLER,  54,  60,  54,  24,  88,  52,  38 }, {  0, 90,  76, 56 }, 22, 0, FX(0, 24, 34, 62), PAT(3)  },
-    { "TREFOIL BRASS", { ATT_HALVOR,   52,  56,  58,  42,  86,  44,  48 }, {  6, 86, 112, 44 }, 24, 0, FX(4, 22, 22, 46), PAT(4)  },
+    { "ROSSLER SPIRAL",{ ATT_ROSSLER,  78,  58,  68,  34,  26,  82,  28 }, { 16, 90, 114, 66 }, 18, 0, FX(0, 36, 34, 70), PAT(5)  },
+    { "CYCLIC ORBIT",  { ATT_HALVOR,   82,  54,  74,  30,  28,  72,  42 }, {  4, 86, 104, 52 }, 22, 0, FX(2, 28, 30, 58), PAT(3)  },
+    { "RULE30 MATRIX", { ATT_CA_R110,  90,  88,  54,  30,  36,  74,  44 }, {  0, 78,  92, 34 }, 26, 0, FX(4, 22, 36, 48), PAT(12) },
+    { "MORPHOGENESIS", { ATT_GRAY_RD,  84,  80,  46,  32,  24,  88,  26 }, { 26, 94, 118, 76 }, 14, 0, FX(0, 42, 36, 74), PAT(5)  },
+    { "ATTRACTOR BASS",  { ATT_CHUA,     60,  52,  76,  62,  54,  34,  62 }, {  0, 74, 104, 24 }, 32, 1, FX(8, 12, 14, 22), PAT(1)  },
+    { "STRANGE DRIFT", { ATT_LORENZ,   94,  78,  72,  42,  16,  92,  36 }, { 28, 94, 120, 80 }, 14, 0, FX(0, 44, 40, 80), PAT(5)  },
+    { "SPIRAL PLUCK",  { ATT_ROSSLER,  66,  68,  62,  24,  40,  62,  38 }, {  0, 90,  76, 56 }, 22, 0, FX(0, 24, 34, 62), PAT(3)  },
+    { "TREFOIL BRASS", { ATT_HALVOR,   64,  64,  66,  40,  38,  56,  48 }, {  6, 86, 112, 44 }, 24, 0, FX(4, 22, 22, 46), PAT(4)  },
 
-    { "GLIDER CHORD",  { ATT_CA_R110,  22,  64,  18,  40,  94,  72,  24 }, { 10, 88, 112, 58 }, 16, 0, FX(0, 34, 30, 64), PAT(5)  },
-    { "TURING CHOIR",  { ATT_GRAY_RD,  64,  82,  62,  46,  80,  88,  22 }, { 32, 96, 120, 82 }, 12, 0, FX(0, 46, 38, 82), PAT(5)  },
-    { "BIFURCATION ACID",   { ATT_LORENZ,   82,  38,  92,  34,  84,  30,  68 }, {  0, 74,  90, 28 }, 34, 1, FX(8, 14, 24, 34), PAT(1)  },
-    { "DIODE FOLD",    { ATT_CHUA,     66,  58,  88,  30,  84,  58,  60 }, {  2, 80, 102, 38 }, 28, 0, FX(6, 20, 28, 44), PAT(6)  },
-    { "FOLDED FLUTE",  { ATT_ROSSLER,  42,  54,  46,  50,  90,  42,  20 }, { 14, 90, 114, 60 }, 16, 0, FX(0, 26, 32, 66), PAT(4)  },
-    { "CHAOS ORGAN",   { ATT_HALVOR,   46,  62,  76,  36,  92,  68,  34 }, {  2, 86, 116, 42 }, 18, 0, FX(0, 34, 22, 52), PAT(6)  },
-    { "BIT CELLULAR",  { ATT_CA_R110,  66, 108,  62,  26,  84,  58,  54 }, {  0, 72,  86, 32 }, 26, 1, FX(6, 18, 30, 38), PAT(13) },
-    { "MITOSIS KEYS",  { ATT_GRAY_RD,  48,  58,  44,  28,  88,  64,  26 }, {  0, 84,  76, 60 }, 20, 0, FX(0, 28, 36, 68), PAT(7)  },
+    { "GLIDER CHORD",  { ATT_CA_R110,  38,  72,  30,  38,  48,  78,  24 }, { 10, 88, 112, 58 }, 16, 0, FX(0, 34, 30, 64), PAT(5)  },
+    { "TURING CHOIR",  { ATT_GRAY_RD,  74,  86,  68,  44,  30,  94,  22 }, { 32, 96, 120, 82 }, 12, 0, FX(0, 46, 38, 82), PAT(5)  },
+    { "BIFURCATION ACID",   { ATT_LORENZ,   90,  50,  96,  32,  34,  44,  66 }, {  0, 74,  90, 28 }, 34, 1, FX(8, 14, 24, 34), PAT(1)  },
+    { "DIODE FOLD",    { ATT_CHUA,     76,  66,  92,  28,  36,  68,  58 }, {  2, 80, 102, 38 }, 28, 0, FX(6, 20, 28, 44), PAT(6)  },
+    { "FOLDED FLUTE",  { ATT_ROSSLER,  54,  62,  54,  48,  44,  54,  20 }, { 14, 90, 114, 60 }, 16, 0, FX(0, 26, 32, 66), PAT(4)  },
+    { "CHAOS ORGAN",   { ATT_HALVOR,   58,  68,  80,  34,  42,  76,  34 }, {  2, 86, 116, 42 }, 18, 0, FX(0, 34, 22, 52), PAT(6)  },
+    { "BIT CELLULAR",  { ATT_CA_R110,  76, 108,  68,  26,  34,  66,  52 }, {  0, 72,  86, 32 }, 26, 1, FX(6, 18, 30, 38), PAT(13) },
+    { "MITOSIS KEYS",  { ATT_GRAY_RD,  60,  66,  52,  28,  42,  74,  26 }, {  0, 84,  76, 60 }, 20, 0, FX(0, 28, 36, 68), PAT(7)  },
     /* 24..25 (+2): Cosmic Horror / Eldritch Monster Presets */
-    { "COSMIC:CHAOS NUCLEUS", { ATT_LORENZ,  96,  78,  84,  62,  42, 104,  54 }, { 42, 98, 122, 92 }, 18, 0, FX(4, 42, 44, 82), PAT(13) },
-    { "COSMIC:BAKUNAWA",      { ATT_GRAY_RD, 88,  92,  76,  72,  52,  98,  48 }, { 46, 98, 124, 94 }, 16, 1, FX(6, 36, 42, 80), PAT(5)  },
+    { "COSMIC:CHAOS NUCLEUS", { ATT_LORENZ,  98,  82,  88,  58,  14, 110,  52 }, { 42, 98, 122, 92 }, 18, 0, FX(4, 42, 44, 82), PAT(13) },
+    { "COSMIC:BAKUNAWA",      { ATT_GRAY_RD, 92,  94,  82,  68,  18, 104,  48 }, { 46, 98, 124, 94 }, 16, 1, FX(6, 36, 42, 80), PAT(5)  },
 };
 
 static const engine_t ENG_ATTRACTOR = {

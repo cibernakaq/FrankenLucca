@@ -92,8 +92,10 @@ static void cs80_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         acc1[i] = 0;
         acc2[i] = 0;
     }
-    tsvf_coef_k(&hp, (p[P_E4] << 8) + mod, k);
-    tsvf_coef_k(&lp, (p[P_E5] << 8) + mod, k);
+    /* v5.28: Subtle deterministic per-voice CS-80 analog card drift */
+    int32_t cs_drift = ((int32_t)((vi * 29u + 7u) & 15u) - 8) * 18;
+    tsvf_coef_k(&hp, (p[P_E4] << 8) + mod + cs_drift, k);
+    tsvf_coef_k(&lp, (p[P_E5] << 8) + mod + cs_drift, k);
     if (g1)
         cs80_chan(v, 0, w1, m->inc, pw, g1, &hp, &lp, k, acc1, &cs80_adaa[part][vi][0], n);
     if (g2) {

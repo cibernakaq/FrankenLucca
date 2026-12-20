@@ -113,6 +113,13 @@ if (typeof registerProcessor === "function") {
       else if (m.type === "step_engine") ex.web_step_engine?.(m.dir | 0);
       else if (m.type === "knob8") ex.web_knob8?.(m.k | 0, m.delta | 0, m.macro ? 1 : 0);
       else if (m.type === "ws_action") ex.web_ws_action?.(m.op | 0, m.a0 | 0, m.a1 | 0);
+      else if (m.type === "transport") ex.web_transport?.(m.cmd | 0);
+      else if (m.type === "bytebeat_expr" && ex.web_file_buf && ex.web_bytebeat_expr && m.expr) {
+        const enc = new TextEncoder().encode(String(m.expr).slice(0, 95));
+        const ptr = ex.web_file_buf();
+        new Uint8Array(ex.memory.buffer, ptr, enc.length).set(enc, 0);
+        ex.web_bytebeat_expr(ptr, enc.length);
+      }
       else if (m.type === "midi_out_enable") ex.web_midi_out_enable?.(m.on ? 1 : 0);
       else if (m.type === "mic_enable") this.micEnabled = !!m.on;
       else if (m.type === "smf_load") {

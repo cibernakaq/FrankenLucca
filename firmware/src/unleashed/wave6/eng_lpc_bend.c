@@ -312,14 +312,16 @@ static void lpc_bend_render_f32(track_t *t, voice_t *v, float *out_l, float *out
                 }
             }
 
-            /* 16-bit LFSR unvoiced fricative excitation */
+            /* 16-bit LFSR unvoiced fricative excitation: keep steady vowels clean & non-airy */
             uint16_t lf = lpc_lfsr_step(&vs->lfsr);
-            float nz = ((float)(lf & 0x3FFu) * (1.0f / 512.0f) - 1.0f) * 0.72f;
+            float nz = ((float)(lf & 0x3FFu) * (1.0f / 512.0f) - 1.0f) * 0.42f;
             float ph_unv = ph0->unvoiced + frac_ph * (ph1->unvoiced - ph0->unvoiced);
-            float unv_mix = lpc_clampf(ph_unv * 0.75f + unv_cur * 0.85f, 0.0f, 0.96f);
+            float unv_mix = lpc_clampf(ph_unv * 0.45f + unv_cur * 0.75f, 0.0f, 0.85f);
             float exc = (1.0f - unv_mix) * voiced_exc + unv_mix * nz;
 
             float ph_gain = ph0->gain + frac_ph * (ph1->gain - ph0->gain);
+            if (ph_unv > 0.35f)
+                ph_gain *= 0.45f; /* Balance hot fricative gains against steady vowels */
             float f_lat = exc * ph_gain;
 
             /* 10-Pole All-Pole Lattice Filter with Circuit-Bend Warp & Schur-Cohn Pole Clamp */
@@ -364,10 +366,10 @@ static void lpc_bend_render_f32(track_t *t, voice_t *v, float *out_l, float *out
             }
         }
 
-        /* Adaptive RMS leveler (~35 ms) */
+        /* Gentle adaptive RMS leveler (~35 ms) avoiding noise-floor pumping */
         vs->rms_env += 0.00085f * (sig * sig - vs->rms_env);
         float rms_cur = fm_sqrtf(vs->rms_env > 1e-6f ? vs->rms_env : 1e-6f);
-        float agc_g = lpc_clampf(0.68f / (0.065f + rms_cur), 0.75f, 3.60f);
+        float agc_g = lpc_clampf(0.55f / (0.11f + rms_cur), 0.70f, 2.20f);
         float y_mid = sig * agc_g;
 
         /* Stereo allpass + short delay width */

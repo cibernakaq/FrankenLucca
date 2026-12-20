@@ -19,7 +19,8 @@ enum {
     SING_ADV_WORD = 1, /* 1 full word per keypress (cycles word syllables while held) */
     SING_ADV_PHON = 2, /* rapid consonant/vowel phonetic step per keypress */
     SING_ADV_AUTO = 3, /* auto-advance entire phrase smoothly while note held */
-    SING_ADV_N    = 4
+    SING_ADV_WAV  = 4, /* v5.26: pitch-tracked 2-grain PSOLA playback of tts_slot.wav */
+    SING_ADV_N    = 5
 };
 
 enum {
@@ -31,7 +32,11 @@ enum {
     SV_OO = 5, /* moon / u */
     SV_AH = 6, /* cup / schwa */
     SV_ER = 7, /* bird / r-color */
-    SV_N  = 8
+    SV_IH = 8, /* bit / relaxed i */
+    SV_UH = 9, /* book / relaxed u */
+    SV_AO = 10,/* thought / open o */
+    SV_UW = 11,/* lute / high rounded u */
+    SV_N  = 12
 };
 
 enum {
@@ -40,11 +45,13 @@ enum {
     SC_B, SC_D, SC_G,
     SC_F, SC_S, SC_SH, SC_CH, SC_TH, SC_H,
     SC_M, SC_N_CONS, SC_L, SC_R,
+    SC_V, SC_Z, SC_W, SC_Y,
     SC_N
 };
 
 typedef struct {
     uint8_t onset;      /* SC_* initial consonant (0 = none) */
+    uint8_t onset2;     /* SC_* optional 2nd consonant in cluster (e.g. FR/FL/PR/GR/SP/TR/BR) */
     uint8_t v1;         /* SV_* primary vowel */
     uint8_t v2;         /* SV_* diphthong target (0xFF = steady vowel) */
     uint8_t coda_flags; /* bits 0..4: SC_* coda; bit 5: word_start; bits 6..7: label hint */
@@ -72,8 +79,18 @@ typedef struct {
 static ul_sing_cfg_t ul_sing_cfg[NTRK] __attribute__((section(".pool")));
 static ul_sing_rt_t  ul_sing_rt[NTRK]  __attribute__((section(".pool")));
 
+#if !defined(__PI32V2__)
+#define UL_SING_WAV_MAX (44100u * 10u)
+static int16_t  ul_sing_wav_buf[UL_SING_WAV_MAX] __attribute__((section(".pool")));
+static uint32_t ul_sing_wav_len;
+static uint32_t ul_sing_wav_sr;
+static uint8_t  ul_sing_wav_loaded;
+#endif
+
 static void ul_sing_reparse(uint32_t ti);
 static void ul_sing_set_text(uint32_t ti, const char *txt, int32_t lang_or_neg);
+static void ul_sing_apply_preset(uint32_t ti, uint32_t pi);
+static int  ul_sing_load_wav_mem(uint32_t ti, const uint8_t *data, uint32_t len);
 static void ul_sing_ensure_default(uint32_t ti);
 static void ul_sing_block_tick(uint32_t n);
 

@@ -44,6 +44,11 @@ static struct {
     uint64_t frac_acc;                 /* fractional sample accumulator for exact BPM sync */
     uint8_t replay;                    /* 1 while replaying loop events (never re-records itself) */
     uint8_t inited;
+    /* v5.28: ELASTIC SYNC (auto bar-tempo stretch) & LOOP VARY (probabilistic velocity/oct drift) */
+    uint8_t elastic_sync[NTRK];        /* 0 = raw clock, 1 = elastic BPM-locked bar ratio */
+    uint8_t loop_vary[NTRK];           /* 0..100 % probability of subtle velocity/oct variation */
+    uint16_t rec_bpm[NTRK];            /* BPM at capture time for elastic display/ratio */
+    uint32_t vary_rng[NTRK];           /* deterministic per-track xorshift32 */
 } cap;
 
 static void cap_ensure_defaults(void)
@@ -203,6 +208,8 @@ static uint32_t cap_rec(uint32_t ti)
     cap.ln[ti] = (uint16_t)n_out;
     cap.last_take_u[ti] = now;
     cap.last_ph[ti] = (now - cap.origin_u[ti]) % win;
+    cap.rec_bpm[ti] = (uint16_t)clamp(song.g[G_BPM], 40, 240);
+    if (!cap.vary_rng[ti]) cap.vary_rng[ti] = 0x9E3779B9u ^ (ti * 0x85EBCA6Bu + 17u);
     cap.state[ti] = 1u; /* PLAY */
     cap_rebuild_quant(ti);
     return n_out;
@@ -242,6 +249,38 @@ static void cap_set_quant(uint32_t ti, uint32_t q)
         cap_rebuild_quant(ti);
 }
 
+static void cap_set_elastic(uint32_t ti, uint32_t en)
+{
+    cap_ensure_defaults();
+    if (ti >= NTRK)
+        return;
+    cap.elastic_sync[ti] = (uint8_t)(en ? 1u : 0u);
+    if (en && cap.len_u[ti]) {
+        /* Snap loop length cleanly to nearest integer bar (1..32 bars) for elastic sync */
+        uint32_t bars = (cap.len_u[ti] + (CAP_BAR_U >> 1)) / CAP_BAR_U;
+        if (bars < 1u) bars = 1u;
+        if (bars > 32u) bars = 32u;
+        cap.len_u[ti] = bars * CAP_BAR_U;
+    }
+}
+
+static void cap_set_vary(uint32_t ti, uint32_t pct)
+{
+    cap_ensure_defaults();
+    if (ti >= NTRK)
+        return;
+    cap.loop_vary[ti] = (uint8_t)(pct > 100u ? 100u : pct);
+    if (!cap.vary_rng[ti]) cap.vary_rng[ti] = 0x9E3779B9u ^ (ti * 0x85EBCA6Bu + 17u);
+}
+
+static uint32_t cap_vary_next(uint32_t ti)
+{
+    uint32_t x = cap.vary_rng[ti] ? cap.vary_rng[ti] : (0x9E3779B9u ^ (ti + 1u));
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    cap.vary_rng[ti] = x;
+    return x;
+}
+
 static void cap_on_start(void)
 {
     uint32_t ti;
@@ -264,14 +303,29 @@ static void cap_stop_all(void)
 
 static void cap_fire_ev(uint32_t ti, const cap_ev_t *ev)
 {
-    uint32_t w = ev->note >> 5, bit = 1u << (ev->note & 31u);
+    uint32_t note = ev->note & 127u;
+    uint32_t vel = ev->vel;
+    if (vel > 0u && cap.loop_vary[ti] > 0u) {
+        uint32_t r = cap_vary_next(ti);
+        if ((r % 100u) < cap.loop_vary[ti]) {
+            int32_t dv = ((int32_t)((r >> 8) & 31u) - 16) * (int32_t)cap.loop_vary[ti] / 100;
+            vel = (uint32_t)clamp((int32_t)vel + dv, 18, 127);
+            if (((r >> 16) & 15u) == 0u && note + 12u <= 108u) {
+                /* Subtle octave shimmer variation on ~6% of varied hits */
+                note += 12u;
+            }
+        }
+    }
+    uint32_t w = note >> 5, bit = 1u << (note & 31u);
     cap.replay = 1u;
-    if (ev->vel > 0u) {
+    if (vel > 0u) {
         cap.held[ti][w] |= bit;
-        trk_note_on(&trk[ti], ev->note, ev->vel);
+        trk_note_on(&trk[ti], note, vel);
     } else {
         cap.held[ti][w] &= ~bit;
         trk_note_off(&trk[ti], ev->note);
+        if (note != ev->note)
+            trk_note_off(&trk[ti], note);
     }
     cap.replay = 0u;
 }

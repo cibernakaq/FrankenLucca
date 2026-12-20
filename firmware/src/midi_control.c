@@ -413,7 +413,8 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x45, 0x35, 0x76, 0x35,                           /* BRASS-LIP (BELL/MUTE), SUBHARM (FRM1/2), GENDYN (CUT/PIT), CHEBYSHEV */
     0x34, 0x43, 0x67, 0x45,                           /* GLISSON, LPC-BEND (FORM/BEND), BYTEBEAT (FLT/LP), PHASE-VOC */
     0x23, 0x25, 0x23,                                 /* PLATE-2D (STF/DMP), WAVELET (TILT/DET), RAVE-AI (LATX/Y) */
-    0x45, 0x00, 0x00,                                 /* TAPE-TRON (TONE/WOW), COLLIDE-NL, SWARM-3D */
+    0x45, 0x00, 0x00, 0x56,                           /* TAPE-TRON (TONE/WOW), COLLIDE-NL, SWARM-3D, MODULAR-X (CUT/RES) */
+    0x76, 0x16,                                       /* PIANO-PM (TONE/DAMP), ADDITIVE-64 (TILT/DECAY) */
 #endif
 };
 static volatile uint16_t cc_hit;
@@ -706,6 +707,19 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         uint32_t mask2 = midi_targets(ch), k;
         for (k = 0; k < NTRK; k++) {
             if (!((mask2 >> k) & 1u)) continue;
+            /* v5.26: Auto-install expressive non-destructive XYZ defaults if unmapped on first touch */
+            if (cc != 88u && !ul_xyz_cfg[k].x_dst && !ul_xyz_cfg[k].y_dst && !ul_xyz_cfg[k].z_dst) {
+                if ((trk[k].eng_req % NENGINES) == ENGI_PLATE_2D) {
+                    ul_xyz_cfg[k].x_dst = SM_DST_E6; ul_xyz_cfg[k].x_amt = 78; /* PICKUP */
+                    ul_xyz_cfg[k].y_dst = SM_DST_E5; ul_xyz_cfg[k].y_amt = 82; /* INHARMON */
+                    ul_xyz_cfg[k].z_dst = SM_DST_REV; ul_xyz_cfg[k].z_amt = 65; /* REVERB */
+                } else {
+                    ul_xyz_cfg[k].x_dst = SM_DST_SHP; ul_xyz_cfg[k].x_amt = 64; /* SHAPE */
+                    ul_xyz_cfg[k].y_dst = SM_DST_CUT; ul_xyz_cfg[k].y_amt = 70; /* CUTOFF */
+                    ul_xyz_cfg[k].z_dst = SM_DST_REV; ul_xyz_cfg[k].z_amt = 55; /* REVERB */
+                }
+                ul_smat_refresh_flags(k);
+            }
             if (cc == 85u)      ul_xyz_cfg[k].x_off = (int8_t)clamp((int32_t)value - 64, -64, 63);
             else if (cc == 86u) ul_xyz_cfg[k].y_off = (int8_t)clamp((int32_t)value - 64, -64, 63);
             else if (cc == 87u) ul_xyz_cfg[k].z     = (uint8_t)(value & 127u);

@@ -19,6 +19,7 @@
 #define UNLEASHED_ENG_GRIMM_C
 
 #include "../dsp_float.h"
+#include "../../fl_simd.h"
 
 #ifndef ENGI_GRIMM
 #define ENGI_GRIMM 60u
@@ -282,17 +283,20 @@ static void grimm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
         float osc_mix = (0.50f * o1 + 0.50f * o2 + sub_w * os) / (1.0f + 0.45f * sub_w);
 
-        /* Spectral formant ghost-choir bank */
+        /* v5.28: 4-lane SIMD spectral formant ghost-choir bank */
         float choir = 0.0f;
         if (ghost_mix > 0.01f) {
+            FL_ALIGN16 float fv1_a[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            FL_ALIGN16 static const float FW[4] = { 0.55f, 0.42f, 0.25f, 0.0f };
             for (f = 0; f < 3u; f++) {
                 float fv3 = osc_mix - vs->fmt_s2[f];
                 float fv1 = fa1[f] * vs->fmt_s1[f] + fa2[f] * fv3;
                 float fv2 = vs->fmt_s2[f] + fa2[f] * vs->fmt_s1[f] + fa3[f] * fv3;
                 vs->fmt_s1[f] = 2.0f * fv1 - vs->fmt_s1[f];
                 vs->fmt_s2[f] = 2.0f * fv2 - vs->fmt_s2[f];
-                choir += fv1 * (f == 0u ? 0.55f : f == 1u ? 0.42f : 0.25f);
+                fv1_a[f] = fv1;
             }
+            choir = fl_vhsum4(fl_vmul4(fl_vload4(fv1_a), fl_vload4(FW)));
         }
 
         float body = osc_mix * (1.0f - 0.35f * ghost_mix) + choir * (0.95f * ghost_mix);

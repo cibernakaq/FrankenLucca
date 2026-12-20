@@ -27,6 +27,7 @@
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
 #include "../ul_dsp_compat.h"
+#include "../../fl_simd.h"
 
 #ifndef ENGI_WAVELET
 #define ENGI_WAVELET 83u
@@ -141,6 +142,100 @@ static inline float wv_nyq_w(float k_dt)
     return (0.47f - k_dt) * (1.0f / 0.13f);
 }
 
+/* 256-entry L1-hot LUTs for Morlet Gaussian window & Mexican Hat Ricker wavelet (zero fm_expf in RT loop) */
+static float wv_morlet_win[257];
+static float wv_mexhat_raw[257];
+static uint8_t wv_lut_ready = 0u;
+
+static void wv_ensure_luts(void)
+{
+    uint32_t i;
+    if (wv_lut_ready)
+        return;
+    for (i = 0u; i <= 256u; i++) {
+        float ph = (float)i * (1.0f / 256.0f);
+        float d = ph - 0.5f;
+        float tau = d * 4.6f;
+        float t2 = tau * tau;
+        wv_morlet_win[i] = fm_expf(-14.0f * d * d);
+        wv_mexhat_raw[i] = (1.0f - 2.0f * t2) * fm_expf(-t2) - 0.015f;
+    }
+    wv_lut_ready = 1u;
+}
+
+static inline float wv_lut_lerp(const float tbl[257], float ph)
+{
+    float p = wv_wrap01(ph) * 256.0f;
+    uint32_t idx = (uint32_t)p & 255u;
+    float fr = p - (float)idx;
+    return tbl[idx] + fr * (tbl[idx + 1u] - tbl[idx]);
+}
+
+/* Fast mother wavelet evaluator using precomputed Nyquist weights, LUTs & Chebyshev trig identities */
+static inline float wv_eval_mother_fast(uint32_t m, float ph, float dt,
+                                        float nyq1, float g2, float g3, float g4, float mx_blend)
+{
+    if (nyq1 <= 0.0f)
+        return 0.0f;
+
+    switch (m) {
+    case WV_HAAR:
+        return wv_polyblep_haar(ph, dt) * nyq1;
+
+    case WV_DB4: {
+        /* sin(ph), sin(2*ph+0.09), sin(3*ph+0.19), sin(4*ph+0.28) from single (s1, c1) pair */
+        float s1 = fm_sin_turns(ph);
+        float c1 = fm_sin_turns(ph + 0.25f);
+        float s2 = 2.0f * s1 * c1;
+        float c2 = 2.0f * c1 * c1 - 1.0f;
+        float s3 = s1 * (3.0f - 4.0f * s1 * s1);
+        float c3 = c1 * (4.0f * c1 * c1 - 3.0f);
+        float s4 = 2.0f * s2 * c2;
+        float c4 = 2.0f * c2 * c2 - 1.0f;
+        /* Precomputed cos/sin of turn offsets 0.09, 0.19, 0.28 */
+        float h2 = s2 * 0.8443279f + c2 * 0.5358268f;
+        float h3 = s3 * 0.3681246f + c3 * 0.9297765f;
+        float h4 = s4 * (-0.1873813f) + c4 * 0.9822873f;
+        return (0.72f * s1 + 0.44f * g2 * h2 + 0.25f * g3 * h3 + 0.13f * g4 * h4) * 0.90f * nyq1;
+    }
+
+    case WV_SYM4: {
+        float c1 = fm_sin_turns(ph + 0.25f);
+        float c1_2 = c1 * c1;
+        float c2 = 2.0f * c1_2 - 1.0f;
+        float c3 = c1 * (4.0f * c1_2 - 3.0f);
+        float c4 = 2.0f * c2 * c2 - 1.0f;
+        return (0.76f * c1 - 0.36f * g2 * c2 + 0.19f * g3 * c3 - 0.08f * g4 * c4) * 0.92f * nyq1;
+    }
+
+    case WV_MORLET: {
+        float win = wv_lut_lerp(wv_morlet_win, ph);
+        float c1 = fm_sin_turns(ph + 0.25f);
+        float c1_2 = c1 * c1;
+        float c2 = 2.0f * c1_2 - 1.0f;
+        float c3 = c1 * (4.0f * c1_2 - 3.0f);
+        float carrier = (1.0f - 0.55f * g3) * c1
+                      + (0.45f * g2 * (1.0f - 0.5f * g3)) * c2
+                      + (0.78f * g3) * c3;
+        return (win * carrier - 0.08f * (1.0f - 0.6f * g3)) * 1.18f * nyq1;
+    }
+
+    case WV_MEXHAT: {
+        float raw = wv_lut_lerp(wv_mexhat_raw, ph);
+        float s1 = fm_sin_turns(ph + 0.25f);
+        return (raw * mx_blend - s1 * (1.0f - mx_blend) * 0.80f) * 1.05f * nyq1;
+    }
+
+    default: /* WV_MEYER */ {
+        float s1 = fm_sin_turns(ph);
+        float c1 = fm_sin_turns(ph + 0.25f);
+        float s2 = 2.0f * s1 * c1;
+        float s3 = s1 * (3.0f - 4.0f * s1 * s1);
+        return (0.68f * s1 + 0.46f * g2 * s2 - 0.22f * g3 * s3) * 0.96f * nyq1;
+    }
+    }
+}
+
 /* Evaluate one orthogonal/analytic mother wavelet psi_m(ph) at cell phase ph in [0,1) and dt in (0, 0.48) */
 static inline float wv_eval_mother(uint32_t m, float ph, float dt)
 {
@@ -157,10 +252,9 @@ static inline float wv_eval_mother(uint32_t m, float ph, float dt)
         float g2 = wv_nyq_w(2.0f * dt);
         float g3 = wv_nyq_w(3.0f * dt);
         float g4 = wv_nyq_w(4.0f * dt);
-        float s = 0.72f * fm_sin_turns(ph)
-                + 0.44f * g2 * fm_sin_turns(wv_wrap01(ph * 2.0f + 0.09f))
-                + 0.25f * g3 * fm_sin_turns(wv_wrap01(ph * 3.0f + 0.19f))
-                + 0.13f * g4 * fm_sin_turns(wv_wrap01(ph * 4.0f + 0.28f));
+        FL_ALIGN16 float phs[4] = { ph, ph * 2.0f + 0.09f, ph * 3.0f + 0.19f, ph * 4.0f + 0.28f };
+        FL_ALIGN16 float ws[4]  = { 0.72f, 0.44f * g2, 0.25f * g3, 0.13f * g4 };
+        float s = fl_vhsum4(fl_vmul4(fl_vsin_turns4(fl_vload4(phs)), fl_vload4(ws)));
         return s * 0.90f * nyq1;
     }
 
@@ -169,10 +263,9 @@ static inline float wv_eval_mother(uint32_t m, float ph, float dt)
         float g2 = wv_nyq_w(2.0f * dt);
         float g3 = wv_nyq_w(3.0f * dt);
         float g4 = wv_nyq_w(4.0f * dt);
-        float c = 0.76f * fm_sin_turns(wv_wrap01(ph + 0.25f))
-                - 0.36f * g2 * fm_sin_turns(wv_wrap01(ph * 2.0f + 0.25f))
-                + 0.19f * g3 * fm_sin_turns(wv_wrap01(ph * 3.0f + 0.25f))
-                - 0.08f * g4 * fm_sin_turns(wv_wrap01(ph * 4.0f + 0.25f));
+        FL_ALIGN16 float phs[4] = { ph + 0.25f, ph * 2.0f + 0.25f, ph * 3.0f + 0.25f, ph * 4.0f + 0.25f };
+        FL_ALIGN16 float ws[4]  = { 0.76f, -0.36f * g2, 0.19f * g3, -0.08f * g4 };
+        float c = fl_vhsum4(fl_vmul4(fl_vsin_turns4(fl_vload4(phs)), fl_vload4(ws)));
         return c * 0.92f * nyq1;
     }
 
@@ -182,9 +275,9 @@ static inline float wv_eval_mother(uint32_t m, float ph, float dt)
         float win = fm_expf(-14.0f * d * d);
         float w2 = wv_nyq_w(2.0f * dt);
         float w3 = wv_nyq_w(3.0f * dt);
-        float carrier = (1.0f - 0.55f * w3) * fm_sin_turns(wv_wrap01(ph + 0.25f))
-                      + (0.45f * w2 * (1.0f - 0.5f * w3)) * fm_sin_turns(wv_wrap01(ph * 2.0f + 0.25f))
-                      + (0.78f * w3) * fm_sin_turns(wv_wrap01(ph * 3.0f + 0.25f));
+        FL_ALIGN16 float phs[4] = { ph + 0.25f, ph * 2.0f + 0.25f, ph * 3.0f + 0.25f, 0.0f };
+        FL_ALIGN16 float ws[4]  = { 1.0f - 0.55f * w3, 0.45f * w2 * (1.0f - 0.5f * w3), 0.78f * w3, 0.0f };
+        float carrier = fl_vhsum4(fl_vmul4(fl_vsin_turns4(fl_vload4(phs)), fl_vload4(ws)));
         float y = (win * carrier - 0.08f * (1.0f - 0.6f * w3)) * 1.18f;
         return y * nyq1;
     }
@@ -205,9 +298,9 @@ static inline float wv_eval_mother(uint32_t m, float ph, float dt)
         /* Smooth bandlimited Meyer spectral taper */
         float g2 = wv_nyq_w(2.0f * dt);
         float g3 = wv_nyq_w(3.0f * dt);
-        float y = 0.68f * fm_sin_turns(ph)
-                + 0.46f * g2 * fm_sin_turns(wv_wrap01(ph * 2.0f))
-                - 0.22f * g3 * fm_sin_turns(wv_wrap01(ph * 3.0f));
+        FL_ALIGN16 float phs[4] = { ph, ph * 2.0f, ph * 3.0f, 0.0f };
+        FL_ALIGN16 float ws[4]  = { 0.68f, 0.46f * g2, -0.22f * g3, 0.0f };
+        float y = fl_vhsum4(fl_vmul4(fl_vsin_turns4(fl_vload4(phs)), fl_vload4(ws)));
         return y * 0.96f * nyq1;
     }
     }
@@ -277,6 +370,9 @@ static void wavelet_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     if (ti >= NPART)
         ti %= NPART;
 
+    fl_audio_ftz_state_t ftz = fl_audio_ftz_enter();
+    wv_ensure_luts();
+
     pm = (wavelet_part_t *)ENG_MEM(ti);
     vs = &pm->v[vi];
     if (!vs->inited)
@@ -325,108 +421,192 @@ static void wavelet_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
 
     float g_sm = ul_tpt_smooth_G(90.0f, fs);
 
-    /* Per-octave Heisenberg time-frequency decay multipliers */
+    /* Per-octave Heisenberg time-frequency decay multipliers & block-constant Nyquist harmonic weights */
     float dec_01 = (float)clamp(p[P_DEC], 0, 127) * (1.0f / 127.0f);
     float tau_base = 0.06f + 0.75f * dec_01 * dec_01 + 0.25f * (1.0f - trans_01);
-    float band_dec[WAVELET_BANDS];
+    FL_ALIGN16 float band_dec4[8] = {0};
+    FL_ALIGN16 float nyq_k_blk[8] = {0};
+    FL_ALIGN16 float dt_k_os_blk[8] = {0};
+    FL_ALIGN16 float base_oct_blk[8] = {0};
+    FL_ALIGN16 float env_d[8] = {0};
+    float nyq1_b[WAVELET_BANDS], g2_b[WAVELET_BANDS], g3_b[WAVELET_BANDS], g4_b[WAVELET_BANDS], mx_blend_b[WAVELET_BANDS];
     uint32_t k;
     for (k = 0u; k < WAVELET_BANDS; k++) {
         float tau_k = tau_base * fm_exp2f(-0.48f * (float)k);
         if (tau_k < 0.012f) tau_k = 0.012f;
-        band_dec[k] = fm_expf(-inv_fs / tau_k);
+        float bd1 = fm_expf(-inv_fs / tau_k);
+        float bd2 = bd1 * bd1;
+        band_dec4[k] = bd2 * bd2;
+        float dt_k_1x = dt_1x * (float)(2u << k) * detail_oct_mul;
+        nyq_k_blk[k] = (dt_k_1x >= 0.47f) ? 0.0f :
+                       (dt_k_1x > 0.34f ? (0.47f - dt_k_1x) * (1.0f / 0.13f) : 1.0f);
+        float dko = dt_os * (float)(2u << k) * detail_oct_mul;
+        dt_k_os_blk[k] = dko;
+        nyq1_b[k] = wv_nyq_w(dko);
+        g2_b[k] = wv_nyq_w(2.0f * dko);
+        g3_b[k] = wv_nyq_w(3.0f * dko);
+        g4_b[k] = wv_nyq_w(4.0f * dko);
+        mx_blend_b[k] = wv_nyq_w(2.5f * dko);
+        base_oct_blk[k] = 0.65f / (1.0f + 0.45f * (float)k);
+        env_d[k] = vs->env_d[k];
     }
-    float tr_dec = fm_expf(-inv_fs / (0.008f + 0.025f * (1.0f - trans_01)));
+    const fl_f32x4_t v_band_dec4 = fl_vload4(band_dec4);
+    const fl_f32x4_t v_nyq_k     = fl_vload4(nyq_k_blk);
+    const fl_f32x4_t v_base_oct  = fl_vload4(base_oct_blk);
+    const fl_f32x4_t v_km14      = { -1.4f * 0.52f, -0.4f * 0.52f, 0.6f * 0.52f, 1.6f * 0.52f };
+    const fl_f32x4_t v_alt_sgn   = { 1.0f, -1.0f, 1.0f, -1.0f };
+    fl_f32x4_t v_env_d = fl_vload4(env_d);
+
+    float tr_dec1 = fm_expf(-inv_fs / (0.008f + 0.025f * (1.0f - trans_01)));
+    float tr_dec4 = tr_dec1 * tr_dec1;
+    tr_dec4 *= tr_dec4;
+    float g_sm4 = ul_tpt_smooth_G(90.0f, fs * 0.25f);
 
     float ph[6];
-    float env_d[WAVELET_BANDS];
     for (k = 0u; k < 6u; k++) ph[k] = vs->ph[k];
-    for (k = 0u; k < WAVELET_BANDS; k++) env_d[k] = vs->env_d[k];
     float tr_ping = vs->tr_ping;
     float dc_xl = vs->dc_xl, dc_yl = vs->dc_yl;
     float dc_xr = vs->dc_xr, dc_yr = vs->dc_yr;
     float pan_sgn = (vi & 1u) ? 1.0f : -1.0f;
+    float side_w = stereo01 * 0.55f;
+    float side_norm = (stereo01 > 0.002f) ? fm_rsqrtf(1.0f + side_w * side_w * 0.65f) : 1.0f;
+    float side_w_pan = side_w * pan_sgn;
+    float tf_base = 1.0f - 0.72f * trans_01;
+    float tf_tr0  = 0.72f * trans_01;
+
+    float morph_cur = vs->sm_morph.y;
+    float w_a5 = 0.56f, band_norm = 1.0f, lam = 0.0f, lam_comp = 1.0f, tr_boost = 1.0f;
+    fl_f32x4_t v_wk = fl_vsplat4(0.0f);
+    FL_ALIGN16 float w_d[8] = {0};
     uint32_t i;
 
     for (i = 0u; i < n; i++) {
-        float tilt_cur   = wv_clampf(ul_tpt_smooth_step(&vs->sm_tilt,   tilt_tgt,   g_sm), -1.0f, 1.0f);
-        float detail_cur = wv_clampf(ul_tpt_smooth_step(&vs->sm_detail, detail_tgt, g_sm),  0.0f, 1.0f);
-        float thresh_cur = wv_clampf(ul_tpt_smooth_step(&vs->sm_thresh, thresh_tgt, g_sm),  0.0f, 1.0f);
-        float morph_cur  = wv_clampf(ul_tpt_smooth_step(&vs->sm_morph,  morph_tgt,  g_sm),  0.0f, 1.0f);
+        /* 4-sample control decimation for smoothers, envelopes & spectral weights */
+        if ((i & 3u) == 0u) {
+            float tilt_cur   = wv_clampf(ul_tpt_smooth_step(&vs->sm_tilt,   tilt_tgt,   g_sm4), -1.0f, 1.0f);
+            float detail_cur = wv_clampf(ul_tpt_smooth_step(&vs->sm_detail, detail_tgt, g_sm4),  0.0f, 1.0f);
+            float thresh_cur = wv_clampf(ul_tpt_smooth_step(&vs->sm_thresh, thresh_tgt, g_sm4),  0.0f, 1.0f);
+            morph_cur        = wv_clampf(ul_tpt_smooth_step(&vs->sm_morph,  morph_tgt,  g_sm4),  0.0f, 1.0f);
+            (void)g_sm;
 
-        /* Step per-octave time-frequency wavelet envelopes */
-        for (k = 0u; k < WAVELET_BANDS; k++)
-            env_d[k] *= band_dec[k];
-        tr_ping *= tr_dec;
+            v_env_d = fl_vmul4(v_env_d, v_band_dec4);
+            env_d[4] *= band_dec4[4];
+            tr_ping *= tr_dec4;
 
-        /* Compute scaling approximation a_5 & detail d_5..d_1 spectral weights */
-        float w_a5 = 0.56f + 0.24f * fm_maxf(0.0f, -tilt_cur) + 0.16f * (1.0f - detail_cur);
-        float w_d[WAVELET_BANDS];
-        float w_sq = w_a5 * w_a5;
-
-        for (k = 0u; k < WAVELET_BANDS; k++) {
-            float dt_k_1x = dt_1x * (float)(2u << k) * detail_oct_mul;
-            float nyq_k = (dt_k_1x >= 0.47f) ? 0.0f :
-                          (dt_k_1x > 0.34f ? (0.47f - dt_k_1x) * (1.0f / 0.13f) : 1.0f);
-            float tilt_w = fm_exp2f(tilt_cur * ((float)k - 1.4f) * 0.52f);
-            float base_oct = 0.65f / (1.0f + 0.45f * (float)k);
-            /* Mix sustained detail + decaying Heisenberg transient envelope */
-            float tf_env = (1.0f - 0.72f * trans_01) + (0.72f * trans_01 + 0.35f * tr_ping) * env_d[k];
-            float wk = detail_cur * base_oct * tilt_w * tf_env * nyq_k;
-            w_d[k] = wk;
-            w_sq += wk * wk;
+            w_a5 = 0.56f + 0.24f * fm_maxf(0.0f, -tilt_cur) + 0.16f * (1.0f - detail_cur);
+            fl_f32x4_t v_tilt_w = fl_vexp2_4(fl_vmul4(fl_vsplat4(tilt_cur), v_km14));
+            fl_f32x4_t v_tf_env = fl_vfma4(fl_vsplat4(tf_tr0 + 0.35f * tr_ping), v_env_d, fl_vsplat4(tf_base));
+            v_wk = fl_vmul4(fl_vmul4(fl_vmul4(fl_vsplat4(detail_cur), v_base_oct), v_tilt_w),
+                            fl_vmul4(v_tf_env, v_nyq_k));
+            fl_vstore4(w_d, v_wk);
+            float w_sq = w_a5 * w_a5 + fl_vhsum4(fl_vmul4(v_wk, v_wk));
+            {
+                float tilt_w4 = fm_exp2f(tilt_cur * (4.0f - 1.4f) * 0.52f);
+                float tf_env4 = tf_base + (tf_tr0 + 0.35f * tr_ping) * env_d[4];
+                float wk4 = detail_cur * base_oct_blk[4] * tilt_w4 * tf_env4 * nyq_k_blk[4];
+                w_d[4] = wk4;
+                w_sq += wk4 * wk4;
+            }
+            band_norm = fm_rsqrtf(w_sq + 0.12f) * 0.96f;
+            lam = thresh_cur * thresh_cur * 0.52f;
+            lam_comp = 1.0f / (1.0f - 0.55f * thresh_cur);
+            tr_boost = 1.0f + 0.35f * trans_01 * tr_ping;
         }
-        float band_norm = fm_rsqrtf(w_sq + 0.12f) * 0.96f;
-
-        /* Donoho wavelet shrinkage threshold lambda */
-        float lam = thresh_cur * thresh_cur * 0.52f;
-        float lam_comp = 1.0f / (1.0f - 0.55f * thresh_cur);
-        float side_w = stereo01 * 0.55f;
-        float side_norm = (stereo01 > 0.002f) ? fm_rsqrtf(1.0f + side_w * side_w * 0.65f) : 1.0f;
 
         float os_l[2], os_r[2];
         uint32_t s;
         for (s = 0u; s < 2u; s++) {
-            /* Scaling approximation a_5 at 1*f0 */
             ph[0] = wv_wrap01(ph[0] + dt_os);
             float a5_sig = fm_sin_turns(ph[0]);
             if (poct_bi < -0.15f) {
-                /* Warm sub-scaling support when PITCH/OCT shifts negative */
                 float sub_w = (-poct_bi - 0.15f) * 0.40f;
-                a5_sig = a5_sig * (1.0f - 0.3f * sub_w) + sub_w * fm_sin_turns(wv_wrap01(ph[0] * 0.5f));
+                a5_sig = a5_sig * (1.0f - 0.3f * sub_w) + sub_w * fm_sin_turns(ph[0] * 0.5f);
             }
 
             float sum_mid = a5_sig * w_a5;
             float sum_side = 0.0f;
-            float pm_coup = 0.0f;
 
-            for (k = 0u; k < WAVELET_BANDS; k++) {
-                float dt_k_os = dt_os * (float)(2u << k) * detail_oct_mul;
-                if (w_d[k] <= 1e-4f || dt_k_os >= 0.46f)
-                    continue;
-                ph[1u + k] = wv_wrap01(ph[1u + k] + dt_k_os);
-
-                /* Cross-band wavelet packet phase coupling driven by MORPH */
-                float ph_mod = wv_wrap01(ph[1u + k] + pm_coup * morph_cur * 0.14f);
-                float psi0 = wv_eval_mother(m0, ph_mod, dt_k_os);
-                float psi1 = (morph_cur > 0.002f) ? wv_eval_mother(m1, ph_mod, dt_k_os) : psi0;
-                float psi  = psi0 + morph_cur * (psi1 - psi0);
-                pm_coup = psi;
-
-                /* Wavelet shrinkage soft-threshold gate */
-                if (lam > 1e-4f) {
-                    float ap = fm_fabsf(psi);
-                    psi = (ap > lam) ? ((psi > 0.0f ? 1.0f : -1.0f) * (ap - lam) * lam_comp) : 0.0f;
+            if (morph_cur <= 0.002f) {
+                FL_ALIGN16 float psi_b[4] = {0};
+                for (k = 0u; k < 4u; k++) {
+                    float dt_k_os = dt_k_os_blk[k];
+                    if (w_d[k] <= 1e-4f || dt_k_os >= 0.46f)
+                        continue;
+                    ph[1u + k] = wv_wrap01(ph[1u + k] + dt_k_os);
+                    psi_b[k] = wv_eval_mother_fast(m0, ph[1u + k], dt_k_os,
+                                                   nyq1_b[k], g2_b[k], g3_b[k], g4_b[k], mx_blend_b[k]);
                 }
+                fl_f32x4_t v_psi = fl_vload4(psi_b);
+                if (lam > 1e-4f) {
+                    fl_f32x4_t v_lam = fl_vsplat4(lam);
+                    fl_f32x4_t v_ap = fl_vabs4(v_psi);
+                    fl_f32x4_t v_sgn = fl_vselect_gt4(v_psi, fl_vsplat4(0.0f), fl_vsplat4(1.0f), fl_vsplat4(-1.0f));
+                    fl_f32x4_t v_sh = fl_vmul4(fl_vmul4(v_sgn, fl_vsub4(v_ap, v_lam)), fl_vsplat4(lam_comp));
+                    v_psi = fl_vselect_gt4(v_ap, v_lam, v_sh, fl_vsplat4(0.0f));
+                }
+                fl_f32x4_t v_dj = fl_vmul4(v_psi, v_wk);
+                sum_mid += fl_vhsum4(v_dj);
+                sum_side += fl_vhsum4(fl_vmul4(v_dj, v_alt_sgn)) * side_w_pan;
 
-                float dj = psi * w_d[k];
-                sum_mid += dj;
-                sum_side += ((k & 1u) ? -dj : dj) * side_w * pan_sgn;
+                if (w_d[4] > 1e-4f && dt_k_os_blk[4] < 0.46f) {
+                    ph[5] = wv_wrap01(ph[5] + dt_k_os_blk[4]);
+                    float psi = wv_eval_mother_fast(m0, ph[5], dt_k_os_blk[4],
+                                                    nyq1_b[4], g2_b[4], g3_b[4], g4_b[4], mx_blend_b[4]);
+                    if (lam > 1e-4f) {
+                        float ap = fm_fabsf(psi);
+                        psi = (ap > lam) ? ((psi > 0.0f ? 1.0f : -1.0f) * (ap - lam) * lam_comp) : 0.0f;
+                    }
+                    float dj4 = psi * w_d[4];
+                    sum_mid += dj4;
+                    sum_side += dj4 * side_w_pan;
+                }
+            } else {
+                float pm_coup = 0.0f;
+                float m_coup_g = morph_cur * 0.14f;
+                for (k = 0u; k < WAVELET_BANDS; k++) {
+                    float dt_k_os = dt_k_os_blk[k];
+                    if (w_d[k] <= 1e-4f || dt_k_os >= 0.46f)
+                        continue;
+                    ph[1u + k] = wv_wrap01(ph[1u + k] + dt_k_os);
+
+                    float ph_mod = wv_wrap01(ph[1u + k] + pm_coup * m_coup_g);
+                    float psi;
+                    if (m0 == WV_MORLET && m1 == WV_MEXHAT) {
+                        /* Share c1 cosine & LUTs for the flagship MORLET->MEXHAT morph */
+                        float c1 = fm_sin_turns(ph_mod + 0.25f);
+                        float c1_2 = c1 * c1;
+                        float c2 = 2.0f * c1_2 - 1.0f;
+                        float c3 = c1 * (4.0f * c1_2 - 3.0f);
+                        float win = wv_lut_lerp(wv_morlet_win, ph_mod);
+                        float raw = wv_lut_lerp(wv_mexhat_raw, ph_mod);
+                        float carrier = (1.0f - 0.55f * g3_b[k]) * c1
+                                      + (0.45f * g2_b[k] * (1.0f - 0.5f * g3_b[k])) * c2
+                                      + (0.78f * g3_b[k]) * c3;
+                        float psi0 = (win * carrier - 0.08f * (1.0f - 0.6f * g3_b[k])) * 1.18f * nyq1_b[k];
+                        float psi1 = (raw * mx_blend_b[k] - c1 * (1.0f - mx_blend_b[k]) * 0.80f) * 1.05f * nyq1_b[k];
+                        psi = psi0 + morph_cur * (psi1 - psi0);
+                    } else {
+                        float psi0 = wv_eval_mother_fast(m0, ph_mod, dt_k_os,
+                                                         nyq1_b[k], g2_b[k], g3_b[k], g4_b[k], mx_blend_b[k]);
+                        float psi1 = wv_eval_mother_fast(m1, ph_mod, dt_k_os,
+                                                         nyq1_b[k], g2_b[k], g3_b[k], g4_b[k], mx_blend_b[k]);
+                        psi = psi0 + morph_cur * (psi1 - psi0);
+                    }
+                    pm_coup = psi;
+
+                    if (lam > 1e-4f) {
+                        float ap = fm_fabsf(psi);
+                        psi = (ap > lam) ? ((psi > 0.0f ? 1.0f : -1.0f) * (ap - lam) * lam_comp) : 0.0f;
+                    }
+
+                    float dj = psi * w_d[k];
+                    sum_mid += dj;
+                    sum_side += ((k & 1u) ? -dj : dj) * side_w_pan;
+                }
             }
 
             float l_s = (sum_mid + sum_side) * band_norm * side_norm;
             float r_s = (sum_mid - sum_side) * band_norm * side_norm;
-            /* Transient ping accent */
-            float tr_boost = 1.0f + 0.35f * trans_01 * tr_ping;
             os_l[s] = l_s * tr_boost;
             os_r[s] = r_s * tr_boost;
         }
@@ -462,6 +642,7 @@ static void wavelet_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         out_r[i] += out_rf * g_voice;
     }
 
+    fl_vstore4(env_d, v_env_d);
     for (k = 0u; k < 6u; k++) vs->ph[k] = ph[k];
     for (k = 0u; k < WAVELET_BANDS; k++) vs->env_d[k] = wv_flushf(env_d[k]);
     vs->tr_ping = wv_flushf(tr_ping);
@@ -469,6 +650,7 @@ static void wavelet_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     vs->dc_yl = wv_flushf(dc_yl);
     vs->dc_xr = wv_flushf(dc_xr);
     vs->dc_yr = wv_flushf(dc_yr);
+    fl_audio_ftz_leave(ftz);
 }
 
 static void wavelet_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)

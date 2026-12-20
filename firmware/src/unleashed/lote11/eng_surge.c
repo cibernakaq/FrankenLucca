@@ -24,6 +24,7 @@
 #define UNLEASHED_ENG_SURGE_C
 
 #include "../dsp_float.h"
+#include "../../fl_simd.h"
 #ifndef UNLEASHED_UL_SURGE2_STATE_H
 #include "ul_surge2_state.h"
 #endif
@@ -71,8 +72,9 @@ typedef struct {
     float       g1_prev;
     float       g2_prev;
     float       drift_ph;
-    fm_adaa2_t  adaa_ws[2];
-    fm_adaa2_t  adaa_fm[3];
+    fm_adaa2_t    adaa_ws[2];
+    fm_adaa2_t    adaa_fm[3];
+    dsp_hiir_2x_t hiir[2];
 } sg_scene_st_t;
 
 typedef struct {
@@ -343,6 +345,10 @@ static void sg_note_on(track_t *t, voice_t *v)
         vs->agc_tgt = 1.15f;
         dsp_hiir_2x_init(&vs->hiir[0]);
         dsp_hiir_2x_init(&vs->hiir[1]);
+        dsp_hiir_2x_init(&vs->sc[0].hiir[0]);
+        dsp_hiir_2x_init(&vs->sc[0].hiir[1]);
+        dsp_hiir_2x_init(&vs->sc[1].hiir[0]);
+        dsp_hiir_2x_init(&vs->sc[1].hiir[1]);
         fm_adaa2_init(&vs->adaa_pre[0]);
         fm_adaa2_init(&vs->adaa_pre[1]);
         fm_adaa2_init(&vs->adaa_out[0]);
@@ -389,7 +395,7 @@ static void sg_note_on(track_t *t, voice_t *v)
 /* Single-sample Surge XT oscillator kernel supporting all 12 modes */
 static inline void sg2_osc_step(
     uint32_t ti, uint32_t sc_idx, uint32_t osc_idx,
-    sg_scene_st_t *sc_st, sg_osc_st_t *os,
+    sg_scene_st_t *sc_st, sg_osc_st_t *os, dsp_hiir_2x_t *hiir,
     uint8_t type, float dph, uint32_t n_un, float det_norm,
     float shape01, float p1_n, float p2_n, float p3_n,
     float fm_in, int stereo_un, int is_audio_ctx, uint32_t ain_idx,
@@ -414,7 +420,20 @@ static inline void sg2_osc_step(
     if (n_un > SG2_MAX_UNISON) n_un = SG2_MAX_UNISON;
     float inv_un = (n_un > 1u) ? fm_rsqrtf((float)n_un) : 1.0f;
 
-    for (k = 0u; k < n_un; k++) {
+    /* v5.28: 4-lane SIMD unison phase-increment calculation */
+    if (n_un >= 4u) {
+        fl_f32x4_t v_dph = fl_vsplat4(dph);
+        fl_f32x4_t v_k   = fl_vsplat4(det_norm * 0.022f);
+        fl_f32x4_t v_lo  = fl_vsplat4(1e-6f);
+        fl_f32x4_t v_hi  = fl_vsplat4(0.48f);
+        for (k = 0u; k + 4u <= n_un; k += 4u) {
+            fl_f32x4_t v_mul = fl_vfma4(fl_vloadu4(&DET_MUL[k]), v_k, fl_vsplat4(1.0f));
+            fl_vstoreu4(&udph[k], fl_vclamp4(fl_vmul4(v_dph, v_mul), v_lo, v_hi));
+        }
+    } else {
+        k = 0u;
+    }
+    for (; k < n_un; k++) {
         float d = dph * (1.0f + DET_MUL[k] * det_norm * 0.022f);
         if (d < 1e-6f) d = 1e-6f;
         if (d > 0.48f) d = 0.48f;
@@ -469,8 +488,12 @@ static inline void sg2_osc_step(
             os_m[os_i] = sm * inv_un;
             os_s[os_i] = ss * inv_un;
         }
-        /* Simple halfband average if shared per-osc HIIR not needed, or 2-tap box for crispness */
-        acc_m = 0.5f * (os_m[0] + os_m[1]);
+        /* v5.28: Wire allocated HIIR 2x polyphase halfband decimator for SG2_MODRN hard-sync */
+        if (hiir) {
+            acc_m = dsp_hiir_2x_down(hiir, os_m[0], os_m[1]);
+        } else {
+            acc_m = 0.5f * (os_m[0] + os_m[1]);
+        }
         if (stereo_un) acc_s = 0.5f * (os_s[0] + os_s[1]);
         break;
     }
@@ -614,7 +637,11 @@ static inline void sg2_osc_step(
             os->aux_ph[0] = sg2_wrap01(os->aux_ph[0] + dt1);
             os->mod2_ph = sg2_wrap01(os->mod2_ph + dt2);
         }
-        acc_m = 0.5f * (os0 + os1);
+        if (hiir) {
+            acc_m = dsp_hiir_2x_down(hiir, os0, os1);
+        } else {
+            acc_m = 0.5f * (os0 + os1);
+        }
         break;
     }
 
@@ -1022,7 +1049,7 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
     uint32_t i;
     for (i = 0u; i < n; i++) {
         float om = 0.0f, os = 0.0f;
-        sg2_osc_step(ti, 0u, 0u, sc, &sc->osc[0], (uint8_t)mode, dph, n_un, det_norm,
+        sg2_osc_step(ti, 0u, 0u, sc, &sc->osc[0], &vs->hiir[0], (uint8_t)mode, dph, n_un, det_norm,
                      shape01, p1_n, p2_n, p3_n, 0.0f, stereo_un, 1, i, &om, &os);
 
         if (mode != SG2_FM3 && mode != SG2_FM2 && sub_amt > 0) {
@@ -1199,19 +1226,19 @@ static void sg_render_scene(
         float om[3] = {0.0f, 0.0f, 0.0f}, os[3] = {0.0f, 0.0f, 0.0f};
         /* Render Osc 2 & Osc 1 first if feeding Osc 0/1 via Cross-FM */
         if (osc_lvl[2] > 0.0f) {
-            sg2_osc_step(ti, sc_idx, 2u, st, &st->osc[2], cfg->osc[2].type, osc_dph[2],
+            sg2_osc_step(ti, sc_idx, 2u, st, &st->osc[2], NULL, cfg->osc[2].type, osc_dph[2],
                          cfg->osc[2].unison_v, osc_det[2], osc_shp[2], osc_p1[2], osc_p2[2], osc_p3[2],
                          0.0f, 1, 1, i, &om[2], &os[2]);
         }
         if (osc_lvl[1] > 0.0f) {
             float fm2 = (cfg->osc_fm_mode == SG2_FM_3TO2) ? (om[2] * fm_dep) : 0.0f;
-            sg2_osc_step(ti, sc_idx, 1u, st, &st->osc[1], cfg->osc[1].type, osc_dph[1],
+            sg2_osc_step(ti, sc_idx, 1u, st, &st->osc[1], &st->hiir[1], cfg->osc[1].type, osc_dph[1],
                          cfg->osc[1].unison_v, osc_det[1], osc_shp[1], osc_p1[1], osc_p2[1], osc_p3[1],
                          fm2, 1, 1, i, &om[1], &os[1]);
         }
         if (osc_lvl[0] > 0.0f) {
             float fm1 = (cfg->osc_fm_mode == SG2_FM_2TO1) ? (om[1] * fm_dep) : 0.0f;
-            sg2_osc_step(ti, sc_idx, 0u, st, &st->osc[0], cfg->osc[0].type, osc_dph[0],
+            sg2_osc_step(ti, sc_idx, 0u, st, &st->osc[0], &st->hiir[0], cfg->osc[0].type, osc_dph[0],
                          cfg->osc[0].unison_v, osc_det[0], osc_shp[0], osc_p1[0], osc_p2[0], osc_p3[0],
                          fm1, 1, 1, i, &om[0], &os[0]);
         }

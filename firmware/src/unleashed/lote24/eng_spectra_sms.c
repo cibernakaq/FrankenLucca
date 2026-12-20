@@ -21,6 +21,7 @@
 
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
+#include "../../fl_simd.h"
 #include "../ul_dsp_compat.h"
 #include "ul_spectra_vis.h"
 
@@ -260,7 +261,7 @@ static void spectra_note_on(track_t *t, voice_t *v)
         /* Keep amp_cur[0..23] at 0.0f so first block ramps in smoothly over Schroeder phases */
         for (k = 0u; k < 4u; k++)
             vs->nz_band_cur[k] = band4[k];
-        vs->nz_gain_cur = 0.06f + 0.62f * noise01;
+        vs->nz_gain_cur = 0.45f * noise01 * noise01;
 
         /* Trigger sharp physical onset transient */
         float vel01 = spectra_clampf((float)v->vel * (1.0f / 127.0f), 0.25f, 1.0f);
@@ -391,7 +392,7 @@ static void spectra_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         b_step[k] = (band4_tgt[k] - b_cur[k]) * inv_n;
     }
 
-    float nz_gain_tgt = 0.06f + 0.62f * noise01;
+    float nz_gain_tgt = 0.45f * noise01 * noise01;
     float nz_g_cur = vs->nz_gain_cur;
     float nz_g_step = (nz_gain_tgt - nz_g_cur) * inv_n;
 
@@ -418,22 +419,33 @@ static void spectra_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         float h_sum = 0.0f;
         float h_side = 0.0f;
 
-        /* 24-partial complex phasor bank */
-        for (k = 0u; k < UL_SPECTRA_HARM_N; k++) {
-            float nr = vs->re[k] * cr[k] - vs->im[k] * ci[k];
-            float ni = vs->re[k] * ci[k] + vs->im[k] * cr[k];
-            vs->re[k] = nr;
-            vs->im[k] = ni;
-
-            float a = amp_cur[k];
-            amp_cur[k] += amp_step[k];
-            float term = ni * a;
-            h_sum += term;
+        /* v5.28: 4-lane SIMD 24-partial complex phasor bank */
+        fl_f32x4_t v_sum = fl_vsplat4(0.0f);
+        fl_f32x4_t v_side = fl_vsplat4(0.0f);
+        FL_ALIGN16 static const float PW_EVEN_ODD[4] = { -0.72f, 0.72f, -0.72f, 0.72f };
+        FL_ALIGN16 static const float PW_FIRST4[4]   = { -0.22f, 0.72f, -0.72f, 0.72f };
+        fl_f32x4_t v_pw0 = fl_vload4(PW_FIRST4);
+        fl_f32x4_t v_pwN = fl_vload4(PW_EVEN_ODD);
+        for (k = 0u; k + 4u <= UL_SPECTRA_HARM_N; k += 4u) {
+            fl_f32x4_t v_re = fl_vloadu4(&vs->re[k]);
+            fl_f32x4_t v_im = fl_vloadu4(&vs->im[k]);
+            fl_f32x4_t v_cr = fl_vloadu4(&cr[k]);
+            fl_f32x4_t v_ci = fl_vloadu4(&ci[k]);
+            fl_f32x4_t v_nr = fl_vsub4(fl_vmul4(v_re, v_cr), fl_vmul4(v_im, v_ci));
+            fl_f32x4_t v_ni = fl_vfma4(v_im, v_cr, fl_vmul4(v_re, v_ci));
+            fl_vstoreu4(&vs->re[k], v_nr);
+            fl_vstoreu4(&vs->im[k], v_ni);
+            fl_f32x4_t v_a  = fl_vloadu4(&amp_cur[k]);
+            fl_f32x4_t v_as = fl_vloadu4(&amp_step[k]);
+            fl_vstoreu4(&amp_cur[k], fl_vadd4(v_a, v_as));
+            fl_f32x4_t v_term = fl_vmul4(v_ni, v_a);
+            v_sum = fl_vadd4(v_sum, v_term);
             if (has_stereo) {
-                float pw = (k == 0u) ? 0.22f : 0.72f;
-                h_side += ((k & 1u) ? pw : -pw) * term;
+                v_side = fl_vfma4(v_term, k == 0u ? v_pw0 : v_pwN, v_side);
             }
         }
+        h_sum = fl_vhsum4(v_sum);
+        if (has_stereo) h_side = fl_vhsum4(v_side);
 
         /* 4-band shaped stochastic residual */
         float wn = spectra_rand_bi(&vs->rng);
@@ -511,7 +523,7 @@ static void spectra_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         out[i] += voice_amp((int32_t)(y_mid * 33000.0f), m, i);
 
         if (has_stereo) {
-            float raw_side = (h_side * 0.42f + nz_side * 0.72f + tr_sig * 0.20f) * spread01;
+            float raw_side = (h_side * 0.62f + nz_side * 0.34f + tr_sig * 0.22f) * spread01;
             raw_side = spectra_clampf(raw_side, -1.8f, 1.8f);
 #if !defined(__PI32V2__)
             float su0, su1, sd0, sd1;

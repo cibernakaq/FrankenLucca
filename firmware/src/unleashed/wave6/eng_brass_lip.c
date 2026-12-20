@@ -87,11 +87,13 @@ typedef struct {
     float           m2_s1;
     float           m2_s2;
 
-    /* Sub-rate Hermite reconstruction history */
+    /* Sub-rate Hermite reconstruction history + 2-pole anti-imaging LP */
     float           wg_y0;
     float           wg_y1;
     float           wg_y2;
     float           wg_y3;
+    float           ai_s1;
+    float           ai_s2;
 
     /* Envelope, dynamics, DC blocker, ADAA1 headroom & hall LP */
     float           press_env;
@@ -471,8 +473,15 @@ static void brass_lip_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
             y_wg = vs->wg_y0;
         } else {
             float frac = (float)vs->sub_cnt / (float)k_sub;
-            y_wg = fm_hermite4(frac, vs->wg_y3, vs->wg_y2, vs->wg_y1, vs->wg_y0);
+            float y_raw = fm_hermite4(frac, vs->wg_y3, vs->wg_y2, vs->wg_y1, vs->wg_y0);
+            float ai_fc = bl_clampf(0.42f * (float)FS / (float)k_sub, 1200.0f, (float)FS * 0.42f);
+            float ai_a1, ai_a2, ai_a3, ai_lp, ai_bp;
+            bl_svf_coef(ai_fc, (float)FS, 1.4142f, &ai_a1, &ai_a2, &ai_a3);
+            bl_svf_step(y_raw, ai_a1, ai_a2, ai_a3, &vs->ai_s1, &vs->ai_s2, &ai_lp, &ai_bp);
+            y_wg = ai_lp;
         }
+        /* Pre-mute gentle ADAA1 saturation preserves mute SVF differentiation */
+        y_wg = fm_tanh_adaa1(y_wg * 1.30f, &vs->adaa_l_x1, &vs->adaa_l_F1) * 0.78f;
         vs->sub_cnt++;
         if (vs->sub_cnt >= k_sub)
             vs->sub_cnt = 0u;
@@ -567,7 +576,7 @@ static void brass_lip_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         float in_l = y_norm * pan_l + side_sig;
         float in_r = y_norm * pan_r - side_sig;
 
-        /* Output DC blocker + ADAA1 soft limiter for clean chord headroom */
+        /* Output DC blocker + clean soft-knee headroom (no ±0.134f brickwall clip) */
         float dcl = in_l - vs->dc_xl + 0.9965f * vs->dc_yl;
         vs->dc_xl = in_l;
         vs->dc_yl = dcl;
@@ -575,12 +584,12 @@ static void brass_lip_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         vs->dc_xr = in_r;
         vs->dc_yr = dcr;
 
-        float sat_l = fm_tanh_adaa1(dcl * 3.15f, &vs->adaa_l_x1, &vs->adaa_l_F1) * 0.40f;
-        float sat_r = fm_tanh_adaa1(dcr * 3.15f, &vs->adaa_r_x1, &vs->adaa_r_F1) * 0.40f;
+        float sat_l = fm_tanhf(dcl * 1.15f) * 0.78f;
+        float sat_r = fm_tanhf(dcr * 1.15f) * 0.78f;
 
         float amp = (a0 + da * (float)i) * voice_sc;
-        out_l[i] += bl_clampf(sat_l * amp, -0.134f, 0.134f);
-        out_r[i] += bl_clampf(sat_r * amp, -0.134f, 0.134f);
+        out_l[i] += bl_clampf(sat_l * amp, -0.92f, 0.92f);
+        out_r[i] += bl_clampf(sat_r * amp, -0.92f, 0.92f);
     }
 
     vs->lip_s1    = bl_flushf(vs->lip_s1);
@@ -595,6 +604,8 @@ static void brass_lip_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     vs->m1_s2     = bl_flushf(vs->m1_s2);
     vs->m2_s1     = bl_flushf(vs->m2_s1);
     vs->m2_s2     = bl_flushf(vs->m2_s2);
+    vs->ai_s1     = bl_flushf(vs->ai_s1);
+    vs->ai_s2     = bl_flushf(vs->ai_s2);
     vs->hall_lp   = bl_flushf(vs->hall_lp);
     vs->dc_xl     = bl_flushf(vs->dc_xl);
     vs->dc_yl     = bl_flushf(vs->dc_yl);
@@ -638,10 +649,10 @@ static const preset_t BRASS_LIP_PRESETS[N_BRASS_PRESETS] = {
     { "SYMPHONIC TRUMPET", {  96,   8,  22,  98, BL_MUTE_OPEN,     26,  42,  54 }, {  4, 84, 114, 34 }, 26, 1, FX(0, 12, 20, 52), PAT(4) },
     { "MUTED JAZZ",   {  88,  10,  28,  84, BL_MUTE_HARMON,   32,  34,  44 }, {  4, 80, 110, 32 }, 28, 1, FX(2, 10, 26, 48), PAT(4) },
     { "VELVET FLUGELHORN", {  78,  -8,  64,  62, BL_MUTE_CUP,      24,  18,  52 }, { 10, 86, 114, 42 }, 20, 1, FX(0, 16, 24, 54), PAT(4) },
-    { "TROMBONE",     {  92,  -4,  42,  86, BL_MUTE_OPEN,     26,  36,  58 }, {  8, 86, 116, 38 }, 24, 0, FX(0, 14, 20, 54), PAT(6) },
-    { "SYMPHONIC TUBA",    {  94, -18, 112,  54, BL_MUTE_OPEN,     20,  22,  56 }, { 14, 88, 118, 44 }, 20, 1, FX(2,  8, 10, 38), PAT(8) },
-    { "WAGNER TUBA",  {  88, -12,  88,  62, BL_MUTE_OPEN,     22,  26,  72 }, { 16, 90, 118, 50 }, 20, 0, FX(0, 18, 22, 66), PAT(5) },
-    { "SERPENT BASS", {  84, -16, 106,  48, BL_MUTE_ALPHORN,  34,  28,  48 }, { 14, 88, 116, 42 }, 18, 1, FX(2, 12, 14, 44), PAT(8) },
+    { "TROMBONE",     {  92,  -4,  42,  92, BL_MUTE_OPEN,     26,  42,  58 }, {  8, 86, 116, 38 }, 24, 0, FX(0, 14, 20, 54), PAT(6) },
+    { "SYMPHONIC TUBA",    {  88, -22, 118,  42, BL_MUTE_BUCKET,   16,  14,  52 }, { 18, 90, 118, 48 }, 16, 1, FX(2,  8, 10, 38), PAT(8) },
+    { "WAGNER TUBA",  {  86, -10,  78,  68, BL_MUTE_ALPHORN,  24,  28,  76 }, { 14, 88, 118, 52 }, 22, 0, FX(0, 18, 22, 66), PAT(5) },
+    { "SERPENT BASS", {  80, -18, 102,  38, BL_MUTE_DIDG,     38,  34,  44 }, { 12, 86, 114, 40 }, 24, 1, FX(2, 12, 14, 44), PAT(8) },
 
     { "DUNGCHEN",     {  98, -22, 118,  58, BL_MUTE_ALPHORN,  46,  44,  88 }, { 24, 94, 120, 68 }, 18, 1, FX(4, 16, 32, 78), PAT(5) },
     { "SWISS ALPHORN", {  86,  -8,  76,  72, BL_MUTE_ALPHORN,  26,  24,  92 }, { 18, 92, 118, 64 }, 20, 0, FX(0, 18, 40, 82), PAT(5) },
@@ -654,14 +665,14 @@ static const preset_t BRASS_LIP_PRESETS[N_BRASS_PRESETS] = {
 
     { "BRASS SECTION",   {  90,  -2,  56,  84, BL_MUTE_OPEN,     26,  34,  96 }, { 12, 90, 118, 48 }, 24, 0, FX(0, 34, 26, 72), PAT(6) },
     { "SYNTH BRASS",  {  94,   4,  38,  92, BL_MUTE_OPEN,     18,  48,  88 }, { 10, 88, 116, 46 }, 28, 0, FX(2, 38, 28, 64), PAT(6) },
-    { "LIP SUB BASS", {  98, -28, 124,  44, BL_MUTE_BUCKET,   18,  28,  24 }, {  2, 82, 112, 32 }, 22, 1, FX(6,  6,  0, 18), PAT(2) },
+    { "LIP SUB BASS", {  96, -32, 126,  32, BL_MUTE_BUCKET,   10,  18,  18 }, {  2, 80, 110, 28 }, 18, 1, FX(6,  6,  0, 18), PAT(2) },
     { "SCREAM LEAD",  { 112,  24,  14, 118, BL_MUTE_OPEN,     36,  96,  62 }, {  2, 82, 114, 34 }, 32, 1, FX(6, 18, 28, 56), PAT(4) },
     { "SUBHARMONIC HORN", { 100, -14,  84,  74, BL_MUTE_DIDG,     38,  62,  64 }, { 10, 86, 116, 44 }, 26, 0, FX(4, 16, 22, 54), PAT(6) },
     { "DARK CINEMA BRASS", {  96, -16,  96,  58, BL_MUTE_BUCKET,   30,  46, 104 }, { 22, 94, 120, 62 }, 24, 0, FX(4, 28, 34, 84), PAT(5) },
     { "PLUNGER WAH",  {  92,   4,  36,  88, BL_MUTE_PLUNGER,  32,  42,  46 }, {  6, 82, 112, 34 }, 34, 1, FX(2, 14, 22, 46), PAT(1) },
     { "BUCKET MUTE VELVET", {  80, -10,  70,  56, BL_MUTE_BUCKET,   22,  20,  54 }, { 12, 88, 116, 44 }, 18, 0, FX(0, 18, 22, 56), PAT(5) },
     { "STRAIGHT MUTE", {  94,  12,  20, 102, BL_MUTE_STRAIGHT, 28,  48,  48 }, {  4, 82, 112, 32 }, 26, 1, FX(0, 12, 20, 48), PAT(4) },
-    { "OPHICLEIDE",   {  90, -14,  98,  64, BL_MUTE_OPEN,     28,  30,  52 }, { 10, 86, 116, 40 }, 22, 1, FX(2, 10, 14, 42), PAT(8) },
+    { "OPHICLEIDE",   {  88, -14,  68,  78, BL_MUTE_CUP,      30,  46,  48 }, {  8, 84, 114, 38 }, 28, 1, FX(2, 10, 14, 42), PAT(8) },
 
     /* PRE-COLUMBIAN ANDEAN ARCHAEOACOUSTIC (26..30) */
     { "CHAVIN PUTUTU CONCH", {  96, -14, 104,  68, BL_MUTE_ALPHORN,  66,  48, 112 }, { 18, 92, 118, 66 }, 22, 1, FX(2, 16, 38, 86), PAT(5) },

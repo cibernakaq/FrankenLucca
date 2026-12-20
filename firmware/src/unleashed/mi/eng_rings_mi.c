@@ -163,6 +163,79 @@ static uint32_t mir_post(track_t *t, int32_t *out, uint32_t n)
     return 1;
 }
 
+#if !defined(__PI32V2__)
+/* v5.28: Zero-quantization pure float32 stereo post path for #37 RINGS */
+static uint32_t mir_post_f32(track_t *t, float *out_m, float *out_s, uint32_t n)
+{
+    uint32_t pi = (uint32_t)(t - trk), done = 0u;
+    const int16_t *p = t->p;
+    mir_trk_t *st;
+    void *inst;
+    mi_rgx_params_t q;
+    int strum = 0;
+    float peak = 0.0f, aux_mix, gain, vfs;
+    if (pi >= NPART || !out_m || !out_s) return 0u;
+    st = &mir.trk[pi];
+    if (!st->active && !st->count) return 0u;
+    inst = mir_inst(pi);
+    if (!inst) return 0u;
+    if (n > CTL) n = CTL;
+    if (st->count > 0) {
+        st->cur_note = (float)st->note[st->head];
+        st->cur_vel = (float)st->vel[st->head] * (1.0f / 127.0f);
+        st->head = (uint8_t)((st->head + 1u) % MIR_QCAP);
+        st->count--;
+        strum = 1;
+        st->quiet_blks = 0;
+    }
+    {
+        static const int POLY_MAP[3] = {1, 2, 4};
+        int32_t lfo = mulq15(t->lfo_val, t->lfo_fade);
+        int32_t lfo_flt = (lfo * p[P_LD_FLT]) >> 15;
+        int32_t lfo_shp = (lfo * p[P_LD_SHP]) >> 15;
+        q.model = clamp(p[P_E0], 0, (int32_t)MI_RGX_COUNT - 1);
+        q.poly = POLY_MAP[clamp(p[P_E5], 0, 2)];
+        q.strum = strum;
+        q.note = st->cur_note;
+        q.structure = (float)clamp(p[P_E1] + lfo_shp, 0, 127) * (1.0f / 127.0f);
+        q.brightness = (float)clamp(p[P_E2] + lfo_flt, 0, 127) * (1.0f / 127.0f);
+        q.damping = (float)clamp(p[P_E3], 0, 127) * (1.0f / 127.0f);
+        q.position = (float)clamp(p[P_E4], 0, 127) * (1.0f / 127.0f);
+        q.exc_level = st->cur_vel > 0.05f ? st->cur_vel : 0.75f;
+    }
+    aux_mix = (float)clamp(p[P_E6], 0, 127) * (1.0f / 127.0f);
+    gain = (0.75f + (float)clamp(p[P_E7], 0, 127) * (1.65f / 127.0f)) * (0.45f + 0.55f * q.exc_level) * 1.25f;
+    vfs = ((float)VOICE_FS * (1.0f / 32768.0f)) * 1.2f;
+    while (done < n) {
+        float b[MI_RGX_MAX_BLOCK], ax[MI_RGX_MAX_BLOCK];
+        uint32_t k = n - done < MI_RGX_MAX_BLOCK ? n - done : MI_RGX_MAX_BLOCK, i;
+        float side_w = 0.45f + 0.55f * aux_mix;
+        mi_rgx_render(inst, &q, b, ax, k);
+        q.strum = 0;
+        for (i = 0u; i < k; i++) {
+            float mid = (b[i] + ax[i]) * 0.5f * gain;
+            float sid = (ax[i] - b[i]) * 0.5f * gain * side_w;
+            float am = mid < 0.0f ? -mid : mid;
+            float as = sid < 0.0f ? -sid : sid;
+            if (am > peak) peak = am;
+            if (as > peak) peak = as;
+            out_m[done + i] += mid * vfs;
+            out_s[done + i] += sid * vfs;
+        }
+        done += k;
+    }
+    if (peak < (24.0f / 32768.0f) && !st->count) {
+        if (++st->quiet_blks > 120u) {
+            st->active = 0;
+            return 0u;
+        }
+    } else {
+        st->quiet_blks = 0;
+    }
+    return 1u;
+}
+#endif
+
 static const preset_t MIR_PRESETS[] = {
     /* 12 curated presets covering all 6 official Rings modes
      * name, {MODL, STRC, BRIT, DAMP, POS, POLY, ODD, GAIN}, {A D S R}, fenv, mono */

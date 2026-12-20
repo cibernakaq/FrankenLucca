@@ -25,6 +25,7 @@
 #define UNLEASHED_VAPRO_DSP_DONE
 
 #include "ul_vapro_wdf.h"
+#include "../ul_vapro_wdf.h"
 
 #ifndef ENGI_VAPRO
 #define ENGI_VAPRO 56u
@@ -474,12 +475,48 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
                 sig += wn * 1.5e-4f;
         }
 
-        float filt = ul_vapro_wdf_tick(&vs->wdf, &wcoef, sig * pre_drv) * mdl_gain;
+        float u0, u1, f0, f1;
+        dsp_hiir_2x_up(&vs->hiir_up, sig * pre_drv, &u0, &u1);
+        /* v5.28: 2x HIIR oversampled NR2 nonlinear ZDF filters for LAD/DIODE/K35/OB-OTA + audio-rate VCO3->Cutoff */
+        if (model == VP_FLT_LAD) {
+            float g_nr = wcoef.g;
+            if (v3_w > 0.01f && xmod_u > 0.01f) {
+                g_nr = vp_clampf(g_nr * (1.0f + 0.35f * vco3 * xmod_u), 0.0005f, 1.85f);
+            }
+            float drv_nr = vp_clampf(pre_drv, 0.5f, 3.2f);
+            f0 = ul_nr2_ladder_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2], &vs->wdf.s[3],
+                                    u0 / pre_drv, g_nr * 0.5f, res01, drv_nr, bass01) * mdl_gain;
+            f1 = ul_nr2_ladder_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2], &vs->wdf.s[3],
+                                    u1 / pre_drv, g_nr * 0.5f, res01, drv_nr, bass01) * mdl_gain;
+        } else if (model == VP_FLT_DIODE) {
+            float g_nr = vp_clampf(wcoef.g * 0.5f, 0.0005f, 1.85f);
+            float drv_nr = vp_clampf(pre_drv, 0.5f, 3.2f);
+            f0 = ul_nr2_diode_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2], &vs->wdf.s[3],
+                                   &vs->wdf.fb[0], &vs->wdf.fb[1], &vs->wdf.fb[2],
+                                   u0 / pre_drv, g_nr, res01, drv_nr, bias_b) * mdl_gain;
+            f1 = ul_nr2_diode_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2], &vs->wdf.s[3],
+                                   &vs->wdf.fb[0], &vs->wdf.fb[1], &vs->wdf.fb[2],
+                                   u1 / pre_drv, g_nr, res01, drv_nr, bias_b) * mdl_gain;
+        } else if (model == VP_FLT_K35 && (uint8_t)p[P_FTYPE] == 0u) {
+            float g_nr = vp_clampf(wcoef.g * 0.5f, 0.0005f, 1.85f);
+            float drv_nr = vp_clampf(pre_drv, 0.5f, 3.2f);
+            f0 = ul_nr2_k35_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2],
+                                 u0 / pre_drv, g_nr, res01, drv_nr, bias_b, 0u) * mdl_gain;
+            f1 = ul_nr2_k35_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2],
+                                 u1 / pre_drv, g_nr, res01, drv_nr, bias_b, 0u) * mdl_gain;
+        } else if (model == VP_FLT_OBOTA && slp01 < 0.85f) {
+            float g_nr = vp_clampf(wcoef.g * 0.5f, 0.0005f, 1.85f);
+            float mode_m = (p[P_FTYPE] == 1) ? 0.5f : (p[P_FTYPE] == 2 ? 1.0f : 0.0f);
+            f0 = ul_nr2_sem_tick(&vs->wdf.s[0], &vs->wdf.s[1], u0 / pre_drv, g_nr, res01, mode_m, pre_drv) * mdl_gain;
+            f1 = ul_nr2_sem_tick(&vs->wdf.s[0], &vs->wdf.s[1], u1 / pre_drv, g_nr, res01, mode_m, pre_drv) * mdl_gain;
+        } else {
+            f0 = ul_vapro_wdf_tick(&vs->wdf, &wcoef, u0) * mdl_gain;
+            f1 = ul_vapro_wdf_tick(&vs->wdf, &wcoef, u1) * mdl_gain;
+        }
+        float filt = 0.5f * (f0 + f1);
         blk_sq += filt * filt;
-        float u0, u1;
-        dsp_hiir_2x_up(&vs->hiir_up, filt * agc, &u0, &u1);
-        u0 = fm_tanh_adaa2(u0, &vs->adaa_out);
-        u1 = fm_tanh_adaa2(u1, &vs->adaa_out);
+        u0 = fm_tanh_adaa2(f0 * agc, &vs->adaa_out);
+        u1 = fm_tanh_adaa2(f1 * agc, &vs->adaa_out);
         float y_sat = dsp_hiir_2x_down(&vs->hiir_dn, u0, u1);
         float dc = y_sat - dc_x + 0.9965f * dc_y;
         dc_x = y_sat;

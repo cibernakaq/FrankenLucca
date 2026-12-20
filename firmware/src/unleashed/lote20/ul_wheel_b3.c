@@ -476,16 +476,31 @@ static uint32_t wheel_ul_post(track_t *t, int32_t *out, uint32_t n)
         return 0u;
 
     rwet_f = (float)wheel_b3_rwet[p_idx] * (1.0f / 32768.0f);
+    /* v5.28: Independent Leslie ROTOR WIND NOISE layer synced to horn rotor speed */
+    static uint32_t b3_wind_rng[NPART];
+    static float b3_wind_lp[NPART];
+    uint32_t wrng = b3_wind_rng[p_idx] ? b3_wind_rng[p_idx] : (0x57494E44u + p_idx * 97u);
+    float wlp = b3_wind_lp[p_idx];
+    float wind_g = (rot == 2u) ? (0.012f * rwet_f) : (rot == 1u ? (0.004f * rwet_f) : 0.0f);
     for (i = 0; i < n; i++) {
         float x = (float)out[i] * (1.0f / 32768.0f);
         float cv_out = wheel_cv_tick_h4(&wheel_b3_cv[p_idx], x, cv_mode, (float)FS);
         float ls_l = cv_out, ls_r = cv_out;
         wheel_leslie_tick_h4(&wheel_b3_leslie[p_idx], cv_out, rot, (float)FS, &ls_l, &ls_r);
+        float wind_air = 0.0f;
+        if (wind_g > 1e-5f) {
+            wrng = wrng * 1664525u + 1013904223u;
+            float wn = ((float)(int32_t)(wrng >> 16) - 32768.0f) * (1.0f / 32768.0f);
+            wlp += 0.08f * (wn - wlp);
+            wind_air = (wn - wlp) * wind_g * (0.65f + 0.35f * (ls_l - ls_r));
+        }
         float mid = cv_out + rwet_f * (0.5f * (ls_l + ls_r) - cv_out);
-        float side = rwet_f * (0.5f * (ls_l - ls_r));
+        float side = rwet_f * (0.5f * (ls_l - ls_r)) + wind_air;
         out[i] = (int32_t)(fm_flush(mid) * 32768.0f);
         wheel_b3_side[p_idx][i] = (int32_t)(fm_flush(side) * 32768.0f);
     }
+    b3_wind_rng[p_idx] = wrng;
+    b3_wind_lp[p_idx] = fm_flush(wlp);
     if (wheel_b3_rwet[p_idx] > 0)
         wheel_b3_sd[p_idx] = 1u;
     return 0u;

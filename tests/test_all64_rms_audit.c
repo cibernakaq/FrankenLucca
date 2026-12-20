@@ -167,6 +167,13 @@ static void reset_all(void)
     memset(ul_user_dsp_cfg, 0, sizeof ul_user_dsp_cfg);
     memset(ul_smat, 0, sizeof ul_smat);
     memset(ul_smat_has, 0, sizeof ul_smat_has);
+    memset(ul_dual_cfg, 0, sizeof ul_dual_cfg);
+    memset(ul_ar_cfg, 0, sizeof ul_ar_cfg);
+    memset(ul_ins3, 0, sizeof ul_ins3);
+    memset(ul_mseg_cfg, 0, sizeof ul_mseg_cfg);
+#ifdef UNLEASHED_UL_SHOWCASE_C
+    memset(ul_showcase_active, 0, sizeof ul_showcase_active);
+#endif
 #ifdef UNLEASHED_UL_V220_ENGINES_H
     memset(ul_v220_hex_fallback, 0, sizeof ul_v220_hex_fallback);
     memset(ul_pulsar_vis, 0, sizeof ul_pulsar_vis);
@@ -258,6 +265,8 @@ static void render_preset_1s(uint32_t e, uint32_t pi,
             trk_note_on(&trk[0], 36u, 110u);
         if (eff_e == 13u && (b == 344u || b == 689u || b == 1033u))
             trk_note_on(&trk[0], (uint32_t)(60u + (b / 344u)), 110u);
+        if (eff_e == ENGI_PLATE_2D && (b == 344u || b == 689u || b == 1033u))
+            trk_note_on(&trk[0], 60u, 110u);
 
         /* Keep live audio-in topped up for GRNSM LIVEIN preset */
         for (i = 0u; i < CTL; i++) {

@@ -30,6 +30,11 @@ static int ul_dual_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, c
     if (g == GR_DUAL_A) {
         if (c == 0u) {
             *lb = "ENG B";
+            if (!ul_dual_eng_compat(trk[ti].eng_req)) {
+                str_cpy(val, "N/A", 7);
+                *ratio = 0;
+                return 0;
+            }
             str_cpy(val, DUAL_ENG_NAMES[cfg->eng % DU_ENG_N], 7);
             *ratio = (int32_t)cfg->eng * 1000 / (DU_ENG_N - 1u);
             return cfg->eng != DU_OFF;
@@ -87,6 +92,11 @@ static void ul_dual_ui_knob(uint32_t g, uint32_t c, int32_t s)
 
     if (g == GR_DUAL_A) {
         if (c == 0u) {
+            if (!ul_dual_eng_compat(trk[ti].eng_req)) {
+                cfg->eng = DU_OFF;
+                ui.force = 1;
+                return;
+            }
             uint8_t prev = cfg->eng;
             cfg->eng = (uint8_t)clamp((int32_t)cfg->eng + (s > 0 ? 1 : -1), 0, DU_ENG_N - 1u);
             if (prev == DU_OFF && cfg->eng != DU_OFF && cfg->mix == 0u)

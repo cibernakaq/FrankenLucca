@@ -61,16 +61,20 @@ typedef struct {
 static const slc_src_t SLC_BREAK = SLC_BREAK_INIT;
 static const slc_src_t SLC_PIANO = SLC_PIANO_INIT;
 static slc_src_t slc_usr[SMP_USER_SLOTS];
+#if FELUCCA_UNLEASHED
+static slc_src_t slc_ram[UL_USR_SMP_SLOTS];
+#endif
 typedef struct {
     int16_t rb[NVOICE][SLC_RB];      /* reverse windows, one per part voice (the part's eng_mem) */
     int16_t ring[NVOICE][8];         /* 8-tap windowed sinc / 4-pt Hermite sample history */
 } slc_mem_t;
 ENG_MEM_FITS("SLICE", sizeof(slc_mem_t));
-/* append-only: stored sounds keep their SRC numbers (1.0.4 added PIANO) */
-static const char *const N_SLC_SRC[] = {"BREAK", "USR1", "USR2", "USR3", "PIANO"};
+/* append-only: stored sounds keep their SRC numbers (1.0.4 added PIANO; v5.26 added RAM1..RAM4) */
+static const char *const N_SLC_SRC[] = {"BREAK", "USR1", "USR2", "USR3", "PIANO", "RAM1", "RAM2", "RAM3", "RAM4"};
 #define SLC_SRC_PIANO 4u
-#define SLC_NSRC 5
-#define SLC_SINE 7u                  /* a voice's source when it has no material: the sine */
+#define SLC_SRC_RAM0  5u
+#define SLC_NSRC 9
+#define SLC_SINE 15u                 /* a voice's source when it has no material: the sine */
 static const char *const N_SLC_DIV[] = {"4", "8", "16", "32", "AUTO", "MAN"};
 static const char *const N_SLC_MODE[] = {"ONE", "GATE", "LOOP"};
 static const char *const N_SLC_REV[] = {"OFF", "ON"};
@@ -92,18 +96,75 @@ static volatile uint8_t slc_man_cur[SMP_USER_SLOTS];
 static void (*slc_man_load)(uint32_t k);        /* slice_store.c: a slot was read (smp_user_scan): its stored slices */
 static uint8_t slc_man_save;                     /* bit k: slot k's slices changed, to flash (slice_store.c) */
 
-/* the SRC of a part's sound (0..4: a stored value out of range reads as the nearest) */
+/* the SRC of a part's sound (0..8: a stored value out of range reads as the nearest) */
 static uint32_t slc_src_of(const int16_t *p) { return (uint32_t)clamp(p[P_E0], 0, SLC_NSRC - 1); }
-/* source 0 = BREAK, 1..3 = USR1..3, 4 = PIANO; 0 = no material (an empty or erased slot, no PIANO in the build) */
+/* source 0 = BREAK, 1..3 = USR1..3, 4 = PIANO, 5..8 = RAM1..4 (v5.26 resample slots) */
 static const slc_src_t *slc_get(uint32_t src)
 {
     if (!src)
         return SLC_BREAK.len ? &SLC_BREAK : 0;
     if (src == SLC_SRC_PIANO)
         return SLC_PIANO.len ? &SLC_PIANO : 0;
+#if FELUCCA_UNLEASHED
+    if (src >= SLC_SRC_RAM0 && src < SLC_SRC_RAM0 + UL_USR_SMP_SLOTS) {
+        uint32_t rs = src - SLC_SRC_RAM0;
+        return (ul_usr_meta[rs].loaded && slc_ram[rs].len) ? &slc_ram[rs] : 0;
+    }
+#endif
     src--;
     return src < SMP_USER_SLOTS && usr_nz[src] && slc_usr[src].len ? &slc_usr[src] : 0;
 }
+
+#if FELUCCA_UNLEASHED
+/* v5.26: transient + equal-grid scanner for linear PCM RAM resample slots (ul_usr_pcm[slot]) */
+static void slc_scan_pcm(uint32_t slot)
+{
+    uint32_t s = slot % UL_USR_SMP_SLOTS;
+    slc_src_t *dst = &slc_ram[s];
+    uint32_t len = ul_usr_meta[s].len, i, gap, last = 0u;
+    int32_t prev = 0, pkd = 0, envd = 0, thd;
+    dst->len = 0u;
+    if (!ul_usr_meta[s].loaded || len < 64u)
+        return;
+    dst->rate = ul_usr_meta[s].rate_q16 ? ul_usr_meta[s].rate_q16 : 65536u;
+    dst->nseg = 1u;
+    dst->seg[0].off = s;
+    dst->seg[0].at = 0u;
+    dst->seg[0].n = len;
+    for (i = 0u; i < SLC_GRID; i++)
+        dst->grid[i] = s << 24;
+    for (i = 0u; i < len; i++) {
+        int32_t x = ul_usr_pcm[s][i], d = x - prev;
+        if (d < 0) d = -d;
+        if (d > pkd) pkd = d;
+        prev = x;
+    }
+    thd = pkd / 10;
+    gap = len / 32u;
+    if (gap < 1024u) gap = 1024u;
+    dst->nauto = 1u;
+    dst->apos[0] = 0u;
+    dst->ast[0] = s << 24;
+    prev = 0;
+    for (i = 0u; i < len && dst->nauto < SLC_AUTO; i += SLC_HOP) {
+        uint32_t e = (len - i > SLC_HOP) ? (i + SLC_HOP) : len, j;
+        int32_t hd = 0;
+        for (j = i; j < e; j++) {
+            int32_t x = ul_usr_pcm[s][j], d = x - prev;
+            if (d < 0) d = -d;
+            if (d > hd) hd = d;
+            prev = x;
+        }
+        if (i && hd > thd && hd * 3 > envd * 5 && i >= last + gap) {
+            dst->apos[dst->nauto] = i;
+            dst->ast[dst->nauto++] = s << 24;
+            last = i;
+        }
+        envd = hd > envd ? hd : envd - envd / 16;
+    }
+    dst->len = len;
+}
+#endif
 
 /* ---- the ADPCM decoder over the material (segments one after the other, each from 0 / 0) */
 typedef struct {
@@ -475,7 +536,7 @@ static void slice_note_on(track_t *t, voice_t *v)
     slc_bounds(s, div, j, &a, &b, &st);
     if (b <= a || (rev && !slc_rb(t, v)))
         return;
-    v->s[4] = (int32_t)(src | (st >> 24) << 3 | rev << 7 | j << 8 | div << 16);
+    v->s[4] = (int32_t)(src | ((st >> 24) & 3u) << 4 | rev << 7 | j << 8 | div << 16);
     v->s[6] = 0;
     if (rev) {
         v->ph[0] = b;
@@ -555,7 +616,7 @@ static inline int slc_rev(const slc_src_t *s, voice_t *v, int16_t *rb, int loop,
 static int32_t slice_amp(track_t *t, voice_t *v, int32_t adsr)
 {
     const int16_t *p = t->p;
-    if (p[P_E4] == SLC_ONE && v->stage == 3u && ((uint32_t)v->s[4] & 7u) != SLC_SINE)
+    if (p[P_E4] == SLC_ONE && v->stage == 3u && ((uint32_t)v->s[4] & 15u) != SLC_SINE)
         v->stage = 2;                                   /* ONE: the slice plays to its end (the sine has none) */
     if (p[P_E6] < 127) {
         v->s[5] -= mulq16(v->s[5], ENV_EXP[p[P_E6] & 127]);
@@ -569,13 +630,14 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 {
     const int16_t *p = t->p;
     uint32_t pk = (uint32_t)v->s[4], i, frac = v->ph[1], rev = (pk >> 7) & 1u, stepq, rem;
+    uint32_t pk_src = pk & 15u;
     int32_t lp = 4000 + ((clamp((p[P_E7] << 8) + m->cutoff, 0, 127 << 8) * 28767) >> 15), x;
     int loop = p[P_E4] == SLC_LOOP && v->gate;
-    const slc_src_t *s = v->s[6] == 2 || (pk & 7u) == SLC_SINE ? 0 : slc_get(pk & 7u);
+    const slc_src_t *s = v->s[6] == 2 || pk_src == SLC_SINE ? 0 : slc_get(pk_src);
     int16_t *rb = slc_rb(t, v);
     int16_t *ring = slc_ring_buf(t, v);
     slc_dec_t d;
-    if ((pk & 7u) == SLC_SINE && v->s[6] != 2) {        /* no material: the sine at the key's pitch + PTCH */
+    if (pk_src == SLC_SINE && v->s[6] != 2) {        /* no material: the sine at the key's pitch + PTCH */
         smp_sine(out, n, m, p[P_E3] * 16, lp, &v->ph[0], &v->s[7]);
         return;
     }
@@ -583,11 +645,48 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         v->active = 0;
         return;
     }
+#if FELUCCA_UNLEASHED
+    if (pk_src >= SLC_SRC_RAM0 && pk_src < SLC_SRC_RAM0 + UL_USR_SMP_SLOTS) {
+        /* v5.26: direct linear PCM16 slice playback for resampled RAM1..RAM4 loops */
+        uint32_t rs = pk_src - SLC_SRC_RAM0;
+        const int16_t *pcm = ul_usr_pcm[rs];
+        uint32_t plen = ul_usr_meta[rs].len, pos = v->ph[0], b_end = v->ph[2];
+        uint32_t a_s, b_s, st_s;
+        slc_bounds_v(s, v, &a_s, &b_s, &st_s);
+        if (!v->s[6]) { pos = rev ? b_s : a_s; b_end = rev ? a_s : b_s; v->s[6] = 1; }
+        stepq = (pow2_q16(clamp(m->pitch16 - v->pitch_cur + p[P_E3] * 16, -1536, 576)) >> 8) * (s->rate >> 8);
+        for (i = 0; i < n; i++) {
+            uint32_t idx0, idx1;
+            int32_t y;
+            if ((!rev && pos >= b_end) || (rev && pos <= b_end)) {
+                if (loop && b_s > a_s) {
+                    pos = rev ? (b_s - 1u) : a_s;
+                } else {
+                    v->s[6] = 2;
+                    break;
+                }
+            }
+            idx0 = pos < plen ? pos : (plen - 1u);
+            idx1 = (idx0 + 1u < plen) ? (idx0 + 1u) : idx0;
+            y = pcm[idx0] + (((pcm[idx1] - pcm[idx0]) * (int32_t)(frac >> 1)) >> 15);
+            v->s[7] += mulq15(y - v->s[7], lp);
+            out[i] += voice_amp(clamp(v->s[7], -28000, 28000), m, i) << 1;
+            frac += stepq;
+            while (frac >= 65536u) {
+                frac -= 65536u;
+                if (rev) { if (pos > 0u) pos--; else { pos = 0u; break; } }
+                else pos++;
+            }
+        }
+        v->ph[0] = pos; v->ph[1] = frac; v->ph[2] = b_end;
+        return;
+    }
+#endif
     stepq = (pow2_q16(clamp(m->pitch16 - v->pitch_cur + p[P_E3] * 16, -1536, 576)) >> 8) * (s->rate >> 8);
     d.pos = v->ph[0];
     d.pred = v->s[0];
     d.idx = v->s[1];
-    d.seg = (pk >> 3) & 15u;
+    d.seg = (pk >> 4) & 7u;
     if (!v->s[6]) {                                     /* prime the 8-tap interpolator ring */
         uint32_t k;
         if (!(rev ? slc_rev(s, v, rb, 0, &x) : slc_fwd(s, v, &d, 0, &x))) {
@@ -645,8 +744,10 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         else
 #endif
             y = clamp(hermite4_q15((int32_t)(frac >> 1), ring[2], ring[3], ring[4], ring[5]), -32768, 32767);
-        v->s[7] += mulq15(y - v->s[7], lp);             /* TONE */
-        out[i] += voice_amp(v->s[7], m, i) << 1;
+        v->s[7] += mulq15(y - v->s[7], lp);             /* TONE + v5.24 resonant edge */
+        int32_t res_hp = y - v->s[7];
+        int32_t filt_y = v->s[7] + (((127 - p[P_E7]) > 18) ? (res_hp >> 4) : 0);
+        out[i] += voice_amp(clamp(filt_y, -28000, 28000), m, i) << 1;
         if (v->s[6] == 2)
             break;
     }
@@ -655,7 +756,7 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         v->ph[0] = d.pos;
         v->s[0] = d.pred;
         v->s[1] = d.idx;
-        v->s[4] = (int32_t)((pk & ~(15u << 3)) | d.seg << 3);
+        v->s[4] = (int32_t)((pk & ~(7u << 4)) | ((d.seg & 7u) << 4));
     }
 }
 
@@ -681,6 +782,13 @@ static const preset_t SLICE_PRESETS[] = {
     {"GRANULAR KEYS", {SLC_SRC_PIANO, 1, 0,   0, SLC_LOOP, 0, 104, 104}, {12, 116, 108, 42}, 0, 0, FX(0, 32, 26, 44), PAT(3)},
     {"SHIMMER LOOP", {SLC_SRC_PIANO, 1, 1,  12, SLC_LOOP, 1, 110, 102}, {24, 116, 108, 60}, 0, 0, FX(0, 36, 36, 56), PAT(5)},
     {"SUB DRONE",  {SLC_SRC_PIANO, 0, 0, -12, SLC_LOOP, 0, 127,  78}, {14, 127, 127, 48}, 0, 0, FX(0, 22, 20, 40), PAT(8)},
+    /* v5.24 Complex Rhythmic / Granular Slices */
+    {"IDM POLYRHYTHM", {0, SLC_DIV_AUTO, 3,  4, SLC_ONE,  0, 116, 122}, { 0, 122, 118, 16}, 0, 0, FX(8, 16, 32, 24), PAT(13)},
+    {"GLITCH STUTTERS", {0, 3,           5,  7, SLC_LOOP, 0,  94, 118}, { 0, 118, 114, 10}, 0, 0, FX(14, 22, 34, 22), PAT(10)},
+    {"AMBIENT CLOUDS", {SLC_SRC_PIANO, 2, 2, -5, SLC_LOOP, 1, 124,  92}, {36, 120, 118, 72}, 0, 0, FX(0, 40, 44, 78), PAT(5)},
+    {"MICRO LOOP",     {SLC_SRC_PIANO, 3, 4, 12, SLC_LOOP, 0,  98, 108}, { 2, 112, 106, 26}, 0, 0, FX(0, 28, 30, 46), PAT(6)},
+    {"TAPE SCRUB",     {0, 2,            1, -12, SLC_GATE, 1, 112,  82}, { 4, 120, 112, 22}, 0, 0, FX(16, 14, 24, 34), PAT(9)},
+    {"DRUM ATOMIC",    {0, 3,            0,  2, SLC_ONE,  0, 106, 124}, { 0, 114, 102, 14}, 0, 0, FX(18, 10, 22, 18), PAT(11)},
 #endif
 };
 

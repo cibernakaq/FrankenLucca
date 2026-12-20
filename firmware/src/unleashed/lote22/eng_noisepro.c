@@ -317,7 +317,7 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
                 vs->velvet_sign = (noisepro_rng(&vs->rng) & 1u) ? 1.0f : -1.0f;
             }
             if (vs->velvet_cnt >= vs->velvet_pos && vs->velvet_cnt < vs->velvet_pos + 1.0f) {
-                float amp_comp = fm_clampf(fm_sqrtf(td) * 0.62f, 0.85f, 2.4f);
+                float amp_comp = fm_clampf(fm_sqrtf(td) * 0.42f, 0.80f, 1.05f);
                 imp = vs->velvet_sign * amp_comp;
             }
             vs->velvet_cnt += 1.0f;
@@ -329,7 +329,7 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
             float hp_v = imp - vs->hp_prev;
             vs->hp_prev = vs->hp_prev * 0.55f + imp * 0.45f;
             float colored = color01 < 0.5f ? (vs->brown_lp * (1.0f - color01 * 2.0f) + imp * (color01 * 2.0f))
-                                           : (imp + hp_v * ((color01 - 0.5f) * 0.85f));
+                                           : (imp + hp_v * ((color01 - 0.5f) * 0.55f));
 
             float lp, bp;
             noisepro_svf_step(colored, ma1, ma2, ma3, &vs->svf1_s1, &vs->svf1_s2, &lp, &bp);
@@ -434,7 +434,7 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
             float rate = 2.2f * fm_exp2f(dens01 * 8.5f);
             if (noisepro_uni(&vs->rng) < fm_clampf(rate * inv_fs, 0.00005f, 0.09f)) {
                 float amp = (0.55f + 0.65f * noisepro_uni(&vs->rng2)) * ((noisepro_rng(&vs->rng2) & 1u) ? 1.0f : -1.0f);
-                vs->crack_env += amp;
+                vs->crack_env = fm_clampf(vs->crack_env + amp, -1.15f, 1.15f);
                 vs->crack_dec = 0.91f + 0.080f * noisepro_uni(&vs->rng2);
             }
             vs->crack_env *= vs->crack_dec;
@@ -482,8 +482,8 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         default: {
             float rate = 45.0f * fm_exp2f(dens01 * 8.8f);
             float prob = fm_clampf(rate * inv_fs, 0.001f, 0.45f);
-            float impA = (noisepro_uni(&vs->rng)  < prob) ? noisepro_bipo(&vs->rng)  * (0.95f / fm_sqrtf(prob * 16.0f + 0.55f)) : 0.0f;
-            float impB = (noisepro_uni(&vs->rng2) < prob) ? noisepro_bipo(&vs->rng2) * (0.95f / fm_sqrtf(prob * 16.0f + 0.55f)) : 0.0f;
+            float impA = (noisepro_uni(&vs->rng)  < prob) ? noisepro_bipo(&vs->rng)  * (0.72f / fm_sqrtf(prob * 16.0f + 0.55f)) : 0.0f;
+            float impB = (noisepro_uni(&vs->rng2) < prob) ? noisepro_bipo(&vs->rng2) * (0.72f / fm_sqrtf(prob * 16.0f + 0.55f)) : 0.0f;
             float mistA = noisepro_bipo(&vs->rng)  * (0.16f + 0.28f * color01);
             float mistB = noisepro_bipo(&vs->rng2) * (0.16f + 0.28f * color01);
 
@@ -527,15 +527,15 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
         float dc = y - vs->dc_x + 0.9965f * vs->dc_y;
         vs->dc_x = y;
         vs->dc_y = dc;
-        float y_out = fm_tanh_adaa1(dc * 1.25f, &vs->adaa_out_x1, &vs->adaa_out_F1);
+        float y_out = fm_tanh_adaa1(dc * 0.96f, &vs->adaa_out_x1, &vs->adaa_out_F1);
         int32_t samp = (int32_t)(y_out * 31000.0f);
         out[i] += voice_amp(samp, m, i);
         if (is_dust3d) {
             float dc_s = y_side - vs->dc_x_s + 0.9965f * vs->dc_y_s;
             vs->dc_x_s = y_side;
             vs->dc_y_s = dc_s;
-            float ys_out = fm_tanh_adaa1(dc_s * 1.45f, &vs->adaa_out_s_x1, &vs->adaa_out_s_F1);
-            vside[i] = voice_amp((int32_t)(ys_out * 33000.0f), m, i);
+            float ys_out = fm_tanh_adaa1(dc_s * 1.15f, &vs->adaa_out_s_x1, &vs->adaa_out_s_F1);
+            vside[i] = voice_amp((int32_t)(ys_out * 24000.0f), m, i);
         }
     }
     if (is_dust3d)

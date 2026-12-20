@@ -95,6 +95,28 @@ static int partsu_card(int p2, uint32_t c, const char **lb, char *val, const cha
             return !off && inl;
         }
     }
+    if (mode == PT_DIVIDE) {
+        uint32_t pi = parts_ui_part % NTRK;
+        parts_div_ensure_init();
+        if (c == 1u) {
+            *lb = "PART";
+            val[0] = 'T'; val[1] = (char)('1' + pi); val[2] = 0;
+            *ratio = (int32_t)(pi * 1000u / (NTRK > 1u ? NTRK - 1u : 1u));
+            return !part_off(pi);
+        }
+        if (c == 2u) {
+            *lb = "LO KEY";
+            if (parts_ext.div_lo[pi] > 127u) str_cpy(val, "OFF", 7);
+            else note_name(val, parts_ext.div_lo[pi]);
+            *ratio = (parts_ext.div_lo[pi] > 127u) ? 0 : (int32_t)(parts_ext.div_lo[pi] * 1000u / 127u);
+            return parts_ext.div_lo[pi] <= 127u;
+        }
+        *lb = "HI KEY";
+        if (parts_ext.div_lo[pi] > 127u || parts_ext.div_hi[pi] > 127u) str_cpy(val, "OFF", 7);
+        else note_name(val, parts_ext.div_hi[pi]);
+        *ratio = (parts_ext.div_hi[pi] > 127u) ? 0 : (int32_t)(parts_ext.div_hi[pi] * 1000u / 127u);
+        return parts_ext.div_lo[pi] <= parts_ext.div_hi[pi] && parts_ext.div_hi[pi] <= 127u;
+    }
     /* PT_SPLIT */
     if (c == 1u) {
         int32_t off = clamp(song.g[G_INFO], -36, 36);
@@ -159,11 +181,38 @@ static void partsu_knob(int p2, uint32_t c, int32_t s)
         } else if (c == 2u) {
             parts_ui_part = (uint8_t)clamp((int32_t)parts_ui_part + (s > 0 ? 1 : -1), 0, NTRK - 1);
         } else {
-            uint32_t pi = parts_ui_part & 3u;
+            uint32_t pi = parts_ui_part % NTRK;
             if (part_off(pi))
                 ui_message("PART OFF (PARTS 2)");
             else
                 parts_set_lyr_bit(pi, s > 0);
+        }
+        ui.force = 1;
+        return;
+    }
+    if (mode == PT_DIVIDE) {
+        uint32_t pi = parts_ui_part % NTRK;
+        parts_div_ensure_init();
+        if (c == 1u) {
+            parts_ui_part = (uint8_t)clamp((int32_t)parts_ui_part + (s > 0 ? 1 : -1), 0, NTRK - 1);
+        } else if (c == 2u) {
+            int32_t v = (int32_t)parts_ext.div_lo[pi] + s * 6;
+            if (parts_ext.div_lo[pi] > 127u && s < 0) v = 128;
+            else if (parts_ext.div_lo[pi] > 127u && s > 0) v = 36;
+            if (v > 127) { parts_ext.div_lo[pi] = 128u; }
+            else {
+                parts_ext.div_lo[pi] = (uint8_t)clamp(v, 0, 127);
+                if (parts_ext.div_hi[pi] < parts_ext.div_lo[pi])
+                    parts_ext.div_hi[pi] = parts_ext.div_lo[pi];
+            }
+        } else {
+            int32_t v = (int32_t)parts_ext.div_hi[pi] + s * 6;
+            if (parts_ext.div_lo[pi] > 127u) {
+                parts_ext.div_lo[pi] = 0u;
+                parts_ext.div_hi[pi] = 127u;
+            } else {
+                parts_ext.div_hi[pi] = (uint8_t)clamp(v, (int32_t)parts_ext.div_lo[pi], 127);
+            }
         }
         ui.force = 1;
         return;
@@ -174,7 +223,7 @@ static void partsu_knob(int p2, uint32_t c, int32_t s)
     } else if (c == 2u) {
         parts_ui_part = (uint8_t)clamp((int32_t)parts_ui_part + (s > 0 ? 1 : -1), 0, NTRK - 1);
     } else {
-        uint32_t pi = parts_ui_part & 3u;
+        uint32_t pi = parts_ui_part % NTRK;
         if (part_off(pi)) {
             ui_message("PART OFF (PARTS 2)");
         } else {

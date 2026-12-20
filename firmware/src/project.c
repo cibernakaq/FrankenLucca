@@ -2841,6 +2841,9 @@ static void proj_f12_reset_ext_defaults(void)
 
     memset(ul_wpt_cfg, 0, sizeof ul_wpt_cfg);
     memset(ul_h8_tmpl_cfg, 0, sizeof ul_h8_tmpl_cfg);
+#ifdef UNLEASHED_UL_MODX_STATE_H
+    ul_modx_reset_all();
+#endif
     memset(ul_fav_slots, 0, sizeof ul_fav_slots);
     memset(ul_tape_cfg, 0, sizeof ul_tape_cfg);
 
@@ -3088,6 +3091,9 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
     ul_tlv_write_chunk(&w, "ULEX", &ul_ext, sizeof ul_ext);
     ul_tlv_write_chunk(&w, "INS3", ul_ins3, sizeof ul_ins3);
     ul_tlv_write_chunk(&w, "DUAL", ul_dual_cfg, sizeof ul_dual_cfg);
+#ifdef UNLEASHED_UL_MODX_STATE_H
+    ul_tlv_write_chunk(&w, "MODX", ul_modx_cfg, sizeof ul_modx_cfg);
+#endif
     {
         h_sub = ul_tlv_begin(&w, "SX2C");
         ul_tlv_put_u8(&w, (uint8_t)NTRK);
@@ -3589,6 +3595,10 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
                     memcpy(ul_ins3, sd, slen);
                 } else if (memcmp(stag, "DUAL", 4u) == 0 && slen <= sizeof ul_dual_cfg) {
                     memcpy(ul_dual_cfg, sd, slen);
+#ifdef UNLEASHED_UL_MODX_STATE_H
+                } else if (memcmp(stag, "MODX", 4u) == 0 && slen <= sizeof ul_modx_cfg) {
+                    memcpy(ul_modx_cfg, sd, slen);
+#endif
                 } else if (memcmp(stag, "SX2C", 4u) == 0 && slen >= 1u) {
                     uint8_t sn = sd[0];
                     uint32_t off = 1u;

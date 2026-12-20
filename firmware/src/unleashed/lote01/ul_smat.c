@@ -386,6 +386,10 @@ static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t po
         ul_flav_mod_off[ti] = (int8_t)clamp((int32_t)ul_flav_mod_off[ti] + ((o * 100) >> 15), -100, 100);
         return;
     }
+    if (dst == SM_DST_SCENE_MORPH) {
+        ul_scene_morph.smat_bias_trk[ti] += (float)o * (1.0f / 32768.0f);
+        return;
+    }
     if (dst == SM_DST_SCMP) {
         if (t->p[P_ITYPE] == IT_SCMP) {
             pid = P_IB;
@@ -436,6 +440,7 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
     ul_kmpx_mrp_off[ti] = 0;
     ul_kmpx_ent_off[ti] = 0;
     ul_flav_mod_off[ti] = 0;
+    ul_scene_morph.smat_bias_trk[ti] = 0.0f;
     sm_bak_n[ti] = 0u;
     sm_extra_bak[ti] = 0u;
     ul_smat_ldep1[ti] = 32767;
@@ -499,6 +504,16 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
             int32_t sc = sm_ctrl_scale_q15(sl->ctrl_src, cv, sl->ctrl_amt);
             int32_t ea = ul_smat_eff_amt[ti][i];
             ul_smat_eff_amt[ti][i] = clamp((ea * sc + (ea >= 0 ? 16383 : -16383)) / 32767, -100, 100);
+        }
+        /* v5.28 SMAT 40 VIA secondary depth modulator (0 = OFF / 1.0x) */
+        {
+            uint8_t via = ul_smat_via[ti][i];
+            if (via && via < SM_SRC_N && !(sl->flags & SM_FLG_BYPASS) && !sm_src_is_voice(via)) {
+                int32_t vv = sm_read_block_src(t, ti, via);
+                int32_t vs = sm_src_is_bipolar(via) ? ((vv + 32768) >> 1) : clamp(vv, 0, 32767);
+                int32_t ea = ul_smat_eff_amt[ti][i];
+                ul_smat_eff_amt[ti][i] = clamp((ea * vs + (ea >= 0 ? 16383 : -16383)) / 32767, -100, 100);
+            }
         }
         ul_smat_out[ti][i] = (int16_t)clamp((raw_blk[ti][i] * ul_smat_eff_amt[ti][i]) / 100, -32767, 32767);
     }
@@ -564,6 +579,11 @@ static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int3
         int ctrl_v = 0;
         if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS) || !a) continue;
         if (sl->dst < SM_DST_PITCH || sl->dst > SM_DST_AMP) continue;
+        {
+            uint8_t klo = ul_smat_key_lo[ti][i], khi = ul_smat_key_hi[ti][i];
+            if ((klo > 0u || khi > 0u) && (v->note < klo || v->note > (khi ? khi : 127u)))
+                continue;
+        }
 
         if (sl->ctrl_src && sl->ctrl_src < SM_SRC_N && sm_src_is_voice(sl->ctrl_src)) {
             int32_t cv = sm_read_voice_src(t, v, ti, vi, sl->ctrl_src, envq15);
@@ -571,6 +591,16 @@ static void ul_smat_voice(const track_t *t, const voice_t *v, int32_t *pit, int3
             a = (a * sc + (a >= 0 ? 16383 : -16383)) / 32767;
             if (!a) continue;
             ctrl_v = 1;
+        }
+        {
+            uint8_t via = ul_smat_via[ti][i];
+            if (via && via < SM_SRC_N && sm_src_is_voice(via)) {
+                int32_t vv = sm_read_voice_src(t, v, ti, vi, via, envq15);
+                int32_t vs = sm_src_is_bipolar(via) ? ((vv + 32768) >> 1) : clamp(vv, 0, 32767);
+                a = (a * vs + (a >= 0 ? 16383 : -16383)) / 32767;
+                if (!a) continue;
+                ctrl_v = 1;
+            }
         }
 
         int32_t rv, sx, o;

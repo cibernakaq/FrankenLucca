@@ -24,14 +24,14 @@
  *                takes it whole, then the keys edit it as any other).
  *   LEDs         every key that types or edits is lit; the key whose letters are being cycled blinks.
  * Spaces at either end are dropped when it is written; an empty name: USER the automatic one, PROJECT none. */
-enum { NK_NONE, NK_USER_SAVE, NK_USER_RENAME, NK_PROJ_SAVE, NK_PROJ_RENAME, NK_FS1_SAVE, NK_SING_EDIT };
+enum { NK_NONE, NK_USER_SAVE, NK_USER_RENAME, NK_PROJ_SAVE, NK_PROJ_RENAME, NK_FS1_SAVE, NK_SING_EDIT, NK_BB_EXPR };
 #define NM_LEN 12u
 #if FELUCCA_UNLEASHED
 #define NM_USER_LEN 24u
 #else
 #define NM_USER_LEN NM_LEN
 #endif
-#define NM_MAX 60u
+#define NM_MAX 95u
 #define NM_TAP_MS 800u                                 /* multi-tap: the next letter within this */
 #define NM_REP_MS 450u                                 /* a held arrow / DELETE repeats after this, */
 #define NM_RATE_MS 90u                                 /* .. every this */
@@ -40,6 +40,7 @@ static const char *const NM_ABC[16] = {"AB", "CD", "EF", "GH", "IJK", "LM", "NO"
                                        "123", "456", "789", "0-."};
 static const char NM_NUM[17] = "1234567890-._/#+";
 static const char NM_SET[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._/#+";   /* KNOB 2 */
+static const char NM_BB_SET[] = "tab0123456789()><&|^*+-/%~ ";                   /* Bytebeat formula charset */
 static struct {
     uint8_t kind;                                      /* NK_*: NK_NONE = closed */
     uint8_t slot;
@@ -58,7 +59,8 @@ static struct {
 
 static uint32_t nm_cap(void)
 {
-    if (nm.kind == NK_SING_EDIT) return NM_MAX;
+    if (nm.kind == NK_SING_EDIT) return 60u;
+    if (nm.kind == NK_BB_EXPR) return NM_MAX;
     if (nm.kind == NK_USER_SAVE || nm.kind == NK_USER_RENAME) return NM_USER_LEN;
     return NM_LEN;
 }
@@ -128,6 +130,9 @@ static void name_open(uint32_t kind, uint32_t slot)
         ul_sing_ensure_default(ti);
         str_cpy(nm.ph, "LA LE LI LO LU", sizeof nm.ph);
         str_cpy(b, ul_sing_cfg[ti].text, sizeof b);
+    } else if (kind == NK_BB_EXPR) {
+        str_cpy(nm.ph, "t*((t>>12|t>>8)&63&t>>4)", sizeof nm.ph);
+        str_cpy(b, ul_bytebeat_get_expr(), sizeof b);
 #endif
     } else {
         str_cpy(nm.ph, "PROJECT A", sizeof nm.ph);
@@ -276,6 +281,21 @@ static void nm_knob(uint32_t k, int32_t s)             /* KNOB 1 the cursor, KNO
             ul_sing_cfg[ti].lang = (uint8_t)((ul_sing_cfg[ti].lang + 1u) % SING_LANG_N);
             trk[ti].p[P_E2] = (int16_t)ul_sing_cfg[ti].lang;
             ui_message(ul_sing_cfg[ti].lang == SING_LANG_ES ? "LANG: ESPA" : "LANG: ENGL");
+        } else if (nm.kind == NK_BB_EXPR) {
+            /* KNOB 3 cycles 6 classic starter Bytebeat formulas */
+            static const char *const BB_TPL[6] = {
+                "t*((t>>12|t>>8)&63&t>>4)",
+                "t&(t>>8)",
+                "(t*(t>>5|t>>8))>>(t>>16)",
+                "((t<<1)^((t<<1)+(t>>7)&t>>12))|t>>(4-(1^7&(t>>19)))|t>>7",
+                "t*(((t>>9)&10)|((t>>11)&24)^((t>>10)&15&(t>>15)))",
+                "(t>>6|t|t>>(t>>16))*10+((t>>11)&7)"
+            };
+            nm.rnd = (nm.rnd + (s > 0 ? 1u : 5u)) % 6u;
+            str_cpy(nm.s, BB_TPL[nm.rnd], sizeof nm.s);
+            nm.len = (uint8_t)str_len(nm.s);
+            nm.cur = nm.len;
+            ui_message("BB TEMPLATE");
         }
 #endif
         else
@@ -288,6 +308,16 @@ static void nm_knob(uint32_t k, int32_t s)             /* KNOB 1 the cursor, KNO
     }
     if (nm.cur == nm.len && !nm_insert(' '))           /* at the end: a new character (from SPACE) */
         return;
+    if (nm.kind == NK_BB_EXPR) {
+        int32_t bn = (int32_t)sizeof NM_BB_SET - 1;
+        char ch = nm.s[nm.cur];
+        for (i = 0; i < bn && NM_BB_SET[i] != ch; i++)
+            ;
+        if (i >= bn) i = 0;
+        i = (i + s % bn + bn) % bn;
+        nm.s[nm.cur] = NM_BB_SET[i];
+        return;
+    }
     {
         char ch_up = nm.s[nm.cur];
         if (ch_up >= 'a' && ch_up <= 'z') ch_up = (char)(ch_up - 32);
@@ -314,6 +344,17 @@ static void name_ok(void)
         ul_sing_set_text(nm.slot, b[0] ? b : nm.ph, -1);
         ui_message("SING TEXT SET");
         name_close();
+        return;
+    }
+    if (nm.kind == NK_BB_EXPR) {
+        int rc = ul_bytebeat_set_expr(b[0] ? b : nm.ph);
+        if (rc == 0) {
+            trk[nm.slot % NTRK].p[P_E0] = 16; /* USER EXP */
+            ui_message("BB EXPR SET");
+            name_close();
+        } else {
+            ui_message("EXPR ERROR");
+        }
         return;
     }
     if (transport_busy()) {
@@ -428,6 +469,10 @@ static void nm_title(char *b)
         str_cpy(b, "SING TEXT", 12);
         return;
     }
+    if (nm.kind == NK_BB_EXPR) {
+        str_cpy(b, "BB FORMULA", 12);
+        return;
+    }
     str_cpy(b, nm.kind == NK_USER_SAVE || nm.kind == NK_PROJ_SAVE ? "SAVE " : "NAME ", 8);
     if (nm.kind <= NK_USER_RENAME)
         up_slot_label(b + 5, nm.slot);
@@ -463,6 +508,11 @@ static void nm_draw_field(void)
             cv_text_on(hd ? 190 : 110, hd ? 7 : 4, hd ? &AF_M : &AF_S, CAT_NAME[nm.cat % CAT_N], T_ACCENT, T_SURF);
         else if (nm.kind == NK_SING_EDIT)
             cv_text_on(hd ? 190 : 110, hd ? 7 : 4, hd ? &AF_M : &AF_S, ul_sing_cfg[nm.slot % NTRK].lang == SING_LANG_ES ? "ESPA" : "ENGL", T_ACCENT, T_SURF);
+        else if (nm.kind == NK_BB_EXPR) {
+            uint32_t vops = 0u;
+            int vrc = ul_bytebeat_validate_expr(nm.s[0] ? nm.s : nm.ph, &vops);
+            cv_text_on(hd ? 190 : 110, hd ? 7 : 4, hd ? &AF_M : &AF_S, vrc == 0 ? "OK" : "ERR", vrc == 0 ? T_ACCENT : T_WARN, T_SURF);
+        }
         {
             char cb[12] = "CUR ";
             fmt_int(cb + 4, nm.cur + 1u);
@@ -678,7 +728,7 @@ static void nm_draw_panel_wide_body(int32_t ph)
 
         /* Confirm / Cancel */
         {
-            int ok = (nm.kind == NK_SING_EDIT) ? 1 : !transport_busy();
+            int ok = (nm.kind == NK_SING_EDIT || nm.kind == NK_BB_EXPR) ? 1 : !transport_busy();
             uint16_t obg = ok ? T_ACCENT : T_DIM;
             int32_t ok_w = hd ? 90 : 48, esc_x = rpx0 + (hd ? 96 : 52), esc_w = hd ? 88 : 40;
             cv_rrect(rpx0, ay, ok_w, ah, 5, obg, T_SURF);
@@ -767,10 +817,10 @@ static void nm_draw_panel(void)
 static void nm_draw_foot(void)
 {
     khint_t a[3], b[3];
-    int ok = (nm.kind == NK_SING_EDIT) ? 1 : !transport_busy();
-    a[0] = (khint_t){KC_OCTUP, nm.kind == NK_SING_EDIT ? "APPLY" : (nm.kind == NK_USER_SAVE || nm.kind == NK_PROJ_SAVE ? "SAVE" : "RENAME")};
+    int ok = (nm.kind == NK_SING_EDIT || nm.kind == NK_BB_EXPR) ? 1 : !transport_busy();
+    a[0] = (khint_t){KC_OCTUP, (nm.kind == NK_SING_EDIT || nm.kind == NK_BB_EXPR) ? "APPLY" : (nm.kind == NK_USER_SAVE || nm.kind == NK_PROJ_SAVE ? "SAVE" : "RENAME")};
     a[1] = (khint_t){KC_OCTDN, "CANCEL"};
-    a[2] = (khint_t){KC_K3, nm.kind == NK_SING_EDIT ? "LANG" : (nm.kind <= NK_USER_RENAME ? "CATEGORY" : "RANDOM")};
+    a[2] = (khint_t){KC_K3, nm.kind == NK_SING_EDIT ? "LANG" : (nm.kind == NK_BB_EXPR ? "PRESET" : (nm.kind <= NK_USER_RENAME ? "CATEGORY" : "RANDOM"))};
     b[0] = (khint_t){KC_K1, "MOVE"};
     b[1] = (khint_t){KC_K2, "CHAR"};
     b[2] = (khint_t){KC_KEYS, "TYPE"};

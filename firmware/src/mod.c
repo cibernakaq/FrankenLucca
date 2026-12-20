@@ -196,6 +196,13 @@ static int lfo2_is_uni(uint32_t ti);
 #define MS_IS_UNI_LFO(t, s) ((s) == MS_LFO && (t)->p[P_LPOL])
 #endif
 
+static uint8_t ul_mw_range_pct = 100u; /* v5.24: global Mod Wheel range 0..200% */
+static inline int32_t ul_mw_scaled(uint8_t raw_mw)
+{
+    int32_t v = ((int32_t)raw_mw * (int32_t)ul_mw_range_pct) / 100;
+    return v > 127 ? 127 : (v < 0 ? 0 : v);
+}
+
 /* source s of the track: the per-track ones, the per-voice ones of the latest note-on */
 static int32_t mod_tsrc(const track_t *t, uint32_t s, int32_t lfo)
 {
@@ -227,7 +234,7 @@ static int32_t mod_tsrc(const track_t *t, uint32_t s, int32_t lfo)
     case MS_RAND:
         return t->m_rnd;
     case MS_MODW:
-        return t->mw * 258;
+        return ul_mw_scaled(t->mw) * 258;
     case MS_AT:
         return t->at * 258;
     default:

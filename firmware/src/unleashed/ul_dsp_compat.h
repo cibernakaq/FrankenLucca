@@ -57,6 +57,26 @@ typedef struct {
 
 static inline int32_t softclip_adaa1(int32_t x, adaa1_q15_t *st)
 {
+#if !defined(__PI32V2__)
+    double xd = (double)x * (1.0 / 32768.0);
+    double x1d = (double)st->x1 * (1.0 / 32768.0);
+    double ax = xd < 0.0 ? -xd : xd;
+    double ax1 = x1d < 0.0 ? -x1d : x1d;
+    double Fx = (ax < 1.5) ? (xd * xd * (0.5 - (1.0 / 27.0) * xd * xd)) : (ax - 0.5625);
+    double F1 = (ax1 < 1.5) ? (x1d * x1d * (0.5 - (1.0 / 27.0) * x1d * x1d)) : (ax1 - 0.5625);
+    double dx = xd - x1d;
+    double yd;
+    if ((dx < 0.0 ? -dx : dx) < 1e-3) {
+        double m = 0.5 * (xd + x1d);
+        double am = m < 0.0 ? -m : m;
+        yd = (am >= 1.5) ? (m < 0.0 ? -1.0 : 1.0) : (m * (1.0 - (4.0 / 27.0) * m * m));
+    } else {
+        yd = (Fx - F1) / dx;
+    }
+    st->x1 = x;
+    st->F1 = (int64_t)(Fx * 32768.0 * 32768.0);
+    return clamp((int32_t)(yd >= 0.0 ? (yd * 32768.0 + 0.5) : (yd * 32768.0 - 0.5)), -32767, 32767);
+#else
     int32_t ax = x < 0 ? -x : x;
     int64_t Fx;
     int32_t dx = x - st->x1;
@@ -68,7 +88,7 @@ static inline int32_t softclip_adaa1(int32_t x, adaa1_q15_t *st)
     } else {
         Fx = ((int64_t)(ax - 18432)) << 15;
     }
-    if (dx > -16 && dx < 16) {
+    if (dx > -64 && dx < 64) {
         int32_t m = (x + st->x1) >> 1;
         int32_t am = m < 0 ? -m : m;
         if (am >= 49152) {
@@ -84,6 +104,7 @@ static inline int32_t softclip_adaa1(int32_t x, adaa1_q15_t *st)
     st->x1 = x;
     st->F1 = Fx;
     return clamp(y, -32767, 32767);
+#endif
 }
 
 /* 8-tap Kaiser (beta=5.0) windowed-sinc resampler kernel: 64 phases x 8 taps in Q14 (row sums == 16384) */

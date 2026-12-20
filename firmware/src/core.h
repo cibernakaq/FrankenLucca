@@ -69,7 +69,7 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 73 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 76 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define PRESET_INIT_SLOT 0xFFFEu
 #define ENGI_WHEEL   7u
@@ -147,37 +147,48 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #define ENGI_TAPETRON   85u
 #define ENGI_COLLIDE_NL 86u
 #define ENGI_SWARM_3D   87u
+#define ENGI_MODULARX   88u
+#define ENGI_PIANO_PM   89u
+#define ENGI_ADDITIVE64 90u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #if FELUCCA_UNLEASHED
-#define NENG_SHOWN (72u + FELUCCA_FM4)         /* 72 consolidated engines (+ DIGITAL with FELUCCA_FM4) */
+#define NENG_SHOWN (67u + FELUCCA_FM4)         /* 67 active engines incl. #54 TTS-VOX, #88 MODULAR-X, #89 PIANO-PM & #90 ADDITIVE-64 (+ DIGITAL with FELUCCA_FM4) */
 #else
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
 #endif
 #define UP_SLOTS 32u             /* user presets (upreset.c) */
 
-/* Zero-breakage engine consolidation (Batch 3): 15 retired IDs remain in enum & ENGINES[71]
+/* Zero-breakage engine consolidation (Batch 3 + v5.24): 24 retired IDs remain in enum & ENGINES[88]
  * for binary .f11/.ulp2/SysEx compatibility, are excluded from ENGINE_ORDER / eng_ok(),
  * and remap transparently to their consolidated parent engine via ul_engine_resolve_alias(). */
 static inline int ul_engine_is_retired(uint32_t e)
 {
 #if FELUCCA_UNLEASHED
     switch (e) {
-    case 2u:            /* PHASE   -> ENGI_CZ (27) */
-    case 5u:            /* VOICE   -> ENGI_VOXPRO (52) */
-    case 6u:            /* TRIO    -> ENGI_VAPRO (56) */
-    case 8u:            /* GRAIN   -> ENGI_GRNSM (50) */
-    case 9u:            /* PHYS    -> ENGI_PHYS2 (51) */
-    case 11u:           /* NOISE   -> ENGI_NOISEPRO (64) */
-    case 14u:           /* ADPCM   -> SAMPLE (4) */
-    case ENGI_SUPER:    /* SUPER   (20) -> ENGI_VAPRO (56) */
-    case ENGI_PROPHET:  /* PROPHET (24) -> ENGI_P5 (32) */
-    case ENGI_PLAITS:   /* PL:LIT  (25) -> ENGI_PRISM (35 "PLAITS") */
-    case ENGI_ACID:     /* ACID    (28) -> ENGI_BSMONO (59) */
-    case ENGI_STRETCH:  /* STRETCH (30) -> ENGI_GRNSM (50) */
-    case ENGI_ADDTV:    /* ADDTV   (33) -> ENGI_SPECTRA (70) */
-    case ENGI_ENSEMBLE: /* ENSEMB  (43) -> ENGI_STRINGS (16) */
-    case ENGI_DWAVE:    /* DWAVE   (49) -> ENGI_WAVE (29) */
+    case 2u:            /* PHASE      -> ENGI_CZ (27) */
+    case 3u:            /* LOFI       -> ENGI_SID (23) */
+    case 5u:            /* VOICE      -> ENGI_VOXPRO (52) */
+    case 6u:            /* TRIO       -> ENGI_VAPRO (56) */
+    case 8u:            /* GRAIN      -> ENGI_GRNSM (50) */
+    case 9u:            /* PHYS       -> ENGI_PHYS2 (51) */
+    case 11u:           /* NOISE      -> ENGI_NOISEPRO (64) */
+    case 14u:           /* ADPCM      -> SAMPLE (4) */
+    case ENGI_SUPER:    /* SUPER (20) -> ENGI_VAPRO (56) */
+    case ENGI_PROPHET:  /* PROPHET    -> ENGI_P5 (32) */
+    case ENGI_PLAITS:   /* PL:LIT     -> ENGI_PRISM (35 "PLAITS") */
+    case ENGI_ACID:     /* ACID       -> ENGI_BSMONO (59) */
+    case ENGI_STRETCH:  /* STRETCH    -> ENGI_GRNSM (50) */
+    case ENGI_TONE:     /* TONE       -> ENGI_HYPER8 (55) */
+    case ENGI_ADDTV:    /* ADDTV      -> ENGI_SPECTRA (70) */
+    case ENGI_ENSEMBLE: /* ENSEMB     -> ENGI_STRINGS (16) */
+    case ENGI_RODEO:    /* RODEO      -> ENGI_VAPRO (56) */
+    case ENGI_FMX:      /* FMX        -> ENGI_HYPER8 (55) */
+    case ENGI_HYBRID:   /* HYBRID     -> ENGI_SURGE (41) */
+    case ENGI_DWAVE:    /* DWAVE      -> ENGI_WAVE (29) */
+    case ENGI_SEM:      /* SVF-ANALOG -> ENGI_VAPRO (56) */
+    case ENGI_HADES:    /* BASS-DRIVE -> ENGI_BSMONO (59) */
+    case ENGI_NEURAL:   /* NEURAL     -> ENGI_RAVE_AI (84) */
         return 1;
     default:
         return 0;
@@ -193,6 +204,7 @@ static inline uint8_t ul_engine_resolve_alias(uint8_t id)
 #if FELUCCA_UNLEASHED
     switch (id) {
     case 2u:            return ENGI_CZ;
+    case 3u:            return ENGI_SID;
     case 5u:            return ENGI_VOXPRO;
     case 6u:            return ENGI_VAPRO;
     case 8u:            return ENGI_GRNSM;
@@ -204,9 +216,16 @@ static inline uint8_t ul_engine_resolve_alias(uint8_t id)
     case ENGI_PLAITS:   return ENGI_PRISM;
     case ENGI_ACID:     return ENGI_BSMONO;
     case ENGI_STRETCH:  return ENGI_GRNSM;
+    case ENGI_TONE:     return ENGI_HYPER8;
     case ENGI_ADDTV:    return ENGI_SPECTRA;
     case ENGI_ENSEMBLE: return ENGI_STRINGS;
+    case ENGI_RODEO:    return ENGI_VAPRO;
+    case ENGI_FMX:      return ENGI_HYPER8;
+    case ENGI_HYBRID:   return ENGI_SURGE;
     case ENGI_DWAVE:    return ENGI_WAVE;
+    case ENGI_SEM:      return ENGI_VAPRO;
+    case ENGI_HADES:    return ENGI_BSMONO;
+    case ENGI_NEURAL:   return ENGI_RAVE_AI;
     default:            return id;
     }
 #else
@@ -559,6 +578,7 @@ _Static_assert(sizeof(track_t) % 16u == 0, "track_t: a multiple of 16 bytes (a c
 typedef struct {
     int16_t g[G_COUNT];
     uint8_t playing, seq_mode;
+    uint8_t paused;              /* v5.24: paused transport preserving exact playhead */
     uint8_t grid;                /* 1: the keys are the DRUM grid (ui.c grid_on): only the lane keys play (seq.c);
                                   * 2: NAME (ui_name.c): no key plays; 3: SONG, A..D are its (seq.c song_key) */
     uint8_t rec;                 /* live recording armed: bit per track */
@@ -708,12 +728,15 @@ static volatile int16_t ul_master_pot_sync = -1; /* ED_CRV op 85 sub 0 -> master
 #include "unleashed/lote13/ul_scala.c"
 #include "unleashed/tessera/ts_state.h"
 #include "unleashed/lote01/ul_smat_state.h"
+#include "unleashed/ul_rt_telem.h"
+#include "unleashed/ul_scene_morph.h"
 #include "unleashed/lote02/ul_ar_state.h"
 #include "unleashed/lote03/ul_modseq_state.h"
 #include "unleashed/lote04/ul_dual_state.h"
 #include "unleashed/lote05/ul_perf5_state.h"
 #include "unleashed/lote06/ul_perf6_state.h"
 #include "unleashed/lote07/ul_usr_smp.h"
+#include "unleashed/ul_resample.h"
 #include "unleashed/lote08/ul_seq_arp_state.h"
 #include "unleashed/lote12/ul_sing_state.h"
 #include "unleashed/lote09/ul_voxpro_state.h"

@@ -201,6 +201,9 @@ typedef struct {
 #ifdef UNLEASHED_VAPRO_DSP_DONE
     ul_vapro_cfg_t vapro;
 #endif
+#ifdef UNLEASHED_UL_MODX_STATE_H
+    ul_modx_cfg_t modx;
+#endif
 } ul_cmp_slot_t;
 
 static ul_cmp_slot_t cmp_buf[NTRK] __attribute__((section(".pool")));
@@ -1511,6 +1514,48 @@ static int ed_crv_v100_op123(const uint8_t *a, uint32_t n)
         ed_b((col < UL_SMAT4_SCENES ? col : 0u) & 0x7Fu);
         ed_b((pat <= 127u ? pat : 0u) & 0x7Fu);
         ed_b(rc);
+        return 1;
+    }
+    case 6u: { /* v5.26 capture scene morph snapshot: [123, 6, slot(0..3)] */
+        uint32_t slot = (n >= 3u ? a[2] : 0u) % UL_SM_SLOTS;
+        ul_scene_morph_capture(slot);
+        ed_b(123u); ed_b(6u); ed_b(slot & 0x7Fu); ed_b(ul_scene_morph_valid_mask() & 0x7Fu);
+        return 1;
+    }
+    case 7u: { /* v5.26 set scene morph: [123, 7, slotA(0..3), slotB(0..3), pos_0_127, enabled(0/1)] */
+        uint32_t sa = (n >= 3u ? a[2] : 0u) % UL_SM_SLOTS;
+        uint32_t sb = (n >= 4u ? a[3] : 1u) % UL_SM_SLOTS;
+        uint32_t p7 = n >= 5u ? (a[4] & 127u) : 0u;
+        uint8_t en  = (n >= 6u && a[5] != 0u) ? 1u : 0u;
+        ul_scene_morph_set(sa, sb, (float)p7 * (1.0f / 127.0f), en);
+        ed_b(123u); ed_b(7u); ed_b(sa & 0x7Fu); ed_b(sb & 0x7Fu); ed_b(p7 & 0x7Fu); ed_b(en);
+        return 1;
+    }
+    case 8u: { /* v5.26 query scene morph state */
+        uint32_t p7 = (uint32_t)(ul_scene_morph.target_pos * 127.0f + 0.5f);
+        if (p7 > 127u) p7 = 127u;
+        ed_b(123u); ed_b(8u);
+        ed_b(ul_scene_morph_valid_mask() & 0x7Fu);
+        ed_b(ul_scene_morph.slot_a & 0x7Fu);
+        ed_b(ul_scene_morph.slot_b & 0x7Fu);
+        ed_b(p7 & 0x7Fu);
+        ed_b(ul_scene_morph.active ? 1u : 0u);
+        return 1;
+    }
+    case 9u: { /* v5.26 bake current A<->B morph into all tracks */
+        ul_scene_morph_bake();
+        ui.force = 1;
+        ed_b(123u); ed_b(9u); ed_b(0u);
+        return 1;
+    }
+    case 10u: { /* v5.26 bind XYZ X -> SM_DST_SCENE_MORPH: [123, 10, trk, amt_0_127] */
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        int32_t amt = (n >= 4u) ? (int32_t)(a[3] & 127u) : 100;
+        if (amt > 100) amt = 100;
+        ul_xyz_cfg[ti].x_dst = SM_DST_SCENE_MORPH;
+        ul_xyz_cfg[ti].x_amt = (int8_t)amt;
+        ul_smat_refresh_flags(ti);
+        ed_b(123u); ed_b(10u); ed_b(ti & 0x7Fu); ed_b((uint8_t)amt);
         return 1;
     }
     default:
@@ -3903,6 +3948,325 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     if (op == 93u)
         return fauna_crv_handle(a, n, ed_b_u8);
 #endif
+    if (op == 94u) {
+        /* v5.24 control hub:
+         * sub 0: transport (1=PLAY,2=STOP,3=RESTART,4=PAUSE,5=RESUME) -> [94,0,playing,paused]
+         * sub 1: MW RANGE (0=get,1=set val/2 in 0..100 => 0..200%) -> [94,1,pct/2]
+         * sub 2: SMAT key-range (ti, slot, klo, khi) -> [94,2,1]
+         * sub 3: PARTS DIVIDE zone (ti, lo, hi, oct_bias64) -> [94,3,1] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        if (sub == 0u) {
+            if (n >= 3u) {
+                uint32_t cmd = a[2];
+                if (cmd >= 1u && cmd <= 5u)
+                    transport_req = (uint8_t)cmd;
+            }
+            ed_b(94u); ed_b(0u); ed_b(song.playing ? 1u : 0u); ed_b(song.paused ? 1u : 0u);
+            return 1;
+        }
+        if (sub == 1u) {
+            if (n >= 4u && a[2] == 1u) {
+                uint32_t p = a[3] * 2u;
+                ul_mw_range_pct = (uint8_t)(p > 200u ? 200u : p);
+            }
+            ed_b(94u); ed_b(1u); ed_b((uint8_t)(ul_mw_range_pct / 2u));
+            return 1;
+        }
+        if (sub == 2u && n >= 6u) {
+            ul_smat_set_key_range(a[2] % NTRK, a[3] % UL_SMAT_SLOTS, a[4] & 127u, a[5] & 127u);
+            ed_b(94u); ed_b(2u); ed_b(1u);
+            return 1;
+        }
+        if (sub == 3u && n >= 6u) {
+            uint32_t ti_d = a[2] % NTRK;
+            parts_div_ensure_init();
+            parts_ext.div_lo[ti_d] = a[3] > 127u ? 128u : a[3];
+            parts_ext.div_hi[ti_d] = a[4] & 127u;
+            parts_ext.div_oct[ti_d] = (int8_t)((int32_t)(a[5] & 127u) - 64);
+            song.g[G_SYNC] = PT_DIVIDE;
+            ed_b(94u); ed_b(3u); ed_b(1u);
+            return 1;
+        }
+        if (sub == 4u && n >= 3u) {
+            /* sub 4: Live Bytebeat formula compile [94, 4, len, ascii...] -> [94, 4, rc, n_ops] */
+            char expr[96];
+            uint32_t elen = a[2];
+            uint32_t k;
+            if (elen > 95u) elen = 95u;
+            if (elen > n - 3u) elen = n - 3u;
+            for (k = 0u; k < elen; k++)
+                expr[k] = (char)(a[3u + k] & 0x7Fu);
+            expr[elen] = '\0';
+            int rc = ul_bytebeat_set_expr(expr);
+            ed_b(94u); ed_b(4u); ed_b((uint8_t)rc); ed_b((uint8_t)(ul_bytebeat_get_op_count() & 0x7Fu));
+            return 1;
+        }
+        if (sub == 5u) {
+            /* sub 5: GET_BYTEBEAT_EXPR -> [94, 5, ops, len, ascii...] */
+            const char *cur = ul_bytebeat_get_expr();
+            uint32_t clen = 0u, k;
+            while (cur && cur[clen] && clen < 95u) clen++;
+            ed_b(94u); ed_b(5u);
+            ed_b((uint8_t)(ul_bytebeat_get_op_count() & 0x7Fu));
+            ed_b((uint8_t)(clen & 0x7Fu));
+            for (k = 0u; k < clen; k++)
+                ed_b((uint8_t)(cur[k] & 0x7Fu));
+            return 1;
+        }
+        if (sub == 6u && n >= 4u) {
+            /* sub 6: Load built-in 32..128-step SEQ phrase [94, 6, trk, phrase_idx] (never touches engine/preset!) */
+            uint32_t ti_p = a[2] % NTRK;
+            uint32_t pi_p = a[3];
+            uint32_t pat_idx = NPATTERNS + (pi_p < N_UL_SEQ_PHRASES ? pi_p : 0u);
+            pat_load(&trk[ti_p], pat_idx);
+            uint16_t plen = (uint16_t)(trk[ti_p].p[P_SLEN] & 0x3FFFu);
+            ed_b(94u); ed_b(6u); ed_b((uint8_t)ti_p); ed_b((uint8_t)(pi_p & 0x7Fu));
+            ed_b((uint8_t)(plen & 0x7Fu)); ed_b((uint8_t)((plen >> 7) & 0x7Fu));
+            return 1;
+        }
+        if (sub == 7u && n >= 3u) {
+            /* sub 7: GET/SET ATTRACTOR CHAOS MOD [94, 7, trk, (optional 8x 7-bit vals)] */
+            uint32_t ti_a = a[2] % NTRK;
+            ul_attr_mod_ensure_init();
+            ul_attr_mod_cfg_t *amc = &ul_attr_mod_cfg[ti_a];
+            if (n >= 11u) {
+                amc->depth = a[3] & 127u;
+                amc->rate  = a[4] & 127u;
+                amc->d_pit = a[5] & 127u;
+                amc->d_flt = a[6] & 127u;
+                amc->d_fld = a[7] & 127u;
+                amc->d_amp = a[8] & 127u;
+                amc->d_pan = a[9] & 127u;
+                amc->d_sub = a[10] & 127u;
+            }
+            ed_b(94u); ed_b(7u); ed_b((uint8_t)ti_a);
+            ed_b(amc->depth & 127u); ed_b(amc->rate & 127u);
+            ed_b(amc->d_pit & 127u); ed_b(amc->d_flt & 127u);
+            ed_b(amc->d_fld & 127u); ed_b(amc->d_amp & 127u);
+            ed_b(amc->d_pan & 127u); ed_b(amc->d_sub & 127u);
+            return 1;
+        }
+        if (sub == 8u) {
+            /* v5.27 sub 8: 8-channel Mixer bulk get/set
+             * GET: [94, 8, 0] -> [94, 8, 0, (lvl, pan, mute, cho, dly, rev)*8]
+             * SET: [94, 8, 1, trk, lvl, pan, mute, cho, dly, rev] */
+            uint32_t act = (n >= 3u) ? a[2] : 0u;
+            if (act == 1u && n >= 10u) {
+                uint32_t tk = a[3] % NTRK;
+                trk[tk].p[P_LEVEL] = (int16_t)(a[4] & 127u);
+                trk[tk].p[P_PAN]   = (int16_t)(a[5] & 127u);
+                parts_set_off(tk, (a[6] & 1u) != 0u);
+                trk[tk].p[P_CHOR]  = (int16_t)(a[7] & 127u);
+                trk[tk].p[P_DLY]   = (int16_t)(a[8] & 127u);
+                trk[tk].p[P_REV]   = (int16_t)(a[9] & 127u);
+                ui.force = 1;
+            }
+            ed_b(94u); ed_b(8u); ed_b(0u);
+            for (uint32_t tk = 0u; tk < NTRK; tk++) {
+                ed_b((uint8_t)clamp(trk[tk].p[P_LEVEL], 0, 127));
+                ed_b((uint8_t)clamp(trk[tk].p[P_PAN], 0, 127));
+                ed_b((uint8_t)(part_off(tk) ? 1u : 0u));
+                ed_b((uint8_t)clamp(trk[tk].p[P_CHOR], 0, 127));
+                ed_b((uint8_t)clamp(trk[tk].p[P_DLY], 0, 127));
+                ed_b((uint8_t)clamp(trk[tk].p[P_REV], 0, 127));
+            }
+            return 1;
+        }
+        if (sub >= 9u && sub <= 13u && n >= 3u) {
+            /* v5.27 #88 MODULAR-X Patchbay Remote Control (ED_CRV op 94 sub 9..13):
+             * sub 9:  get all cords [94, 9, trk] -> [94, 9, trk, n_cords, (src, dst, amt+100)*16]
+             * sub 10: set single cord [94, 10, trk, slot, src, dst, amt+100] -> [94, 10, trk, slot, n_cords]
+             * sub 11: clear all cords [94, 11, trk] -> [94, 11, trk, 0]
+             * sub 12: apply preset default cords [94, 12, trk, preset_idx] -> [94, 12, trk, n_cords]
+             * sub 13: get/set module cfg [94, 13, trk, (opt: v1o,v2o,v3o,svf_m,sh_r,lfo2_r,env2_d)] */
+#ifdef UNLEASHED_UL_MODX_STATE_H
+            uint32_t ti_m = a[2] % NTRK;
+            ul_modx_cfg_ensure_init(ti_m);
+            ul_modx_cfg_t *mc = &ul_modx_cfg[ti_m];
+            if (sub == 9u) {
+                uint32_t k;
+                ed_b(94u); ed_b(9u); ed_b((uint8_t)ti_m); ed_b(mc->n_cords & 127u);
+                for (k = 0u; k < MODX_MAX_CORDS; k++) {
+                    ed_b(mc->cords[k].src & 127u);
+                    ed_b(mc->cords[k].dst & 127u);
+                    int32_t av = (int32_t)mc->cords[k].amt + 100;
+                    if (av < 0) av = 0; else if (av > 200) av = 200;
+                    ed_b((uint8_t)(av >> 1)); /* 0..100 maps -100..+100 in 7-bit */
+                }
+                return 1;
+            }
+            if (sub == 10u && n >= 7u) {
+                int32_t amt_s = ((int32_t)(a[6] & 127u) * 2) - 100;
+                if (amt_s > 100) amt_s = 100;
+                if (amt_s < -100) amt_s = -100;
+                ul_modx_set_cord(ti_m, a[3] % MODX_MAX_CORDS, a[4] & 127u, a[5] & 127u, (int8_t)amt_s);
+                ed_b(94u); ed_b(10u); ed_b((uint8_t)ti_m); ed_b(a[3] & 15u); ed_b(mc->n_cords & 127u);
+                return 1;
+            }
+            if (sub == 11u) {
+                ul_modx_clear_cords(ti_m);
+                ed_b(94u); ed_b(11u); ed_b((uint8_t)ti_m); ed_b(0u);
+                return 1;
+            }
+            if (sub == 12u) {
+                uint32_t pi_m = (n >= 4u) ? (uint32_t)a[3] : (uint32_t)trk[ti_m].preset;
+                ul_modx_apply_preset(ti_m, pi_m);
+                ed_b(94u); ed_b(12u); ed_b((uint8_t)ti_m); ed_b(mc->n_cords & 127u);
+                return 1;
+            }
+            if (sub == 13u) {
+                if (n >= 10u) {
+                    mc->vco1_oct  = a[3] % 5u;
+                    mc->vco2_oct  = a[4] % 5u;
+                    mc->vco3_oct  = a[5] % 5u;
+                    mc->svf_mode  = a[6] % 3u;
+                    mc->sh_rate   = a[7] & 127u;
+                    mc->lfo2_rate = a[8] & 127u;
+                    mc->env2_dec  = a[9] & 127u;
+                }
+                ed_b(94u); ed_b(13u); ed_b((uint8_t)ti_m);
+                ed_b(mc->vco1_oct & 7u); ed_b(mc->vco2_oct & 7u); ed_b(mc->vco3_oct & 7u);
+                ed_b(mc->svf_mode & 3u); ed_b(mc->sh_rate & 127u);
+                ed_b(mc->lfo2_rate & 127u); ed_b(mc->env2_dec & 127u);
+                return 1;
+            }
+#else
+            ed_b(94u); ed_b((uint8_t)sub); ed_b(0u);
+            return 1;
+#endif
+        }
+        if (sub == 14u && n >= 3u) {
+            /* v5.27 JIANT-BYTE Bytebeat VM control:
+             * act 0: get -> [94,14,0,out_mode,clk_mode,chaos,seed_lo7,seed_hi7,ops]
+             * act 1: set [94,14,1,out_mode,clk_mode,chaos]
+             * act 2: generate [94,14,2,seed_lo7,seed_hi7] -> [94,14,2,rc,ops,len,ascii...]
+             * act 3: mutate   [94,14,3,seed_lo7,seed_hi7] -> [94,14,3,rc,ops,len,ascii...] */
+            uint32_t act = a[2];
+            uint8_t om = 0u, cm = 0u, ch = 0u;
+            uint32_t sd = 0u;
+            if (act == 1u && n >= 6u) {
+                ul_bytebeat_set_cfg(a[3] & 127u, a[4] & 127u, a[5] & 127u);
+            }
+            if (act == 2u || act == 3u) {
+                uint32_t s_in = (n >= 5u) ? ((uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 127u) << 7)) : 42u;
+                int rc = (act == 2u) ? ul_bytebeat_generate(s_in) : ul_bytebeat_mutate(s_in);
+                const char *cur = ul_bytebeat_get_expr();
+                uint32_t clen = 0u, k;
+                while (cur && cur[clen] && clen < 95u) clen++;
+                ed_b(94u); ed_b(14u); ed_b((uint8_t)act); ed_b((uint8_t)rc);
+                ed_b((uint8_t)(ul_bytebeat_get_op_count() & 0x7Fu));
+                ed_b((uint8_t)(clen & 0x7Fu));
+                for (k = 0u; k < clen; k++) ed_b((uint8_t)(cur[k] & 0x7Fu));
+                return 1;
+            }
+            ul_bytebeat_get_cfg(&om, &cm, &ch, &sd);
+            ed_b(94u); ed_b(14u); ed_b(0u);
+            ed_b(om & 127u); ed_b(cm & 127u); ed_b(ch & 127u);
+            ed_b((uint8_t)(sd & 127u)); ed_b((uint8_t)((sd >> 7) & 127u));
+            ed_b((uint8_t)(ul_bytebeat_get_op_count() & 0x7Fu));
+            return 1;
+        }
+        if (sub == 15u && n >= 4u) {
+            /* v5.28 SMAT 40 VIA secondary depth modulator:
+             * GET: [94, 15, trk, slot] -> [94, 15, trk, slot, via_src]
+             * SET: [94, 15, trk, slot, via_src] -> [94, 15, trk, slot, via_src] */
+            uint32_t ti_s = a[2] % NTRK;
+            uint32_t sl_s = a[3] % UL_SMAT_SLOTS;
+            if (n >= 5u)
+                ul_smat_set_via(ti_s, sl_s, a[4] & 0x7Fu);
+            ed_b(94u); ed_b(15u); ed_b((uint8_t)ti_s); ed_b((uint8_t)sl_s);
+            ed_b((uint8_t)(ul_smat_via[ti_s][sl_s] & 0x7Fu));
+            return 1;
+        }
+        if (sub == 16u && n >= 3u) {
+            /* v5.28 CAPTURE ELASTIC SYNC & LOOP VARY:
+             * GET: [94, 16, trk] -> [94, 16, trk, elastic_0_1, vary_0_100]
+             * SET: [94, 16, trk, elastic_0_1, vary_0_100] -> [94, 16, trk, elastic_0_1, vary_0_100] */
+            uint32_t ti_c = a[2] % NTRK;
+            if (n >= 5u) {
+                cap_set_elastic(ti_c, a[3] & 1u);
+                cap_set_vary(ti_c, a[4] & 0x7Fu);
+            }
+            ed_b(94u); ed_b(16u); ed_b((uint8_t)ti_c);
+            ed_b((uint8_t)(cap.elastic_sync[ti_c] ? 1u : 0u));
+            ed_b((uint8_t)(cap.loop_vary[ti_c] & 0x7Fu));
+            return 1;
+        }
+        ed_b(94u); ed_b((uint8_t)sub); ed_b(0u);
+        return 1;
+    }
+    if (op == 95u) {
+        /* v5.26 Internal Resampling / Audio Looper (2-8 bars -> SLICE #13 / GRNSM #50):
+         * sub 0: query -> [95,0,state,bars,slot,dest,pct_0_100,peak_0_127]
+         * sub 1: arm/start [95,1,bars(2..8),slot(0..3),dest(0=SLICE,1=GRNSM)]
+         * sub 2: stop+commit [95,2]
+         * sub 3: cancel [95,3]
+         * sub 4: route slot to active track [95,4,slot,dest] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        if (sub == 1u) {
+            uint32_t bars = n >= 3u ? a[2] : 4u;
+            uint32_t slot = (n >= 4u ? a[3] : 0u) % UL_USR_SMP_SLOTS;
+            uint32_t dest = (n >= 5u && a[4] != 0u) ? UL_RSMP_DEST_GRNSM : UL_RSMP_DEST_SLICE;
+            ul_resamp_arm(bars, slot, dest, (uint32_t)clamp(song.g[G_BPM], 30, 300),
+                          song.playing, (uint32_t)trk[song.sel % NTRK].seq_idx);
+        } else if (sub == 2u) {
+            if (ul_resamp.state == UL_RSMP_REC || ul_resamp.state == UL_RSMP_ARMED)
+                ul_resamp_finish_meta();
+            if (ul_resamp.commit_pending) {
+                uint32_t s = ul_resamp.slot % UL_USR_SMP_SLOTS;
+                ul_resamp.commit_pending = 0u;
+                if (ul_resamp.dest == UL_RSMP_DEST_SLICE) {
+                    slc_scan_pcm(s);
+                    if ((TSEL->eng_req % NENGINES) != 13u /* SLICE */) set_engine(13u /* SLICE */);
+                    TSEL->p[P_E0] = (int16_t)(SLC_SRC_RAM0 + s);
+                } else {
+                    if ((TSEL->eng_req % NENGINES) != ENGI_GRNSM) set_engine(ENGI_GRNSM);
+                    TSEL->p[P_E1] = (int16_t)(8u + s);
+                }
+                ui.force = 1;
+            }
+        } else if (sub == 3u) {
+            ul_resamp_cancel();
+        } else if (sub == 4u) {
+            uint32_t s = (n >= 3u ? a[2] : ul_resamp.slot) % UL_USR_SMP_SLOTS;
+            uint32_t dest = (n >= 4u && a[3] != 0u) ? UL_RSMP_DEST_GRNSM : UL_RSMP_DEST_SLICE;
+            if (ul_usr_meta[s].loaded) {
+                if (dest == UL_RSMP_DEST_SLICE) {
+                    slc_scan_pcm(s);
+                    if ((TSEL->eng_req % NENGINES) != 13u /* SLICE */) set_engine(13u /* SLICE */);
+                    TSEL->p[P_E0] = (int16_t)(SLC_SRC_RAM0 + s);
+                } else {
+                    if ((TSEL->eng_req % NENGINES) != ENGI_GRNSM) set_engine(ENGI_GRNSM);
+                    TSEL->p[P_E1] = (int16_t)(8u + s);
+                }
+                ui.force = 1;
+            }
+        }
+        if (ul_resamp.commit_pending && ul_resamp.state == UL_RSMP_DONE) {
+            uint32_t s = ul_resamp.slot % UL_USR_SMP_SLOTS;
+            ul_resamp.commit_pending = 0u;
+            if (ul_resamp.dest == UL_RSMP_DEST_SLICE) {
+                slc_scan_pcm(s);
+                if ((TSEL->eng_req % NENGINES) != 13u /* SLICE */) set_engine(13u /* SLICE */);
+                TSEL->p[P_E0] = (int16_t)(SLC_SRC_RAM0 + s);
+            } else {
+                if ((TSEL->eng_req % NENGINES) != ENGI_GRNSM) set_engine(ENGI_GRNSM);
+                TSEL->p[P_E1] = (int16_t)(8u + s);
+            }
+            ui.force = 1;
+        }
+        uint32_t pk7 = (uint32_t)(ul_resamp.peak_f * 127.0f);
+        if (pk7 > 127u) pk7 = 127u;
+        ed_b(95u);
+        ed_b(sub & 0x7Fu);
+        ed_b(ul_resamp.state & 0x7Fu);
+        ed_b(ul_resamp.bars & 0x7Fu);
+        ed_b(ul_resamp.slot & 0x7Fu);
+        ed_b(ul_resamp.dest & 0x7Fu);
+        ed_b(ul_resamp_pct() & 0x7Fu);
+        ed_b(pk7 & 0x7Fu);
+        return 1;
+    }
     if (op == 127u)
         return ed_crv_v230_op127(a, n);
     if (op == 0u) {
@@ -5050,6 +5414,33 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         uint32_t ln = (n >= 4u ? a[3] : 0u) % UL_MLANES;
         ul_mlane_cfg_t *mc = &ul_mlane_cfg[ti];
         uint32_t st = n >= 10u ? ((a[8] + (a[9] << 7)) % NSTEP) : 0u;
+        if (act == 2u) {
+            uint32_t bstep = (n >= 6u) ? ((uint32_t)(a[4] + (a[5] << 7)) % NSTEP) : 0u;
+            ed_b(58u); ed_b(2u); ed_b((uint8_t)ti); ed_b((uint8_t)ln);
+            for (uint32_t s = 0u; s < 16u; s++) {
+                int32_t v = (int32_t)ul_mlane_val[ti][ln][(bstep + s) % NSTEP] + 100;
+                if (v < 0) v = 0; else if (v > 200) v = 200;
+                ed_b((uint8_t)(v >> 1));
+            }
+            return 1;
+        }
+        if (act == 3u && n >= 20u) {
+            for (uint32_t s = 0u; s < 16u; s++) {
+                int32_t v = ((int32_t)(a[4u + s] & 127u) * 2) - 100;
+                if (v > 100) v = 100; else if (v < -100) v = -100;
+                ul_mlane_val[ti][ln][s] = (int8_t)v;
+            }
+            if (mc->len[ln] < 16u) mc->len[ln] = 16u;
+            ui.force = 1;
+            ed_b(58u); ed_b(3u); ed_b((uint8_t)ti); ed_b((uint8_t)ln); ed_b(1u);
+            return 1;
+        }
+        if (act == 4u) {
+            for (uint32_t s = 0u; s < 16u; s++) ul_mlane_val[ti][ln][s] = 0;
+            ui.force = 1;
+            ed_b(58u); ed_b(4u); ed_b((uint8_t)ti); ed_b((uint8_t)ln); ed_b(1u);
+            return 1;
+        }
         if (act == 1u && n >= 8u) {
             uint32_t len = a[4] + (a[5] << 7);
             mc->len[ln]    = (uint16_t)(len <= NSTEP ? len : NSTEP);
@@ -5226,6 +5617,39 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 trk[ti].eng_req = ENGI_GRNSM;
             trk[ti].p[P_E1] = (int16_t)(8u + slot);
             ui.force = 1;
+        } else if (act == 3u) {
+            const ul_usr_meta_t *mp = &ul_usr_meta[slot];
+            ed_b(66u); ed_b(3u); ed_b((uint8_t)slot);
+            for (uint32_t b = 0u; b < 64u; b++) {
+                uint32_t pk = 0u;
+                if (mp->loaded && mp->len >= 64u) {
+                    uint32_t i0 = (mp->len * b) / 64u;
+                    uint32_t i1 = (mp->len * (b + 1u)) / 64u;
+                    if (i1 <= i0) i1 = i0 + 1u;
+                    if (i1 > mp->len) i1 = mp->len;
+                    const int16_t *pcm = ul_usr_pcm[slot];
+                    uint32_t step = (i1 - i0 > 64u) ? (i1 - i0) / 64u : 1u;
+                    for (uint32_t i = i0; i < i1; i += step) {
+                        int32_t av = pcm[i] < 0 ? -(int32_t)pcm[i] : (int32_t)pcm[i];
+                        if ((uint32_t)av > pk) pk = (uint32_t)av;
+                    }
+                }
+                ed_b((uint8_t)((pk >> 8) & 127u));
+            }
+            return 1;
+        } else if (act == 4u || act == 5u) {
+            uint32_t zi = slot;
+            if (act == 5u && n >= 7u) {
+                ul_sfz_bank.zones[zi % 16u].lokey = a[4] & 127u;
+                ul_sfz_bank.zones[zi % 16u].hikey = a[5] & 127u;
+                ul_sfz_bank.zones[zi % 16u].pitch_keycenter = a[6] & 127u;
+                ui.force = 1;
+            }
+            ed_b(66u); ed_b((uint8_t)act); ed_b((uint8_t)(zi & 127u));
+            ed_b(ul_sfz_bank.zones[zi % 16u].lokey & 127u);
+            ed_b(ul_sfz_bank.zones[zi % 16u].hikey & 127u);
+            ed_b(ul_sfz_bank.zones[zi % 16u].pitch_keycenter & 127u);
+            return 1;
         }
         const ul_usr_meta_t *m = &ul_usr_meta[slot];
         uint32_t len = m->len;
@@ -5267,6 +5691,18 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 m->loop_on = 0u;
             }
             ui.force = 1;
+        } else if (act == 2u && n >= 7u && ul_usr_meta[slot].loaded) {
+            ul_usr_meta_t *m = &ul_usr_meta[slot];
+            uint32_t ls14 = (uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 127u) << 7);
+            uint32_t le14 = (uint32_t)(a[5] & 127u) | ((uint32_t)(a[6] & 127u) << 7);
+            uint32_t ls = (uint32_t)(((uint64_t)m->len * ls14) >> 14);
+            uint32_t le = (uint32_t)(((uint64_t)m->len * le14) >> 14);
+            if (le > ls + 16u && le <= m->len) {
+                m->loop_s = ls;
+                m->loop_e = le;
+                m->loop_on = 1u;
+            }
+            ui.force = 1;
         }
         const ul_usr_meta_t *m = &ul_usr_meta[slot];
         ed_b(67u); ed_b(slot);
@@ -5277,7 +5713,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return 1;
     }
 
-    if (op == 68u) { /* Lote A Preset Browser Sort & 4-Char Find: [68, act(0=get,1=set,2=clear), az, c0, c1, c2, c3] */
+    if (op == 68u) { /* Lote A Preset Browser Sort, 4-Char Find & v5.28 ENG-only: [68, act(0=get,1=set,2=clear), az, c0, c1, c2, c3, eng_only?] */
         uint32_t act = n >= 2u ? a[1] : 0u;
         if (act == 1u && n >= 7u) {
             br_sort_az = a[2] ? 1u : 0u;
@@ -5285,10 +5721,14 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             br_find[1] = a[4] < BR_ALPHA_N ? a[4] : 0u;
             br_find[2] = a[5] < BR_ALPHA_N ? a[5] : 0u;
             br_find[3] = a[6] < BR_ALPHA_N ? a[6] : 0u;
+            if (n >= 8u) br_eng_only = a[7] ? 1u : 0u;
+            br_sig = 0u;
             ui.force = 1;
         } else if (act == 2u) {
             br_sort_az = 0u;
+            br_eng_only = 0u;
             br_find[0] = br_find[1] = br_find[2] = br_find[3] = 0u;
+            br_sig = 0u;
             ui.force = 1;
         }
         uint32_t total = 0u, cur = preset_pos(&total), ni = 0u, fe = NENGINES, fk = 0u;
@@ -5546,6 +5986,14 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ul_sing_ensure_default(ti);
         ul_sing_cfg_t *sg = &ul_sing_cfg[ti];
         const ul_sing_rt_t *rt = &ul_sing_rt[ti];
+        if (act == 2u) { /* v5.26: load neural tts_slot.wav into #54 TTS-VOX PSOLA buffer */
+            int rc = fs1_tts_start_read(ti);
+            ed_b(74u);
+            ed_b(ti & 127u);
+            ed_b(2u);
+            ed_b(rc >= 0 ? 0u : 1u);
+            return 1;
+        }
         if (act == 1u) {
             if (n >= 4u) { sg->lang = a[3] % SING_LANG_N; trk[ti].p[P_E2] = (int16_t)sg->lang; }
             if (n >= 5u) { sg->adv_mode = a[4] % SING_ADV_N; trk[ti].p[P_E1] = (int16_t)sg->adv_mode; }

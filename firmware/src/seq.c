@@ -60,7 +60,7 @@ static int8_t held_dt[NTRK][16];
 static volatile uint8_t kb_asleep;       /* MENU > SCREEN OFF (ui.c): the screen dark or waking, a key pressed now only
                                           * wakes it (silent, no layer, its release nothing) */
 static uint8_t last_note = 60;
-static volatile uint8_t transport_req;   /* 1 start, 2 stop, 3 restart (from the UI) */
+static volatile uint8_t transport_req;   /* 1 start, 2 stop, 3 restart, 4 pause, 5 resume */
 static volatile uint8_t step_record_mask; /* transient per-track STEP REC; never live-write at the playhead */
 static volatile uint8_t panic_req;       /* bit per track: release every sounding note (preset / engine change) */
 static volatile uint8_t clock_lost;      /* 1.8: an external clock (G_CLOCK 1 USB, 2 TRS) stopped coming: the play
@@ -290,6 +290,7 @@ enum { AM_OFF, AM_UP, AM_DN, AM_UPDN, AM_RND, AM_ORD, AM_REPEAT, AM_DNUP, AM_UP8
        , AM_TURING, AM_INCL, AM_TRILL, AM_OROSHI
        , AM_POLY, AM_EUCLID, AM_MARKOV, AM_BROKEN, AM_HOLLOW, AM_SEQARP
        , AM_STRUM
+       , AM_LSYS, AM_CA1D, AM_MARKOV2, AM_NEUCLID
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -971,6 +972,10 @@ static uint32_t parts_perf_mask(int32_t note)
         else
             m = (note < parts_split() ? parts_spl_lo() : parts_spl_hi()) & on;
         return m;
+    case PT_DIVIDE:
+        if (note < 0)
+            return parts_div_active_mask() & on;
+        return parts_div_mask_for_note(note) & on;
     default: {
         uint32_t sel = song.sel % NTRK;
         return ((1u << sel) & on);
@@ -2156,11 +2161,28 @@ static void events_block(uint32_t n)
             seq_start();
         transport_req = 0;
     } else if (transport_req == 2u) {
+        song.paused = 0u;
         seq_stop();
         transport_req = 0;
     } else if (transport_req == 3u) {                 /* GLO + PLAY: from the top without stopping (INT clock) */
         if (!clock_mode) {
+            song.paused = 0u;
             seq_stop();
+            seq_start();
+        }
+        transport_req = 0;
+    } else if (transport_req == 4u) {                 /* v5.24: PAUSE preserving exact playhead */
+        if (song.playing) {
+            song.playing = 0u;
+            song.paused = 1u;
+            panic_req = (uint8_t)((1u << NTRK) - 1u);
+        }
+        transport_req = 0;
+    } else if (transport_req == 5u) {                 /* v5.24: RESUME from exact paused playhead */
+        if (song.paused) {
+            song.paused = 0u;
+            song.playing = 1u;
+        } else if (!song.playing && !clock_mode) {
             seq_start();
         }
         transport_req = 0;

@@ -30,6 +30,7 @@
 
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
+#include "../../fl_simd.h"
 #include "../ul_dsp_compat.h"
 
 #ifndef ENGI_TAPETRON
@@ -155,6 +156,9 @@ typedef struct {
     float           note_elapsed_s;
     float           trem_ph;
     float           mech_env, mech_ph, splice_env;
+    float           off_thump_env, off_thump_ph, dropout_env, dropout_tgt;
+    float           head_bump_s1, head_bump_s2;
+    float           az_lp_l, az_lp_r;
     float           dc_xl, dc_yl, dc_xr, dc_yr;
     float           adaa_l_x1, adaa_l_F1;
     float           adaa_r_x1, adaa_r_F1;
@@ -167,11 +171,13 @@ typedef struct {
     float           vel01;
     uint8_t         inited;
     uint8_t         tape_stopped;
-    uint8_t         rsv[2];
+    uint8_t         prev_gate;
+    uint8_t         rsv;
 } tapetron_vst_t;
 
 typedef struct {
     tapetron_vst_t v[TAPETRON_POLY];
+    float          capstan_sag;
     uint8_t        inited;
 } tapetron_mem_t;
 
@@ -297,10 +303,10 @@ static float tt_eval_strip_sample(
         env_dec = fm_expf(-note_t / sp->decay_tau);
 
     if (sp->is_mallet) {
-        /* Vibes / Celesta damped harmonic partials: 1.0, 2.0, 3.0, 3.98 */
-        static const float P_RAT[4] = { 1.0f, 2.0f, 3.0f, 3.98f };
-        static const float P_AMP[4] = { 0.76f, 0.34f, 0.16f, 0.10f };
-        static const float P_DEC[4] = { 1.00f, 0.65f, 0.38f, 0.22f };
+        /* v5.28: 4-lane SIMD Vibes / Celesta damped harmonic partials: 1.0, 2.0, 3.0, 4.0 */
+        FL_ALIGN16 static const float P_RAT[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
+        FL_ALIGN16 static const float P_AMP[4] = { 0.76f, 0.34f, 0.16f, 0.10f };
+        FL_ALIGN16 static const float P_INV_DEC[4] = { 1.0f / 1.00f, 1.0f / 0.65f, 1.0f / 0.38f, 1.0f / 0.22f };
         float p0 = ph[0];
         float p1 = ph[1];
         p0 = tt_wrap01(p0 + dt_base);
@@ -308,19 +314,18 @@ static float tt_eval_strip_sample(
         ph[0] = p0;
         ph[1] = p1;
 
-        for (k = 0u; k < 4u; k++) {
-            float r = P_RAT[k];
-            float rdt = r * dt_base;
-            float aa = (rdt >= 0.46f) ? 0.0f : (rdt > 0.34f ? (0.46f - rdt) * (1.0f / 0.12f) : 1.0f);
-            if (aa > 0.0f) {
-                float d_p = fm_expf(-note_t / (sp->decay_tau * P_DEC[k]));
-                float s_a = fm_sin_turns(tt_wrap01(p0 * r));
-                float s_b = fm_sin_turns(tt_wrap01(p1 * r));
-                float v = 0.5f * (s_a + s_b) * P_AMP[k] * d_p * aa;
-                osc += v;
-                side_osc += (s_a - s_b) * 0.35f * P_AMP[k] * d_p * aa;
-            }
-        }
+        fl_f32x4_t v_rat = fl_vload4(P_RAT);
+        fl_f32x4_t v_amp = fl_vload4(P_AMP);
+        fl_f32x4_t v_rdt = fl_vmul4(v_rat, fl_vsplat4(dt_base));
+        fl_f32x4_t v_aa  = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.46f), v_rdt), fl_vsplat4(1.0f / 0.12f)),
+                                      fl_vsplat4(0.0f), fl_vsplat4(1.0f));
+        float inv_tau = (sp->decay_tau > 1e-5f) ? (-note_t / sp->decay_tau) : -20.0f;
+        fl_f32x4_t v_dp = fl_vexp_4(fl_vmul4(fl_vsplat4(inv_tau), fl_vload4(P_INV_DEC)));
+        fl_f32x4_t v_sa = fl_vsin_turns4(fl_vwrap01_4(fl_vmul4(fl_vsplat4(p0), v_rat)));
+        fl_f32x4_t v_sb = fl_vsin_turns4(fl_vwrap01_4(fl_vmul4(fl_vsplat4(p1), v_rat)));
+        fl_f32x4_t v_wt = fl_vmul4(fl_vmul4(v_amp, v_dp), v_aa);
+        osc = fl_vhsum4(fl_vmul4(fl_vmul4(fl_vadd4(v_sa, v_sb), fl_vsplat4(0.5f)), v_wt));
+        side_osc = fl_vhsum4(fl_vmul4(fl_vmul4(fl_vsub4(v_sa, v_sb), fl_vsplat4(0.35f)), v_wt));
         osc *= (1.0f - sp->trem_depth * (0.5f + 0.5f * trem_lfo));
     } else {
         float norm = (sp->layers == 3u) ? 0.54f : ((sp->layers == 2u) ? 0.66f : 0.92f);
@@ -425,25 +430,20 @@ static void tapetron_note_on(track_t *t, voice_t *v)
     vs->trem_ph = tt_wrap01((float)(vi & 3u) * 0.25f);
     vs->note_elapsed_s = 0.0f;
 
-    /* Spring-return rewind check: if 8S STOP had hit >= 8.0s and not rewound yet, tape_gain stays 0 */
-    {
-        uint32_t play_mode = (uint32_t)clamp(p[P_E7], 0, (int)TT_PLAY_N - 1);
-        if (play_mode == TT_PLAY_LOOP) {
-            vs->tape_stopped = 0u;
-            vs->tape_gain = 1.0f;
-        } else {
-            if (vs->tape_pos_s >= 7.999f) {
-                vs->tape_stopped = 1u;
-                vs->tape_gain = 0.0f;
-            } else {
-                vs->tape_stopped = 0u;
-                vs->tape_gain = 1.0f;
-            }
-        }
-    }
+    /* Fix v5.24 rewind stuck-muted bug: engaging a fresh key always re-indexes the strip cleanly. */
+    vs->tape_pos_s = 0.0f;
+    vs->tape_stopped = 0u;
+    vs->tape_gain = 1.0f;
+    vs->prev_gate = 1u;
+    vs->off_thump_env = 0.0f;
+    vs->off_thump_ph = 0.0f;
+    vs->dropout_env = 1.0f;
+    vs->dropout_tgt = 1.0f;
+    vs->head_bump_s1 = vs->head_bump_s2 = 0.0f;
+    vs->az_lp_l = vs->az_lp_r = 0.0f;
 
     /* Pinch-roller engage + pressure-pad mechanical thump */
-    vs->mech_env = (0.55f + 0.45f * vel01) * (1.0f - 0.85f * (float)vs->tape_stopped);
+    vs->mech_env = (0.55f + 0.45f * vel01);
     vs->mech_ph = 0.0f;
     vs->vel01 = vel01;
 }
@@ -481,7 +481,7 @@ static void tapetron_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     float hiss_tgt = tt_clampf((float)clamp(p[P_E5], 0, 127) * (1.0f / 127.0f),              0.0f, 1.0f);
     float mech01   = tt_clampf((float)clamp(p[P_E6], 0, 127) * (1.0f / 127.0f),              0.0f, 1.0f);
 
-    float g_sm = ul_tpt_smooth_G(75.0f, fs);
+    float g_sm = ul_tpt_smooth_G(75.0f, fs / (float)(n ? n : 1u));
     float mix_cur  = tt_clampf(ul_tpt_smooth_step(&vs->sm_mix,  mix_tgt,  g_sm), 0.0f, 1.0f);
     float tone_cur = tt_clampf(ul_tpt_smooth_step(&vs->sm_tone, tone_tgt, g_sm), 0.0f, 1.0f);
     float wow_cur  = tt_clampf(ul_tpt_smooth_step(&vs->sm_wow,  wow_tgt,  g_sm), 0.0f, 1.0f);
@@ -499,9 +499,29 @@ static void tapetron_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     if (mix_cur > 0.001f && strip_b != strip_a)
         tt_build_strip_coef(sb, fs, inv_fs, &cb);
 
-    /* Magnetic Tape Head EQ: ~150 Hz 1-pole HPF + warm 1.2-7.5 kHz LPF + ~850 Hz boxy mid bump */
-    float hpf_rc = fm_expf(-FM_TWO_PI * 145.0f * inv_fs);
-    float lpf_hz = tt_clampf(1200.0f * fm_exp2f(tone_cur * 2.643856f), 1100.0f, fs * 0.38f);
+    /* Shared capstan motor sag on polyphonic load (authentic Mellotron PSU/flywheel droop) */
+    uint32_t n_act = 0u, vi_k;
+    for (vi_k = 0u; vi_k < TAPETRON_POLY; vi_k++) {
+        if (t->v[vi_k].active)
+            n_act++;
+    }
+    float sag_tgt = tt_clampf((float)(n_act > 1u ? (n_act - 1u) : 0u) * 0.0024f * (0.35f + 0.65f * wow_cur), 0.0f, 0.012f);
+    pm->capstan_sag += 0.08f * (sag_tgt - pm->capstan_sag);
+    float capstan_mul = 1.0f - pm->capstan_sag;
+
+    /* Varispeed pitch/tone coupling: lower notes track slightly warmer, upper notes brighter */
+    float varispd_st = tt_clampf(((float)v->note - 60.0f) * (1.0f / 24.0f), -1.2f, 1.2f);
+    float tone_eff = tt_clampf(tone_cur + 0.14f * varispd_st - pm->capstan_sag * 12.0f, 0.0f, 1.0f);
+
+    /* Magnetic Tape Head EQ: ~100 Hz HPF + 82 Hz magnetic head bump + 860 Hz boxy mid + 1.1-8.2 kHz LPF */
+    float hpf_rc = fm_expf(-FM_TWO_PI * 95.0f * inv_fs);
+    float hb_g   = fm_tanf(FM_PI * 82.0f * inv_fs);
+    float hb_qk  = 1.15f;
+    float hb_a1  = 1.0f / (1.0f + hb_g * (hb_g + hb_qk));
+    float hb_a2  = hb_g * hb_a1;
+    float hb_a3  = hb_g * hb_a2;
+
+    float lpf_hz = tt_clampf(1150.0f * fm_exp2f(tone_eff * 2.80f), 1000.0f, fs * 0.39f);
     float lpf_g  = fm_tanf(FM_PI * lpf_hz * inv_fs);
     float lpf_qk = 1.25f;
     float lpf_a1 = 1.0f / (1.0f + lpf_g * (lpf_g + lpf_qk));
@@ -527,12 +547,14 @@ static void tapetron_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     float flt_dt = flt_hz * inv_fs;
     float trem_dt = 5.20f * inv_fs;
 
-    /* Polyphony headroom + velocity scaling calibrated ~ -17 LUFS, solo C4 peak < 0.44 */
-    uint32_t n_act = 0u, vi_k;
-    for (vi_k = 0u; vi_k < TAPETRON_POLY; vi_k++) {
-        if (t->v[vi_k].active)
-            n_act++;
+    /* Key-off mechanical pad/spring thump trigger */
+    if (vs->prev_gate && !v->gate && mech01 > 0.02f) {
+        vs->off_thump_env = 0.48f * mech01;
+        vs->off_thump_ph = 0.0f;
     }
+    vs->prev_gate = v->gate ? 1u : 0u;
+
+    /* Polyphony headroom + velocity scaling calibrated ~ -17 LUFS, solo C4 peak < 0.44 */
     float poly_comp = (n_act > 1u) ? fm_rsqrtf(1.0f + 0.85f * (float)(n_act - 1u)) : 1.0f;
     float vel_gain  = 0.28f + 0.72f * vs->vel01;
 
@@ -615,11 +637,11 @@ static void tapetron_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         trem_ph = tt_wrap01(trem_ph + trem_dt);
         mech_ph = tt_wrap01(mech_ph + mech_dt);
 
-        /* Stochastic capstan wow + flutter pitch modulation */
+        /* Stochastic capstan wow + flutter + shared polyphonic capstan sag */
         float mod_wow = fm_sin_turns(wow_ph);
         float mod_flt = fm_sin_turns(flt_ph);
         float trem_lfo = fm_sin_turns(trem_ph);
-        float pitch_mod = 1.0f + wow_cur * (0.015f * mod_wow + 0.0055f * mod_flt);
+        float pitch_mod = capstan_mul * (1.0f + wow_cur * (0.015f * mod_wow + 0.0055f * mod_flt));
         float dt_mod = tt_clampf(dt_1x * pitch_mod, 1e-5f, 0.44f);
 
         float wn = tt_rand_bi(&vs->rng);
@@ -657,38 +679,66 @@ static void tapetron_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         }
         splice_env *= splice_dec;
 
-        /* Magnetic Tape Head EQ (~150 Hz HPF + 860 Hz boxy mid bump + 1.2-7.5 kHz LPF) */
+        /* Subtle key-off mechanical pressure-pad thump */
+        if (vs->off_thump_env > 1e-4f) {
+            vs->off_thump_ph = tt_wrap01(vs->off_thump_ph + 78.0f * inv_fs);
+            sig_m += (fm_sin_turns(vs->off_thump_ph) * 0.14f + wn * 0.05f) * vs->off_thump_env;
+            vs->off_thump_env *= 0.9968f;
+        }
+
+        /* Subtle magnetic oxide dropout micro-dips (smoothed 5 ms ramp — ZERO 1-sample clicks!) */
+        if (hiss_cur > 0.15f && (tt_rand_bi(&vs->rng) > 0.99945f)) {
+            vs->dropout_tgt = tt_clampf(1.0f - 0.25f * hiss_cur, 0.72f, 1.0f);
+        } else if (vs->dropout_tgt < 1.0f && (tt_rand_bi(&vs->rng) > 0.995f)) {
+            vs->dropout_tgt = 1.0f;
+        }
+        vs->dropout_env += 0.0045f * (vs->dropout_tgt - vs->dropout_env);
+
+        /* v5.25: Band-limited tape hiss injected BEFORE Magnetic Head LPF (natural rolloff!) */
+        hiss_lp += 0.36f * (wn - hiss_lp);
+        float hiss_hp = hiss_lp - hiss_hp_x + 0.94f * hiss_hp_y;
+        hiss_hp_x = hiss_lp;
+        hiss_hp_y = hiss_hp;
+        sig_m += hiss_hp * hiss_cur * 0.011f;
+
+        /* Magnetic Tape Head EQ (~95 Hz HPF + 82 Hz head bump + 860 Hz boxy mid bump + LPF) */
         float hpf_y = sig_m - eq_hpf_x1 + hpf_rc * eq_hpf_y1;
         eq_hpf_x1 = sig_m;
         eq_hpf_y1 = hpf_y;
 
-        float box_v3 = hpf_y - eq_box_s2;
+        float hb_v3 = hpf_y - vs->head_bump_s2;
+        float hb_v1 = hb_a1 * vs->head_bump_s1 + hb_a2 * hb_v3;
+        float hb_v2 = vs->head_bump_s2 + hb_a2 * vs->head_bump_s1 + hb_a3 * hb_v3;
+        vs->head_bump_s1 = tt_clampf(2.0f * hb_v1 - vs->head_bump_s1, -6.0f, 6.0f);
+        vs->head_bump_s2 = tt_clampf(2.0f * hb_v2 - vs->head_bump_s2, -6.0f, 6.0f);
+        float bumped = hpf_y + 0.24f * hb_v1;
+
+        float box_v3 = bumped - eq_box_s2;
         float box_v1 = box_a1 * eq_box_s1 + box_a2 * box_v3;
         float box_v2 = eq_box_s2 + box_a2 * eq_box_s1 + box_a3 * box_v3;
         eq_box_s1 = tt_clampf(2.0f * box_v1 - eq_box_s1, -6.0f, 6.0f);
         eq_box_s2 = tt_clampf(2.0f * box_v2 - eq_box_s2, -6.0f, 6.0f);
-        float eq_mid = hpf_y + 0.26f * box_v1;
+        float eq_mid = bumped + 0.24f * box_v1;
 
         float lpf_v3 = eq_mid - eq_lpf_s2;
         float lpf_v1 = lpf_a1 * eq_lpf_s1 + lpf_a2 * lpf_v3;
         float lpf_v2 = eq_lpf_s2 + lpf_a2 * eq_lpf_s1 + lpf_a3 * lpf_v3;
         eq_lpf_s1 = tt_clampf(2.0f * lpf_v1 - eq_lpf_s1, -6.0f, 6.0f);
         eq_lpf_s2 = tt_clampf(2.0f * lpf_v2 - eq_lpf_s2, -6.0f, 6.0f);
-        float head_sig = lpf_v2;
+        float head_sig = lpf_v2 * vs->dropout_env * 1.45f;
 
-        /* Band-limited tape hiss (350 Hz - 5.5 kHz) */
-        hiss_lp += 0.42f * (wn - hiss_lp);
-        float hiss_hp = hiss_lp - hiss_hp_x + 0.94f * hiss_hp_y;
-        hiss_hp_x = hiss_lp;
-        hiss_hp_y = hiss_hp;
-        head_sig += hiss_hp * hiss_cur * 0.016f;
-
-        /* Apply finite tape strip gain */
+        /* Apply finite tape strip gain + differential L/R head azimuth tilt */
         head_sig *= tape_gain;
         float side_sig = (sig_s + az_shift * head_sig) * pan_sgn * tape_gain;
 
-        float l_in = stereo_on ? (head_sig + side_sig * 0.42f) : head_sig;
-        float r_in = stereo_on ? (head_sig - side_sig * 0.42f) : l_in;
+        float l_raw = stereo_on ? (head_sig + side_sig * 0.42f) : head_sig;
+        float r_raw = stereo_on ? (head_sig - side_sig * 0.42f) : l_raw;
+        float az_a_l = tt_clampf(0.76f + 0.14f * az_shift, 0.50f, 0.94f);
+        float az_a_r = tt_clampf(0.76f - 0.14f * az_shift, 0.50f, 0.94f);
+        vs->az_lp_l += az_a_l * (l_raw - vs->az_lp_l);
+        vs->az_lp_r += az_a_r * (r_raw - vs->az_lp_r);
+        float l_in = stereo_on ? vs->az_lp_l : l_raw;
+        float r_in = stereo_on ? vs->az_lp_r : l_raw;
 
         /* Iron-oxide ADAA1 hysteresis saturation */
         float l_sat = fm_asym_tanh_adaa1(l_in * sat_drive, sat_bias, &vs->adaa_l_x1, &vs->adaa_l_F1) * sat_comp;

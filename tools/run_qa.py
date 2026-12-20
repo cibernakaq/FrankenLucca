@@ -508,7 +508,7 @@ def run_platform_ctest(vcvars: Optional[str], cmake: Optional[str], ctest: Optio
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Unified FrankenLucca Unleashed QA runner.")
-    ap.add_argument("--profile", choices=("quick", "dsp", "bench", "sbc", "all"), default="quick")
+    ap.add_argument("--profile", choices=("quick", "dsp", "bench", "sbc", "all", "realism", "tablet-smoke", "tablet-full"), default="quick")
     ap.add_argument("--engine", default=None, help="Fast filter by engine ID or name (e.g. 83, WAVELET, HYPER8)")
     ap.add_argument("--rebuild-mi", action="store_true", help="Force rebuild of mi_dsp static library")
     ap.add_argument("--force-compile", action="store_true", help="Force recompilation of C test binaries")
@@ -534,6 +534,26 @@ def main() -> int:
     want_dsp = args.profile in ("dsp", "all")
     want_quick_dsp = args.profile == "quick"
     want_bench = args.profile in ("bench", "all")
+    want_realism = args.profile == "realism"
+    want_tablet = args.profile in ("tablet-smoke", "tablet-full")
+
+    if want_tablet:
+        tier = "smoke" if args.profile == "tablet-smoke" else "full"
+        ps1 = ROOT / ".agents" / "plugins" / "frankenlucca-devkit" / "skills" / "tablet-release-deploy" / "scripts" / "run_tablet_qa.ps1"
+        t0_t = time.monotonic()
+        rc_t, out_t, _ = _run_cmd(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1), "-Tier", tier])
+        record(f"tablet_qa_{tier}", rc_t == 0, "\n".join(out_t.strip().splitlines()[-15:]), time.monotonic() - t0_t)
+        return 0 if rc_t == 0 else 1
+
+    if want_quick_dsp or want_sbc:
+        t0_c = time.monotonic()
+        cat_p = ROOT / "data_pack" / "factory_catalog.json"
+        if cat_p.is_file():
+            cat_d = json.loads(cat_p.read_text(encoding="utf-8"))
+            bad = [p["name"] for p in cat_d.get("presets", []) if any(ch.islower() for ch in p.get("name", ""))]
+            record("preset_names_caps", len(bad) == 0, f"{len(bad)} lowercase preset names across {cat_d.get('preset_count', 0)} presets" + (f": {bad[:5]}" if bad else ""), time.monotonic() - t0_c)
+        else:
+            record("preset_names_caps", False, "data_pack/factory_catalog.json missing", time.monotonic() - t0_c)
 
     # Always run instant static safety gates on quick, sbc, dsp, all
     if want_sbc or want_dsp:
@@ -551,7 +571,7 @@ def main() -> int:
             rc, out, dt = _run_cmd([sys.executable, str(ROOT / "tools" / "check_versions.py"), "--target", "felucca"])
             record("check_versions", rc == 0, out.strip(), dt)
 
-    if want_quick_dsp or want_dsp or want_bench:
+    if want_quick_dsp or want_dsp or want_bench or want_realism:
         ok, msg = ensure_generated_tables()
         record("gen_tables", ok, msg)
         if ok:
@@ -582,10 +602,94 @@ def main() -> int:
         ])
         if not args.engine:
             c_jobs.append(("test_multicore_voice_safety", "test_multicore_voice_safety", ["tests/test_multicore_voice_safety.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_v525_anti_whine_poly_qa", "test_v525_anti_whine_poly_qa", ["tests/test_v525_anti_whine_poly_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+
+    if want_dsp and not args.engine:
+        # Gate 1 (v5.25): 44.1 -> 48 kHz resampler.h imaging rejection check when sibling Studio repo is present
+        resamp_h = ROOT.parent / "RemoteFM1Android" / "native" / "rfmcore" / "resampler.h"
+        if not resamp_h.is_file():
+            resamp_h = ROOT.parent / "RemoteFM1Android" / "vendor" / "FM1VST" / "engine" / "resampler.h"
+        if resamp_h.is_file() and clang:
+            t0_r = time.monotonic()
+            test_cpp = ROOT / "build" / "test_resampler_v525.cpp"
+            test_exe = ROOT / "build" / ("test_resampler_v525.exe" if os.name == "nt" else "test_resampler_v525")
+            test_cpp.parent.mkdir(parents=True, exist_ok=True)
+            test_cpp.write_text(
+                f'#include <cmath>\n#include <cstdio>\n#include <vector>\n'
+                f'#include "{resamp_h.as_posix()}"\n'
+                f'static double goertzel(const std::vector<double>& x, int start, int n, double fs, double f) {{\n'
+                f'  double w = 2.0 * 3.14159265358979323846 * f / fs;\n'
+                f'  double c = 2.0 * std::cos(w), s1 = 0, s2 = 0;\n'
+                f'  for (int i = 0; i < n; ++i) {{\n'
+                f'    double win = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * i / (n - 1));\n'
+                f'    double s0 = x[start + i] * win + c * s1 - s2; s2 = s1; s1 = s0;\n'
+                f'  }}\n'
+                f'  return std::sqrt(s1 * s1 + s2 * s2 - c * s1 * s2) * 4.0 / n;\n'
+                f'}}\n'
+                f'int main() {{\n'
+                f'  const double fsi = 44100.0, fso = 48000.0;\n'
+                f'  const double freqs[] = {{8000.0, 10000.0, 12000.0, 15000.0, 18000.0}};\n'
+                f'  int fails = 0;\n'
+                f'  for (double f : freqs) {{\n'
+                f'    Lagrange4 rs; rs.reset(fsi, fso);\n'
+                f'    std::vector<double> out;\n'
+                f'    double ph = 0.0, inc = 2.0 * 3.14159265358979323846 * f / fsi;\n'
+                f'    int nout = 16384;\n'
+                f'    for (int i = 0; i < nout; ++i) {{\n'
+                f'      while (rs.need() > 0) {{\n'
+                f'        float s = (float)std::sin(ph); rs.push(s, s); ph += inc;\n'
+                f'      }}\n'
+                f'      float l = 0, r = 0; rs.take(l, r);\n'
+                f'      out.push_back((double)l);\n'
+                f'    }}\n'
+                f'    double af = goertzel(out, 2048, 8192, fso, f);\n'
+                f'    double f_img = f + 3900.0;\n'
+                f'    double ai = goertzel(out, 2048, 8192, fso, f_img);\n'
+                f'    double rej = 20.0 * std::log10(std::max(ai, 1e-12) / std::max(af, 1e-12));\n'
+                f'    bool ok = rej <= -78.0;\n'
+                f'    if (!ok) fails++;\n'
+                f'    std::printf("  [%s] %.0fHz -> img %.0fHz: %.1f dBc\\n", ok ? "PASS" : "FAIL", f, f_img, rej);\n'
+                f'  }}\n'
+                f'  return fails ? 1 : 0;\n'
+                f'}}\n',
+                encoding="utf-8",
+            )
+            clang_cxx = str(Path(clang).with_name("clang++.exe" if os.name == "nt" else "clang++"))
+            cmd_cxx: str | List[str] = (
+                f'"{clang_cxx}" -O2 -std=c++17 "{test_cpp}" -o "{test_exe}"'
+                if os.name == "nt"
+                else [clang_cxx, "-O2", "-std=c++17", str(test_cpp), "-o", str(test_exe)]
+            )
+            rc_c, out_c, _ = _run_cmd(cmd_cxx, use_vcvars=vcvars if os.name == "nt" else None)
+            if rc_c != 0:
+                record("resampler_44k_48k_rejection", False, out_c[-800:], time.monotonic() - t0_r)
+            else:
+                rc_r, out_r, _ = _run_cmd([str(test_exe)])
+                record("resampler_44k_48k_rejection", rc_r == 0, out_r.strip(), time.monotonic() - t0_r)
 
     if want_bench:
         bench_csv = "build/dsp_cpu_bench_engine.csv" if args.engine else "build/dsp_cpu_bench_latest.csv"
         c_jobs.append(("test_dsp_cpu_bench", "test_dsp_cpu_bench", ["tests/test_dsp_cpu_bench.c"], None, ["--csv", bench_csv] + eng_args, True))
+
+    if want_realism:
+        t0_rl = time.monotonic()
+        ok_rl, exe_rl, msg_rl, dt_rl = compile_c_target(
+            "test_real_instrument_realism_qa",
+            ["tests/test_real_instrument_realism_qa.c"],
+            force_compile=args.force_compile,
+            core_mtime=_latest_core_mtime(),
+            vcvars=vcvars,
+            clang=clang,
+        )
+        if not ok_rl:
+            record("realism_db_report", False, msg_rl, dt_rl)
+        else:
+            rc_r1, out_r1, _ = _run_cmd([str(exe_rl)])
+            csv_p = ROOT / "build" / "realism_metrics.csv"
+            csv_p.parent.mkdir(parents=True, exist_ok=True)
+            csv_p.write_text(out_r1, encoding="utf-8")
+            rc_r2, out_r2, _ = _run_cmd([sys.executable, str(ROOT / "tools" / "eval_instrument_realism.py"), str(csv_p)])
+            record("realism_db_report", rc_r1 == 0 and rc_r2 == 0, out_r2.strip(), time.monotonic() - t0_rl)
 
     if c_jobs:
         core_mt = _latest_core_mtime()

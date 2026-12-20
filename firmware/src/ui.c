@@ -82,7 +82,8 @@ typedef struct {
 
 static ul_ws_telem_t ul_ws_telem;
 #endif
-static uint8_t br_sort_az;
+static uint8_t br_sort_az = 1u;
+static uint8_t br_eng_only = 1u; /* v5.28: default SAVE > PRESETS to active engine only */
 static uint8_t br_find[4];
 static uint32_t br_sig;
 static uint8_t ul_keep_browser_filter;
@@ -91,7 +92,8 @@ static void ul_browser_reset_filters(void)
     br_sig = 0u;
     favorites.filter = 0u;
     ul_list_cat = 0u;
-    br_sort_az = 0u;
+    br_sort_az = 1u;
+    /* NOTE: br_eng_only is intentionally preserved across engine switches! */
     memset(br_find, 0, sizeof br_find);
     ul_ws_telem.dirty = 1u;
 }
@@ -322,15 +324,15 @@ enum { UL_EFAM_HYB, UL_EFAM_VA, UL_EFAM_FM, UL_EFAM_PHY, UL_EFAM_SMP, UL_EFAM_BI
 typedef struct { const char *short_name, *full_name; uint8_t start, count; } ul_efam_t;
 static const ul_efam_t UL_ENG_FAM[UL_EFAM_N] = {
     {"HYB/WT", "FLAGSHIP HYBRID & WT", 0u, 11u},
-    {"VA/CLS", "VIRTUAL ANALOG & CLS", 11u, 14u},
-    {"FM/CHS", "FM, WAVE, PHS & CHS",  25u, (uint8_t)(7u + FELUCCA_FM4)},
-    {"PHYS",   "PHYSICAL, BRASS & KY", (uint8_t)(32u + FELUCCA_FM4), 13u},
-    {"SMP/VX", "GRANULAR, SMP & VOX",  (uint8_t)(45u + FELUCCA_FM4), 10u},
-    {"BIO/PR", "BIO, NOISE & PERC",    (uint8_t)(55u + FELUCCA_FM4), 6u},
-    {"MOD/AI", "MODULAR, AI & WASM",   (uint8_t)(61u + FELUCCA_FM4), 4u},
-    {"EXP/SP", "SPECTRAL & MICROSD",   (uint8_t)(65u + FELUCCA_FM4), 7u},
+    {"VA/CLS", "VIRTUAL ANALOG & CLS", 11u, 10u},
+    {"FM/CHS", "FM, WAVE, PHS & CHS",  21u, (uint8_t)(5u + FELUCCA_FM4)},
+    {"PHYS",   "PHYSICAL, BRASS & KY", (uint8_t)(26u + FELUCCA_FM4), 14u},
+    {"SMP/VX", "GRANULAR, SMP & VOX",  (uint8_t)(40u + FELUCCA_FM4), 9u},
+    {"BIO/PR", "BIO, NOISE & PERC",    (uint8_t)(49u + FELUCCA_FM4), 6u},
+    {"MOD/AI", "MODULAR, AI & WASM",   (uint8_t)(55u + FELUCCA_FM4), 4u},
+    {"EXP/SP", "SPECTRAL & MICROSD",   (uint8_t)(59u + FELUCCA_FM4), 8u},
 };
-typedef char ul_efam_fits[(72u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
+typedef char ul_efam_fits[(67u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
 static uint32_t ul_efam_of_eng(uint32_t eng)
 {
     uint32_t rk = eng_rank(eng), f;
@@ -987,7 +989,8 @@ static void follow_hold(void)
 static void follow_poll(void)
 {
     uint32_t len = (uint32_t)TSEL->p[P_SLEN], want;
-    if (!song.playing || ui.home || ui.menu || ui.confirm || cur_page()->graph != GR_ROLL || drum_track(TSEL)) {
+    /* Follow live playhead bank across HOME, DRUM, and ALL SEQ pages (up to 1024 steps). */
+    if (!song.playing || ui.menu || ui.confirm) {
         follow.hold = 0;
         return;
     }
@@ -1665,20 +1668,86 @@ static void track_defaults_steps(track_t *t)
  * a user preset's pattern brings its stored LEN (at most 16), DIV, SWING and GATE too. The notes are
  * loaded as they are: the patterns are written for the register of their kind of sound, DRUM and
  * SLICE patterns are drum and slice numbers, and SCL TRANS / OCT transpose what plays */
-static uint32_t pat_count(void) { return NPATTERNS + up_pat_count(); }
+#if FELUCCA_UNLEASHED
+#include "unleashed/ul_seq_phrases.h"
+static void load_ul_phrase(track_t *t, uint32_t idx)
+{
+    uint32_t i, e, s;
+    if (idx >= N_UL_SEQ_PHRASES) return;
+    const ul_seq_phrase_t *ph = &UL_SEQ_PHRASES[idx];
+    for (i = 0u; i < NSTEP; i++)
+        step_clear(&t->step[i]);
+    for (e = 0u; e < ph->nev; e++) {
+        const ul_seq_ev_t *ev = &ph->ev[e];
+        if (ev->step >= NSTEP) continue;
+        step_t *st = &t->step[ev->step];
+        uint32_t cnt = 0u, k;
+        for (k = 0u; k < 4u; k++) {
+            if (ev->n[k] > 0u && ev->n[k] <= 127u) {
+                st->note[cnt++] = ev->n[k];
+            }
+        }
+        if (cnt == 0u) continue;
+        st->n = (uint8_t)cnt;
+        st->time = ST_NOTE;
+        st->vel = ev->vel ? ev->vel : 100u;
+        st->flags = ev->flags;
+        for (s = 1u; s < ev->dur && (ev->step + s) < ph->len; s++) {
+            step_t *ts = &t->step[ev->step + s];
+            if (ts->time == ST_REST) {
+                ts->time = ST_TIE;
+                ts->n = st->n;
+                for (k = 0u; k < st->n; k++) ts->note[k] = st->note[k];
+            }
+        }
+    }
+    if (drum_track(t)) {
+        for (i = 0u; i < ph->len && i < NSTEP; i++)
+            step_to_grid(&t->step[i]);
+    }
+    /* Strictly NEVER modifies engine, preset, sound params, FX, LFOs, envelopes, or SMAT */
+    t->p[P_SLEN]   = (int16_t)ph->len;
+    t->p[P_SDIV]   = (int16_t)ph->div;
+    t->p[P_SSWING] = (int16_t)ph->swing;
+    t->p[P_SGATE]  = (int16_t)ph->gate;
+}
+#endif
 
-static void pat_label(uint32_t n, char *tag, char *name)   /* tag: 4 bytes ("01", "U07"), name: UL_PNAME_MAX */
+static uint32_t pat_count(void)
+{
+#if FELUCCA_UNLEASHED
+    return NPATTERNS + N_UL_SEQ_PHRASES + up_pat_count();
+#else
+    return NPATTERNS + up_pat_count();
+#endif
+}
+
+static void pat_label(uint32_t n, char *tag, char *name)   /* tag: 4 bytes ("01", "L1", "U07"), name: UL_PNAME_MAX */
 {
     if (n < NPATTERNS) {
         tag[0] = (char)('0' + (n + 1u) / 10u);
         tag[1] = (char)('0' + (n + 1u) % 10u);
         tag[2] = 0;
         str_cpy(name, PATTERNS[n].name, UL_PNAME_MAX);
+#if FELUCCA_UNLEASHED
+    } else if (n < NPATTERNS + N_UL_SEQ_PHRASES) {
+        uint32_t pi = n - NPATTERNS;
+        tag[0] = 'L';
+        tag[1] = (char)('0' + ((pi + 1u) % 10u));
+        tag[2] = 0;
+        str_cpy(name, UL_SEQ_PHRASES[pi].name, UL_PNAME_MAX);
+    } else {
+        uint32_t k = up_pat_nth(n - NPATTERNS - N_UL_SEQ_PHRASES);
+        up_slot_label(tag, k);
+        up_name(k, name);
+    }
+#else
     } else {
         uint32_t k = up_pat_nth(n - NPATTERNS);
         up_slot_label(tag, k);
         up_name(k, name);
     }
+#endif
 }
 
 static void pat_load(track_t *t, uint32_t n)
@@ -1686,8 +1755,15 @@ static void pat_load(track_t *t, uint32_t n)
     load_begin(t, UNDO_PAT);
     if (n < NPATTERNS)
         load_pat16(t, PATTERNS[n].note, PATTERNS[n].flags);
+#if FELUCCA_UNLEASHED
+    else if (n < NPATTERNS + N_UL_SEQ_PHRASES)
+        load_ul_phrase(t, n - NPATTERNS);
+    else
+        up_pat_load(t, up_pat_nth(n - NPATTERNS - N_UL_SEQ_PHRASES));
+#else
     else
         up_pat_load(t, up_pat_nth(n - NPATTERNS));
+#endif
     pat_sig[trk_index(t)] = steps_sig(t);
     pat_last[trk_index(t)] = (uint8_t)(n + 1u);
     pat_from[trk_index(t)] = 0;                     /* (a phrase: no PROJECT slot) */
@@ -1791,6 +1867,14 @@ static void fm4_load_preset(track_t *t, uint32_t k)
     load_begin(t, UNDO_SOUND);
     panic_req |= (uint8_t)(1u << trk_index(t));
     t->mw = 0u;
+    t->at = 0u;
+#if FELUCCA_UNLEASHED
+    memset(ul_v_poly_at[trk_index(t)], 0, sizeof(ul_v_poly_at[0]));
+    if (t->eng_req % NENGINES == ENGI_DRONE) {
+        uint32_t ti_d = trk_index(t) % NPART;
+        drone_st[ti_d].latched = 0u;
+    }
+#endif
     t->user = 0;
     if (t == TSEL)
         sync_reload = 1;
@@ -1867,20 +1951,23 @@ static void ul_apply_preset_fx_mode(uint32_t eng, int16_t *p)
         break;
     case 0u:            /* ANALOG */
     case ENGI_WHEEL:    /* 7 TONEWHEEL */
-    case ENGI_FM6:      /* 12 FM6 */
     case ENGI_CS80:     /* 18 CS-POLY */
     case ENGI_PROPHET:  /* 24 PROPHET */
     case ENGI_JUNO:     /* 26 J-106 */
-    case ENGI_CZ:       /* 27 CZ */
     case ENGI_P5:       /* 32 P5 */
     case ENGI_RODEO:    /* 44 RODEO */
-    case ENGI_MARE:     /* 45 MARE */
     case ENGI_P600:     /* 48 POLY-600 */
     case ENGI_FRODHES:  /* 58 FRODHES */
     case ENGI_TZFM_LPG: /* 71 TZFM-LPG */
     case ENGI_BRASS_LIP:/* 74 BRASS-LIP */
         if (p[P_DLY] > 6) p[P_DLY] = 6;
         if (p[P_REV] > 14) p[P_REV] = 14;
+        break;
+    case ENGI_FM6:      /* 12 FM6 — relaxed to match SURGE loudness/space */
+    case ENGI_CZ:       /* 27 CZ */
+    case ENGI_MARE:     /* 45 MARE */
+        if (p[P_DLY] > 28) p[P_DLY] = 28;
+        if (p[P_REV] > 38) p[P_REV] = 38;
         break;
     default:
         break;
@@ -1919,6 +2006,35 @@ static void preset_params(uint32_t eng, uint32_t pi, int16_t *p)
         p[P_M4DST] = MD_DEPTH;
     }
     ul_apply_preset_fx_mode(eng, p);
+    /* Ensure every preset named "*MORPH*" actually morphs live on first keypress (LFO + MW -> Shape/Filter) */
+    {
+        const char *nm = e->presets[pi].name;
+        if (nm) {
+            const char *q = nm;
+            int has_morph = 0;
+            while (q[0] && q[1] && q[2] && q[3] && q[4]) {
+                if ((q[0] == 'M' || q[0] == 'm') && (q[1] == 'O' || q[1] == 'o') &&
+                    (q[2] == 'R' || q[2] == 'r') && (q[3] == 'P' || q[3] == 'p') &&
+                    (q[4] == 'H' || q[4] == 'h')) {
+                    has_morph = 1;
+                    break;
+                }
+                q++;
+            }
+            if (has_morph) {
+                if (p[P_LD_SHP] == 0 && p[P_LD_FLT] == 0) {
+                    p[P_LRATE] = (p[P_LRATE] < 18) ? 28 : p[P_LRATE];
+                    p[P_LD_SHP] = 44;
+                    p[P_LD_FLT] = 28;
+                }
+                if (p[P_M4SRC] == 0 || p[P_M4DST] == 0) {
+                    p[P_M4SRC] = MS_MODW;
+                    p[P_M4DST] = MD_SHP;
+                    p[P_M4AMT] = 64;
+                }
+            }
+        }
+    }
 #endif
 }
 
@@ -1938,6 +2054,19 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     load_begin(t, UNDO_SOUND);
     panic_req |= (uint8_t)(1u << trk_index(t));       /* MONO/POLY may change: release what sounds */
     t->mw = 0u;
+    t->at = 0u;
+#if FELUCCA_UNLEASHED
+    memset(ul_v_poly_at[trk_index(t)], 0, sizeof(ul_v_poly_at[0]));
+    if (t->eng_req % NENGINES == ENGI_DRONE) {
+        uint32_t ti_d = trk_index(t) % NPART;
+        drone_st[ti_d].latched = 0u;
+    }
+#ifdef UNLEASHED_UL_MODX_STATE_H
+    if (t->eng_req % NENGINES == ENGI_MODULARX) {
+        ul_modx_apply_preset(trk_index(t), pi);
+    }
+#endif
+#endif
     t->user = 0;
 #if FELUCCA_UNLEASHED
     trk_init_flag[trk_index(t)] = 0u;
@@ -1980,6 +2109,10 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     if (t->eng_req % NENGINES == ENGI_VITALIS)
         vtl_apply_preset(trk_index(t), pi);
 #endif
+#ifdef UNLEASHED_UL_SING_STATE_H
+    if (t->eng_req % NENGINES == ENGI_VOXSING)
+        ul_sing_apply_preset(trk_index(t), pi);
+#endif
     ul_showcase_apply(t, trk_index(t), t->eng_req % NENGINES, pi);
     ul_apply_preset_fx_mode(t->eng_req, t->p);
     ul_preset_base_capture(t);
@@ -2005,6 +2138,10 @@ static void set_engine_of(track_t *t, uint32_t ei)
     fm1_irq_off();
     t->eng_req = (uint8_t)(ei % NENGINES);
     t->mw = 0u;
+    t->at = 0u;
+#if FELUCCA_UNLEASHED
+    memset(ul_v_poly_at[trk_index(t)], 0, sizeof(ul_v_poly_at[0]));
+#endif
     for (i = 0; i < 8u; i++)
         t->p[P_E0 + i] = e->edit[i].def;
 #if FELUCCA_UNLEASHED
@@ -2887,7 +3024,11 @@ static uint32_t sound_cat(uint32_t e, uint32_t k)
 static int list_keep(uint32_t e, uint32_t k)
 {
     uint32_t m = list_mode();
+    uint32_t cur_eng = TSEL->eng_req % NENGINES;
+    uint32_t entry_eng = (e == NENGINES) ? up_engine(k) : (e == NENGINES + 1u) ? ENGI_SURGE : e;
     fav_ext_hash_fn = ul_ext_fav_hash_of;
+    if (br_eng_only && entry_eng != cur_eng)
+        return 0;
     if (m == 0u)
         return 1;
     if (m == 1u)
@@ -3033,6 +3174,11 @@ static int br_cmp_raw(uint16_t ia, uint16_t ib)
 {
     uint32_t ka, kb, ea = preset_all_at(ia, &ka), eb = preset_all_at(ib, &kb), i = 0u;
     char na[36], nb[36];
+    if (br_eng_only) {
+        int a_init = preset_is_init_entry(ea, ka);
+        int b_init = preset_is_init_entry(eb, kb);
+        if (a_init != b_init) return a_init ? -1 : 1;
+    }
     br_entry_name_cap(ea, ka, na, sizeof na);
     br_entry_name_cap(eb, kb, nb, sizeof nb);
     while (na[i] && nb[i]) {
@@ -3050,6 +3196,8 @@ static uint32_t br_calc_sig(uint32_t all)
     h = (h ^ all) * 16777619u;
     h = (h ^ m) * 16777619u;
     h = (h ^ (uint32_t)br_sort_az) * 16777619u;
+    h = (h ^ (uint32_t)br_eng_only) * 16777619u;
+    h = (h ^ (uint32_t)(TSEL->eng_req % NENGINES)) * 16777619u;
     for (i = 0; i < 4u; i++) h = (h ^ br_find[i]) * 16777619u;
     h = (h ^ up_gen) * 16777619u;
     if (m == 1u) {
@@ -3102,7 +3250,7 @@ static void br_rebuild(uint32_t all)
 static uint32_t preset_pos(uint32_t *total)
 {
     uint32_t all, current = preset_all_pos(&all), i;
-    if (!list_mode() && !br_sort_az && !br_has_find()) { *total = all; return current; }
+    if (!list_mode() && !br_sort_az && !br_has_find() && !br_eng_only) { *total = all; return current; }
     br_rebuild(all);
     *total = br_n;
     for (i = 0; i < br_n; i++)
@@ -3112,7 +3260,7 @@ static uint32_t preset_pos(uint32_t *total)
 static uint32_t preset_at(uint32_t n, uint32_t *k)
 {
     uint32_t all;
-    if (!list_mode() && !br_sort_az && !br_has_find()) return preset_all_at(n, k);
+    if (!list_mode() && !br_sort_az && !br_has_find() && !br_eng_only) return preset_all_at(n, k);
     preset_all_pos(&all);
     br_rebuild(all);
     if (n < br_n) return preset_all_at(br_list[n], k);

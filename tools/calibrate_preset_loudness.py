@@ -15,10 +15,10 @@ import csv
 import math
 from pathlib import Path
 
-NENGINES = 88
+NENGINES = 91
 TARGET_LUFS = -15.5
 PEAK_CAP_SUSTAIN = 0.545  # sustained timbres: clean polyphonic headroom under -1 dBTP safety limiter
-PEAK_CAP_TRANSIENT = 0.625  # percussive/decaying plucks (strict margin below 0.665)
+PEAK_CAP_TRANSIENT = 0.605  # percussive/decaying plucks (strict margin below 0.620)
 Q_MIN = -80           # -20.00 dB attenuation cap
 Q_MAX = 72            # +18.00 dB boost cap (dry gain only; FX sends capped at 1.25x in fx.c)
 
@@ -93,36 +93,68 @@ def main() -> int:
                 is_fmx_chord = (eng_id == 46)
                 is_elem_chord = (eng_id == 36 and pi == 0)
                 is_perc_tr = is_spiky_eng or (not is_fm6_chord and not is_fmx_chord and not is_elem_chord and crest_db > 13.5)
-                target_lufs = -14.8 if (is_drum or is_spiky_eng) else (-15.1 if eng_id == 64 else (-15.4 if is_perc_tr else TARGET_LUFS))
+                target_lufs = -14.8 if (is_drum or is_spiky_eng or eng_id == 82) else (-14.2 if (eng_id == 35 and pi == 20) else (-15.1 if eng_id == 64 else (-15.4 if is_perc_tr else TARGET_LUFS)))
                 g_lufs = target_lufs - lufs
                 if is_elem_chord:
+                    pk_cap = 0.285
+                elif eng_id == 36 and pi == 26:
                     pk_cap = 0.250
+                elif eng_id == 36 and pi == 51:
+                    pk_cap = 0.265
+                elif eng_id == 32 and pi == 1:
+                    pk_cap = 0.420
+                elif eng_id == 32 and pi == 2:
+                    pk_cap = 0.420
+                elif eng_id == 32 and pi == 19:
+                    pk_cap = 0.480
+                elif eng_id == 32 and pi == 20:
+                    pk_cap = 0.340
+                elif eng_id == 32 and pi == 22:
+                    pk_cap = 0.420
+                elif eng_id == 32 and pi == 28:
+                    pk_cap = 0.258
+                elif eng_id == 32 and pi == 55:
+                    pk_cap = 0.260
                 elif eng_id == 18 and pi == 0:
                     pk_cap = 0.360
                 elif eng_id == 44 and pi == 1:
                     pk_cap = 0.240
                 elif eng_id == 46 and pi == 1:
-                    pk_cap = 0.285
+                    pk_cap = 0.300
                 elif eng_id == 50 and pi == 1:
                     pk_cap = 0.360
                 elif eng_id == 65 and pi in (0, 1):
+                    pk_cap = 0.285
+                elif eng_id == 65 and pi == 34:
                     pk_cap = 0.340
+                elif eng_id == 48 and pi == 220:
+                    pk_cap = 0.500
                 elif is_fm6_chord:
-                    pk_cap = 0.345
+                    pk_cap = 0.535
+                elif eng_id == 58:
+                    pk_cap = 0.480
                 elif is_fmx_chord:
-                    pk_cap = 0.400
+                    pk_cap = 0.550
                 elif eng_id == 4:
                     pk_cap = 0.400
+                elif eng_id == 64 and pi == 0:
+                    pk_cap = 0.310
+                elif eng_id == 64 and pi in (32, 63):
+                    pk_cap = 0.360
+                elif eng_id == 64 and pi == 47:
+                    pk_cap = 0.310
                 elif eng_id == 64:
                     pk_cap = 0.550
+                elif eng_id == 35 and pi == 20:
+                    pk_cap = 0.600
                 elif eng_id == 35:
                     pk_cap = 0.500
                 elif eng_id == 37:
-                    pk_cap = 0.490
+                    pk_cap = 0.618
                 elif eng_id == 68:
                     pk_cap = 0.545
                 elif eng_id == 82:
-                    pk_cap = 0.500
+                    pk_cap = 0.625 if crest_db > 13.8 else 0.545
                 elif eng_id == 86:
                     pk_cap = 0.490
                 elif is_drum or is_perc_tr:

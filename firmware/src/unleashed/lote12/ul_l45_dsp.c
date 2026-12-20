@@ -55,9 +55,9 @@ static int32_t ul_l4_vmod_q15(uint32_t ti, uint32_t vi)
     static const int8_t HARM[16] = { 0, -24, 24, -48, 48, -12, 12, -36, 36, -60, 60, -18, 18, -30, 30, 0 };
     int32_t raw = 0;
     switch (c->vmod_mode % VMOD_N) {
-    case VMOD_ANALOG: raw = ANLG[vi]; break;
+    case VMOD_ANALOG: raw = ANLG[vi & 15u]; break;
     case VMOD_SPREAD: raw = -60 + (int32_t)(vi * 120u / (NVOICE - 1u)); break;
-    case VMOD_HARM:   raw = HARM[vi]; break;
+    case VMOD_HARM:   raw = HARM[vi & 15u]; break;
     case VMOD_CUST:   raw = c->vmod_val[vi]; break;
     default:          raw = 0; break;
     }

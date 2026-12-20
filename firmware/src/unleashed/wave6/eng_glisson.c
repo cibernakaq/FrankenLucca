@@ -22,6 +22,7 @@
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
 #include "../ul_dsp_compat.h"
+#include "../../fl_simd.h"
 
 #ifndef ENGI_GLISSON
 #define ENGI_GLISSON 78u
@@ -507,9 +508,9 @@ static void glisson_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
                     u_traj = 1.0f - r * r;
                     dt_inst = gr->f0 + (gr->f1 - gr->f0) * u_traj;
                 } else {
-                    /* Exponential glissando trajectory: f0 * (f1 / f0)^t */
+                    /* v5.28: Fast exponential glissando trajectory: f0 * exp2(t * log2(f1/f0)) */
                     float ratio = gr->f1 / (gr->f0 > 1e-5f ? gr->f0 : 1e-5f);
-                    dt_inst = gr->f0 * fm_powf(ratio > 1e-3f ? ratio : 1e-3f, t_cur);
+                    dt_inst = gr->f0 * fm_exp2f(t_cur * fm_log2f(ratio > 1e-3f ? ratio : 1e-3f));
                 }
                 gr->t += gr->dt;
                 if (gr->t >= 1.0f)

@@ -1275,7 +1275,7 @@ static const vtl_preset_layer_t VTL_PRESET_LAYER[35] = {
     { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 52u, -12, 28u }, /* 75 DARK DRONE */
     { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 44u,   0, 24u }, /* 76 CHOIR CATHEDRAL */
     { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 38u,  12, 26u }, /* 77 ANGELIC VOX */
-    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 78 FORMANT MORPH */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 52u,   0, 18u }, /* 78 FORMANT MORPH */
     { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 79 PRISM CRYSTAL */
     /* 80..87 */
     { VTL_MOD_RM_OSC, 24u, 32u, VTL_D2_OFF,    0u,   0,  0u }, /* 80 ICE BELLS */
@@ -1289,7 +1289,7 @@ static const vtl_preset_layer_t VTL_PRESET_LAYER[35] = {
     /* 88..95 */
     { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 36u,  12, 12u }, /* 88 JAZZ ORGAN WT */
     { VTL_MOD_OFF,     0u,  0u, VTL_D2_SUB,   42u, -12, 14u }, /* 89 GOSPEL PIPES */
-    { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 90 MORPHER HORNS */
+    { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 48u,   0, 22u }, /* 90 MORPHER HORNS */
     { VTL_MOD_OFF,     0u,  0u, VTL_D2_LAYER, 42u,   0, 24u }, /* 91 ANALOG FANFARE */
     { VTL_MOD_OFF,     0u,  0u, VTL_D2_MORPH, 48u,   0, 20u }, /* 92 BRASS SWELL */
     { VTL_MOD_OFF,     0u,  0u, VTL_D2_OFF,    0u,   0,  0u }, /* 93 GLISSON CHIME */
@@ -2669,9 +2669,10 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             float sv3 = sxin - s_svf2;
             float sv1 = a1_svf * s_svf1 + a2_svf * sv3;
             float sv2 = s_svf2 + a2_svf * s_svf1 + a3_svf * sv3;
-            s_svf1 = 2.0f * sv1 - s_svf1;
+            float sv1_d = fm_tanhf(sv1 * 0.90f) * 1.11f;
+            s_svf1 = 2.0f * sv1_d - s_svf1;
             s_svf2 = 2.0f * sv2 - s_svf2;
-            float sfout = (ftype == 1u) ? sv1 : (ftype == 2u ? (sxin - k_svf * sv1 - sv2) : sv2);
+            float sfout = (ftype == 1u) ? sv1_d : (ftype == 2u ? (sxin - k_svf * sv1_d - sv2) : sv2);
             float ys = fm_tanhf(sfout * agc);
             int32_t ssamp = (int32_t)(vtl_clampf(ys, -0.95f, 0.95f) * 27400.0f);
             vside[i] = voice_amp(ssamp, m, i);

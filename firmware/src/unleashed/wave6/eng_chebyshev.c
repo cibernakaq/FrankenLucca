@@ -29,6 +29,7 @@
 #include "../dsp_float.h"
 #include "../ul_vapro_wdf.h"
 #include "../ul_dsp_compat.h"
+#include "../../fl_simd.h"
 
 #ifndef ENGI_CHEBYSHEV
 #define ENGI_CHEBYSHEV 77u
@@ -153,18 +154,19 @@ static inline float ch_detune_mul(int16_t det_raw)
     return fm_exp2f(semis * (1.0f / 12.0f));
 }
 
-/* Exact Chebyshev recurrence T_1..T_8: T_0=1, T_1=x, T_n = 2*x*T_{n-1} - T_{n-2} */
-static inline float ch_eval_cheby8(float x, const float w[CHEBY_ORDER])
+/* 4-lane exact Chebyshev recurrence T_1..T_8: T_0=1, T_1=x, T_n = 2*x*T_{n-1} - T_{n-2} */
+static inline fl_f32x4_t ch_eval_cheby8_4(fl_f32x4_t x, const float w[CHEBY_ORDER])
 {
-    float t0 = 1.0f;
-    float t1 = x;
-    float sum = w[0] * t1;
+    const fl_f32x4_t two_x = fl_vadd4(x, x);
+    fl_f32x4_t t0 = fl_vsplat4(1.0f);
+    fl_f32x4_t t1 = x;
+    fl_f32x4_t sum = fl_vmul4(fl_vsplat4(w[0]), t1);
     uint32_t k;
     for (k = 1u; k < CHEBY_ORDER; k++) {
-        float tn = 2.0f * x * t1 - t0;
+        fl_f32x4_t tn = fl_vsub4(fl_vmul4(two_x, t1), t0);
         t0 = t1;
         t1 = tn;
-        sum += w[k] * tn;
+        sum = fl_vfma4(fl_vsplat4(w[k]), tn, sum);
     }
     return sum;
 }
@@ -190,17 +192,21 @@ static void chebyshev_note_on(track_t *t, voice_t *v)
     if (!vs->inited) {
         memset(vs, 0, sizeof *vs);
         vs->inited = 1u;
-#if !defined(__PI32V2__)
-        dsp_hiir_2x_init(&vs->hiir_l);
-        dsp_hiir_2x_init(&vs->hiir_r);
-        fm_adaa2_init(&vs->adaa2_l);
-        fm_adaa2_init(&vs->adaa2_r);
-#endif
         ul_tpt_smooth_snap(&vs->sm_morph, ch_clampf((float)clamp(p[P_E1], 0, 127) * (1.0f / 127.0f), 0.0f, 1.0f));
         ul_tpt_smooth_snap(&vs->sm_drv, ch_clampf((float)clamp(p[P_E2], 0, 127) * (1.0f / 127.0f), 0.0f, 1.0f));
         ul_tpt_smooth_snap(&vs->sm_oe, (float)clamp(p[P_E3], -64, 63) * (1.0f / 63.0f));
         ul_tpt_smooth_snap(&vs->sm_tilt, (float)clamp(p[P_E4], -64, 63) * (1.0f / 63.0f));
     }
+#if !defined(__PI32V2__)
+    /* Always reset ADAA2 & HIIR filter history on retrigger to prevent stale phase clicks */
+    dsp_hiir_2x_init(&vs->hiir_l);
+    dsp_hiir_2x_init(&vs->hiir_r);
+    fm_adaa2_init(&vs->adaa2_l);
+    fm_adaa2_init(&vs->adaa2_r);
+#else
+    vs->adaa1_lx1 = vs->adaa1_lF1 = 0.0f;
+    vs->adaa1_rx1 = vs->adaa1_rF1 = 0.0f;
+#endif
 
     /* Deterministic golden-ratio phase spread prevents coherent chord peak spikes */
     vs->ph1 = ch_wrap01((float)vi * 0.381966f);
@@ -221,6 +227,8 @@ static void chebyshev_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         return;
     if (ti >= NPART)
         ti %= NPART;
+
+    fl_audio_ftz_state_t ftz = fl_audio_ftz_enter();
 
     pm = (chebyshev_part_t *)ENG_MEM(ti);
     vs = &pm->v[vi];
@@ -248,7 +256,7 @@ static void chebyshev_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     float dt2_os = ch_clampf(dt1_os * det_mul, 1e-5f, 0.44f);
 
     /* Nyquist anti-aliasing harmonic gain per order T_1..T_8 */
-    float aa_h[CHEBY_ORDER];
+    FL_ALIGN16 float aa_h[CHEBY_ORDER];
     uint32_t k;
     aa_h[0] = 1.0f;
     for (k = 1u; k < CHEBY_ORDER; k++) {
@@ -260,6 +268,8 @@ static void chebyshev_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         else
             aa_h[k] = 1.0f;
     }
+    const fl_f32x4_t v_aa0 = fl_vload4(&aa_h[0]);
+    const fl_f32x4_t v_aa1 = fl_vload4(&aa_h[4]);
 
     float env_01 = m ? ch_clampf((float)m->envq15 * (1.0f / 32768.0f), 0.0f, 1.0f) : 1.0f;
     float g_sm = ul_tpt_smooth_G(85.0f, fs);
@@ -276,6 +286,8 @@ static void chebyshev_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     float amp0 = m ? ((float)m->amp0 * (1.0f / 32768.0f)) : 1.0f;
     float amp1 = m ? ((float)m->amp1 * (1.0f / 32768.0f)) : 1.0f;
     float d_amp = (amp1 - amp0) / (float)n;
+    float env_cur = amp0;
+    float d_env = d_amp;
     float vfs_scale = (float)VOICE_FS * (1.0f / 32768.0f) * 0.54f * poly_comp;
     float pan_sgn = (vi & 1u) ? 1.0f : -1.0f;
 
@@ -283,105 +295,133 @@ static void chebyshev_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     float ph2 = vs->ph2;
     float dc_xl = vs->dc_xl, dc_yl = vs->dc_yl;
     float dc_xr = vs->dc_xr, dc_yr = vs->dc_yr;
+    float pre_sat = 1.0f, inv_pre_tanh = 1.0f, tri_mix = 0.0f;
+    FL_ALIGN16 float w[CHEBY_ORDER] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+    (void)env_01;
     uint32_t i;
 
     for (i = 0u; i < n; i++) {
-        float morph_cur = ch_clampf(ul_tpt_smooth_step(&vs->sm_morph, morph_tgt, g_sm), 0.0f, 1.0f);
-        float drv_cur   = ch_clampf(ul_tpt_smooth_step(&vs->sm_drv, drv_tgt, g_sm), 0.0f, 1.25f);
-        float oe_cur    = ch_clampf(ul_tpt_smooth_step(&vs->sm_oe, oe_tgt, g_sm), -1.0f, 1.0f);
-        float tilt_cur  = ch_clampf(ul_tpt_smooth_step(&vs->sm_tilt, tilt_tgt, g_sm), -1.0f, 1.0f);
-
-        /* Dynamic envelope-driven waveshaper index */
-        float drv_eff = ch_clampf(drv_cur + env_drv * (env_01 * (0.65f + 0.35f * vs->vel01) - 0.12f), 0.02f, 1.35f);
-        float pre_sat = 0.55f + 2.35f * drv_eff * drv_eff;
-        float inv_pre_tanh = 1.0f / fm_tanhf(pre_sat);
-        float tri_mix = ch_clampf((drv_eff - 0.18f) * 0.36f, 0.0f, 0.32f);
-
-        /* Interpolate 4 snapshots in selected BANK and apply ODD/EVEN + TILT + DRIVE bloom */
-        float mf = morph_cur * (float)(CHEBY_SNAPS - 1u);
-        uint32_t s0 = (uint32_t)mf;
-        if (s0 >= CHEBY_SNAPS - 1u)
-            s0 = CHEBY_SNAPS - 2u;
-        uint32_t s1 = s0 + 1u;
-        float frac = mf - (float)s0;
-
-        float w[CHEBY_ORDER];
-        float w_sq = 0.0f;
-        float odd_g  = (oe_cur > 0.0f) ? (1.0f - 0.72f * oe_cur) : (1.0f + 0.35f * (-oe_cur));
-        float even_g = (oe_cur < 0.0f) ? (1.0f - 0.92f * (-oe_cur)) : (1.0f + 0.65f * oe_cur);
-        float drv_bloom = ch_clampf(0.18f + 0.92f * drv_eff, 0.12f, 1.15f);
-
-        for (k = 0u; k < CHEBY_ORDER; k++) {
-            float a0 = CHEBY_TABLES[bank][s0][k];
-            float a1 = CHEBY_TABLES[bank][s1][k];
-            float wk = a0 + frac * (a1 - a0);
-            float parity = (k & 1u) ? even_g : ((k == 0u) ? (0.35f + 0.65f * odd_g) : odd_g);
-            float slope = fm_exp2f(tilt_cur * ((float)k - 1.5f) * 0.24f);
-            float bloom = (k == 0u) ? 1.0f : fm_powf(drv_bloom, (float)k * 0.26f);
-            wk *= parity * slope * bloom * aa_h[k];
-            w[k] = wk;
-            w_sq += wk * wk;
-        }
+        /* Per-sample smooth control & harmonic weight update (zero 11 kHz zipper) */
         {
-            float w_norm = fm_rsqrtf(w_sq + 0.06f) * 1.15f;
-            for (k = 0u; k < CHEBY_ORDER; k++)
-                w[k] *= w_norm;
+            float env_s = ch_clampf(env_cur, 0.0f, 1.0f);
+            env_cur += d_env;
+            float morph_cur = ch_clampf(ul_tpt_smooth_step(&vs->sm_morph, morph_tgt, g_sm), 0.0f, 1.0f);
+            float drv_cur   = ch_clampf(ul_tpt_smooth_step(&vs->sm_drv, drv_tgt, g_sm), 0.0f, 1.25f);
+            float oe_cur    = ch_clampf(ul_tpt_smooth_step(&vs->sm_oe, oe_tgt, g_sm), -1.0f, 1.0f);
+            float tilt_cur  = ch_clampf(ul_tpt_smooth_step(&vs->sm_tilt, tilt_tgt, g_sm), -1.0f, 1.0f);
+
+            float drv_eff = ch_clampf(drv_cur + env_drv * (env_s * (0.65f + 0.35f * vs->vel01) - 0.12f), 0.02f, 1.35f);
+            pre_sat = 0.55f + 2.35f * drv_eff * drv_eff;
+            inv_pre_tanh = 1.0f / fm_tanhf(pre_sat);
+            tri_mix = ch_clampf((drv_eff - 0.18f) * 0.36f, 0.0f, 0.32f);
+
+            float mf = morph_cur * (float)(CHEBY_SNAPS - 1u);
+            uint32_t s0 = (uint32_t)mf;
+            if (s0 >= CHEBY_SNAPS - 1u)
+                s0 = CHEBY_SNAPS - 2u;
+            uint32_t s1 = s0 + 1u;
+            float frac = mf - (float)s0;
+
+            float odd_g  = (oe_cur > 0.0f) ? (1.0f - 0.72f * oe_cur) : (1.0f + 0.35f * (-oe_cur));
+            float even_g = (oe_cur < 0.0f) ? (1.0f - 0.92f * (-oe_cur)) : (1.0f + 0.65f * oe_cur);
+            float drv_bloom = ch_clampf(0.18f + 0.92f * drv_eff, 0.12f, 1.15f);
+
+            float sl_step = fm_exp2f(tilt_cur * 0.24f);
+            float sl0 = fm_exp2f(tilt_cur * (-1.5f * 0.24f));
+            float bl_step = fm_powf(drv_bloom, 0.26f);
+            float sl1 = sl0 * sl_step, sl2 = sl1 * sl_step, sl3 = sl2 * sl_step;
+            float sl4 = sl3 * sl_step, sl5 = sl4 * sl_step, sl6 = sl5 * sl_step, sl7 = sl6 * sl_step;
+            float bl1 = bl_step, bl2 = bl1 * bl_step, bl3 = bl2 * bl_step;
+            float bl4 = bl3 * bl_step, bl5 = bl4 * bl_step, bl6 = bl5 * bl_step, bl7 = bl6 * bl_step;
+            FL_ALIGN16 float g_scale0[4] = { (0.35f + 0.65f * odd_g) * sl0, even_g * sl1 * bl1, odd_g * sl2 * bl2, even_g * sl3 * bl3 };
+            FL_ALIGN16 float g_scale1[4] = { odd_g * sl4 * bl4, even_g * sl5 * bl5, odd_g * sl6 * bl6, even_g * sl7 * bl7 };
+
+            const fl_f32x4_t v_frac = fl_vsplat4(frac);
+            fl_f32x4_t a0_0 = fl_vloadu4(&CHEBY_TABLES[bank][s0][0]);
+            fl_f32x4_t a1_0 = fl_vloadu4(&CHEBY_TABLES[bank][s1][0]);
+            fl_f32x4_t a0_1 = fl_vloadu4(&CHEBY_TABLES[bank][s0][4]);
+            fl_f32x4_t a1_1 = fl_vloadu4(&CHEBY_TABLES[bank][s1][4]);
+            fl_f32x4_t vw0 = fl_vmul4(fl_vfma4(v_frac, fl_vsub4(a1_0, a0_0), a0_0), fl_vmul4(fl_vload4(g_scale0), v_aa0));
+            fl_f32x4_t vw1 = fl_vmul4(fl_vfma4(v_frac, fl_vsub4(a1_1, a0_1), a0_1), fl_vmul4(fl_vload4(g_scale1), v_aa1));
+            float w_sq = fl_vhsum4(fl_vfma4(vw0, vw0, fl_vmul4(vw1, vw1)));
+            fl_f32x4_t v_wnorm = fl_vsplat4(fm_rsqrtf(w_sq + 0.06f) * 1.15f);
+            fl_vstore4(&w[0], fl_vmul4(vw0, v_wnorm));
+            fl_vstore4(&w[4], fl_vmul4(vw1, v_wnorm));
         }
 
-        /* 2x Oversampled Sine/Tri Core + Exact Chebyshev T_1..T_8 + ADAA2 */
+        /* 2x Oversampled Sine/Tri Core + 4-lane Fast Tanh + Chebyshev T_1..T_8 + ADAA2 */
         float os_l[2], os_r[2];
         float side_w = stereo01 * 0.58f;
         float side_norm = (stereo01 > 0.002f) ? fm_rsqrtf(1.0f + side_w * side_w * 0.85f) : 1.0f;
-        uint32_t s;
-        for (s = 0u; s < 2u; s++) {
-            ph1 = ch_wrap01(ph1 + dt1_os);
-            float c1 = fm_sin_turns(ch_wrap01(ph1 + 0.25f));
-            float s1 = fm_sin_turns(ph1);
+
+        float ph1_0 = ch_wrap01(ph1 + dt1_os);
+        float ph1_1 = ch_wrap01(ph1_0 + dt1_os);
+        ph1 = ph1_1;
+        FL_ALIGN16 float qph1[4] = { ph1_0 + 0.25f, ph1_0, ph1_1 + 0.25f, ph1_1 };
+        fl_f32x4_t v_sc1 = fl_vsin_turns4(fl_vload4(qph1));
+        if (tri_mix > 0.001f) {
+            FL_ALIGN16 float sc1[4];
+            fl_vstore4(sc1, v_sc1);
+            float tc0 = fm_tri_blamp(ch_wrap01(ph1_0 + 0.25f), dt1_os);
+            float ts0 = fm_tri_blamp(ph1_0, dt1_os);
+            float tc1 = fm_tri_blamp(ch_wrap01(ph1_1 + 0.25f), dt1_os);
+            float ts1 = fm_tri_blamp(ph1_1, dt1_os);
+            sc1[0] += tri_mix * (tc0 - sc1[0]);
+            sc1[1] += tri_mix * (ts0 - sc1[1]);
+            sc1[2] += tri_mix * (tc1 - sc1[2]);
+            sc1[3] += tri_mix * (ts1 - sc1[3]);
+            v_sc1 = fl_vload4(sc1);
+        }
+        if (has_det) {
+            float ph2_0 = ch_wrap01(ph2 + dt2_os);
+            float ph2_1 = ch_wrap01(ph2_0 + dt2_os);
+            ph2 = ph2_1;
+            FL_ALIGN16 float qph2[4] = { ph2_0 + 0.25f, ph2_0, ph2_1 + 0.25f, ph2_1 };
+            fl_f32x4_t v_sc2 = fl_vsin_turns4(fl_vload4(qph2));
             if (tri_mix > 0.001f) {
-                float tc = fm_tri_blamp(ch_wrap01(ph1 + 0.25f), dt1_os);
-                float ts = fm_tri_blamp(ph1, dt1_os);
-                c1 += tri_mix * (tc - c1);
-                s1 += tri_mix * (ts - s1);
+                FL_ALIGN16 float sc2[4];
+                fl_vstore4(sc2, v_sc2);
+                float tc0 = fm_tri_blamp(ch_wrap01(ph2_0 + 0.25f), dt2_os);
+                float ts0 = fm_tri_blamp(ph2_0, dt2_os);
+                float tc1 = fm_tri_blamp(ch_wrap01(ph2_1 + 0.25f), dt2_os);
+                float ts1 = fm_tri_blamp(ph2_1, dt2_os);
+                sc2[0] += tri_mix * (tc0 - sc2[0]);
+                sc2[1] += tri_mix * (ts0 - sc2[1]);
+                sc2[2] += tri_mix * (tc1 - sc2[2]);
+                sc2[3] += tri_mix * (ts1 - sc2[3]);
+                v_sc2 = fl_vload4(sc2);
             }
+            v_sc1 = fl_vfma4(fl_vsplat4(0.66f), v_sc1, fl_vmul4(fl_vsplat4(0.34f), v_sc2));
+        }
 
-            float osc_c = c1;
-            float osc_s = s1;
-            if (has_det) {
-                ph2 = ch_wrap01(ph2 + dt2_os);
-                float c2 = fm_sin_turns(ch_wrap01(ph2 + 0.25f));
-                float s2 = fm_sin_turns(ph2);
-                if (tri_mix > 0.001f) {
-                    float tc2 = fm_tri_blamp(ch_wrap01(ph2 + 0.25f), dt2_os);
-                    float ts2 = fm_tri_blamp(ph2, dt2_os);
-                    c2 += tri_mix * (tc2 - c2);
-                    s2 += tri_mix * (ts2 - s2);
-                }
-                osc_c = 0.66f * c1 + 0.34f * c2;
-                osc_s = 0.66f * s1 + 0.34f * s2;
-            }
+        /* Single 4-lane pre-saturator + strict [-0.999, 0.999] clamp before Chebyshev T_1..T_8 */
+        fl_f32x4_t v_x = fl_vclamp4(
+            fl_vmul4(fl_vfast_tanh4(fl_vmul4(v_sc1, fl_vsplat4(pre_sat))), fl_vsplat4(inv_pre_tanh)),
+            fl_vsplat4(-0.999f), fl_vsplat4(0.999f));
+        FL_ALIGN16 float y_out[4];
+        fl_vstore4(y_out, ch_eval_cheby8_4(v_x, w));
 
-            /* Bounded waveshaper excitation x in [-1, 1] with zero DC */
-            float x_cos = fm_tanhf(osc_c * pre_sat) * inv_pre_tanh;
-            float y_cos = ch_eval_cheby8(x_cos, w);
-
-            float y_l_2x, y_r_2x;
-            if (stereo01 > 0.002f) {
-                float x_sin = fm_tanhf(osc_s * pre_sat) * inv_pre_tanh;
-                float y_sin = ch_eval_cheby8(x_sin, w);
-                float y_side = y_sin * side_w * pan_sgn;
-                y_l_2x = (y_cos + y_side) * side_norm;
-                y_r_2x = (y_cos - y_side) * side_norm;
-            } else {
-                y_l_2x = y_cos;
-                y_r_2x = y_cos;
-            }
-
+        if (stereo01 > 0.002f) {
+            float y_side0 = y_out[1] * side_w * pan_sgn;
+            float y_side1 = y_out[3] * side_w * pan_sgn;
 #if !defined(__PI32V2__)
-            os_l[s] = fm_tanh_adaa2(y_l_2x * 1.52f, &vs->adaa2_l);
-            os_r[s] = (stereo01 > 0.002f) ? fm_tanh_adaa2(y_r_2x * 1.52f, &vs->adaa2_r) : os_l[s];
+            os_l[0] = fm_tanh_adaa2((y_out[0] + y_side0) * side_norm * 1.52f, &vs->adaa2_l);
+            os_r[0] = fm_tanh_adaa2((y_out[0] - y_side0) * side_norm * 1.52f, &vs->adaa2_r);
+            os_l[1] = fm_tanh_adaa2((y_out[2] + y_side1) * side_norm * 1.52f, &vs->adaa2_l);
+            os_r[1] = fm_tanh_adaa2((y_out[2] - y_side1) * side_norm * 1.52f, &vs->adaa2_r);
 #else
-            os_l[s] = fm_tanh_adaa1(y_l_2x * 1.52f, &vs->adaa1_lx1, &vs->adaa1_lF1);
-            os_r[s] = (stereo01 > 0.002f) ? fm_tanh_adaa1(y_r_2x * 1.52f, &vs->adaa1_rx1, &vs->adaa1_rF1) : os_l[s];
+            os_l[0] = fm_tanh_adaa1((y_out[0] + y_side0) * side_norm * 1.52f, &vs->adaa1_lx1, &vs->adaa1_lF1);
+            os_r[0] = fm_tanh_adaa1((y_out[0] - y_side0) * side_norm * 1.52f, &vs->adaa1_rx1, &vs->adaa1_rF1);
+            os_l[1] = fm_tanh_adaa1((y_out[2] + y_side1) * side_norm * 1.52f, &vs->adaa1_lx1, &vs->adaa1_lF1);
+            os_r[1] = fm_tanh_adaa1((y_out[2] - y_side1) * side_norm * 1.52f, &vs->adaa1_rx1, &vs->adaa1_rF1);
+#endif
+        } else {
+#if !defined(__PI32V2__)
+            os_l[0] = os_r[0] = fm_tanh_adaa2(y_out[0] * 1.52f, &vs->adaa2_l);
+            os_l[1] = os_r[1] = fm_tanh_adaa2(y_out[2] * 1.52f, &vs->adaa2_l);
+#else
+            os_l[0] = os_r[0] = fm_tanh_adaa1(y_out[0] * 1.52f, &vs->adaa1_lx1, &vs->adaa1_lF1);
+            os_l[1] = os_r[1] = fm_tanh_adaa1(y_out[2] * 1.52f, &vs->adaa1_lx1, &vs->adaa1_lF1);
 #endif
         }
 
@@ -419,6 +459,7 @@ static void chebyshev_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     vs->dc_yl = ch_flushf(dc_yl);
     vs->dc_xr = ch_flushf(dc_xr);
     vs->dc_yr = ch_flushf(dc_yr);
+    fl_audio_ftz_leave(ftz);
 }
 
 static void chebyshev_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)

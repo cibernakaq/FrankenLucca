@@ -224,8 +224,17 @@ static int32_t wseq_next(int32_t k, int32_t n, uint32_t lp, int32_t *dir)
     }
 }
 
+static float wseq_pan_cur[NPART][NVOICE] __attribute__((section(".pool")));
+static int32_t wseq_fmod_cur[NPART][NVOICE] __attribute__((section(".pool")));
+
 static void wseq_note_on(track_t *t, voice_t *v)
 {
+    uint32_t ti_w = (uint32_t)(t - trk) % NPART;
+    uint32_t vi_w = (uint32_t)(v - t->v) % NVOICE;
+    if (!v->env && !v->env_out) {
+        wseq_pan_cur[ti_w][vi_w] = 0.0f;
+        wseq_fmod_cur[ti_w][vi_w] = 0;
+    }
     uint32_t seq_idx = (uint32_t)clamp(t->p[P_E0], 0, (int32_t)WSEQ_NSEQ - 1);
     uint8_t lvl0 = 15u, n_st = 8u;
     wseq_get_step_info(seq_idx, 0, 0, 0, &lvl0, 0, 0, &n_st);
@@ -257,15 +266,31 @@ static void wseq_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     int32_t k = v->s[2], dir = v->s[3] & 0x80 ? -1 : 1, stopped = (v->s[3] & WSEQ_STOP) != 0;
     int32_t pscale = clamp(p[P_E5], 0, 127), ic1 = v->s[0], ic2 = v->s[1], nk, gs = v->s[5];
     uint32_t pa = v->ph[0], pb = v->ph[1], ia, ib, rnd = (uint32_t)v->s[4];
+    int32_t *vside = ul_voice_side_ptr();
+    int has_side = 0;
     tsvf_t flt;
-
+    /* v5.25 WSEQ v2: resolve n_st FIRST so 4 polyrhythmic lanes stay aligned across block/mid-block transitions */
     wseq_get_step_info(seq_idx, k, &st_wave, &st_semi, &st_lvl, &st_xf, &st_dur, &n_st);
     if (k >= (int32_t)n_st || k < 0) {
         k = 0;
         wseq_get_step_info(seq_idx, k, &st_wave, &st_semi, &st_lvl, &st_xf, &st_dur, &n_st);
     }
+    uint32_t p_step = (uint32_t)(k % (n_st > 3u ? (n_st - 1u) : n_st));
+    uint32_t f_step = (uint32_t)(k % (n_st > 4u ? (n_st - 2u) : n_st));
+    uint8_t lane_wave = st_wave, lane_lvl = st_lvl, lane_xf = st_xf, lane_dur = st_dur;
+    int8_t lane_semi = st_semi;
+    int32_t f_lane_mod = (int32_t)((f_step & 3u) * 6 - 9) << 8;
+    float pan_tgt = ((k & 1u) ? 0.30f : -0.30f) * ((p[P_VOICE] == V_MONO) ? 0.0f : 1.0f);
+    uint32_t ti_w = (uint32_t)(t - trk) % NPART;
+    uint32_t vi_w = (uint32_t)(v - t->v) % NVOICE;
+    float pan_v = wseq_pan_cur[ti_w][vi_w];
+    int32_t fmod_s = wseq_fmod_cur[ti_w][vi_w];
+    wseq_get_step_info(seq_idx, (int32_t)p_step, &lane_wave, &lane_semi, &lane_lvl, &lane_xf, &lane_dur, 0);
+    if (p[P_E4] > 0) st_semi = lane_semi; /* START > 0 activates polyrhythmic pitch lane offset */
     len = wseq_step_len(base_len, st_dur, sync_div);
+    /* v5.25: Enforce minimum 3 ms (~128-sample) crossfade even when XFADE == 0 to kill step clicks */
     xf = len * (uint32_t)clamp(p[P_E2], 0, 127) / 128u;
+    if (xf < 128u && len > 256u) xf = 128u;
     if (xf)
         xinv = (256u << 16) / xf;
     into = len - xf;
@@ -276,7 +301,9 @@ static void wseq_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     wseq_get_step_info(seq_idx, nk, &nk_wave, &nk_semi, &nk_lvl, &nk_xf, &nk_dur, 0);
     ia = wseq_inc(m->pitch16 + (int32_t)st_semi * 16 * pscale / 64, m);
     ib = wseq_inc(m->pitch16 + (int32_t)nk_semi * 16 * pscale / 64, m);
-    tsvf_coef(&flt, (p[P_E6] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 3), p[P_E7]);
+    fmod_s += ((p[P_E4] > 0 ? f_lane_mod : 0) - fmod_s) >> 2;
+    wseq_fmod_cur[ti_w][vi_w] = fmod_s;
+    tsvf_coef(&flt, (p[P_E6] << 8) + m->cutoff + ((v->pitch16 - 60 * 16) << 3) + fmod_s, p[P_E7]);
     for (i = 0; i < n; i++) {
         int32_t ya = wseq_wave(st_wave, pa, ia, &rnd), y, x;
         int32_t ga = (int32_t)st_lvl * 2184;
@@ -323,10 +350,20 @@ static void wseq_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         }
         x = tsvf_lp(&flt, (y * 3) >> 2, &ic1, &ic2);
         {
-            int32_t xs = (int32_t)(fm_tanhf((float)x * (1.0f / 21000.0f)) * 20500.0f);
-            out[i] += VOICE_OUT(xs, amp_at(m, i), 1);
+            /* v5.25: Smooth per-sample stereo pan + tamed output scaling (no step-pan click or pre_pk > 0.62) */
+            pan_v += 0.010f * (pan_tgt - pan_v);
+            int32_t xs = (int32_t)(fm_tanhf((float)x * (1.0f / 22000.0f)) * 16500.0f);
+            int32_t xo = VOICE_OUT(xs, amp_at(m, i), 1);
+            out[i] += xo;
+            if (vside && (pan_v > 0.002f || pan_v < -0.002f)) {
+                vside[i] = (int32_t)((float)xo * pan_v);
+                has_side = 1;
+            }
         }
     }
+    wseq_pan_cur[ti_w][vi_w] = pan_v;
+    if (has_side)
+        ul_voice_side_commit();
     v->ph[0] = pa;
     v->ph[1] = pb;
     v->ph[2] = pos;
@@ -356,6 +393,17 @@ static const preset_t WSEQ_PRESETS[] = {
     {"DUB STEPS",   {13,  56,  30, WL_FWD,  0, 64,  90, 40}, { 0,  80, 110,  30}, 10, 1, FX(10,  0, 40, 30), PAT(2)},
     {"DORIAN RUN",  {14,  24,   0, WL_PING, 0, 64, 108, 10}, { 0,  80, 110,  30},  0, 1, FX( 0, 10, 40, 30), PAT(4)},
     {"PING PONG",   {15,  40,  30, WL_PING, 0, 64, 110, 10}, { 0,  90, 110,  50},  0, 0, FX( 0, 20, 40, 50), PAT(5)},
+    /* v5.25: 10 Polyrhythmic 4-Lane Stereo WSEQ Presets (START > 0 activates poly lanes) */
+    {"POLY WAVE ORBIT",   { 0,  42,  64, WL_PING, 16, 64, 108, 22}, {12,  94, 118,  64}, 18, 0, FX( 0, 34, 38, 66), PAT(5)},
+    {"WAVESTATION GLASS", { 8,  56, 110, WL_PING, 32, 64, 114, 12}, {48, 102, 122,  92}, 10, 0, FX( 0, 46, 44, 84), PAT(5)},
+    {"EUCLIDEAN PLUCK",   { 3,  32,  14, WL_FWD,  48, 64, 106, 28}, { 0,  78,  86,  42}, 24, 0, FX( 0, 22, 36, 52), PAT(3)},
+    {"BERLIN POLY SEQ",   {14,  28,  18, WL_FWD,  24, 64, 102, 34}, { 0,  84, 106,  38}, 22, 1, FX( 6, 18, 42, 46), PAT(4)},
+    {"FORMANT DRIFT PAD", {11,  96, 124, WL_PING, 40, 64,  98, 26}, {64, 108, 124,  96}, 12, 0, FX( 0, 48, 40, 82), PAT(5)},
+    {"DUB CHORD MATRIX",  {13,  48,  36, WL_BACK, 36, 64,  88, 44}, { 0,  82,  92,  46}, 26, 0, FX( 8, 24, 52, 64), PAT(2)},
+    {"CYBER TRANCE GATE", { 7,  36,  12, WL_FWD,  20, 64, 112, 24}, { 6,  88, 116,  44}, 16, 0, FX( 4, 32, 38, 56), PAT(5)},
+    {"CHIP POLYRHYTHM",   { 9,  24,   8, WL_PING, 52, 64, 118, 10}, { 0,  76, 108,  30},  8, 0, FX( 0, 14, 32, 36), PAT(13)},
+    {"SPECTRAL MORPH BED",{10, 116, 127, WL_PING, 64, 64,  94, 18}, {86, 112, 126, 108},  8, 0, FX( 0, 52, 44, 88), PAT(5)},
+    {"INDUSTRIAL PERC",   {12,  28,  16, WL_FWD,  44, 64, 104, 38}, { 0,  72,  74,  28}, 28, 0, FX(14, 12, 28, 38), PAT(1)},
 #ifdef STALLION_BANK_WSEQ
     STALLION_BANK_WSEQ
 #endif
