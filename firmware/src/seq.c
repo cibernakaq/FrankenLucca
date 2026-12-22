@@ -652,7 +652,7 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
         }
 #endif
     }
-    if ((uint32_t)(t->p[P_APROB]) > 0u && (uint32_t)(rng() & 127u) < (uint32_t)t->p[P_APROB]) {
+    if ((uint32_t)(t->p[P_APROB]) >= 127u || ((uint32_t)(t->p[P_APROB]) > 0u && (uint32_t)(rng() & 127u) < (uint32_t)t->p[P_APROB])) {
 #if FELUCCA_UNLEASHED
         uint32_t ti_a = trk_index(t) % NTRK;
         const ul_arp_v536_cfg_t *ap = &ul_arp_v536[ti_a];
@@ -799,8 +799,31 @@ static void arp_tick(track_t *t, uint32_t n) { arp_step(t, n, n); }
 /* -------------------------------------------------------- note input --- */
 /* the length of step idx in samples: SWING (the track's + the global, at most 100) makes the even steps longer
  * and the odd ones shorter, so every odd step starts late */
+#if FELUCCA_UNLEASHED
+typedef struct {
+    uint8_t  active;
+    uint8_t  trk;
+    uint8_t  auto_started;
+    uint8_t  div;
+    uint8_t  swing;
+    uint8_t  gate;
+    uint16_t pat_idx;
+    uint16_t len;
+} ul_phr_prev_t;
+static ul_phr_prev_t ul_phr_prev;
+static step_t ul_phr_prev_steps[128] __attribute__((section(".pool")));
+#endif
 static uint32_t step_samples(const track_t *t, uint32_t period, uint32_t idx)
 {
+#if FELUCCA_UNLEASHED
+    if (!chain.running && ul_phr_prev.active && trk_index(t) == ul_phr_prev.trk) {
+        int32_t sw = (int32_t)ul_phr_prev.swing + (int32_t)song.g[G_SWING];
+        if (sw < 0) sw = 0;
+        if (sw > 100) sw = 100;
+        return (idx & 1u) ? (period - (uint32_t)sw * period / 200u)
+                          : (period + (uint32_t)sw * period / 200u);
+    }
+#endif
     return swing_step_len(t, period, idx);   /* core.h: own + global, at most 100 */
 }
 
@@ -1398,6 +1421,48 @@ static __attribute__((noinline)) void kt_block(void)
 
 /* -------------------------------------------------------- sequencer --- */
 static uint32_t ts_bar_cnt;
+#if FELUCCA_UNLEASHED
+static inline uint32_t seq_eff_len(const track_t *t)
+{
+    if (!chain.running && ul_phr_prev.active && trk_index(t) == ul_phr_prev.trk && ul_phr_prev.len)
+        return (uint32_t)ul_phr_prev.len;
+    return t->p[P_SLEN] > 0 ? (uint32_t)t->p[P_SLEN] : 1u;
+}
+
+static inline uint32_t seq_eff_div(const track_t *t)
+{
+    if (!chain.running && ul_phr_prev.active && trk_index(t) == ul_phr_prev.trk)
+        return (uint32_t)ul_phr_prev.div;
+    return (uint32_t)t->p[P_SDIV];
+}
+
+static inline uint32_t seq_eff_gate(const track_t *t)
+{
+    if (!chain.running && ul_phr_prev.active && trk_index(t) == ul_phr_prev.trk)
+        return (uint32_t)ul_phr_prev.gate;
+    return (uint32_t)t->p[P_SGATE];
+}
+
+static inline void ul_transport_eff_state(uint8_t *out_playing, uint8_t *out_paused)
+{
+    uint8_t p = song.playing ? 1u : 0u;
+    uint8_t z = song.paused ? 1u : 0u;
+    uint8_t req = transport_req;
+    if (req == 1u) {
+        p = 1u; z = 0u;
+    } else if (req == 2u) {
+        p = 0u; z = 0u;
+    } else if (req == 3u) {
+        p = 1u; z = 0u;
+    } else if (req == 4u) {
+        if (p) { p = 0u; z = 1u; }
+    } else if (req == 5u) {
+        p = 1u; z = 0u;
+    }
+    if (out_playing) *out_playing = p;
+    if (out_paused) *out_paused = z;
+}
+#endif
 static void seq_start(void)
 {
     uint32_t i;
@@ -1406,7 +1471,12 @@ static void seq_start(void)
     chain_start();
     for (i = 0; i < NTRK; i++) {                   /* every track from its step 0, together */
         track_t *t = &trk[i];
+#if FELUCCA_UNLEASHED
+        uint32_t sl = seq_eff_len(t);
+        t->seq_idx = (uint16_t)(sl - 1u);
+#else
         t->seq_idx = (uint16_t)(t->p[P_SLEN] - 1);
+#endif
         t->seq_pos = 0x7FFFFFFF;                   /* step 0 fires on the first block */
         t->rskip_n = 0;
         t->rh_n = 0;
@@ -1492,6 +1562,10 @@ static void seq_stop(void)
     uint32_t i;
     song.playing = 0;
     song.paused = 0u;
+#if FELUCCA_UNLEASHED
+    ul_phr_prev.active = 0u;
+    ul_phr_prev.auto_started = 0u;
+#endif
     ul_seq_rt_reset_all();
     cin_left = 0;                                  /* (a count-in: cancelled, nothing recorded) */
     cin_flush = 0;
@@ -1571,6 +1645,8 @@ static uint8_t sgen_prev_all;
 static inline const step_t *seq_eff_steps(const track_t *t)
 {
     uint32_t ti = trk_index(t);
+    if (!chain.running && ul_phr_prev.active && ti == ul_phr_prev.trk)
+        return ul_phr_prev_steps;
     if (!chain.running && sgen_prev_audition && sgen_prev_valid[ti] &&
         (ti == (song.sel % NTRK) || (sgen_prev_all && ti < NTRK)))
         return sgen_prev_steps[ti];
@@ -1578,6 +1654,9 @@ static inline const step_t *seq_eff_steps(const track_t *t)
 }
 #else
 #define seq_eff_steps seq_steps
+#define seq_eff_len(t) ((t)->p[P_SLEN] > 0 ? (uint32_t)(t)->p[P_SLEN] : 1u)
+#define seq_eff_div(t) ((uint32_t)(t)->p[P_SDIV])
+#define seq_eff_gate(t) ((uint32_t)(t)->p[P_SGATE])
 #endif
 #if FELUCCA_UNLEASHED
 #include "unleashed/lote03/ul_spice.c"
@@ -1585,12 +1664,12 @@ static inline const step_t *seq_eff_steps(const track_t *t)
 
 static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint32_t idx, uint32_t period, uint32_t skip)
 {
-    uint32_t i, j, gate = period * (uint32_t)t->p[P_SGATE] / 128u;
+    uint32_t i, j, gate = period * seq_eff_gate(t) / 128u;
     uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (step_vel(s) ? step_vel(s) : 96u);
 #if FELUCCA_UNLEASHED
     uint32_t ti = trk_index(t);
     uint32_t slide_in = t->seq_hold == 1u && t->seq_n && !(skip & SEQ_REP);
-    uint32_t len = t->p[P_SLEN] ? (uint32_t)t->p[P_SLEN] : 1u;
+    uint32_t len = seq_eff_len(t);
     uint32_t nx = sk_seq_peek(t, len);
     const step_t *ns = &seq_eff_steps(t)[nx];
     uint32_t next_tie = ns->time == ST_TIE;
@@ -1624,7 +1703,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     }
     if (miss) { hits = 1u; grace = 0u; }
     if (hits > 1u) {
-        gate = step_samples(t, period, idx) / hits * (uint32_t)t->p[P_SGATE] / 128u;
+        gate = step_samples(t, period, idx) / hits * seq_eff_gate(t) / 128u;
         if (!(skip & SEQ_REP))
             t->rat_left = (uint8_t)(hits - 1u);
     } else if (grace) {
@@ -2153,9 +2232,8 @@ static void seq_tick(track_t *t, uint32_t n)
 #endif
     if (!song.playing)
         return;
-    period = div_samples((uint32_t)t->p[P_SDIV]);
-    len = (uint32_t)t->p[P_SLEN];
-    len = len ? len : 1u;
+    period = div_samples(seq_eff_div(t));
+    len = seq_eff_len(t);
 #if FELUCCA_UNLEASHED
     if (ts_rt.clk_pending[ti]) {
         ts_rt.clk_pending[ti]--;
@@ -2413,7 +2491,11 @@ static void events_block(uint32_t n)
             midi_clock_transport(0xFAu, fm1_ms);
         else if (cin_left)
             ;                                       /* counting in already (the UI's PLAY stops it: seq_counting) */
-        else if (cin_bars && (song.rec & ~step_record_mask) && !song.playing && !chain.armed)
+        else if (song.paused && !chain.armed) {
+            /* v5.40: PLAY while paused resumes from the preserved playhead instead of resetting to step 0 */
+            song.paused = 0u;
+            song.playing = 1u;
+        } else if (cin_bars && (song.rec & ~step_record_mask) && !song.playing && !chain.armed)
             cin_begin();                            /* recording from stop: the count-in first */
         else
             seq_start();

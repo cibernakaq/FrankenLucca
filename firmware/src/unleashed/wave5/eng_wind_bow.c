@@ -632,7 +632,11 @@ static void wind_bow_render_f32(track_t *t, voice_t *v, float *out_l, float *out
                     vs->dc_y1 = reed_ac;
                     float flare = reed_ac - vs->bell_lp;
                     vs->bell_lp += (0.14f + 0.22f * tone) * (reed_ac - vs->bell_lp);
-                    y_wg_step = (reed_ac * (0.85f - 0.16f * (1.0f - cyl_mix)) + flare * (0.55f + 0.60f * (1.0f - cyl_mix))) * 1.40f;
+                    float y_raw = (reed_ac * (0.85f - 0.16f * (1.0f - cyl_mix)) + flare * (0.55f + 0.60f * (1.0f - cyl_mix))) * 1.40f;
+                    /* v5.43 Viscothermal 1-pole reed bore HF loss (Fletcher & Rossing / Scavone, FS-invariant) */
+                    float a_vt = 1.0f - fm_expf(-6.2831853f * (5200.0f + 4200.0f * tone) / fs_wg);
+                    vs->exc_s1 += a_vt * (y_raw - vs->exc_s1);
+                    y_wg_step = vs->exc_s1;
                 } else {
                     /* LIP BRASS: Unconditionally stable TPT 2-pole blown-open lip valve (0-phase BP at f0) */
                     float f_lip = f0_hz * (0.98f + 0.04f * pos);

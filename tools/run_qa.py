@@ -508,7 +508,7 @@ def run_platform_ctest(vcvars: Optional[str], cmake: Optional[str], ctest: Optio
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Unified FrankenLucca Unleashed QA runner.")
-    ap.add_argument("--profile", choices=("quick", "dsp", "speech", "diversity", "bench", "sbc", "audit", "all", "realism", "tablet-smoke", "tablet-full"), default="quick")
+    ap.add_argument("--profile", choices=("quick", "dsp", "speech", "diversity", "clarity", "bench", "sbc", "audit", "all", "realism", "tablet-smoke", "tablet-full"), default="quick")
     ap.add_argument("--engine", default=None, help="Fast filter by engine ID or name (e.g. 83, WAVELET, HYPER8)")
     ap.add_argument("--rebuild-mi", action="store_true", help="Force rebuild of mi_dsp static library")
     ap.add_argument("--force-compile", action="store_true", help="Force recompilation of C test binaries")
@@ -534,6 +534,7 @@ def main() -> int:
     want_dsp = args.profile in ("dsp", "all")
     want_speech = args.profile in ("speech", "all")
     want_diversity = args.profile in ("diversity", "all")
+    want_clarity = args.profile in ("clarity", "all")
     want_quick_dsp = args.profile == "quick"
     want_bench = args.profile in ("bench", "all")
     want_audit = args.profile in ("audit", "all")
@@ -714,6 +715,25 @@ def main() -> int:
 
     if want_diversity:
         c_jobs.append(("test_preset_diversity_matrix", "test_preset_diversity_matrix", ["tests/test_preset_diversity_matrix.c"], None, ["--dump-csv", "build/preset_diversity_latest.csv"], True))
+
+    if want_clarity:
+        t0_cl = time.monotonic()
+        ok_cl, exe_cl, msg_cl, dt_cl = compile_c_target(
+            "test_engine_clarity_distortion_qa",
+            ["tests/test_engine_clarity_distortion_qa.c"],
+            force_compile=args.force_compile,
+            core_mtime=_latest_core_mtime(),
+            vcvars=vcvars,
+            clang=clang,
+        )
+        if not ok_cl:
+            record("clarity_engine_and_presets", False, msg_cl, dt_cl)
+        else:
+            cl_csv = ROOT / "build" / "clarity_engine_latest.csv"
+            rc_c1, out_c1, _ = _run_cmd([str(exe_cl), "--dump-csv", str(cl_csv)] + eng_args)
+            rc_c2, out_c2, _ = _run_cmd([sys.executable, str(ROOT / "tools" / "audit_audio_clarity.py"), "--eng-csv", str(cl_csv)])
+            tail_c1 = "\n".join(out_c1.strip().splitlines()[-3:])
+            record("clarity_engine_and_presets", rc_c1 == 0 and rc_c2 == 0, (tail_c1 + "\n" + out_c2.strip()).strip(), time.monotonic() - t0_cl)
 
     if want_bench:
         bench_csv = "build/dsp_cpu_bench_engine.csv" if args.engine else "build/dsp_cpu_bench_latest.csv"

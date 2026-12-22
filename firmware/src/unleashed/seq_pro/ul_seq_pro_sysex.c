@@ -112,12 +112,14 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
             return 1;
         }
         if (sub == 5u) { /* SEQ_STATE_SYNC [94, 30, 5, (opt trk)] */
+            uint8_t ep = 0u, ez = 0u;
             uint32_t bpm = (uint32_t)clamp(song.g[G_BPM], 30, 300);
-            uint32_t slen = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
-            uint32_t sidx = (uint32_t)(t->seq_idx % NSTEP);
+            uint32_t slen = (uint32_t)clamp((int32_t)seq_eff_len(t), 1, NSTEP);
+            uint32_t sidx = (uint32_t)(t->seq_idx % slen);
+            ul_transport_eff_state(&ep, &ez);
             ed_b(94u); ed_b(30u); ed_b(5u);
-            ed_b(song.playing ? 1u : 0u);
-            ed_b(song.paused ? 1u : 0u);
+            ed_b(ep);
+            ed_b(ez);
             ed_b(song.rec & 127u);
             ed_b((song.rec >> 7) & 1u);
             ed_b(ui.bank & 63u);

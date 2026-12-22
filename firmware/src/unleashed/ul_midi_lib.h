@@ -38,6 +38,7 @@ typedef struct {
     uint8_t  solo;      /* 0/1 */
     int8_t   transpose; /* -24..+24 */
     uint8_t  valid;     /* 1 = explicitly mapped */
+    uint8_t  custom_patch; /* v5.42: 1 = user explicitly chose engine/preset via MIDI MIX / op 92 sub 23 */
 } ul_mlib_map_entry_t;
 
 typedef struct {
@@ -50,6 +51,11 @@ typedef struct {
     uint8_t  ui_src;       /* selected source 0..15 in MIDI MIX */
     uint8_t  ui_op;        /* cursor for K4 action in MIDI LIB */
     uint8_t  exp_qdiv;     /* 0=1/4, 1=1/8, 2=1/16, 3=1/32 */
+    uint8_t  solo_multi;   /* v5.41: 0=EXCLUSIVE SOLO (default), 1=MULTI-SOLO */
+    uint8_t  play_on_load; /* v5.41: auto-start linear player once fs1 read completes */
+    uint8_t  export_on_load; /* v5.42: auto-import ALL tracks to STEP once fs1 read completes */
+    uint8_t  exp_mode;     /* v5.42: 0=ACTIVE (mute/solo), 1=ALL, 2=SELECTED->TSEL */
+    uint8_t  src_scroll;   /* v5.41: scroll offset for MIDI MIX 16-source table */
     uint16_t exp_start_bar;
     uint16_t exp_end_bar;
     ul_mlib_list_t lists[UL_MLIB_MAX_LISTS];
@@ -74,5 +80,6 @@ static int  ul_mlib_parse_map(const char *src, uint32_t len);
 static void ul_mlib_set_map_entry(uint32_t src, uint8_t dst_mode, uint8_t dst_idx,
                                   uint8_t engine, uint8_t preset, uint8_t mute,
                                   uint8_t solo, int8_t transpose);
+static uint32_t ul_mlib_export_to_seq_ex(uint32_t start_bar, uint32_t end_bar, uint32_t qdiv, uint32_t mode);
 
 #endif /* UNLEASHED_UL_MIDI_LIB_H */

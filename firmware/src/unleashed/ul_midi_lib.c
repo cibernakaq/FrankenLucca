@@ -288,29 +288,99 @@ static void ul_mlib_apply_map_to_tracks(void)
     }
 }
 
-/* Export active linear MIDI track(s) into the 1024-step sequencer on demand */
-static uint32_t ul_mlib_export_to_seq(uint32_t start_bar, uint32_t end_bar, uint32_t qdiv)
+/* Export linear MIDI track(s) into the 1024-step sequencer on demand (v5.42).
+ * mode: 0 = ACTIVE (soloed if any solo, else non-muted), 1 = ALL (ignore mute/solo),
+ *       2 = SELECTED (only ul_mlib.ui_src -> song.sel).
+ * Auto-maps GM BUS sources into free T1..T8 slots and preserves existing T1..T8
+ * engines/presets unless the user explicitly customized map[s].custom_patch.
+ * Note: ul_lmid_host_step_apply() calls load_begin(&trk[dst], UNDO_PAT) before writing. */
+static uint32_t ul_mlib_export_to_seq_ex(uint32_t start_bar, uint32_t end_bar, uint32_t qdiv, uint32_t mode)
 {
-    uint32_t exported = 0u, s;
+    uint32_t exported = 0u, s, nsrc, used_trk_mask = 0u, n_cand = 0u;
+    uint32_t cand_src[UL_LMID_MAX_SOURCES];
+    uint8_t cand_dst[UL_LMID_MAX_SOURCES];
+    ul_lmid_status_t lst;
     ul_mlib_init();
     ul_lmid_host_ensure_bound();
     if (!ul_lmid.loaded) return 0u;
+    ul_lmid_get_status(&lst);
     if (start_bar < 1u) start_bar = 1u;
+    if (end_bar == 0u || (lst.total_bars > 0u && end_bar > lst.total_bars))
+        end_bar = lst.total_bars > 0u ? lst.total_bars : start_bar;
     if (end_bar < start_bar) end_bar = start_bar;
     uint32_t sb0 = start_bar - 1u;
     uint32_t eb0 = end_bar; /* 1-based inclusive end == 0-based exclusive end */
+    nsrc = ul_lmid.num_sources < UL_LMID_MAX_SOURCES ? ul_lmid.num_sources : UL_LMID_MAX_SOURCES;
+    if (nsrc == 0u) return 0u;
+
+    uint8_t any_solo = 0u;
+    uint32_t solo_cnt = 0u;
+    for (s = 0u; s < nsrc; s++) {
+        if (ul_lmid.sources[s].solo) { any_solo = 1u; solo_cnt++; }
+    }
+
+    /* Collect candidate sources according to mode */
+    for (s = 0u; s < nsrc; s++) {
+        const ul_lmid_source_t *src = &ul_lmid.sources[s];
+        if (!src->used) continue;
+        if (mode == 2u) {
+            if (s != (ul_mlib.ui_src % UL_LMID_MAX_SOURCES)) continue;
+        } else if (mode == 0u) {
+            if (src->dst_mode == 2u) continue;
+            if (any_solo ? !src->solo : src->mute) continue;
+        }
+        cand_src[n_cand] = s;
+        cand_dst[n_cand] = 0xFFu;
+        n_cand++;
+    }
+    if (n_cand == 0u) return 0u;
+
+    /* Pass 1: honor explicit UL_LMID_DST_TRK assignments (except SELECTED -> song.sel) */
+    for (uint32_t ci = 0u; ci < n_cand; ci++) {
+        uint32_t si = cand_src[ci];
+        const ul_lmid_source_t *src = &ul_lmid.sources[si];
+        if (mode == 2u) {
+            uint32_t dst = song.sel % NTRK;
+            cand_dst[ci] = (uint8_t)dst;
+            used_trk_mask |= (1u << dst);
+        } else if (n_cand == 1u && src->dst_mode == UL_LMID_DST_GM && (any_solo && solo_cnt == 1u)) {
+            uint32_t dst = song.sel % NTRK;
+            cand_dst[ci] = (uint8_t)dst;
+            used_trk_mask |= (1u << dst);
+        } else if (src->dst_mode == UL_LMID_DST_TRK) {
+            uint32_t dst = src->dst_idx % NTRK;
+            if (!((used_trk_mask >> dst) & 1u)) {
+                cand_dst[ci] = (uint8_t)dst;
+                used_trk_mask |= (1u << dst);
+            }
+        }
+    }
+    /* Pass 2: auto-map GM BUS or colliding sources into free T1..T8 slots */
+    for (uint32_t ci = 0u; ci < n_cand; ci++) {
+        if (cand_dst[ci] != 0xFFu) continue;
+        uint32_t dst = 0xFFu;
+        for (uint32_t t = 0u; t < NTRK; t++) {
+            if (!((used_trk_mask >> t) & 1u)) { dst = t; break; }
+        }
+        if (dst == 0xFFu) continue; /* all 8 step tracks filled */
+        cand_dst[ci] = (uint8_t)dst;
+        used_trk_mask |= (1u << dst);
+    }
+
     step_t *tmp = (step_t *)lmid_malloc(1024u * sizeof(step_t));
     if (!tmp) return 0u;
-    uint8_t any_solo = 0u;
-    for (s = 0u; s < UL_LMID_MAX_SOURCES && s < ul_lmid.num_sources; s++) {
-        if (ul_lmid.sources[s].solo) { any_solo = 1u; break; }
-    }
-    for (s = 0u; s < UL_LMID_MAX_SOURCES && s < ul_lmid.num_sources; s++) {
-        if (ul_lmid.sources[s].dst_mode != UL_LMID_DST_TRK) continue;
-        if (any_solo ? !ul_lmid.sources[s].solo : ul_lmid.sources[s].mute) continue;
-        uint32_t dst = ul_lmid.sources[s].dst_idx % NTRK;
+    for (uint32_t ci = 0u; ci < n_cand; ci++) {
+        uint32_t si = cand_src[ci];
+        uint32_t dst = cand_dst[ci];
         uint16_t slen = 0u, notes = 0u;
-        if (ul_lmid_extract_to_steps(s, sb0, eb0, tmp, 1024u, qdiv, &slen, &notes) == 0 && notes > 0u) {
+        if (dst >= NTRK) continue;
+        if (ul_lmid_extract_to_steps(si, sb0, eb0, tmp, 1024u, qdiv, &slen, &notes) == 0 && notes > 0u) {
+            /* Preserve existing T1..T8 engine/preset unless explicitly customized via MIDI MIX */
+            if (ul_mlib.map[si].custom_patch && ul_mlib.map[si].dst_mode == UL_LMID_DST_TRK) {
+                set_engine_of(&trk[dst], ul_mlib.map[si].engine);
+                trk[dst].engine = trk[dst].eng_req;
+                apply_preset_to(&trk[dst], ul_mlib.map[si].preset);
+            }
             if (ul_lmid.step_apply_cb)
                 ul_lmid.step_apply_cb(dst, tmp, slen, notes, qdiv);
             exported++;
@@ -318,6 +388,11 @@ static uint32_t ul_mlib_export_to_seq(uint32_t start_bar, uint32_t end_bar, uint
     }
     lmid_free(tmp);
     return exported;
+}
+
+static uint32_t ul_mlib_export_to_seq(uint32_t start_bar, uint32_t end_bar, uint32_t qdiv)
+{
+    return ul_mlib_export_to_seq_ex(start_bar, end_bar, qdiv, ul_mlib.exp_mode);
 }
 
 /* Scan currently loaded fs1 MIDI files into ul_mlib.songs[] */
@@ -385,6 +460,7 @@ static int ul_mlib_crv_handle(const uint8_t *a, uint32_t n, void (*emit_b)(uint8
             uint8_t pr = (uint8_t)((a[6] & 127u) | ((a[7] & 1u) << 7));
             int8_t tr = (int8_t)((int)a[10] - 24);
             ul_mlib_set_map_entry(a[2], a[3], a[4], a[5], pr, a[8], a[9], tr);
+            if (a[2] < UL_MLIB_MAX_SRC) ul_mlib.map[a[2]].custom_patch = 1u;
         }
         emit_b(92u); emit_b(23u); emit_b(1u);
         return 1;
@@ -402,17 +478,20 @@ static int ul_mlib_crv_handle(const uint8_t *a, uint32_t n, void (*emit_b)(uint8
         ul_mlib_apply_map_to_tracks();
         emit_b(92u); emit_b(25u); emit_b(1u);
         return 1;
-    case 26u: { /* export active song to step sequencer: [92,26, sb_lo, sb_hi, eb_lo, eb_hi, qdiv] (1-based inclusive) */
+    case 26u: { /* export song to step sequencer: [92,26, sb_lo, sb_hi, eb_lo, eb_hi, qdiv, mode?] (0=ACTIVE,1=ALL,2=SEL) */
         uint32_t sb = n >= 4u ? (uint32_t)(a[2] | (a[3] << 7)) : ul_mlib.exp_start_bar;
-        uint32_t eb = n >= 6u ? (uint32_t)(a[4] | (a[5] << 7)) : ul_mlib.exp_end_bar;
+        uint32_t eb = n >= 6u ? (uint32_t)(a[4] | (a[5] << 7)) : 0u;
         uint32_t qd = n >= 7u ? (a[6] & 3u) : ul_mlib.exp_qdiv;
+        uint32_t md = n >= 8u ? (a[7] & 3u) : 0u;
+        if (md > 2u) md = 0u;
         if (sb < 1u) sb = 1u;
-        if (eb < sb) eb = sb;
+        if (eb != 0u && eb < sb) eb = sb;
         ul_mlib.exp_start_bar = (uint16_t)sb;
-        ul_mlib.exp_end_bar = (uint16_t)eb;
+        if (eb > 0u) ul_mlib.exp_end_bar = (uint16_t)eb;
         ul_mlib.exp_qdiv = (uint8_t)qd;
-        uint32_t ex = ul_mlib_export_to_seq(sb, eb, qd);
-        emit_b(92u); emit_b(26u); emit_b((uint8_t)(ex & 127u));
+        ul_mlib.exp_mode = (uint8_t)md;
+        uint32_t ex = ul_mlib_export_to_seq_ex(sb, eb, qd, md);
+        emit_b(92u); emit_b(26u); emit_b((uint8_t)(ex & 127u)); emit_b((uint8_t)(md & 3u));
         return 1;
     }
     default:
@@ -474,12 +553,14 @@ static void ul_mlib_ui_knob(uint32_t pg_idx, uint32_t slot, int32_t steps)
             if (ei < 0) ei = 0;
             if (ei >= (int)NENGINES) ei = (int)NENGINES - 1;
             m->engine = (uint8_t)ei;
+            m->custom_patch = 1u;
             ul_mlib_apply_map_to_tracks();
         } else if (slot == 3u) {
             int pi = (int)m->preset + (steps > 0 ? 1 : -1);
             if (pi < 0) pi = 0;
             if (pi > 255) pi = 255;
             m->preset = (uint8_t)pi;
+            m->custom_patch = 1u;
             ul_mlib_apply_map_to_tracks();
         }
     } else { /* MIDI>SEQ */
@@ -501,13 +582,468 @@ static void ul_mlib_ui_knob(uint32_t pg_idx, uint32_t slot, int32_t steps)
     ui.force = 1;
 }
 
+/* v5.41: Mirror live ul_lmid mute/solo flags back into ul_mlib.map[] */
+static void ul_mlib_sync_map_flags(void)
+{
+    uint32_t i;
+    for (i = 0u; i < UL_LMID_MAX_SOURCES; i++) {
+        ul_mlib.map[i].mute = ul_lmid.sources[i].mute;
+        ul_mlib.map[i].solo = ul_lmid.sources[i].solo;
+        ul_mlib.map[i].dst_mode = ul_lmid.sources[i].dst_mode;
+        ul_mlib.map[i].dst_idx = ul_lmid.sources[i].dst_idx;
+    }
+}
+
+static int ul_mlib_is_playing(void) { return ul_lmid.loaded && ul_lmid.state == UL_LMID_PLAYING; }
+static int ul_mlib_is_paused(void)  { return ul_lmid.loaded && ul_lmid.state == UL_LMID_PAUSED; }
+
+/* v5.41: Real fs1 load for the currently selected song in MIDI LIB */
+static int ul_mlib_load_selected(int auto_play)
+{
+#if !defined(UNLEASHED_HEADLESS)
+    ul_mlib_init();
+    ul_mlib_sync_from_fs1();
+    int si = ul_mlib_list_song_idx(ul_mlib.cur_list, ul_mlib.cur_pos);
+    if (si < 0) {
+        ui_message("NO MIDI FILE");
+        return -1;
+    }
+    if (fs1_busy()) {
+        ui_message("DISK BUSY");
+        return -1;
+    }
+    ul_mlib.play_on_load = auto_play ? 1u : 0u;
+    int rc = fs1_start_read(FS1_KIND_MIDI, ul_mlib.songs[si], fs1_on_read_done);
+    if (rc == 0) {
+        ul_mlib.loaded_song = (uint8_t)si;
+        ui_message(auto_play ? "LOADING MIDI..." : "MIDI LOADED");
+    } else {
+        ul_mlib.play_on_load = 0u;
+        ui_message("MIDI LOAD ERR");
+    }
+    ui.force = 1;
+    return rc;
+#else
+    (void)auto_play;
+    return -1;
+#endif
+}
+
+static void ul_mlib_transport_btn(uint32_t action)
+{
+    ul_mlib_init();
+    ul_mlib_sync_from_fs1();
+    if (action == 0u) {
+        ul_lmid_stop();
+    } else if (action == 1u) {
+        if (!ul_lmid.loaded) ul_mlib_load_selected(1);
+        else if (ul_lmid.state == UL_LMID_PLAYING) ul_lmid_pause();
+        else ul_lmid_play();
+    } else if (action == 2u) {
+        ul_lmid_pause();
+    } else if (action == 3u) {
+        if (!ul_lmid.loaded) ul_mlib_load_selected(1);
+        else ul_lmid_play();
+    }
+#if !defined(UNLEASHED_HEADLESS)
+    ui.force = 1;
+#endif
+}
+
+static uint32_t ul_mlib_ui_sig(void)
+{
+    ul_lmid_status_t st;
+    ul_mlib_init();
+    ul_lmid_get_status(&st);
+    uint32_t h = (uint32_t)ul_mlib.cur_list * 131u + (uint32_t)ul_mlib.cur_pos * 257u +
+                 (uint32_t)ul_mlib.loaded_song * 31u + (uint32_t)ul_mlib.solo_multi * 521u +
+                 (uint32_t)ul_mlib.src_scroll * 73u + (uint32_t)ul_mlib.ui_src * 97u +
+                 (uint32_t)ul_mlib.exp_start_bar * 17u + (uint32_t)ul_mlib.exp_end_bar * 19u +
+                 (uint32_t)ul_mlib.exp_qdiv * 23u + (uint32_t)st.state * 65537u +
+                 (uint32_t)st.cur_bar * 977u + (uint32_t)st.cur_beat * 41u +
+                 (uint32_t)st.loop_enabled * 29u + (uint32_t)ul_lmid_activity_mask() * 31337u;
+    for (uint32_t i = 0u; i < UL_LMID_MAX_SOURCES; i++)
+        h ^= (uint32_t)(ul_lmid.sources[i].mute | (ul_lmid.sources[i].solo << 1) |
+                        (ul_lmid.sources[i].dst_mode << 2) | (ul_lmid.sources[i].dst_idx << 4)) << (i & 15u);
+    return h;
+}
+
+static int ul_mlib_ui_touch(uint32_t pg_idx, int32_t rx, int32_t ry)
+{
+#if !defined(UNLEASHED_HEADLESS)
+    int32_t w = ul_lay.scr_w > 0 ? (int32_t)ul_lay.scr_w : 800;
+    int32_t gh = ul_lay.graph_h > 0 ? (int32_t)ul_lay.graph_h : 380;
+    ul_lmid_status_t st;
+    ul_mlib_init();
+    ul_mlib_sync_from_fs1();
+    ul_lmid_get_status(&st);
+
+    if (w < 640)
+        return 0;
+
+    /* Shared HD top transport bar (y = 8..46) */
+    if (ry >= 8 && ry < 46) {
+        if (rx >= 12 && rx < 118) { /* PLAY / PAUSE */
+            ul_mlib_transport_btn(1u);
+            return 1;
+        }
+        if (rx >= 124 && rx < 204) { /* STOP */
+            ul_mlib_transport_btn(0u);
+            return 1;
+        }
+        if (rx >= 210 && rx < 286) { /* LOOP */
+            uint8_t en = st.loop_enabled ? 0u : 1u;
+            uint32_t eb = st.loop_end_bar > st.loop_start_bar ? st.loop_end_bar : (st.total_bars ? st.total_bars : 4u);
+            ul_lmid_set_loop(en, st.loop_start_bar, eb);
+            ui.force = 1;
+            return 1;
+        }
+        /* Touchable seek bar on right side (x = 460 .. w-16) */
+        if (rx >= 460 && rx < w - 16 && st.loaded && st.total_bars > 0u) {
+            int32_t sbw = (w - 16) - 460;
+            uint32_t b = (uint32_t)clamp((rx - 460) * (int32_t)st.total_bars / (sbw > 1 ? sbw : 1), 0, (int32_t)st.total_bars - 1);
+            ul_lmid_seek_bar(b);
+            ui.force = 1;
+            return 1;
+        }
+        return 1;
+    }
+
+    if (pg_idx == 0u) { /* MIDI LIB */
+        /* Playlist chips row (y = 56..82) */
+        if (ry >= 56 && ry < 82) {
+            int32_t cw = (w - 24 - 7 * 4) / 8;
+            for (int32_t li = 0; li < 8; li++) {
+                int32_t cx = 12 + li * (cw + 4);
+                if (rx >= cx && rx < cx + cw) {
+                    ul_mlib.cur_list = (uint8_t)li;
+                    ul_mlib.cur_pos = 0u;
+                    ui.force = 1;
+                    return 1;
+                }
+            }
+        }
+        /* Song list (left 62%) */
+        if (ry >= 92 && ry < gh - 12 && rx >= 12 && rx < 500) {
+            uint32_t len = ul_mlib_list_len(ul_mlib.cur_list);
+            int32_t row = (ry - 92) / 28;
+            int32_t nrows = clamp((gh - 104) / 28, 4, 12);
+            int32_t first = clamp((int32_t)ul_mlib.cur_pos - nrows / 2, 0, (int32_t)len > nrows ? (int32_t)len - nrows : 0);
+            uint32_t idx = (uint32_t)(first + row);
+            if (row >= 0 && row < nrows && idx < len) {
+                ul_mlib.cur_pos = (uint8_t)idx;
+                ui.force = 1;
+                return 1;
+            }
+        }
+        /* Right action buttons (v5.42: LOAD & PLAY, LOAD SONG, IMPORT -> STEP) */
+        if (rx >= 516 && rx < w - 12) {
+            if (ry >= gh - 142 && ry < gh - 104) { /* LOAD & PLAY */
+                ul_mlib.export_on_load = 0u;
+                ul_mlib_load_selected(1);
+                return 1;
+            }
+            if (ry >= gh - 96 && ry < gh - 58) { /* LOAD SONG */
+                ul_mlib.export_on_load = 0u;
+                ul_mlib_load_selected(0);
+                return 1;
+            }
+            if (ry >= gh - 50 && ry < gh - 12) { /* IMPORT -> STEP (ALL) */
+                int si = ul_mlib_list_song_idx(ul_mlib.cur_list, ul_mlib.cur_pos);
+                if (si >= 0 && si == (int)ul_mlib.loaded_song && st.loaded) {
+                    uint32_t ex = ul_mlib_export_to_seq_ex(1u, 0u, ul_mlib.exp_qdiv, 1u);
+                    char msg[24];
+                    snprintf(msg, sizeof msg, "IMPORTED %u TRKS", (unsigned)ex);
+                    ui_message(msg);
+                    ui.force = 1;
+                } else {
+                    ul_mlib.export_on_load = 1u;
+                    if (ul_mlib_load_selected(0) != 0)
+                        ul_mlib.export_on_load = 0u;
+                }
+                return 1;
+            }
+        }
+    } else if (pg_idx == 1u) { /* MIDI MIX */
+        /* Quick mix toolbar (y = 56..86): ALL ON | SOLO:EXCL/MLT | MUTE ALL | ->STEP ALL | ->STEP ACT | 1-8 | 9-16 */
+        if (ry >= 56 && ry < 86) {
+            if (rx >= 12 && rx < 86) { /* ALL ON */
+                ul_lmid_all_on();
+                ul_mlib_sync_map_flags();
+                ui_message("MIDI: ALL TRACKS");
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 92 && rx < 208) { /* SOLO: EXCL / MLT */
+                ul_mlib.solo_multi = ul_mlib.solo_multi ? 0u : 1u;
+                ui_message(ul_mlib.solo_multi ? "SOLO: MULTI" : "SOLO: EXCLUSIVE");
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 214 && rx < 302) { /* MUTE ALL */
+                ul_lmid_mute_all();
+                ul_mlib_sync_map_flags();
+                ui_message("MIDI: MUTE ALL");
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 308 && rx < 422) { /* ->STEP ALL */
+                if (!st.loaded) {
+                    ui_message("LOAD MIDI FIRST");
+                } else {
+                    uint32_t ex = ul_mlib_export_to_seq_ex(1u, 0u, ul_mlib.exp_qdiv, 1u);
+                    char msg[24];
+                    snprintf(msg, sizeof msg, "IMPORTED %u TRKS", (unsigned)ex);
+                    ui_message(msg);
+                }
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 428 && rx < 542) { /* ->STEP ACT */
+                if (!st.loaded) {
+                    ui_message("LOAD MIDI FIRST");
+                } else {
+                    uint32_t ex = ul_mlib_export_to_seq_ex(1u, 0u, ul_mlib.exp_qdiv, 0u);
+                    char msg[24];
+                    snprintf(msg, sizeof msg, "IMPORTED %u TRKS", (unsigned)ex);
+                    ui_message(msg);
+                }
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= w - 124 && rx < w - 72) { /* 1-8 */
+                ul_mlib.src_scroll = ul_mlib.src_scroll >= 8u ? (uint8_t)(ul_mlib.src_scroll - 8u) : 0u;
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= w - 66 && rx < w - 12) { /* 9-16 */
+                uint32_t max_sc = ul_lmid.num_sources > 8u ? (uint32_t)(ul_lmid.num_sources - 8u) : 8u;
+                ul_mlib.src_scroll = (uint8_t)(ul_mlib.src_scroll + 8u <= max_sc ? ul_mlib.src_scroll + 8u : max_sc);
+                ui.force = 1;
+                return 1;
+            }
+        }
+        /* Source rows (8 visible rows starting at y = 94, pitch = 34) */
+        if (ry >= 94 && ry < 94 + 8 * 34) {
+            int32_t r = (ry - 94) / 34;
+            uint32_t s = (uint32_t)ul_mlib.src_scroll + (uint32_t)r;
+            if (r >= 0 && r < 8 && s < UL_LMID_MAX_SOURCES) {
+                ul_mlib.ui_src = (uint8_t)s;
+                /* [M] button at x = w - 116 .. w - 68 */
+                if (rx >= w - 116 && rx < w - 68) {
+                    ul_lmid_source_t *src = &ul_lmid.sources[s];
+                    ul_lmid_set_route(s, src->dst_mode, src->dst_idx, src->mute ? 0u : 1u, src->solo, src->transpose, src->ch_remap);
+                    ul_mlib_sync_map_flags();
+                } else if (rx >= w - 62 && rx < w - 14) { /* [S] button */
+                    if (ul_mlib.solo_multi)
+                        ul_lmid_solo_multi_toggle(s);
+                    else
+                        ul_lmid_solo_exclusive(s);
+                    ul_mlib_sync_map_flags();
+                } else if (rx >= 420 && rx < 510) { /* DEST cycle */
+                    ul_lmid_source_t *src = &ul_lmid.sources[s];
+                    uint8_t dm = src->dst_mode, di = src->dst_idx;
+                    if (dm == 0u && di + 1u < NTRK) di++;
+                    else if (dm == 0u) { dm = 1u; di = (uint8_t)(s & 15u); }
+                    else if (dm == 1u) { dm = 2u; di = 0u; }
+                    else { dm = 0u; di = 0u; }
+                    ul_lmid_set_route(s, dm, di, src->mute, src->solo, src->transpose, src->ch_remap);
+                    ul_mlib_sync_map_flags();
+                }
+                ui.force = 1;
+                return 1;
+            }
+        }
+    } else { /* MIDI>SEQ */
+        if (ry >= 142 && ry < 172) {
+            if (rx >= 18 && rx < 118) { ul_mlib.exp_mode = 1u; ui.force = 1; return 1; }
+            if (rx >= 124 && rx < 224) { ul_mlib.exp_mode = 0u; ui.force = 1; return 1; }
+            if (rx >= 230 && rx < 340) { ul_mlib.exp_mode = 2u; ui.force = 1; return 1; }
+        }
+        if (ry >= 184 && ry < 232 && rx >= 18 && rx < 340) {
+            uint32_t ex = ul_mlib_export_to_seq_ex(ul_mlib.exp_start_bar, ul_mlib.exp_end_bar, ul_mlib.exp_qdiv, ul_mlib.exp_mode);
+            char msg[24];
+            snprintf(msg, sizeof msg, "EXPORTED %u TRKS", (unsigned)ex);
+            ui_message(msg);
+            ui.force = 1;
+            return 1;
+        }
+    }
+    return 1;
+#else
+    (void)pg_idx; (void)rx; (void)ry;
+    return 0;
+#endif
+}
+
 static void ul_mlib_ui_draw(uint32_t pg_idx)
 {
 #if !defined(UNLEASHED_HEADLESS)
-    char buf[48];
-    int32_t w = ul_lay.scr_w > 0 ? ul_lay.scr_w : 480;
+    char buf[64];
+    int32_t w = ul_lay.scr_w > 0 ? (int32_t)ul_lay.scr_w : 480;
+    int32_t gh = ul_lay.graph_h > 0 ? (int32_t)ul_lay.graph_h : 240;
+    ul_lmid_status_t st;
     ul_mlib_init();
     ul_mlib_sync_from_fs1();
+    ul_lmid_get_status(&st);
+
+    if (w >= 640) {
+        /* Full 800x600 HD native MIDI Player UI (v5.41) */
+        const char *st_s = st.state == UL_LMID_PLAYING ? "PAUSE" : "PLAY";
+        uint16_t play_bg = st.state == UL_LMID_PLAYING ? T_WARN : T_ACCENT;
+        uint16_t loop_bg = st.loop_enabled ? T_THEME : T_RAISE;
+        cv_rrect(4, 2, w - 8, gh - 4, 6, T_SURF, T_BG);
+
+        /* Shared top transport bar */
+        cv_rrect(12, 8, 106, 36, 4, play_bg, T_SURF);
+        cv_text_in(12, 8 + CAP_IN(S, 36), 106, &AF_S, st_s, T_INK, play_bg);
+
+        cv_rrect(124, 8, 80, 36, 4, T_RAISE, T_SURF);
+        cv_text_in(124, 8 + CAP_IN(S, 36), 80, &AF_S, "STOP", T_TEXT, T_RAISE);
+
+        cv_rrect(210, 8, 76, 36, 4, loop_bg, T_SURF);
+        cv_text_in(210, 8 + CAP_IN(S, 36), 76, &AF_S, st.loop_enabled ? "LOOP ON" : "LOOP",
+                   st.loop_enabled ? T_INK : T_TEXT, loop_bg);
+
+        snprintf(buf, sizeof buf, "B%u/%u  %u BPM",
+                 (unsigned)(st.loaded ? st.cur_bar + 1u : 0u),
+                 (unsigned)st.total_bars, (unsigned)(st.cur_bpm_x10 / 10u));
+        cv_text_on(298, 8 + CAP_IN(S, 36), &AF_S, buf, T_TEXT, T_SURF);
+
+        /* Seek bar */
+        {
+            int32_t sbx = 460, sbw = (w - 16) - sbx, sby = 20, sbh = 12;
+            cv_rrect(sbx, sby, sbw, sbh, 4, T_BG, T_SURF);
+            if (st.loaded && st.total_bars > 0u) {
+                int32_t fw = clamp((int32_t)st.cur_bar * sbw / (int32_t)st.total_bars, 4, sbw);
+                cv_rrect(sbx, sby, fw, sbh, 4, st.state == UL_LMID_PAUSED ? T_WARN : T_ACCENT, T_BG);
+            }
+        }
+        cv_rect(12, 49, w - 24, 1, T_RAISE);
+
+        if (pg_idx == 0u) { /* MIDI LIB */
+            int32_t cw = (w - 24 - 7 * 4) / 8;
+            for (uint32_t li = 0u; li < UL_MLIB_MAX_LISTS; li++) {
+                int32_t cx = 12 + (int32_t)li * (cw + 4);
+                int sel = (li == ul_mlib.cur_list);
+                uint16_t bg = sel ? T_THEME : T_RAISE;
+                cv_rrect(cx, 56, cw, 24, 3, bg, T_SURF);
+                cv_text_in(cx, 56 + CAP_IN(S, 24), cw, &AF_S, ul_mlib.lists[li].name, sel ? T_INK : T_TEXT, bg);
+            }
+            uint32_t len = ul_mlib_list_len(ul_mlib.cur_list);
+            int32_t nrows = clamp((gh - 104) / 28, 4, 12);
+            int32_t first = clamp((int32_t)ul_mlib.cur_pos - nrows / 2, 0, (int32_t)len > nrows ? (int32_t)len - nrows : 0);
+            cv_rrect(12, 88, 492, gh - 100, 4, T_BG, T_SURF);
+            if (len == 0u) {
+                cv_text_on(24, 108, &AF_S, "NO .MID FILES IN /data/midi/", T_DIM, T_BG);
+            }
+            for (int32_t r = 0; r < nrows && (uint32_t)(first + r) < len; r++) {
+                uint32_t pos = (uint32_t)(first + r);
+                int si = ul_mlib_list_song_idx(ul_mlib.cur_list, pos);
+                int sel = (pos == ul_mlib.cur_pos);
+                int loaded = (si >= 0 && si == (int)ul_mlib.loaded_song && st.loaded);
+                int32_t ry = 92 + r * 28;
+                uint16_t bg = sel ? T_THEME : T_BG;
+                uint16_t fg = sel ? T_INK : (loaded ? T_ACCENT : T_TEXT);
+                if (sel) cv_rrect(16, ry, 484, 24, 3, bg, T_BG);
+                snprintf(buf, sizeof buf, "%02u %s%s", (unsigned)(pos + 1u), loaded ? "> " : "",
+                         si >= 0 ? ul_mlib.songs[si] : "");
+                cv_text_on(22, ry + CAP_IN(S, 24), &AF_S, buf, fg, bg);
+            }
+            /* Right info & buttons */
+            cv_rrect(514, 88, w - 526, gh - 100, 4, T_BG, T_SURF);
+            snprintf(buf, sizeof buf, "SOURCES: %u", (unsigned)st.num_sources);
+            cv_text_on(526, 102, &AF_S, buf, T_TEXT, T_BG);
+            snprintf(buf, sizeof buf, "FORMAT: SMF %u", (unsigned)st.format);
+            cv_text_on(526, 128, &AF_S, buf, T_MID, T_BG);
+            snprintf(buf, sizeof buf, "SOLO: %s", ul_mlib.solo_multi ? "MULTI" : "EXCL");
+            cv_text_on(526, 154, &AF_S, buf, T_ACCENT, T_BG);
+            cv_rrect(524, gh - 142, w - 546, 38, 4, T_ACCENT, T_BG);
+            cv_text_in(524, gh - 142 + CAP_IN(S, 38), w - 546, &AF_S, "LOAD & PLAY", T_INK, T_ACCENT);
+            cv_rrect(524, gh - 96, w - 546, 38, 4, T_THEME, T_BG);
+            cv_text_in(524, gh - 96 + CAP_IN(S, 38), w - 546, &AF_S, "LOAD SONG", T_INK, T_THEME);
+            cv_rrect(524, gh - 50, w - 546, 38, 4, T_WARN, T_BG);
+            cv_text_in(524, gh - 50 + CAP_IN(S, 38), w - 546, &AF_S, "IMPORT -> STEP", T_INK, T_WARN);
+        } else if (pg_idx == 1u) { /* MIDI MIX */
+            uint16_t act_m = ul_lmid_activity_mask();
+            /* Quick toolbar (v5.42: + ->STEP ALL & ->STEP ACT) */
+            cv_rrect(12, 56, 74, 28, 3, T_THEME, T_SURF);
+            cv_text_in(12, 56 + CAP_IN(S, 28), 74, &AF_S, "ALL ON", T_INK, T_THEME);
+
+            uint16_t sm_bg = ul_mlib.solo_multi ? T_ACCENT : T_RAISE;
+            cv_rrect(92, 56, 116, 28, 3, sm_bg, T_SURF);
+            cv_text_in(92, 56 + CAP_IN(S, 28), 116, &AF_S,
+                       ul_mlib.solo_multi ? "SOLO: MLT" : "SOLO:EXCL",
+                       ul_mlib.solo_multi ? T_INK : T_TEXT, sm_bg);
+
+            cv_rrect(214, 56, 88, 28, 3, T_RAISE, T_SURF);
+            cv_text_in(214, 56 + CAP_IN(S, 28), 88, &AF_S, "MUTE ALL", T_TEXT, T_RAISE);
+
+            cv_rrect(308, 56, 114, 28, 3, T_ACCENT, T_SURF);
+            cv_text_in(308, 56 + CAP_IN(S, 28), 114, &AF_S, "->STEP ALL", T_INK, T_ACCENT);
+
+            cv_rrect(428, 56, 114, 28, 3, T_THEME, T_SURF);
+            cv_text_in(428, 56 + CAP_IN(S, 28), 114, &AF_S, "->STEP ACT", T_INK, T_THEME);
+
+            cv_rrect(w - 124, 56, 52, 28, 3, T_RAISE, T_SURF);
+            cv_text_in(w - 124, 56 + CAP_IN(S, 28), 52, &AF_S, "1-8", T_TEXT, T_RAISE);
+            cv_rrect(w - 66, 56, 54, 28, 3, T_RAISE, T_SURF);
+            cv_text_in(w - 66, 56 + CAP_IN(S, 28), 54, &AF_S, "9-16", T_TEXT, T_RAISE);
+
+            /* 8 visible source rows */
+            for (uint32_t r = 0u; r < 8u; r++) {
+                uint32_t s = (uint32_t)ul_mlib.src_scroll + r;
+                if (s >= UL_LMID_MAX_SOURCES) break;
+                const ul_lmid_source_t *src = &ul_lmid.sources[s];
+                int32_t ry = 94 + (int32_t)r * 34;
+                int sel = (s == ul_mlib.ui_src);
+                uint16_t rbg = sel ? T_RAISE : T_BG;
+                cv_rrect(12, ry, w - 24, 30, 3, rbg, T_SURF);
+                /* Activity LED dot */
+                cv_rect(20, ry + 11, 8, 8, ((act_m >> s) & 1u) ? T_ACCENT : (src->used ? T_MID : T_DIM));
+                snprintf(buf, sizeof buf, "S%02u %s", (unsigned)(s + 1u),
+                         src->used && src->name[0] ? src->name : (src->used ? "TRACK" : "---"));
+                cv_text_on(36, ry + CAP_IN(S, 30), &AF_S, buf, src->used ? T_TEXT : T_DIM, rbg);
+                /* Destination badge */
+                if (src->dst_mode == 0u) snprintf(buf, sizeof buf, "T%u", (unsigned)(src->dst_idx + 1u));
+                else if (src->dst_mode == 1u) snprintf(buf, sizeof buf, "GM %u", (unsigned)(src->dst_idx + 1u));
+                else str_cpy(buf, "OFF", sizeof buf);
+                cv_rrect(420, ry + 3, 90, 24, 3, src->dst_mode == 2u ? T_SURF : T_THEME, rbg);
+                cv_text_in(420, ry + 3 + CAP_IN(S, 24), 90, &AF_S, buf,
+                           src->dst_mode == 2u ? T_DIM : T_INK, src->dst_mode == 2u ? T_SURF : T_THEME);
+                /* Engine name */
+                const char *ename = ENGINES[ul_mlib.map[s].engine % NENGINES]->name;
+                cv_text_on(522, ry + CAP_IN(S, 30), &AF_S, ename, T_MID, rbg);
+                /* M button */
+                uint16_t mbg = src->mute ? T_REC : T_SURF;
+                cv_rrect(w - 116, ry + 3, 48, 24, 3, mbg, rbg);
+                cv_text_in(w - 116, ry + 3 + CAP_IN(S, 24), 48, &AF_S, "M", src->mute ? T_INK : T_TEXT, mbg);
+                /* S button */
+                uint16_t sbg = src->solo ? T_WARN : T_SURF;
+                cv_rrect(w - 62, ry + 3, 48, 24, 3, sbg, rbg);
+                cv_text_in(w - 62, ry + 3 + CAP_IN(S, 24), 48, &AF_S, "S", src->solo ? T_INK : T_TEXT, sbg);
+            }
+        } else { /* MIDI>SEQ */
+            static const char *const QN[4] = { "1/4", "1/8", "1/16", "1/32" };
+            char sel_lbl[16];
+            cv_text_on(18, 68, &AF_M, "EXPORT MIDI -> 1024-STEP SEQUENCER", T_THEME, T_SURF);
+            snprintf(buf, sizeof buf, "BARS %u .. %u    QUANT %s",
+                     (unsigned)ul_mlib.exp_start_bar, (unsigned)ul_mlib.exp_end_bar, QN[ul_mlib.exp_qdiv & 3u]);
+            cv_text_on(18, 108, &AF_M, buf, T_TEXT, T_SURF);
+            snprintf(sel_lbl, sizeof sel_lbl, "SEL -> T%u", (unsigned)((song.sel % NTRK) + 1u));
+            cv_rrect(18, 142, 100, 30, 4, ul_mlib.exp_mode == 1u ? T_THEME : T_RAISE, T_SURF);
+            cv_text_in(18, 142 + CAP_IN(S, 30), 100, &AF_S, "ALL TRKS", ul_mlib.exp_mode == 1u ? T_INK : T_TEXT, ul_mlib.exp_mode == 1u ? T_THEME : T_RAISE);
+            cv_rrect(124, 142, 100, 30, 4, ul_mlib.exp_mode == 0u ? T_THEME : T_RAISE, T_SURF);
+            cv_text_in(124, 142 + CAP_IN(S, 30), 100, &AF_S, "ACTIVE", ul_mlib.exp_mode == 0u ? T_INK : T_TEXT, ul_mlib.exp_mode == 0u ? T_THEME : T_RAISE);
+            cv_rrect(230, 142, 110, 30, 4, ul_mlib.exp_mode == 2u ? T_THEME : T_RAISE, T_SURF);
+            cv_text_in(230, 142 + CAP_IN(S, 30), 110, &AF_S, sel_lbl, ul_mlib.exp_mode == 2u ? T_INK : T_TEXT, ul_mlib.exp_mode == 2u ? T_THEME : T_RAISE);
+            cv_rrect(18, 184, 322, 48, 5, T_ACCENT, T_SURF);
+            cv_text_in(18, 184 + CAP_IN(S, 48), 322, &AF_S, "EXPORT -> STEP (UNDO SAFE)", T_INK, T_ACCENT);
+            cv_text_on(18, 252, &AF_S, "K1:START BAR   K2:END BAR   K3:QUANT   K4+:EXPORT", T_DIM, T_SURF);
+        }
+        return;
+    }
+
     cv_rrect(8, 28, w - 16, 150, 6, T_SURF, T_BG);
     if (pg_idx == 0u) {
         snprintf(buf, sizeof buf, "LIST: %s (%u)", ul_mlib.lists[ul_mlib.cur_list].name, (unsigned)ul_mlib_list_len(ul_mlib.cur_list));
@@ -515,8 +1051,6 @@ static void ul_mlib_ui_draw(uint32_t pg_idx)
         int si = ul_mlib_list_song_idx(ul_mlib.cur_list, ul_mlib.cur_pos);
         snprintf(buf, sizeof buf, "SONG: %s", si >= 0 ? ul_mlib.songs[si] : "(EMPTY / /data/midi)");
         cv_text_on(16, 62, &AF_M, buf, T_TEXT, T_SURF);
-        ul_lmid_status_t st;
-        ul_lmid_get_status(&st);
         const char *st_s = st.state == UL_LMID_PLAYING ? "PLAY" : (st.state == UL_LMID_PAUSED ? "PAUSE" : "STOP");
         snprintf(buf, sizeof buf, "STATE: %s  BAR %u/%u  %u BPM",
                  st_s, (unsigned)st.cur_bar, (unsigned)st.total_bars, (unsigned)(st.cur_bpm_x10 / 10u));

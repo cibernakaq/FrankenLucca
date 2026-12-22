@@ -25,6 +25,9 @@ static uint32_t up_pat_count(void);
 static uint32_t up_pat_nth(uint32_t n);
 static uint32_t up_pat_rank(uint32_t slot);
 static void up_pat_load(track_t *t, uint32_t k);
+#if FELUCCA_UNLEASHED
+static void up_pat_fill(const track_t *t, uint32_t k, step_t *dst, uint16_t *out_len, uint8_t *out_div, uint8_t *out_swing, uint8_t *out_gate);
+#endif
 static void up_auto_name(char *b, uint32_t e, uint32_t k);   /* naming (ui_name.c) */
 static void up_ui_named(uint32_t op, uint32_t k, const char *name, uint32_t cat);
 static uint32_t up_cat(uint32_t k);
@@ -49,6 +52,12 @@ static void fs1_ui_move(int32_t d);
 static uint32_t fs1_ui_sig(void);
 static void ul_mlib_ui_knob(uint32_t pg_idx, uint32_t slot, int32_t steps);
 static void ul_mlib_ui_draw(uint32_t pg_idx);
+static int ul_mlib_ui_touch(uint32_t pg_idx, int32_t rx, int32_t ry);
+static int ul_mlib_load_selected(int auto_play);
+static void ul_mlib_transport_btn(uint32_t action);
+static uint32_t ul_mlib_ui_sig(void);
+static int ul_mlib_is_playing(void);
+static int ul_mlib_is_paused(void);
 static int fs1_save_named(uint32_t kind, const char *name);
 static int fs1_ui_load_cur(void);
 static int fs1_ui_delete_cur(void);
@@ -1027,6 +1036,17 @@ static void note_name(char *b, uint32_t n)
  * to 1.4.1 the last); HOME: home_tap). From another
  * family the family's page shown last (SAVE: USER); one that is not the family's any more (a page that moved, as GLOBAL
  * and SYSTEM in 1.2), or not shown for this track, gives the family's first */
+#if FELUCCA_UNLEASHED
+static uint8_t ul_phr_auto_prev = 0u; /* v5.41: OFF by default (user preference) */
+static uint8_t ul_phr_genre = 0u;     /* 0=ALL, 1..8=UL_PHRASE_GENRES[0..7], 9=USER */
+static void ul_phr_preview_stop(void);
+static void ul_phr_preview_start(uint32_t ti, uint32_t pat_idx);
+static void ul_phr_preview_toggle(uint32_t ti, uint32_t pat_idx);
+static uint32_t pat_genre_of(uint32_t global_idx);
+static uint32_t pat_filt_count(void);
+static uint32_t pat_filt_idx(uint32_t filt_pos);
+static uint32_t pat_pick_global(void);
+#endif
 static void open_family(uint32_t fam)
 {
     if (!ui.home && cur_page()->fam == fam) {          /* same button again: next page */
@@ -1051,6 +1071,10 @@ static void open_family(uint32_t fam)
     }
     ui.fam_last[fam] = ui.page;
     ui.home = 0;
+#if FELUCCA_UNLEASHED
+    if (cur_page()->graph != GR_PATS)
+        ul_phr_preview_stop();
+#endif
     page_entered();
 }
 
@@ -1063,6 +1087,7 @@ static void go_home(void)
     song.seq_mode = 0;
 #if FELUCCA_UNLEASHED
     sgen_prev_audition = 0u;
+    ul_phr_preview_stop();
 #endif
     ui.force = 1;
     help_start();
@@ -1109,6 +1134,10 @@ static void page_turn(int32_t dir)
     ui.page = (uint8_t)i;
     ui.fam_last[fam] = ui.page;
     ui.home = 0;
+#if FELUCCA_UNLEASHED
+    if (cur_page()->graph != GR_PATS)
+        ul_phr_preview_stop();
+#endif
     page_entered();
 }
 
@@ -1763,6 +1792,9 @@ static void pat_label(uint32_t n, char *tag, char *name)   /* tag: 4 bytes ("01"
 
 static void pat_load(track_t *t, uint32_t n)
 {
+#if FELUCCA_UNLEASHED
+    ul_phr_preview_stop();
+#endif
     load_begin(t, UNDO_PAT);
     if (n < NPATTERNS)
         load_pat16(t, PATTERNS[n].note, PATTERNS[n].flags);
@@ -1788,13 +1820,182 @@ static int pat_needs_confirm(const track_t *t)
     return !seq_is_empty(t) && steps_sig(t) != pat_sig[trk_index(t)];
 }
 
-static uint32_t pat_pick(void)                   /* ui.ppick inside the list (user presets may be gone) */
+static uint32_t pat_pick(void)                   /* ui.ppick inside the active (filtered) list */
 {
+#if FELUCCA_UNLEASHED
+    uint32_t n = pat_filt_count();
+    if (!n) return 0u;
+    return ui.ppick < n ? ui.ppick : n - 1u;
+#else
     uint32_t n = pat_count();
     return ui.ppick < n ? ui.ppick : n - 1u;
+#endif
 }
 
+#if FELUCCA_UNLEASHED
+static uint32_t pat_genre_of(uint32_t global_idx)
+{
+    if (global_idx < NPATTERNS)
+        return 8u; /* CLASSIC */
+    if (global_idx < NPATTERNS + N_UL_SEQ_PHRASES)
+        return 1u + (uint32_t)(UL_SEQ_PHRASES[global_idx - NPATTERNS].genre % UL_PHRASE_GENRE_N);
+    return 9u; /* USER */
+}
+
+static uint32_t pat_filt_count(void)
+{
+    uint32_t tot = pat_count(), i, cnt = 0u;
+    if (ul_phr_genre == 0u)
+        return tot;
+    for (i = 0u; i < tot; i++)
+        if (pat_genre_of(i) == ul_phr_genre)
+            cnt++;
+    return cnt;
+}
+
+static uint32_t pat_filt_idx(uint32_t filt_pos)
+{
+    uint32_t tot = pat_count(), i, seen = 0u, last = 0u;
+    if (ul_phr_genre == 0u)
+        return filt_pos < tot ? filt_pos : (tot ? tot - 1u : 0u);
+    for (i = 0u; i < tot; i++) {
+        if (pat_genre_of(i) == ul_phr_genre) {
+            if (seen == filt_pos)
+                return i;
+            last = i;
+            seen++;
+        }
+    }
+    return last;
+}
+
+static uint32_t pat_pick_global(void)
+{
+    return pat_filt_idx(pat_pick());
+}
+
+static void ul_phr_preview_toggle(uint32_t ti, uint32_t pat_idx)
+{
+    if (ul_phr_prev.active && ul_phr_prev.pat_idx == (uint16_t)pat_idx)
+        ul_phr_preview_stop();
+    else
+        ul_phr_preview_start(ti, pat_idx);
+}
+#endif
+
 /* SAVE > PHRASES LOAD: pattern n into track t, "LOADED 03 MELODY" */
+#if FELUCCA_UNLEASHED
+static void ul_phr_preview_stop(void)
+{
+    uint32_t ti;
+    uint8_t was_auto;
+    if (!ul_phr_prev.active)
+        return;
+    ti = ul_phr_prev.trk % NTRK;
+    was_auto = ul_phr_prev.auto_started;
+    ul_phr_prev.active = 0u;
+    ul_phr_prev.auto_started = 0u;
+    seq_release(&trk[ti]);
+    {
+        uint32_t len = trk[ti].p[P_SLEN] > 0 ? (uint32_t)trk[ti].p[P_SLEN] : 1u;
+        if (trk[ti].seq_idx >= len)
+            trk[ti].seq_idx = (uint16_t)(trk[ti].seq_idx % len);
+    }
+    if (was_auto)
+        transport_req = 2u;
+    ui.force = 1;
+}
+
+static void ul_phr_preview_start(uint32_t ti, uint32_t pat_idx)
+{
+    track_t *t = &trk[ti % NTRK];
+    uint32_t i, e, s, max_s = 128u;
+    uint16_t len = 16u;
+    uint8_t div = (uint8_t)t->p[P_SDIV];
+    uint8_t swg = (uint8_t)t->p[P_SSWING];
+    uint8_t gate = (uint8_t)t->p[P_SGATE];
+    int was_active = (ul_phr_prev.active && ul_phr_prev.trk == (uint8_t)(ti % NTRK));
+    uint8_t keep_auto = was_active ? ul_phr_prev.auto_started : 0u;
+
+    for (i = 0u; i < max_s; i++)
+        step_clear(&ul_phr_prev_steps[i]);
+
+    if (pat_idx < NPATTERNS) {
+        const uint8_t *note = PATTERNS[pat_idx].note;
+        const uint8_t *flags = PATTERNS[pat_idx].flags;
+        for (i = 0u; i < 16u; i++) {
+            step_t *st = &ul_phr_prev_steps[i];
+            uint8_t nn = note[i], fl = flags[i];
+            st->note[0] = nn;
+            st->n = nn ? 1u : 0u;
+            st->time = (fl & 4u) ? ST_TIE : (nn ? ST_NOTE : ST_REST);
+            st->flags = nn ? (uint8_t)(fl & (SF_ACCENT | SF_SLIDE | SF_RATCH)) : 0u;
+            st->vel = nn ? 96u : 0u;
+            if (drum_track(t))
+                step_to_grid(st);
+        }
+        len = 16u;
+    } else if (pat_idx < NPATTERNS + N_UL_SEQ_PHRASES) {
+        const ul_seq_phrase_t *ph = &UL_SEQ_PHRASES[pat_idx - NPATTERNS];
+        len = (uint16_t)clamp((int32_t)ph->len, 1, (int32_t)max_s);
+        div = ph->div;
+        swg = ph->swing;
+        gate = ph->gate;
+        for (e = 0u; e < ph->nev; e++) {
+            const ul_seq_ev_t *ev = &ph->ev[e];
+            if ((uint32_t)ev->step >= len) continue;
+            step_t *st = &ul_phr_prev_steps[ev->step];
+            uint32_t cnt = 0u, k;
+            for (k = 0u; k < 4u; k++) {
+                if (ev->n[k] > 0u && ev->n[k] <= 127u)
+                    st->note[cnt++] = ev->n[k];
+            }
+            if (!cnt) continue;
+            st->n = (uint8_t)cnt;
+            st->time = ST_NOTE;
+            st->vel = ev->vel ? ev->vel : 100u;
+            st->flags = ev->flags;
+            for (s = 1u; s < ev->dur && (ev->step + s) < len; s++) {
+                step_t *ts = &ul_phr_prev_steps[ev->step + s];
+                if (ts->time == ST_REST) {
+                    ts->time = ST_TIE;
+                    ts->n = st->n;
+                    for (k = 0u; k < st->n; k++) ts->note[k] = st->note[k];
+                }
+            }
+        }
+        if (drum_track(t)) {
+            for (i = 0u; i < len; i++)
+                step_to_grid(&ul_phr_prev_steps[i]);
+        }
+    } else {
+        uint32_t k = up_pat_nth(pat_idx - NPATTERNS - N_UL_SEQ_PHRASES);
+        up_pat_fill(t, k, ul_phr_prev_steps, &len, &div, &swg, &gate);
+    }
+
+    ul_phr_prev.trk = (uint8_t)(ti % NTRK);
+    ul_phr_prev.pat_idx = (uint16_t)pat_idx;
+    ul_phr_prev.len = len;
+    ul_phr_prev.div = div;
+    ul_phr_prev.swing = swg;
+    ul_phr_prev.gate = gate;
+    ul_phr_prev.active = 1u;
+
+    seq_release(t);
+    t->seq_idx = (uint16_t)(len - 1u);
+    t->seq_pos = 0x7FFFFFFFu;
+
+    if (!song.playing && !chain_busy()) {
+        ul_phr_prev.auto_started = keep_auto ? keep_auto : 1u;
+        song.paused = 0u;
+        transport_req = 1u;
+    } else {
+        ul_phr_prev.auto_started = keep_auto;
+    }
+    ui.force = 1;
+}
+#endif
+
 static void pat_load_ui(track_t *t, uint32_t n)
 {
     char tag[4], nm[UL_PNAME_MAX], b[40];
@@ -3654,7 +3855,11 @@ static uint32_t act_cols(void)                   /* the columns that are actions
     if (pg->graph == GR_SONG)
         return 1u;                               /* PLAY / STOP (also the PLAY button) */
     if (pg->graph == GR_PATS)
+#if FELUCCA_UNLEASHED
+        return 0u;
+#else
         return 2u;                               /* LOAD */
+#endif
     if (pg->graph == GR_USER)
         return 14u;                              /* LOAD ERASE SAVE */
     if (pg->graph == GR_SLICES)
@@ -3735,8 +3940,13 @@ static int act_ready(void)
                                  c == 2u ? ui.song_row < chain_config.count : chain_config.count != 0u);
     if (cur_page()->graph == GR_SONG)
         return song.playing || chain_busy() || chain_config.count;
-    if (cur_page()->graph == GR_PATS)
+    if (cur_page()->graph == GR_PATS) {
+#if FELUCCA_UNLEASHED
+        return pat_last[s] != pat_pick_global() + 1u || steps_sig(TSEL) != pat_sig[s];
+#else
         return pat_last[s] != pat_pick() + 1u || steps_sig(TSEL) != pat_sig[s];
+#endif
+    }
     if (cur_page()->graph == GR_USER)
         return c == 3u ? !song.playing : up_used(ui.uslot) && (c == 1u || !song.playing);
 #if FELUCCA_SLICE

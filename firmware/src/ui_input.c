@@ -455,7 +455,11 @@ static void ui_leds(void)
     }
     for (k = 0; k < NB; k++)
         led_put(nd, panel.btn[k], 1);
-    if (song.playing || seq_counting())                 /* playing: PLAY's green, its own LED dark in every mode */
+    if (song.playing || seq_counting()
+#if FELUCCA_UNLEASHED
+        || ul_mlib_is_playing()
+#endif
+    )                                                   /* playing: PLAY's green, its own LED dark in every mode */
         led_clear(nd, panel.btn[B_PLAY]);
     for (c = 0; c < FM1_NCOL; c++) {
         if (mode == LEDS_INV) {                         /* INV: the active ones dark, the rest lit (1.5.6, #212: */
@@ -473,8 +477,16 @@ static void ui_leds(void)
         nl[c] &= (uint8_t)~nb[c];                       /* breathing: neither lit (INV's idle) nor the glow */
         nd[c] &= (uint8_t)~nb[c];
     }
-    if (song.playing || (seq_counting() && cin_pos < click_beat_len() / 4u))   /* counting in: green on each beat */
+    if (song.playing || (seq_counting() && cin_pos < click_beat_len() / 4u)
+#if FELUCCA_UNLEASHED
+        || ul_mlib_is_playing()
+#endif
+    )                                                   /* counting in: green on each beat */
         nl[LED_PLAY_GREEN >> 3] |= (uint8_t)(1u << (LED_PLAY_GREEN & 7u));
+#if FELUCCA_UNLEASHED
+    else if (song.paused || ul_mlib_is_paused())
+        nb[LED_PLAY_GREEN >> 3] |= (uint8_t)(1u << (LED_PLAY_GREEN & 7u));       /* paused: breathing green LED */
+#endif
     fm1_led_dim_level(mode == LEDS_DIM_LO || inv == 1u);   /* (INV LO: the darker mid level, ~8 %; HI ~12.5 %) */
     for (c = 0; c < FM1_NCOL; c++) {
         fm1_led_dim[c] = nd[c];
@@ -1220,9 +1232,36 @@ static void edit_param(uint32_t slot, int32_t steps)
             ui.uslot = (uint8_t)clamp((int32_t)ui.uslot + steps, 0, UP_SLOTS - 1);
         return;
     }
-    if (pg->graph == GR_PATS) {                          /* KNOB 1 the pattern */
+    if (pg->graph == GR_PATS) {                          /* K1: pat, K2: genre, K3: preview, K4: auto-preview (v5.41) */
+#if FELUCCA_UNLEASHED
+        if (slot == 0u) {
+            uint32_t n = pat_filt_count();
+            if (n > 0u) {
+                ui.ppick = (uint8_t)clamp((int32_t)pat_pick() + steps, 0, (int32_t)n - 1);
+                if (ul_phr_prev.active || ul_phr_auto_prev)
+                    ul_phr_preview_start(song.sel, pat_pick_global());
+            }
+        } else if (slot == 1u) {
+            int32_t ng = (int32_t)ul_phr_genre + (steps > 0 ? 1 : -1);
+            if (ng < 0) ng = 9;
+            if (ng > 9) ng = 0;
+            ul_phr_genre = (uint8_t)ng;
+            ui.ppick = 0u;
+            if (ul_phr_prev.active && pat_filt_count() > 0u)
+                ul_phr_preview_start(song.sel, pat_pick_global());
+        } else if (slot == 2u) {
+            if (steps > 0 && pat_filt_count() > 0u)
+                ul_phr_preview_start(song.sel, pat_pick_global());
+            else if (steps < 0)
+                ul_phr_preview_stop();
+        } else if (slot == 3u) {
+            if (steps > 0) ul_phr_auto_prev = 1u;
+            else if (steps < 0) ul_phr_auto_prev = 0u;
+        }
+#else
         if (slot == 0u)
             ui.ppick = (uint8_t)clamp((int32_t)pat_pick() + steps, 0, (int32_t)pat_count() - 1);
+#endif
         return;
     }
     if (fop_page(pg->graph)) {                           /* FM6's operators: KNOB 1 OP, 2..4 its bytes (ui_fm6op.c) */
@@ -1351,10 +1390,18 @@ static void act_do(void)
     }
     if (cur_page()->graph == GR_PATS) {
         if (chain_busy()) { ui_message("STOP TO EDIT"); return; }
+#if FELUCCA_UNLEASHED
+        if (!pat_filt_count()) { ui_message("NO PHRASE"); return; }
+        if (pat_needs_confirm(TSEL))
+            confirm_open(CF_LOAD_PAT, song.sel);
+        else
+            pat_load_ui(TSEL, pat_pick_global());
+#else
         if (pat_needs_confirm(TSEL))                      /* the user's steps: the dialog */
             confirm_open(CF_LOAD_PAT, song.sel);
         else                                              /* empty, or a pattern loaded and untouched */
             pat_load_ui(TSEL, pat_pick());
+#endif
         return;
     }
 #if FELUCCA_SLICE
@@ -1899,7 +1946,11 @@ static void ui_confirm_handle(uint32_t oct)
             (void)fs1_ui_delete_cur();
 #endif
         } else if (kind == CF_LOAD_PAT) {
+#if FELUCCA_UNLEASHED
+            pat_load_ui(&trk[ui.confirm_trk % NTRK], pat_pick_global());
+#else
             pat_load_ui(&trk[ui.confirm_trk % NTRK], pat_pick());
+#endif
             str_cpy(ui.msg2, "[SAVE] HOLD TO UNDO", sizeof ui.msg2);
         } else if (kind == CF_CLEAR_MOTION) {
             track_t *t = &trk[ui.confirm_trk % NTRK];
@@ -2450,7 +2501,10 @@ static void ui_input(void)
     cursor_fix();                                       /* LEN may have changed (knob, editor, load) */
 #if FELUCCA_UNLEASHED
     if (play == BT_HOLD) {
-        play_src_cycle();
+        if (!ui.home && (cur_page()->graph == GR_MIDI_LIB || cur_page()->graph == GR_MIDI_MIX || cur_page()->graph == GR_MIDI_SEQ))
+            ul_mlib_transport_btn(0u);
+        else
+            play_src_cycle();
     } else if (play == BT_TAP) {
         static uint32_t play_last_ms;
         if (play_last_ms && fm1_ms - play_last_ms <= 300u) {
@@ -2460,8 +2514,15 @@ static void ui_input(void)
             ui_message("STOP ALL");
         } else {
             play_last_ms = fm1_ms ? fm1_ms : 1u;
-            if (song.playing || chain_busy() || seq_counting()) {
+            if (!ui.home && cur_page()->graph == GR_PATS) {
+                if (pat_filt_count() > 0u)
+                    ul_phr_preview_toggle(song.sel, pat_pick_global());
+            } else if (!ui.home && (cur_page()->graph == GR_MIDI_LIB || cur_page()->graph == GR_MIDI_MIX || cur_page()->graph == GR_MIDI_SEQ)) {
+                ul_mlib_transport_btn(1u);
+            } else if (song.playing || chain_busy() || seq_counting()) {
                 transport_req = 2;
+            } else if (song.paused) {
+                transport_req = 5;
             } else {
                 uint32_t src = play_src_active();
                 if (src == PLAY_SRC_SONG || (!ui.home && cur_page()->graph == GR_SONG))

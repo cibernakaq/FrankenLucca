@@ -189,6 +189,12 @@ static void ul_lmid_set_loop(uint8_t enabled, uint32_t start_bar, uint32_t end_b
 static int  ul_lmid_set_route(uint32_t src_idx, uint8_t dst_mode, uint8_t dst_idx,
                               uint8_t mute, uint8_t solo, int8_t transpose, uint8_t ch_remap);
 static int  ul_lmid_get_source(uint32_t src_idx, ul_lmid_source_t *out);
+static void ul_lmid_all_on(void);
+static void ul_lmid_solo_exclusive(uint32_t src_idx);
+static void ul_lmid_solo_multi_toggle(uint32_t src_idx);
+static void ul_lmid_mute_all(void);
+static void ul_lmid_unmute_all(void);
+static uint16_t ul_lmid_activity_mask(void);
 
 /* Real-time sample/block processing & status */
 static void ul_lmid_process_block(uint32_t sample_rate, uint32_t nsamples, const ul_lmid_sink_t *sink);

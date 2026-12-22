@@ -100,7 +100,7 @@ static int ul_seq_group(uint32_t g)
     if ((g >= GR_TS_GEN && g <= GR_TS_SCL) || g == GR_TS_MIX ||
         (g >= GR_TS_FORM && g <= GR_TS_PERF))
         return 2;
-    if (g == GR_ROLL || g == GR_SK_NOTES || g == GR_SK_FEEL || g == GR_SK_TAKE ||
+    if (g == GR_ROLL || g == GR_NONE || g == GR_PATS || g == GR_SK_NOTES || g == GR_SK_FEEL || g == GR_SK_TAKE ||
         g == GR_EVENTS || g == GR_MLANES || g == GR_SPICE || g == GR_CAP || g == GR_OPQ)
         return 1;
     return 0;

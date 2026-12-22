@@ -12,6 +12,7 @@ Prefer `python tools/run_qa.py --profile <profile>` from `Felucca Unleashed/` (a
 - `quick`: header-leak check, `test_fl_simd_unit` (SIMD + scalar), `test_multicore_voice_safety`, `test_p5_noclick_release`, `platform/` CMake + CTest.
 - `dsp`: all 6 mandatory audio audits (`master_qc --strict` with **ITU-R BS.1770-4 Dual-Regime**, `rms`, `melody_poly`, `distinctness`, `noclick`, `multicore`) + `test_fl_simd_unit` + feature QA tests.
 - `diversity`: 20-dim BS.1770-normalized MFCC + spectral objective diversity matrix (`tests/test_preset_diversity_matrix.c`) across all factory presets → `build/preset_diversity_latest.csv`.
+- `clarity`: per-engine SFDR aliasing, open-filter rolloff85/tilt, THD/IMD (`tests/test_engine_clarity_distortion_qa.c`) + intent-aware preset scan (`tools/audit_audio_clarity.py`) → `build/clarity_report_latest.csv`.
 - `bench`: per-engine CPU benchmark (`tests/test_dsp_cpu_bench.c`) writing `build/dsp_cpu_bench_latest.csv`.
 - `sbc`: header-leak check, `platform/` build + CTest, and `check_versions.py --target felucca`.
 - `all`: `sbc` + `dsp` + `diversity` + `bench`.

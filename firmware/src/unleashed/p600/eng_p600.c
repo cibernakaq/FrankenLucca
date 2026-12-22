@@ -241,6 +241,12 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     int32_t cut = (p[P_E0 + P6_CUT] << 8) + m->cutoff + kbd + ((fenv * p[P_E0 + P6_FENV]) >> 7) + cdrift;
     int32_t k = p[P_E0 + P6_RES] * 23406 / 127;      /* 0 .. 5.7 (Q12): self-oscillation past 7 of 10 (k 4), as the
                                                         * original's manual says (CM600A 7-5) */
+    /* v5.43 CEM3320 HF slew-rate / parasitic feedback damping: smoothly taper extreme resonance
+     * above cut ~10 kHz to eliminate 18 kHz Nyquist self-oscillation scream on GLIGLI/SONAR/TICK. */
+    if (cut > (102 << 8) && k > 15800) {
+        int32_t hf_t = clamp((cut - (102 << 8)) >> 8, 0, 25);
+        k -= ((k - 15800) * hf_t) / 25;
+    }
     int32_t comp = 4096 + (k >> 2);                   /* the ladder's passband loss, half made up */
     int32_t mb = p[P_E0 + P6_MIX] * 258, ma = 32767 - mb;
     uint32_t pwa = p6_pw(p[P6_APW], m->shape), pwb = p6_pw(p[P6_BPW], m->shape);
@@ -306,8 +312,15 @@ static void p600_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
             int32_t d = (src * pmb) >> 7;             /* +-32767 at full */
             if (dst & 1u)
                 ia = pitch_inc(clamp(pa + ((((d * 768) >> 15) * wf) >> 8), 0, 2047));   /* up to +-4 octaves */
-            if ((dst & 2u) && !(i & 3u))              /* the cutoff every 4 samples (11 kHz): a divide less */
-                p6_coef(&c, cut + (((d >> 1) * wt) >> 8), k);
+            if ((dst & 2u) && !(i & 3u)) {            /* the cutoff every 4 samples (11 kHz): a divide less */
+                int32_t mc = cut + (((d >> 1) * wt) >> 8);
+                int32_t mk_hf = k;
+                if (mc > (102 << 8) && mk_hf > 15800) {
+                    int32_t hf_t = clamp((mc - (102 << 8)) >> 8, 0, 25);
+                    mk_hf -= ((mk_hf - 15800) * hf_t) / 25;
+                }
+                p6_coef(&c, mc, mk_hf);
+            }
             if (dst & 4u)                             /* PW A from OSC B: +-45 % of the cycle */
                 pwa = (uint32_t)clamp(pwq + ((((d * 29491) >> 15) * wp) >> 8), 1311, 64225) << 16;
         }

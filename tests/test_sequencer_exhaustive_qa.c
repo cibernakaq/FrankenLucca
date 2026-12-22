@@ -127,13 +127,16 @@ static int st_erase(uint32_t off) { (void)off; return -1; }
 #include "../firmware/src/upreset.c"
 #undef up_pat_count
 #undef ul_up_pat_read
+#ifndef ST_PAYLOAD_MAX
 #define ST_PAYLOAD_MAX 3840u
+#endif
 #include "../firmware/src/project.c"
 #include "../firmware/src/unleashed/fs1_ul.c"
 #include "../firmware/src/ui_tools.c"
 static void ed_b(uint32_t v) { (void)v; }
 #include "../firmware/src/unleashed/ul_v536_sysex.c"
 
+static void sq_noop_emit(uint8_t b) { (void)b; }
 static int g_fails = 0;
 
 static void sq_check(const char *tag, int ok, const char *detail)
@@ -402,6 +405,266 @@ int main(void)
         ul_v536_sysex_handle(f_undo, sizeof f_undo);
         ok &= (trk[0].step[14].note[0] == 60);
         sq_check("SQ13", ok, "v5.37 SEQ UTIL op 94 sub 44 (CLR/CPY/PST/SHF/REV/x2/÷2/UNDO)");
+    }
+
+    /* SQ14: v5.40 Pause/Resume exact playhead preservation & effective ACK (no SysEx race) */
+    {
+        sq_reset_all();
+        trk[0].p[P_SLEN] = 16;
+        trk[0].p[P_SDIV] = 2;
+        uint8_t ep = 0u, ez = 0u;
+        int ok = 1;
+        /* Start playback */
+        transport_req = 1u;
+        ul_transport_eff_state(&ep, &ez);
+        ok &= (ep == 1u && ez == 0u);
+        events_block(64u);
+        ok &= (song.playing == 1u && song.paused == 0u);
+        /* Advance several steps */
+        for (int b = 0; b < 400; b++) events_block(64u);
+        uint32_t paused_at = trk[0].seq_idx;
+        ok &= (paused_at > 0u);
+        /* Issue PAUSE (4): verify effective ACK immediately reports playing=0, paused=1 */
+        transport_req = 4u;
+        ul_transport_eff_state(&ep, &ez);
+        ok &= (ep == 0u && ez == 1u);
+        events_block(64u);
+        ok &= (song.playing == 0u && song.paused == 1u && trk[0].seq_idx == paused_at);
+        /* Issue PLAY (1) while paused: must RESUME from paused_at, NOT reset to 0 */
+        transport_req = 1u;
+        events_block(64u);
+        ok &= (song.playing == 1u && song.paused == 0u && trk[0].seq_idx == paused_at);
+        /* Advance slightly and confirm forward progress */
+        for (int b = 0; b < 120; b++) events_block(64u);
+        ok &= (trk[0].seq_idx != 0u || paused_at >= 14u);
+        /* Pause again and RESUME (5) */
+        transport_req = 4u;
+        events_block(64u);
+        uint32_t paused_at2 = trk[0].seq_idx;
+        transport_req = 5u;
+        events_block(64u);
+        ok &= (song.playing == 1u && song.paused == 0u && trk[0].seq_idx == paused_at2);
+        /* STOP (2) clears paused; subsequent PLAY (1) resets to step 0 */
+        transport_req = 2u;
+        events_block(64u);
+        ok &= (song.playing == 0u && song.paused == 0u);
+        transport_req = 1u;
+        events_block(64u);
+        ok &= (song.playing == 1u && trk[0].seq_idx == 0u);
+        sq_check("SQ14", ok, "v5.40 PAUSE->PLAY/RESUME preserves exact playhead & effective ACK");
+    }
+
+    /* SQ15: v5.40 Non-destructive Pattern Phrase Preview overlay (seq_eff_*) */
+    {
+        sq_reset_all();
+        trk[0].p[P_SLEN] = 16;
+        trk[0].p[P_SDIV] = 2;
+        trk[0].p[P_SSWING] = 0;
+        trk[0].p[P_SGATE] = 80;
+        trk[0].step[0].time = ST_NOTE; trk[0].step[0].n = 1; trk[0].step[0].note[0] = 61;
+        trk[0].step[3].time = ST_NOTE; trk[0].step[3].n = 1; trk[0].step[3].note[0] = 66;
+        int ok = 1;
+        /* Activate preview on T0 with phrase 0 (32 steps, C3=48 on step 0) */
+        ul_phr_preview_start(0u, NPATTERNS + 0u);
+        ok &= (ul_phr_prev.active == 1u && seq_eff_len(&trk[0]) == 32u);
+        ok &= (seq_eff_steps(&trk[0])[0].note[0] == 48u);
+        /* Original track steps & params stay untouched */
+        ok &= (trk[0].p[P_SLEN] == 16 && trk[0].step[0].note[0] == 61 && trk[0].step[3].note[0] == 66);
+        /* Hot-switch to phrase 3 (64 steps) */
+        ul_phr_preview_start(0u, NPATTERNS + 3u);
+        ok &= (ul_phr_prev.active == 1u && seq_eff_len(&trk[0]) == 64u);
+        ok &= (trk[0].p[P_SLEN] == 16 && trk[0].step[0].note[0] == 61);
+        /* Stop preview restores original seq_eff_steps & length bit-for-bit */
+        ul_phr_preview_stop();
+        ok &= (ul_phr_prev.active == 0u && seq_eff_len(&trk[0]) == 16u);
+        ok &= (seq_eff_steps(&trk[0])[0].note[0] == 61 && seq_eff_steps(&trk[0])[3].note[0] == 66);
+        /* seq_stop() clears active preview */
+        ul_phr_preview_start(0u, NPATTERNS + 0u);
+        seq_stop();
+        ok &= (ul_phr_prev.active == 0u && trk[0].step[0].note[0] == 61);
+        sq_check("SQ15", ok, "v5.40 Non-destructive Pattern Phrase preview (hot-swap, stop, untouched track)");
+    }
+
+    /* SQ16: v5.41 Native Core GR_PATS AUTO=OFF default, genre filter & toggle */
+    {
+        sq_reset_all();
+        int ok = (ul_phr_auto_prev == 0u);
+        ul_phr_genre = 0u;
+        uint32_t tot_all = pat_filt_count();
+        ok &= (tot_all >= NPATTERNS + N_UL_SEQ_PHRASES);
+        ul_phr_genre = 1u; /* ELECTRO */
+        uint32_t tot_elc = pat_filt_count();
+        ok &= (tot_elc > 0u && tot_elc < tot_all);
+        uint32_t g0 = pat_filt_idx(0u);
+        ok &= (pat_genre_of(g0) == 1u);
+        /* Toggle preview on and off */
+        ul_phr_preview_toggle(0u, g0);
+        ok &= (ul_phr_prev.active == 1u && ul_phr_prev.pat_idx == (uint16_t)g0);
+        ul_phr_preview_toggle(0u, g0);
+        ok &= (ul_phr_prev.active == 0u);
+        ul_phr_genre = 0u;
+        sq_check("SQ16", ok, "v5.41 Core GR_PATS AUTO=OFF default, genre filter & preview toggle");
+    }
+
+    /* ML1: v5.41 Linear MIDI Player (PLAY/PAUSE/RESUME, ALL, SOLO_EXCL, SOLO_MULTI, MUTE_ALL, op 92 sub 10) */
+    {
+        int ok = 1;
+        static const uint8_t SMF3[] = {
+            'M','T','h','d', 0,0,0,6, 0,1, 0,3, 0x01,0xE0,
+            'M','T','r','k', 0,0,0,18, 0x00,0x90,60,100, 0x83,0x60,0x80,60,0, 0x83,0x60,0x90,64,90, 0x00,0xFF,0x2F,0x00,
+            'M','T','r','k', 0,0,0,13, 0x00,0x91,48,100, 0x83,0x60,0x81,48,0, 0x00,0xFF,0x2F,0x00,
+            'M','T','r','k', 0,0,0,13, 0x00,0x92,72,100, 0x83,0x60,0x82,72,0, 0x00,0xFF,0x2F,0x00,
+        };
+        /* Patch chunk length of track 0 cleanly */
+        uint8_t smf[sizeof SMF3];
+        memcpy(smf, SMF3, sizeof SMF3);
+        smf[21] = 18; /* track 0 data bytes */
+        ul_lmid_unload();
+        ok &= (ul_lmid_load(smf, sizeof smf) == 0 && ul_lmid.num_sources == 3u);
+        ul_lmid_play();
+        ul_lmid_process_block(44100u, 2048u, NULL);
+        double tick_p = ul_lmid.cur_tick_f;
+        ok &= (tick_p > 0.0 && ul_lmid.state == UL_LMID_PLAYING);
+        ul_lmid_pause();
+        ok &= (ul_lmid.state == UL_LMID_PAUSED && ul_lmid.cur_tick_f == tick_p);
+        ul_lmid_play();
+        ok &= (ul_lmid.state == UL_LMID_PLAYING && ul_lmid.cur_tick_f == tick_p);
+        /* Exclusive Solo on src 1 -> src 0 & 2 silenced */
+        ul_lmid_solo_exclusive(1u);
+        ok &= (ul_lmid.sources[1].solo == 1u && ul_lmid.sources[0].solo == 0u && ul_lmid.sources[2].solo == 0u);
+        /* Switch exclusive solo to src 2 */
+        ul_lmid_solo_exclusive(2u);
+        ok &= (ul_lmid.sources[2].solo == 1u && ul_lmid.sources[1].solo == 0u);
+        /* Toggle same exclusive solo clears all */
+        ul_lmid_solo_exclusive(2u);
+        ok &= (ul_lmid.sources[0].solo == 0u && ul_lmid.sources[1].solo == 0u && ul_lmid.sources[2].solo == 0u);
+        /* Multi-solo allows 0 & 2 together */
+        ul_lmid_solo_multi_toggle(0u);
+        ul_lmid_solo_multi_toggle(2u);
+        ok &= (ul_lmid.sources[0].solo == 1u && ul_lmid.sources[2].solo == 1u && ul_lmid.sources[1].solo == 0u);
+        /* ALL ON clears all mutes & solos */
+        ul_lmid_all_on();
+        ok &= (ul_lmid.sources[0].solo == 0u && ul_lmid.sources[2].solo == 0u && ul_lmid.sources[0].mute == 0u);
+        /* SysEx op 92 sub 10 MUTE ALL (3) & ALL (0) */
+        {
+            uint8_t fm[] = { 92, 10, 3, 0 };
+            uint8_t fa[] = { 92, 10, 0, 0 };
+            ul_lmid_crv_handle(fm, sizeof fm, sq_noop_emit);
+            ok &= (ul_lmid.sources[0].mute == 1u && ul_lmid.sources[1].mute == 1u && ul_lmid.sources[2].mute == 1u);
+            ul_lmid_crv_handle(fa, sizeof fa, sq_noop_emit);
+            ok &= (ul_lmid.sources[0].mute == 0u && ul_lmid.sources[1].mute == 0u && ul_lmid.sources[2].mute == 0u);
+        }
+        ul_lmid_unload();
+        sq_check("ML1", ok, "v5.41 Linear MIDI PAUSE/RESUME, ALL, SOLO_EXCL, SOLO_MULTI, MUTE_ALL & op 92 sub 10");
+    }
+
+    /* REC1 moved to tests/test_seq_all3_groups_exhaustive.c (which includes ui_layer.c) */
+
+    /* FR1: v5.41 FRODHES preset-switch click guard (TRM DP 62->0 & same-model flush) */
+    {
+        int ok = 1;
+        int32_t lr[2 * CTL];
+        float prev_l = 0.0f, prev_r = 0.0f, max_dv = 0.0f;
+        sq_reset_all();
+        set_engine_of(&trk[0], ENGI_FRODHES);
+        trk[0].engine = ENGI_FRODHES;
+        apply_preset_to(&trk[0], 0u); /* SUITCASE (MK1, TRM DP=62) */
+        trk[0].p[P_LEVEL] = 100;
+        trk_note_on(&trk[0], 60u, 96u);
+        trk_note_on(&trk[0], 64u, 96u);
+        for (int b = 0; b < 60; b++) {
+            memset(lr, 0, sizeof lr);
+            mix_block(lr, CTL);
+        }
+        prev_l = (float)lr[2 * (CTL - 1)] / 32768.0f;
+        prev_r = (float)lr[2 * (CTL - 1) + 1] / 32768.0f;
+        /* Switch live to CLAV D6 (preset 13, TRM DP=0) */
+        apply_preset_to(&trk[0], 13u);
+        for (int b = 0; b < 8; b++) {
+            memset(lr, 0, sizeof lr);
+            mix_block(lr, CTL);
+            for (int i = 0; i < CTL; i++) {
+                float cl = (float)lr[2 * i] / 32768.0f, cr = (float)lr[2 * i + 1] / 32768.0f;
+                float dl = fabsf(cl - prev_l), dr = fabsf(cr - prev_r);
+                if (dl > max_dv) max_dv = dl;
+                if (dr > max_dv) max_dv = dr;
+                prev_l = cl; prev_r = cr;
+            }
+        }
+        /* Switch again within same model (MK1 0 -> 1) */
+        apply_preset_to(&trk[0], 0u);
+        trk_note_on(&trk[0], 60u, 96u);
+        for (int b = 0; b < 30; b++) {
+            memset(lr, 0, sizeof lr);
+            mix_block(lr, CTL);
+        }
+        prev_l = (float)lr[2 * (CTL - 1)] / 32768.0f;
+        prev_r = (float)lr[2 * (CTL - 1) + 1] / 32768.0f;
+        apply_preset_to(&trk[0], 1u);
+        for (int b = 0; b < 8; b++) {
+            memset(lr, 0, sizeof lr);
+            mix_block(lr, CTL);
+            for (int i = 0; i < CTL; i++) {
+                float cl = (float)lr[2 * i] / 32768.0f, cr = (float)lr[2 * i + 1] / 32768.0f;
+                float dl = fabsf(cl - prev_l), dr = fabsf(cr - prev_r);
+                if (dl > max_dv) max_dv = dl;
+                if (dr > max_dv) max_dv = dr;
+                prev_l = cl; prev_r = cr;
+            }
+        }
+        ok &= (max_dv < 0.08f && isfinite(max_dv));
+        if (!ok) printf("       FR1 max_dv=%.4f\n", max_dv);
+        sq_check("FR1", ok, "v5.41 FRODHES preset-switch L/R anti-click (TRM DP 62->0 & same model)");
+    }
+
+    /* ML2: v5.42 Direct MIDI -> STEP import (ALL GM BUS auto-map, ACTIVE SOLO, SEL->TSEL, preserve engine/preset, op 92 sub 26) */
+    {
+        int ok = 1;
+        static const uint8_t SMF3[] = {
+            'M','T','h','d', 0,0,0,6, 0,1, 0,3, 0x01,0xE0,
+            'M','T','r','k', 0,0,0,18, 0x00,0x90,60,100, 0x83,0x60,0x80,60,0, 0x83,0x60,0x90,64,90, 0x00,0xFF,0x2F,0x00,
+            'M','T','r','k', 0,0,0,13, 0x00,0x91,48,100, 0x83,0x60,0x81,48,0, 0x00,0xFF,0x2F,0x00,
+            'M','T','r','k', 0,0,0,13, 0x00,0x92,72,100, 0x83,0x60,0x82,72,0, 0x00,0xFF,0x2F,0x00,
+        };
+        sq_reset_all();
+        ul_lmid_unload();
+        ok &= (ul_lmid_load(SMF3, sizeof SMF3) == 0 && ul_lmid.num_sources == 3u);
+        /* Force all 3 sources to GM BUS default & set distinct engines on T1..T3 */
+        for (uint32_t s = 0u; s < 3u; s++) {
+            ul_lmid_set_route(s, UL_LMID_DST_GM, s, 0u, 0u, 0, s);
+            ul_mlib.map[s].custom_patch = 0u;
+        }
+        set_engine_of(&trk[0], 12u); trk[0].engine = 12u; trk[0].preset = 3u;
+        set_engine_of(&trk[1], 32u); trk[1].engine = 32u; trk[1].preset = 5u;
+        set_engine_of(&trk[2], 51u); trk[2].engine = 51u; trk[2].preset = 7u;
+        /* mode=1 (ALL) auto-maps GM BUS sources into T1..T3 & preserves existing engines/presets */
+        uint32_t ex_all = ul_mlib_export_to_seq_ex(1u, 0u, 2u, 1u);
+        ok &= (ex_all == 3u);
+        ok &= (trk[0].step[0].time == ST_NOTE && trk[0].step[0].note[0] == 60u);
+        ok &= (trk[1].step[0].time == ST_NOTE && trk[1].step[0].note[0] == 48u);
+        ok &= (trk[2].step[0].time == ST_NOTE && trk[2].step[0].note[0] == 72u);
+        ok &= (trk[0].engine == 12u && trk[1].engine == 32u && trk[2].engine == 51u);
+        /* Clear T1..T3, solo src 1, verify mode=0 (ACTIVE) imports only 1 track onto song.sel (T2) */
+        for (uint32_t t = 0u; t < 3u; t++)
+            for (uint32_t st = 0u; st < 16u; st++) trk[t].step[st].time = ST_REST;
+        song.sel = 1u;
+        ul_lmid_solo_exclusive(1u);
+        uint32_t ex_act = ul_mlib_export_to_seq_ex(1u, 0u, 2u, 0u);
+        ok &= (ex_act == 1u && trk[1].step[0].time == ST_NOTE && trk[1].step[0].note[0] == 48u);
+        ok &= (trk[0].step[0].time == ST_REST && trk[2].step[0].time == ST_REST);
+        /* mode=2 (SELECTED) exports ui_src=2 -> song.sel (T3) */
+        song.sel = 2u;
+        ul_mlib.ui_src = 2u;
+        uint32_t ex_sel = ul_mlib_export_to_seq_ex(1u, 0u, 2u, 2u);
+        ok &= (ex_sel == 1u && trk[2].step[0].time == ST_NOTE && trk[2].step[0].note[0] == 72u);
+        /* ED_CRV op 92 sub 26 with mode=1 */
+        {
+            uint8_t f_all[] = { 92, 26, 1, 0, 0, 0, 2, 1 };
+            ok &= (ul_mlib_crv_handle(f_all, sizeof f_all, sq_noop_emit) == 1);
+            ok &= (ul_mlib.exp_mode == 1u);
+        }
+        ul_lmid_unload();
+        sq_check("ML2", ok, "v5.42 Direct MIDI->STEP import (ALL GM auto-map, ACTIVE SOLO, SEL->TSEL, op 92 sub 26)");
     }
 
     printf("=== test_sequencer_exhaustive_qa: %s (%d fail) ===\n", g_fails ? "FAILED" : "PASSED", g_fails);

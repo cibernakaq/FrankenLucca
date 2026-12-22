@@ -406,7 +406,7 @@ static void draw_head(void)
 #endif
     }
 #endif
-    uint32_t sig = (uint32_t)song.playing * 3u + rec * 5u + (uint32_t)(song.octave + 8) * 11u + song.sel * 13131u +
+    uint32_t sig = (uint32_t)song.playing * 3u + (uint32_t)song.paused * 17u + rec * 5u + (uint32_t)(song.octave + 8) * 11u + song.sel * 13131u +
                    (ui.msg_t ? str_hash(7u, ui.msg) : ui.layer * 7919u + (uint32_t)layer_locked() * 3u) + (uint32_t)song.g[G_BPM] * 101u + (ui.bpm_t != 0) * 31u +
                    (uint32_t)seq_counting() * 7u + (ui_prefs & PREF_BPM_LOCK) * 4099u +
                    (uint32_t)batt_shown() * 7777u + (chain.running ? (chain.row + 1u) * 104729u : 0u) +
@@ -475,7 +475,7 @@ static void draw_head(void)
         if (!msg) {
             uint32_t ps = play_src_active();
             const char *pnm = play_src_name(ps);
-            uint16_t pc = song.playing ? T_ACCENT : (ui.play_src ? T_THEME : T_MID);
+            uint16_t pc = song.playing ? T_ACCENT : song.paused ? T_WARN : (ui.play_src ? T_THEME : T_MID);
             int32_t pw = text_w(&AF_S, pnm) + 14;
             const char *mode_t = ui.home ? (home_tracks() ? "TRACKS" : "HOME") : cur_page()->title;
             int32_t room_left;
@@ -504,9 +504,15 @@ static void draw_head(void)
                        song.g[G_CLOCK] ? T_INK : T_MID, song.g[G_CLOCK] ? T_ACCENT : T_SURF);
             /* Play + Metro + BPM (+ Lock) */
             cv_rrect(bpm_pill_x, 5, bpm_pill_w, 28, 6, T_SURF, T_BG);
-            icon_ink(16, id, ib);
-            cv_icon_mid(g.px1 - ib[2], UI_HEAD_H / 2, 16, id,
-                        song.playing ? T_THEME : seq_counting() ? T_ACCENT : T_MID, T_SURF);
+            if (song.paused) {
+                int32_t px_p = g.px1 - 12, py_p = UI_HEAD_H / 2 - 5;
+                cv_rect(px_p, py_p, 3, 11, T_WARN);
+                cv_rect(px_p + 6, py_p, 3, 11, T_WARN);
+            } else {
+                icon_ink(16, id, ib);
+                cv_icon_mid(g.px1 - ib[2], UI_HEAD_H / 2, 16, id,
+                            song.playing ? T_THEME : seq_counting() ? T_ACCENT : T_MID, T_SURF);
+            }
             head_metro(g.mx0, beat, T_SURF);
             metro_x = (int16_t)g.mx0;
             metro_beat = (int8_t)beat;
@@ -1325,14 +1331,16 @@ static void draw_foot(void)
     str_cpy(s + str_len(s), pn, sizeof s - str_len(s));
     str_cpy(s + str_len(s), ti, sizeof s - str_len(s));
     {   /* step markers: follow live playhead bank on both HOME and SEQ pages */
-        uint32_t slen = (uint32_t)t->p[P_SLEN];
-        uint32_t disp_bank = (song.playing && slen > 16u && !follow.hold) ? (t->seq_idx / 16u) : ui.bank;
-        uint32_t ph = song.playing && t->seq_idx / 16u == disp_bank ? t->seq_idx : 0xFFFFu;
+        uint32_t slen = (uint32_t)seq_eff_len(t);
+        uint32_t show_ph = (song.playing || song.paused) ? 1u : 0u;
+        uint32_t disp_bank = (show_ph && slen > 16u && !follow.hold) ? ((t->seq_idx % slen) / 16u) : ui.bank;
+        uint32_t ph = show_ph ? (t->seq_idx % slen) : 0xFFFFu;
         sig = str_hash(0x9E3779B9u, s) + ph * 97u + (song.seq_mode ? ui.cursor : 0xFFFFu) * 3001u + steps_hash(t) +
               (ui.home ? 0u : page_icon(pg)) * 7121u +
               disp_bank * 7u + slen * 13u + (uint32_t)UI_W * 131u
 #if FELUCCA_UNLEASHED
-              + play_src_sig() * 19997u + (uint32_t)song.playing * 4099u
+              + play_src_sig() * 19997u + (uint32_t)song.playing * 4099u + (uint32_t)song.paused * 16381u
+              + (uint32_t)(ul_phr_prev.active ? (ul_phr_prev.pat_idx + 1u) : 0u) * 32749u
 #endif
               ;
     }
@@ -1399,14 +1407,53 @@ static void draw_foot(void)
                     cv_key_hint(rx_r - kh_w(KC_KEYS, "STEPS"), 4, KC_KEYS, "STEPS", 1, T_BG);
             } else {
                 uint32_t i;
-                uint32_t slen_f = (uint32_t)t->p[P_SLEN];
-                uint32_t disp_bank = ((song.playing || song.paused) && slen_f > 16u && !follow.hold) ? (t->seq_idx / 16u) : ui.bank;
+                uint32_t slen_f = (uint32_t)seq_eff_len(t);
+                uint32_t ph_f = (uint32_t)(t->seq_idx % slen_f);
+                uint32_t disp_bank = ((song.playing || song.paused) && slen_f > 16u && !follow.hold) ? (ph_f / 16u) : ui.bank;
+                char pb[28] = {0};
+                uint16_t pcol = T_MID;
+                int32_t lbl_w, avail, gap, cell, bw;
                 if (slen_f > 16u && disp_bank >= (slen_f + 15u) / 16u)
                     disp_bank = ((slen_f + 15u) / 16u) - 1u;
+                if (song.paused) {
+                    str_cpy(pb, "PAUSED ST ", sizeof pb);
+                    fmt_int(pb + str_len(pb), (int32_t)ph_f + 1);
+                    str_cpy(pb + str_len(pb), "/", sizeof pb - str_len(pb));
+                    fmt_int(pb + str_len(pb), (int32_t)slen_f);
+                    pcol = T_WARN;
+                } else if (ul_phr_prev.active && trk_index(t) == ul_phr_prev.trk) {
+                    str_cpy(pb, "PREV ST ", sizeof pb);
+                    fmt_int(pb + str_len(pb), (int32_t)ph_f + 1);
+                    str_cpy(pb + str_len(pb), "/", sizeof pb - str_len(pb));
+                    fmt_int(pb + str_len(pb), (int32_t)slen_f);
+                    pcol = T_ACCENT;
+                } else if (song.playing) {
+                    str_cpy(pb, "ST ", sizeof pb);
+                    fmt_int(pb + str_len(pb), (int32_t)ph_f + 1);
+                    str_cpy(pb + str_len(pb), "/", sizeof pb - str_len(pb));
+                    fmt_int(pb + str_len(pb), (int32_t)slen_f);
+                    if (slen_f > 16u) {
+                        str_cpy(pb + str_len(pb), " PG ", sizeof pb - str_len(pb));
+                        fmt_int(pb + str_len(pb), (int32_t)disp_bank + 1);
+                        str_cpy(pb + str_len(pb), "/", sizeof pb - str_len(pb));
+                        fmt_int(pb + str_len(pb), (int32_t)((slen_f + 15u) / 16u));
+                    }
+                    pcol = T_ACCENT;
+                } else if (slen_f > 16u) {
+                    str_cpy(pb, "PG ", sizeof pb);
+                    fmt_int(pb + 3, (int32_t)disp_bank + 1);
+                    str_cpy(pb + str_len(pb), "/", 4);
+                    fmt_int(pb + str_len(pb), (int32_t)((slen_f + 15u) / 16u));
+                    pcol = T_MID;
+                }
+                lbl_w = pb[0] ? (text_w(&AF_S, pb) + 12) : 0;
+                avail = 776 - lbl_w;
+                gap = lbl_w ? 6 : 10;
+                cell = (avail - 3 * gap) / 16;
+                bw = cell > 8 ? cell - 5 : 4;
                 for (i = 0; i < 16u; i++) {
                     uint32_t si = disp_bank * 16u + i;
-                    int32_t bw = 41;
-                    int32_t sx = 12 + (int32_t)i * 47 + (int32_t)(i / 4u) * 10;
+                    int32_t sx = 12 + (int32_t)i * cell + (int32_t)(i / 4u) * gap;
                     const step_t *st = &seq_eff_steps(t)[si];
                     if (si >= slen_f)
                         continue;
@@ -1414,21 +1461,13 @@ static void draw_foot(void)
                         cv_rrect(sx, 2, bw, 14, 3, (st->flags & SF_ACCENT) ? T_ACCENT : T_THEME, T_BG);
                     else
                         cv_rrect(sx, 12, bw, 4, 1, st->time == ST_TIE ? T_MID : T_RAISE, T_BG);
-                    if (song.seq_mode && si == ui.cursor)
-                        cv_rect(sx, 18, bw, 3, T_ACCENT);
-                    else if ((song.playing || song.paused) && si == t->seq_idx)
-                        cv_rect(sx, 18, bw, 3, song.paused ? T_ACCENT : T_TEXT);
+                    if ((song.playing || song.paused) && si == ph_f)
+                        cv_rect(sx, 18, bw, 3, song.paused ? T_WARN : T_ACCENT);
+                    else if (song.seq_mode && si == ui.cursor)
+                        cv_rect(sx, 18, bw, 2, T_TEXT);
                 }
-                if (song.paused)
-                    cv_text_r(788, 2, &AF_S, "PAUSED", T_ACCENT, T_BG);
-                else if (slen_f > 16u) {
-                    char pgb[16];
-                    str_cpy(pgb, "PG ", sizeof pgb);
-                    fmt_int(pgb + 3, (int32_t)disp_bank + 1);
-                    str_cpy(pgb + str_len(pgb), "/", 4);
-                    fmt_int(pgb + str_len(pgb), (int32_t)((slen_f + 15u) / 16u));
-                    cv_text_r(788, 2, &AF_S, pgb, T_MID, T_BG);
-                }
+                if (pb[0])
+                    cv_text_r(788, 2, &AF_S, pb, pcol, T_BG);
             }
             {
                 uint32_t pi = ui.home ? ICON_NONE : page_icon(pg), ei = FELUCCA_ICONS ? engine_icon(ename) : ICON_NONE;
@@ -1837,7 +1876,21 @@ static void draw_columns_row(void)
         return;
     }
 #endif
-    if (cur_page()->graph == GR_PATS) {                  /* PAT, then LOAD (a GO button) */
+    if (cur_page()->graph == GR_PATS) {                  /* PAT, GENRE, PREVIEW, AUTO (v5.41 native Core UI) */
+#if FELUCCA_UNLEASHED
+        static const char *const G_SHORT[10] = { "ALL", "ELC", "HIP", "FNK", "RCK", "JAZ", "LAT", "WRL", "CLS", "USR" };
+        uint32_t n = pat_filt_count(), fp = pat_pick(), gk = pat_pick_global();
+        char tag[4], nm[UL_PNAME_MAX];
+        int is_prev = ul_phr_prev.active && ul_phr_prev.pat_idx == (uint16_t)gk;
+        if (n > 0u) pat_label(gk, tag, nm);
+        else { str_cpy(tag, "--", sizeof tag); str_cpy(nm, "EMPTY", sizeof nm); }
+        draw_column(0, "PAT", tag, "", VAL(0u), (int32_t)fp * 1000 / (int32_t)(n > 1u ? n - 1u : 1u), ICON_X_PATTERN);
+        draw_column(1, "GENRE", G_SHORT[ul_phr_genre % 10u], "", VAL(1u), (int32_t)(ul_phr_genre % 10u) * 1000 / 9, ICON_AUTO);
+        draw_column(2, "PREV", is_prev ? "STOP" : "PLAY", "", is_prev ? T_WARN : T_ACCENT,
+                    is_prev ? 1000 : 0, ICON_X_PLAY);
+        draw_column(3, "AUTO", ul_phr_auto_prev ? "ON" : "OFF", "", ul_phr_auto_prev ? T_ACCENT : T_MID,
+                    ul_phr_auto_prev ? 1000 : 0, ICON_AUTO);
+#else
         uint32_t n = pat_count(), k = pat_pick();
         char tag[4], nm[13];
         pat_label(k, tag, nm);
@@ -1845,6 +1898,7 @@ static void draw_columns_row(void)
         draw_act_column(1, "LOAD", T_THEME, ICON_AUTO);
         draw_column(2, "", "", "", T_THEME, -1, ICON_AUTO);
         draw_column(3, "", "", "", T_THEME, -1, ICON_AUTO);
+#endif
         return;
     }
     if (cur_page()->graph == GR_USER) {                  /* SLOT, then three GO buttons */
@@ -2154,7 +2208,7 @@ static void draw_columns_row(void)
         fmt_int(sn, (int32_t)ui.cursor + 1);
         str_cpy(sl, "/", 8);
         fmt_int(sl + 1, TSEL->p[P_SLEN]);
-        draw_column(0, "STEP", sn, sl, VAL(0u), -1, ICON_AUTO);
+        draw_column(0, (song.playing || song.paused) ? "ED ST" : "STEP", sn, sl, VAL(0u), -1, ICON_AUTO);
         draw_column(1, "LANE", drum_lane_name(TSEL, ui.lane), "", VAL(1u), -1, ICON_AUTO);
         draw_column(2, "HIT", on ? "ON" : "--", "", on ? VAL(2u) : T_DIM, -1, ICON_AUTO);
         draw_column(3, "ACC", ac ? "ON" : "--", "", ac ? VAL(3u) : T_DIM, -1, ICON_AUTO);
@@ -2188,7 +2242,7 @@ static void draw_columns_row(void)
             fmt_int(sn, (int32_t)ui.cursor + 1);
             str_cpy(sl, "/", 8);
             fmt_int(sl + 1, TSEL->p[P_SLEN]);
-            draw_column(0, "STEP", sn, sl, VAL(0u), -1, ICON_AUTO);
+            draw_column(0, (song.playing || song.paused) ? "ED ST" : "STEP", sn, sl, VAL(0u), -1, ICON_AUTO);
             draw_column(1, "NOTE", val, u, step_on(st) ? VAL(1u) : T_DIM, -1, ICON_AUTO);
             if (step_on(st)) {                            /* a note: its LEN (1.5, KNOB 3: the TIEs after it) */
                 fmt_int(sn, (int32_t)note_len(TSEL, ui.cursor));
@@ -2636,7 +2690,11 @@ static void confirm_text(char *a, char *b)
         char tag[4];
         str_cpy(a, "REPLACE T1 SEQUENCE?", 24);
         a[9] = (char)('1' + k % NTRK);
+#if FELUCCA_UNLEASHED
+        pat_label(pat_pick_global(), tag, b);
+#else
         pat_label(pat_pick(), tag, b);               /* with the pattern picked */
+#endif
         break;
     }
     default:
@@ -2742,6 +2800,8 @@ static void draw_wide_aux(void)
           (uint32_t)ui.home * 313u + (uint32_t)ui.page * 509u + (uint32_t)(ul_lay.card2_h > 0u) * 173u +
           (uint32_t)ui.trk_bank * 27449u + (uint32_t)perf_solo * 4099u + (uint32_t)song.rec * 92821u +
           (uint32_t)song.g[G_BPM] * 61u + ((uint32_t)(song.octave + 8) << 20) + ((uint32_t)song.playing << 24) +
+          ((uint32_t)song.paused << 25) +
+          ((song.playing || song.paused) ? ((uint32_t)(TSEL->seq_idx & 1023u) * 16381u) : 0u) +
           play_src_sig() * 131u + (uint32_t)TSEL->p[P_ROOT] * 19u + (uint32_t)TSEL->p[P_SCALE] * 37u +
           (uint32_t)song.g[G_CLOCK] * 83u + (uint32_t)song.g[G_SWING] * 193u + (uint32_t)UI_W * 65537u;
     for (c = 0; c < NTRK; c++) {
@@ -2899,7 +2959,18 @@ static void draw_wide_aux(void)
                 fmt_int(st_s + str_len(st_s), song.g[G_SWING]);
                 str_cpy(st_s + str_len(st_s), "%", sizeof st_s - str_len(st_s));
                 cv_text_on(10, sy_b + 23, &AF_S, st_s, T_MID, T_SURF);
-                cv_text_r((int32_t)aw - 10, sy_b + 23, &AF_S, "800x600 HD", T_DIM, T_SURF);
+                if (song.playing || song.paused) {
+                    char sb[24];
+                    uint32_t sl_a = seq_eff_len(TSEL);
+                    uint32_t si_a = (uint32_t)(TSEL->seq_idx % sl_a);
+                    str_cpy(sb, song.paused ? "PAUSE ST " : "PLAY ST ", sizeof sb);
+                    fmt_int(sb + str_len(sb), (int32_t)si_a + 1);
+                    str_cpy(sb + str_len(sb), "/", sizeof sb - str_len(sb));
+                    fmt_int(sb + str_len(sb), (int32_t)sl_a);
+                    cv_text_r((int32_t)aw - 10, sy_b + 23, &AF_S, sb, song.paused ? T_WARN : T_ACCENT, T_SURF);
+                } else {
+                    cv_text_r((int32_t)aw - 10, sy_b + 23, &AF_S, "800x600 HD", T_DIM, T_SURF);
+                }
             }
         }
         cv_blit(ax, (uint32_t)y0);

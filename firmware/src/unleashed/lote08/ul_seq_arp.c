@@ -419,7 +419,7 @@ static int ul_arp_seq_fire(track_t *t, const uint32_t *list, uint32_t len, uint3
     t->slide_glide = 0u; /* v5.35: never leak glide onto subsequent non-slide steps */
     if (st.time != ST_NOTE || st.n == 0u) return 1;
 
-    if (t->p[P_APROB] <= 0 || (uint32_t)(rng() & 127u) >= (uint32_t)t->p[P_APROB]) return 1;
+    if (t->p[P_APROB] <= 0 || (t->p[P_APROB] < 127 && (uint32_t)(rng() & 127u) >= (uint32_t)t->p[P_APROB])) return 1;
 
     t->arp_off = period * (uint32_t)t->p[P_AGATE] / 128u;
     if (st.slide) t->slide_glide = 1u;

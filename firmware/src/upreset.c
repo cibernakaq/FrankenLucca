@@ -589,6 +589,45 @@ static void up_pat_load(track_t *t, uint32_t k)
 }
 
 #if FELUCCA_UNLEASHED
+/* Non-destructive fill of a user pattern into a caller-supplied step buffer (for PREVIEW). */
+static void up_pat_fill(const track_t *t, uint32_t k, step_t *dst,
+                        uint16_t *out_len, uint8_t *out_div, uint8_t *out_swing, uint8_t *out_gate)
+{
+    const up_rec_t *r;
+    int16_t v[P_COUNT];
+    uint32_t i;
+    if (!up_has_pat(k))
+        return;
+    r = up_rec(k);
+    up_values(r, v);
+    for (i = 0u; i < 16u; i++) {
+        step_t *st = &dst[i];
+        step_clear(st);
+        if (up_grid(r)) {
+            if (r->note[i]) {
+                st->time = ST_NOTE;
+                st->hit = r->note[i];
+                st->acc = (uint8_t)(r->flags[i] & r->note[i]);
+            }
+        } else {
+            uint8_t nn = r->note[i], fl = r->flags[i];
+            st->note[0] = nn;
+            st->n = nn ? 1u : 0u;
+            st->time = (fl & 4u) ? ST_TIE : (nn ? ST_NOTE : ST_REST);
+            st->flags = nn ? (uint8_t)(fl & (SF_ACCENT | SF_SLIDE | SF_RATCH)) : 0u;
+            st->vel = nn ? 96u : 0u;
+            if (drum_track(t))
+                step_to_grid(st);
+        }
+    }
+    if (out_len) *out_len = (uint16_t)clamp(v[P_SLEN], 1, 16);
+    if (out_div) *out_div = (uint8_t)v[P_SDIV];
+    if (out_swing) *out_swing = (uint8_t)v[P_SSWING];
+    if (out_gate) *out_gate = (uint8_t)v[P_SGATE];
+}
+#endif
+
+#if FELUCCA_UNLEASHED
 /* Read step 0..15 and optional 12-char name from the rank-th tonal user preset pattern. */
 static int ul_up_pat_read(uint32_t rank, uint32_t step, uint8_t *note, uint8_t *flags, char *name12)
 {

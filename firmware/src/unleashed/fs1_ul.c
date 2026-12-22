@@ -2464,9 +2464,31 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 ul_lmid_get_status(&lst);
                 int si = ul_mlib_add_song(fs1.job_path);
                 if (si >= 0) ul_mlib.loaded_song = (uint8_t)si;
+                /* v5.41: mirror loaded source defaults into ul_mlib.map[] */
+                for (uint32_t ms = 0u; ms < UL_LMID_MAX_SOURCES && ms < ul_lmid.num_sources; ms++) {
+                    const ul_lmid_source_t *src = &ul_lmid.sources[ms];
+                    ul_mlib.map[ms].dst_mode = src->dst_mode;
+                    ul_mlib.map[ms].dst_idx = src->dst_idx;
+                    ul_mlib.map[ms].mute = src->mute;
+                    ul_mlib.map[ms].solo = src->solo;
+                    ul_mlib.map[ms].transpose = src->transpose;
+                    ul_mlib.map[ms].valid = 1u;
+                    ul_mlib.map[ms].custom_patch = 0u;
+                }
+                if (ul_mlib.play_on_load) {
+                    ul_mlib.play_on_load = 0u;
+                    ul_lmid_play();
+                }
                 ok = 1;
-                snprintf(msg, sizeof msg, "MLIB %uS %uBPM",
-                         (unsigned)ul_lmid.num_sources, (unsigned)(lst.cur_bpm_x10 / 10u));
+                if (ul_mlib.export_on_load) {
+                    uint32_t ex;
+                    ul_mlib.export_on_load = 0u;
+                    ex = ul_mlib_export_to_seq_ex(1u, 0u, ul_mlib.exp_qdiv, 1u);
+                    snprintf(msg, sizeof msg, "IMPORTED %u TRKS", (unsigned)ex);
+                } else {
+                    snprintf(msg, sizeof msg, "MLIB %uS %uBPM",
+                             (unsigned)ul_lmid.num_sources, (unsigned)(lst.cur_bpm_x10 / 10u));
+                }
                 ui_message(msg);
             }
         }

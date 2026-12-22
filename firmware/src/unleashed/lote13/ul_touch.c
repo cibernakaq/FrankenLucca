@@ -483,6 +483,42 @@ static int32_t ul_touch_list_tap(uint32_t g, int32_t x, int32_t y)
         }
         return 1;
     }
+    if (g == GR_PATS) {
+#if FELUCCA_UNLEASHED
+        if (hd) {
+            int32_t hw = (int32_t)ul_half_w();
+            int32_t cw = (hw - 24 - 12) / 5;
+            int32_t gi;
+            if (rx >= hw)
+                return 0;
+            /* Genre chips (2 rows x 5) */
+            for (gi = 0; gi < 10; gi++) {
+                int32_t cx = 12 + (gi % 5) * (cw + 3);
+                int32_t cy = (gi < 5) ? 33 : 54;
+                if (rx >= cx && rx < cx + cw && ry >= cy && ry < cy + 18) {
+                    ul_phr_genre = (uint8_t)gi;
+                    ui.ppick = 0u;
+                    if (ul_phr_prev.active && pat_filt_count() > 0u)
+                        ul_phr_preview_start(song.sel, pat_pick_global());
+                    ui.force = 1;
+                    return 1;
+                }
+            }
+            {
+                int32_t y0 = 82, pitch = 26;
+                int32_t nrows = clamp((gh - 88) / pitch, 5, 12);
+                uint32_t cur = pat_pick(), total = pat_filt_count();
+                if (total == 0u || !ul_touch_list_pick(ry, y0, pitch, nrows, cur, total, &target))
+                    return 0;
+                ui.ppick = (uint8_t)target;
+                if (ul_phr_auto_prev || ul_phr_prev.active)
+                    ul_phr_preview_start(song.sel, pat_pick_global());
+                ui.force = 1;
+                return 1;
+            }
+        }
+#endif
+    }
     if (g == GR_USER || g == GR_PATS || g == GR_EVENTS) {
         int32_t y0 = hd ? 44 : 3;
         int32_t pitch = hd ? 28 : 17;
@@ -898,8 +934,36 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                     return 1;
                 }
             }
+            if (!ui.home && ul_view_full_panel_graph() && g == GR_PATS) {
+                int32_t rx = x - (int32_t)ul_lay.graph_x;
+                int32_t ry = y - (int32_t)ul_lay.graph_y;
+                int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
+                int32_t hw = (int32_t)ul_half_w();
+                int32_t lx = rx - hw;
+                if (rx >= hw && lx >= 0 && lx < hw) {
+                    int32_t px0 = 12, iw = hw - 24;
+                    int32_t by = gh - 56, bh = 42, bgap = 8, bw = (iw - 2 * bgap) / 3;
+                    if (ry >= by && ry < by + bh) {
+                        if (lx >= px0 && lx < px0 + bw) {
+                            if (pat_filt_count() > 0u)
+                                ul_phr_preview_toggle(song.sel, pat_pick_global());
+                        } else if (lx >= px0 + bw + bgap && lx < px0 + 2 * bw + bgap) {
+                            ul_phr_auto_prev = (uint8_t)!ul_phr_auto_prev;
+                            ui_message(ul_phr_auto_prev ? "AUTO PREVIEW ON" : "AUTO PREVIEW OFF");
+                        } else if (lx >= px0 + 2 * (bw + bgap) && lx < px0 + 3 * bw + 2 * bgap) {
+                            if (chain_busy()) ui_message("STOP TO EDIT");
+                            else if (pat_filt_count() > 0u) {
+                                if (pat_needs_confirm(TSEL)) confirm_open(CF_LOAD_PAT, song.sel);
+                                else pat_load_ui(TSEL, pat_pick_global());
+                            }
+                        }
+                        ui.force = 1;
+                        return 1;
+                    }
+                }
+            }
             if (!ui.home && ul_view_full_panel_graph() &&
-                (g == GR_PATS || g == GR_SONG || (g == GR_TS_MIX && ul_scene_mat_has_activity()))) {
+                (g == GR_SONG || (g == GR_TS_MIX && ul_scene_mat_has_activity()))) {
                 int32_t rx = x - (int32_t)ul_lay.graph_x;
                 int32_t ry = y - (int32_t)ul_lay.graph_y;
                 int32_t gh = (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u);
@@ -1000,6 +1064,15 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                     cursor_set(ui.bank * 16u + (uint32_t)scol);
                 ui.force = 1;
                 return 1;
+            }
+            if (!ui.home && (g == GR_MIDI_LIB || g == GR_MIDI_MIX || g == GR_MIDI_SEQ)) {
+                int32_t rx = x - (int32_t)ul_lay.graph_x;
+                int32_t ry = y - (int32_t)ul_lay.graph_y;
+                uint32_t pgi = (g == GR_MIDI_LIB) ? 0u : (g == GR_MIDI_MIX ? 1u : 2u);
+                if (ul_mlib_ui_touch(pgi, rx, ry)) {
+                    ul_touch_st.zone = TOUCH_Z_LIST;
+                    return 1;
+                }
             }
             if (!ui.home && (g == GR_BROWSE || g == GR_FILES || g == GR_USER || g == GR_SLOTS ||
                              g == GR_PATS || g == GR_SONG || g == GR_BFIND || g == GR_EVENTS)) {
@@ -1296,6 +1369,18 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             }
             if ((eff_g == GR_BROWSE || eff_g == GR_BFIND) && ul_touch_st.col == 2u) {
                 preset_mark(!preset_favorite());
+                return 1;
+            }
+            if (eff_g == GR_PATS && ul_touch_st.col == 2u) {
+                if (pat_filt_count() > 0u)
+                    ul_phr_preview_toggle(song.sel, pat_pick_global());
+                ui.force = 1;
+                return 1;
+            }
+            if (eff_g == GR_PATS && ul_touch_st.col == 3u) {
+                ul_phr_auto_prev = (uint8_t)!ul_phr_auto_prev;
+                ui_message(ul_phr_auto_prev ? "AUTO PREVIEW ON" : "AUTO PREVIEW OFF");
+                ui.force = 1;
                 return 1;
             }
             if ((eff_g == GR_GEN2 || eff_g == GR_GEN3 || eff_g == GR_GEN4) && ul_touch_st.col == 3u) {

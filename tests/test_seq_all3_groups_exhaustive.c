@@ -934,20 +934,23 @@ static void test_t2a_3group_tessera_pro_gen3(void)
 {
     printf("\n[T2-A] 3-Group Ordering, Tessera Pro Octaves/Params/Anim, GEN 3 & ED_CRV ns=2...\n");
 
-    /* 1. Exact 3-group contiguous ordering in FAM_SEQ */
+    /* 1. Exact 4-group contiguous ordering in FAM_SEQ */
     {
-        static const char *const EXPECTED_SEQ_TITLES[23] = {
-            /* G1:STEP (10) */
-            "STEP", "DETAIL", "NOTES", "FEEL", "TAKE", "AUTOMATION", "MOD LNS", "SPICE", "CAPTURE", "CHNCE+TX",
+        static const char *const EXPECTED_SEQ_TITLES[28] = {
+            /* G1:STEP (12) */
+            "STEP", "PATTERN", "DETAIL", "PHRASES", "NOTES", "FEEL", "TAKE", "AUTOMATION", "MOD LNS", "SPICE", "CAPTURE", "CHNCE+TX",
             /* G2:TESSERA (9) */
             "SEQ MIX", "LIVE GEN", "GEN MOD", "EVOLVE", "TWEAK", "LOGIC", "FORM", "LENGTH", "TIMING",
             /* G3:GEN LAB (4) */
-            "GEN", "GEN 2", "GEN 3", "GEN 4"
+            "GEN", "GEN 2", "GEN 3", "GEN 4",
+            /* G9:MIDI (3) */
+            "MIDI LIB", "MIDI MIX", "MIDI>SEQ"
         };
-        static const int EXPECTED_GROUPS[23] = {
-            1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        static const int EXPECTED_GROUPS[28] = {
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
             2, 2, 2, 2, 2, 2, 2, 2, 2,
-            3, 3, 3, 3
+            3, 3, 3, 3,
+            4, 4, 4
         };
         uint32_t seq_idx[32], cnt = 0u, i;
         int order_ok = 1, grp_ok = 1, contiguous_ok = 1;
@@ -962,21 +965,24 @@ static void test_t2a_3group_tessera_pro_gen3(void)
                 cnt++;
             }
         }
-        if (cnt != 23u) order_ok = 0;
-        for (i = 0u; i < cnt && i < 23u; i++) {
+        if (cnt != 28u) order_ok = 0;
+        for (i = 0u; i < cnt && i < 28u; i++) {
             const page_t *pg = &PAGES[seq_idx[i]];
             if (!str_eq(pg->title, EXPECTED_SEQ_TITLES[i])) order_ok = 0;
             if (ul_seq_group(pg->graph) != EXPECTED_GROUPS[i]) grp_ok = 0;
         }
-        check("FAM_SEQ has exact 23 contiguous pages in 3 groups (10 STEP, 9 TESSERA, 4 GEN LAB)",
+        check("FAM_SEQ has exact 28 contiguous pages in 4 groups (12 STEP, 9 TESSERA, 4 GEN LAB, 3 MIDI)",
               order_ok && grp_ok && contiguous_ok);
-        check("Group tag labels match G1:STEP, G2:TESSERA, G3:GEN LAB",
+        check("Group tag labels match G1:STEP, G2:TESSERA, G3:GEN LAB, G9:MIDI",
               str_eq(ul_seq_group_tag(GR_ROLL), "G1:STEP") &&
+              str_eq(ul_seq_group_tag(GR_PATS), "G1:STEP") &&
               str_eq(ul_seq_group_tag(GR_OPQ), "G1:STEP") &&
               str_eq(ul_seq_group_tag(GR_TS_MIX), "G2:TESSERA") &&
               str_eq(ul_seq_group_tag(GR_TS_GEN), "G2:TESSERA") &&
               str_eq(ul_seq_group_tag(GR_GEN3), "G3:GEN LAB") &&
-              str_eq(ul_seq_group_tag(GR_GEN4), "G3:GEN LAB"));
+              str_eq(ul_seq_group_tag(GR_GEN4), "G3:GEN LAB") &&
+              str_eq(ul_seq_group_tag(GR_MIDI_LIB), "G9:MIDI") &&
+              str_eq(ul_seq_group_tag(GR_MIDI_SEQ), "G9:MIDI"));
     }
 
     /* 2. Tessera Pro: base_oct (1..6) & oct_span (1..4) shift/bound all melodic Tessera engines + 0 stuck notes */
@@ -1328,6 +1334,22 @@ static void test_t2a_3group_tessera_pro_gen3(void)
     }
 }
 
+static void test_v541_layer_rec_seq_zero_keys(void)
+{
+    uint32_t br = 0xFFFFFFFFu;
+    ui.menu = 0; ui.confirm = 0; ui.uboot = 0;
+    ui.layer = LAYER_REC; ui.ly = LAYER_REC; ui.ly_t0 = 1u | LY_OPEN;
+    layer_masks();
+    check("REC1a: LAYER_REC zero kb_mask hijack", kb_mask == 0u);
+    check("REC1b: LAYER_REC zero keyboard LEDs", layer_leds(&br) == 0u && br == 0u);
+    ui.layer = LAYER_SEQ; ui.ly = LAYER_SEQ; ui.ly_t0 = 1u | LY_OPEN;
+    layer_masks();
+    check("REC1c: LAYER_SEQ zero kb_mask hijack", kb_mask == 0u);
+    br = 0xFFFFFFFFu;
+    check("REC1d: LAYER_SEQ zero keyboard LEDs", layer_leds(&br) == 0u && br == 0u);
+    ui.layer = 0; ui.ly = 0; ui.ly_t0 = 0;
+}
+
 int main(void)
 {
     printf("=== Batch 2 Track 2C + T2-A: Exhaustive 3-Group SEQ Test Suite ===\n");
@@ -1335,6 +1357,7 @@ int main(void)
     test_group2_tessera_all13_strum_panic();
     test_group3_gen12_preview_print_undo();
     test_t2a_3group_tessera_pro_gen3();
+    test_v541_layer_rec_seq_zero_keys();
     printf("\nSUMMARY: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

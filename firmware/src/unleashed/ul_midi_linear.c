@@ -218,6 +218,7 @@ typedef struct {
 
     ul_lmid_source_t      sources[UL_LMID_MAX_SOURCES];
     ul_lmid_src_rt_t      src_rt[UL_LMID_MAX_SOURCES];
+    uint8_t               src_act_ttl[UL_LMID_MAX_SOURCES]; /* v5.41: per-source NOTE_ON activity LED decay */
 
     uint32_t              total_ticks;
     uint32_t              total_bars;
@@ -644,6 +645,7 @@ static void ul_lmid_unload(void)
 
     memset(ul_lmid.sources, 0, sizeof(ul_lmid.sources));
     memset(ul_lmid.src_rt, 0, sizeof(ul_lmid.src_rt));
+    memset(ul_lmid.src_act_ttl, 0, sizeof(ul_lmid.src_act_ttl));
     ul_lmid.loaded         = 0u;
     ul_lmid.state          = UL_LMID_STOPPED;
     ul_lmid.format         = 0u;
@@ -1363,6 +1365,84 @@ static int ul_lmid_get_source(uint32_t src_idx, ul_lmid_source_t *out)
     return 0;
 }
 
+/* v5.41: Atomic batch track-mix helpers (flush newly silenced sources so zero notes hang) */
+static void ul_lmid_all_on(void)
+{
+    uint32_t i;
+    for (i = 0u; i < UL_LMID_MAX_SOURCES; i++) {
+        ul_lmid.sources[i].mute = 0u;
+        ul_lmid.sources[i].solo = 0u;
+    }
+}
+
+static void ul_lmid_solo_exclusive(uint32_t src_idx)
+{
+    const ul_lmid_sink_t *sink = lmid_active_sink(NULL);
+    uint16_t cur_solo = lmid_solo_mask(), new_solo;
+    uint32_t i;
+    if (src_idx >= UL_LMID_MAX_SOURCES)
+        return;
+    if (cur_solo == (uint16_t)(1u << src_idx)) {
+        for (i = 0u; i < UL_LMID_MAX_SOURCES; i++)
+            ul_lmid.sources[i].solo = 0u;
+    } else {
+        for (i = 0u; i < UL_LMID_MAX_SOURCES; i++)
+            ul_lmid.sources[i].solo = (i == src_idx) ? 1u : 0u;
+        ul_lmid.sources[src_idx].mute = 0u;
+    }
+    new_solo = lmid_solo_mask();
+    for (i = 0u; i < ul_lmid.num_sources && i < UL_LMID_MAX_SOURCES; i++) {
+        if (!lmid_source_audible(i, new_solo))
+            lmid_flush_source(i, sink);
+    }
+}
+
+static void ul_lmid_solo_multi_toggle(uint32_t src_idx)
+{
+    const ul_lmid_sink_t *sink = lmid_active_sink(NULL);
+    uint16_t new_solo;
+    uint32_t i;
+    if (src_idx >= UL_LMID_MAX_SOURCES)
+        return;
+    ul_lmid.sources[src_idx].solo = ul_lmid.sources[src_idx].solo ? 0u : 1u;
+    if (ul_lmid.sources[src_idx].solo)
+        ul_lmid.sources[src_idx].mute = 0u;
+    new_solo = lmid_solo_mask();
+    for (i = 0u; i < ul_lmid.num_sources && i < UL_LMID_MAX_SOURCES; i++) {
+        if (!lmid_source_audible(i, new_solo))
+            lmid_flush_source(i, sink);
+    }
+}
+
+static void ul_lmid_mute_all(void)
+{
+    const ul_lmid_sink_t *sink = lmid_active_sink(NULL);
+    uint32_t i;
+    for (i = 0u; i < UL_LMID_MAX_SOURCES; i++) {
+        ul_lmid.sources[i].mute = 1u;
+        ul_lmid.sources[i].solo = 0u;
+        if (i < ul_lmid.num_sources)
+            lmid_flush_source(i, sink);
+    }
+}
+
+static void ul_lmid_unmute_all(void)
+{
+    uint32_t i;
+    for (i = 0u; i < UL_LMID_MAX_SOURCES; i++)
+        ul_lmid.sources[i].mute = 0u;
+}
+
+static uint16_t ul_lmid_activity_mask(void)
+{
+    uint16_t m = 0u;
+    uint32_t i;
+    for (i = 0u; i < UL_LMID_MAX_SOURCES; i++)
+        if (ul_lmid.src_act_ttl[i] > 0u)
+            m |= (uint16_t)(1u << i);
+    return m;
+}
+
 /* ------------------------ Real-Time Sample/Block Tick -------------------- */
 
 static void lmid_dispatch_event(const ul_lmid_ev_t *ev, const ul_lmid_sink_t *sink, uint16_t solo_m)
@@ -1397,6 +1477,7 @@ static void lmid_dispatch_event(const ul_lmid_ev_t *ev, const ul_lmid_sink_t *si
         rt->active_transpose = s->transpose;
         if (rt->note_cnt[ev->d1] < 255u)
             rt->note_cnt[ev->d1]++;
+        ul_lmid.src_act_ttl[si] = 18u;
         if (sink && sink->note_on) {
             uint8_t out_n = lmid_transpose_note(ev->d1, s->transpose);
             sink->note_on(s->dst_mode, s->dst_idx, out_ch, out_n, ev->d2);
@@ -1472,6 +1553,13 @@ static void ul_lmid_process_block(uint32_t sample_rate, uint32_t nsamples, const
 
     if (!ul_lmid.loaded || ul_lmid.state != UL_LMID_PLAYING || sample_rate == 0u || nsamples == 0u)
         return;
+
+    {
+        uint32_t ai;
+        for (ai = 0u; ai < UL_LMID_MAX_SOURCES; ai++)
+            if (ul_lmid.src_act_ttl[ai] > 0u)
+                ul_lmid.src_act_ttl[ai]--;
+    }
 
     solo_m = lmid_solo_mask();
     rem_sec = (double)nsamples / (double)sample_rate;
@@ -2062,6 +2150,34 @@ static int ul_lmid_crv_handle(const uint8_t *a, uint32_t n, void (*emit_b)(uint8
         emit_b(8u);
         emit_b(0u);
         return 1;
+
+    case 10u: { /* v5.41 batch track-mix: [92, 10, action(0=ALL,1=SOLO_EXCL,2=SOLO_MULTI,3=MUTE_ALL,4=UNMUTE_ALL), arg] */
+        uint32_t act = n >= 3u ? a[2] : 0u;
+        uint32_t arg = n >= 4u ? a[3] : 0u;
+        uint8_t rc = 0u;
+        uint16_t mm = 0u, sm = 0u;
+        uint32_t i;
+        if (act == 0u) ul_lmid_all_on();
+        else if (act == 1u) ul_lmid_solo_exclusive(arg);
+        else if (act == 2u) ul_lmid_solo_multi_toggle(arg);
+        else if (act == 3u) ul_lmid_mute_all();
+        else if (act == 4u) ul_lmid_unmute_all();
+        else rc = 1u;
+        for (i = 0u; i < UL_LMID_MAX_SOURCES; i++) {
+            if (ul_lmid.sources[i].mute) mm |= (uint16_t)(1u << i);
+            if (ul_lmid.sources[i].solo) sm |= (uint16_t)(1u << i);
+        }
+        emit_b(92u);
+        emit_b(10u);
+        emit_b(rc);
+        emit_b((uint8_t)(mm & 0x7Fu));
+        emit_b((uint8_t)((mm >> 7) & 0x7Fu));
+        emit_b((uint8_t)((mm >> 14) & 0x03u));
+        emit_b((uint8_t)(sm & 0x7Fu));
+        emit_b((uint8_t)((sm >> 7) & 0x7Fu));
+        emit_b((uint8_t)((sm >> 14) & 0x03u));
+        return 1;
+    }
 
     default:
         emit_b(92u);

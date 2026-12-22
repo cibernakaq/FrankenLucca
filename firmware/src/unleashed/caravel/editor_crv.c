@@ -4024,12 +4024,14 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         if (sub >= 36u && sub <= 44u)
             return ul_v536_sysex_handle(a, n);
         if (sub == 0u) {
+            uint8_t ep = 0u, ez = 0u;
             if (n >= 3u) {
                 uint32_t cmd = a[2];
                 if (cmd >= 1u && cmd <= 5u)
                     transport_req = (uint8_t)cmd;
             }
-            ed_b(94u); ed_b(0u); ed_b(song.playing ? 1u : 0u); ed_b(song.paused ? 1u : 0u);
+            ul_transport_eff_state(&ep, &ez);
+            ed_b(94u); ed_b(0u); ed_b(ep); ed_b(ez);
             return 1;
         }
         if (sub == 1u) {
@@ -4082,14 +4084,26 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             return 1;
         }
         if (sub == 6u && n >= 4u) {
-            /* sub 6: Load built-in 32..128-step SEQ phrase [94, 6, trk, phrase_idx] (never touches engine/preset!) */
+            /* sub 6: Built-in 32..128-step SEQ phrase [94, 6, trk, phrase_idx, (opt mode: 0=LOAD,1=PREVIEW,2=STOP)] */
             uint32_t ti_p = a[2] % NTRK;
             uint32_t pi_p = a[3];
+            uint32_t mode = (n >= 5u) ? (uint32_t)(a[4] & 3u) : 0u;
             uint32_t pat_idx = NPATTERNS + (pi_p < N_UL_SEQ_PHRASES ? pi_p : 0u);
-            pat_load(&trk[ti_p], pat_idx);
-            uint16_t plen = (uint16_t)(trk[ti_p].p[P_SLEN] & 0x3FFFu);
+            uint16_t plen;
+            if (mode == 1u) {
+                ul_phr_preview_start(ti_p, pat_idx);
+                plen = ul_phr_prev.active ? ul_phr_prev.len : (uint16_t)(trk[ti_p].p[P_SLEN] & 0x3FFFu);
+            } else if (mode == 2u) {
+                ul_phr_preview_stop();
+                plen = (uint16_t)(trk[ti_p].p[P_SLEN] & 0x3FFFu);
+            } else {
+                ul_phr_preview_stop();
+                pat_load(&trk[ti_p], pat_idx);
+                plen = (uint16_t)(trk[ti_p].p[P_SLEN] & 0x3FFFu);
+            }
             ed_b(94u); ed_b(6u); ed_b((uint8_t)ti_p); ed_b((uint8_t)(pi_p & 0x7Fu));
             ed_b((uint8_t)(plen & 0x7Fu)); ed_b((uint8_t)((plen >> 7) & 0x7Fu));
+            ed_b(ul_phr_prev.active ? 1u : 0u);
             return 1;
         }
         if (sub == 7u && n >= 3u) {
