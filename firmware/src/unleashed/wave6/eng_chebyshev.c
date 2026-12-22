@@ -154,21 +154,35 @@ static inline float ch_detune_mul(int16_t det_raw)
     return fm_exp2f(semis * (1.0f / 12.0f));
 }
 
-/* 4-lane exact Chebyshev recurrence T_1..T_8: T_0=1, T_1=x, T_n = 2*x*T_{n-1} - T_{n-2} */
+/* 4-lane exact Chebyshev recurrence:
+ *   even lanes (0, 2): cos(n*theta) = T_n(cos(theta))
+ *   odd  lanes (1, 3): sin(n*theta) = U_{n-1}(cos(theta)) * sin(theta)
+ * Expects x = {cos0, sin0, cos1, sin1}. True quadrature for ALL n=1..8 (incl. even n!). */
 static inline fl_f32x4_t ch_eval_cheby8_4(fl_f32x4_t x, const float w[CHEBY_ORDER])
 {
-    const fl_f32x4_t two_x = fl_vadd4(x, x);
-    fl_f32x4_t t0 = fl_vsplat4(1.0f);
-    fl_f32x4_t t1 = x;
-    fl_f32x4_t sum = fl_vmul4(fl_vsplat4(w[0]), t1);
+    FL_ALIGN16 float xf[4], yf[4];
+    fl_vstore4(xf, x);
+    float c0 = xf[0], s0 = xf[1], c1 = xf[2], s1 = xf[3];
+    /* T recurrence on cos */
+    float t0_0 = 1.0f, t1_0 = c0, t0_1 = 1.0f, t1_1 = c1;
+    /* U recurrence on cos (sin(n*theta) = U_{n-1}(cos)*sin) */
+    float u0_0 = 0.0f, u1_0 = 1.0f, u0_1 = 0.0f, u1_1 = 1.0f;
+    float sum_c0 = w[0] * t1_0, sum_s0 = w[0] * u1_0 * s0;
+    float sum_c1 = w[0] * t1_1, sum_s1 = w[0] * u1_1 * s1;
+    float two_c0 = c0 + c0, two_c1 = c1 + c1;
     uint32_t k;
     for (k = 1u; k < CHEBY_ORDER; k++) {
-        fl_f32x4_t tn = fl_vsub4(fl_vmul4(two_x, t1), t0);
-        t0 = t1;
-        t1 = tn;
-        sum = fl_vfma4(fl_vsplat4(w[k]), tn, sum);
+        float tn0 = two_c0 * t1_0 - t0_0; t0_0 = t1_0; t1_0 = tn0;
+        float tn1 = two_c1 * t1_1 - t0_1; t0_1 = t1_1; t1_1 = tn1;
+        float un0 = two_c0 * u1_0 - u0_0; u0_0 = u1_0; u1_0 = un0;
+        float un1 = two_c1 * u1_1 - u0_1; u0_1 = u1_1; u1_1 = un1;
+        sum_c0 += w[k] * tn0;
+        sum_c1 += w[k] * tn1;
+        sum_s0 += w[k] * (un0 * s0);
+        sum_s1 += w[k] * (un1 * s1);
     }
-    return sum;
+    yf[0] = sum_c0; yf[1] = sum_s0; yf[2] = sum_c1; yf[3] = sum_s1;
+    return fl_vload4(yf);
 }
 
 static void chebyshev_note_on(track_t *t, voice_t *v)

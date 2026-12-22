@@ -93,6 +93,8 @@ static int ul_view_wide(void)
 
 static int ul_seq_group(uint32_t g)
 {
+    if (g == GR_MIDI_LIB || g == GR_MIDI_MIX || g == GR_MIDI_SEQ)
+        return 4;
     if (g == GR_GEN || g == GR_GEN2 || g == GR_GEN3 || g == GR_GEN4)
         return 3;
     if ((g >= GR_TS_GEN && g <= GR_TS_SCL) || g == GR_TS_MIX ||
@@ -107,6 +109,7 @@ static int ul_seq_group(uint32_t g)
 static const char *ul_seq_group_tag(uint32_t g)
 {
     int grp = ul_seq_group(g);
+    if (grp == 4) return "G9:MIDI";
     if (grp == 3) return "G3:GEN LAB";
     if (grp == 2) return "G2:TESSERA";
     return "G1:STEP";
@@ -143,7 +146,8 @@ static int ul_is_full_480_graph(uint32_t g)
            g == GR_TWIN1 || g == GR_TWIN2 || g == GR_AR_FM ||
            g == GR_PLAITS_PRO || g == GR_BRAIDS_PRO ||
            g == GR_VAPRO_PRO || g == GR_WAVE_PRO || g == GR_WAYPNTS || g == GR_H8_TMPL || g == GR_TAPE_MOT ||
-           g == GR_VITALIS ||
+           g == GR_VITALIS || g == GR_FAUNA_PRO || g == GR_BB_EXPR || g == GR_ATTR_MOD ||
+           g == GR_MIDI_LIB || g == GR_MIDI_MIX || g == GR_MIDI_SEQ ||
            g == GR_BROWSE || g == GR_BFIND || g == GR_USER || g == GR_SLOTS ||
            g == GR_PATS || g == GR_SONG || g == GR_FILES || g == GR_SLICES ||
            g == GR_PARTS || g == GR_PARTS2;

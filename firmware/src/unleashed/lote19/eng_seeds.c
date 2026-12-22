@@ -216,25 +216,8 @@ static inline float seeds_wave(float ph, float dt, uint32_t wave)
     default:
     case SEEDS_WAVE_SINE:
         return fm_sin_turns(p);
-    case SEEDS_WAVE_TRI: {
-        float raw = (p < 0.5f) ? (4.0f * p - 1.0f) : (3.0f - 4.0f * p);
-        if (dt > 1e-6f && dt < 0.25f) {
-            if (p < dt) {
-                float u = 1.0f - p / dt;
-                raw += 2.0f * dt * u * u;
-            } else if (p > 1.0f - dt) {
-                float u = 1.0f - (1.0f - p) / dt;
-                raw += 2.0f * dt * u * u;
-            }
-            float d5 = p - 0.5f;
-            if (d5 < 0.0f) d5 = -d5;
-            if (d5 < dt) {
-                float u = 1.0f - d5 / dt;
-                raw -= 2.0f * dt * u * u;
-            }
-        }
-        return raw;
-    }
+    case SEEDS_WAVE_TRI:
+        return fm_tri_blamp(p, dt);
     case SEEDS_WAVE_SSAW: {
         float saw = (2.0f * p - 1.0f) - seeds_blep(p, dt);
         float s1 = fm_sin_turns(p);
@@ -536,6 +519,12 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     float a2_svf = g_svf * a1_svf;
     float a3_svf = g_svf * a2_svf;
 
+    /* 1x Side SVF coefficients (Side runs outside the 2x OS sub loop at FS) */
+    float g_svf_1x = fm_tanf(FM_PI * fc_hz / (float)FS);
+    float a1_svf_1x = 1.0f / (1.0f + g_svf_1x * (g_svf_1x + k_svf));
+    float a2_svf_1x = g_svf_1x * a1_svf_1x;
+    float a3_svf_1x = g_svf_1x * a2_svf_1x;
+
     /* Dust sparkle resonator coefficients (2x OS) */
     float dust_fc = (dt_base * 2.0f) * (float)FS * (2.8f + 4.2f * morph_t);
     dust_fc = seeds_clampf(dust_fc, 380.0f, (float)FS * 0.36f);
@@ -691,8 +680,8 @@ static void seeds_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             if (stereo_on && vside) {
                 float sxin = side2x * (1.0f + 0.20f * res01);
                 float sv3 = sxin - side_s2;
-                float sv1 = a1_svf * side_s1 + a2_svf * sv3;
-                float sv2 = side_s2 + a2_svf * side_s1 + a3_svf * sv3;
+                float sv1 = a1_svf_1x * side_s1 + a2_svf_1x * sv3;
+                float sv2 = side_s2 + a2_svf_1x * side_s1 + a3_svf_1x * sv3;
                 side_s1 = fm_clampf(2.0f * sv1 - side_s1, -2.5f, 2.5f);
                 side_s2 = fm_clampf(2.0f * sv2 - side_s2, -2.5f, 2.5f);
                 float ys = seeds_tanhf(sv2 * agc);

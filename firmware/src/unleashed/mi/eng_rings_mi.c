@@ -26,6 +26,7 @@ typedef struct {
     float cur_note, cur_vel;
     uint32_t quiet_blks;
     uint8_t active;
+    uint8_t last_vi;
 } mir_trk_t;
 
 static struct {
@@ -65,15 +66,15 @@ static void mir_note_on(track_t *t, voice_t *v)
     }
     st->active = 1;
     st->quiet_blks = 0;
+    st->last_vi = (uint8_t)(v - t->v);
 }
 
 static void mir_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     uint32_t p = (uint32_t)(t - trk);
-    (void)v;
     (void)out;
     (void)n;
-    if (p < NPART && !mir.trk[p].count)
+    if (p < NPART && !mir.trk[p].count && (uint8_t)(v - t->v) == mir.trk[p].last_vi)
         mir.trk[p].cur_note = (float)m->pitch16 * (1.0f / 16.0f);
 }
 
@@ -121,6 +122,19 @@ static uint32_t mir_post(track_t *t, int32_t *out, uint32_t n)
         q.damping = (float)clamp(p[P_E3], 0, 127) * (1.0f / 127.0f);
         q.position = (float)clamp(p[P_E4], 0, 127) * (1.0f / 127.0f);
         q.exc_level = st->cur_vel > 0.05f ? st->cur_vel : 0.75f;
+        /* v5.31 light string articulation hook on #37 RINGS */
+        ul_sartic_ensure_init(pi);
+        {
+            uint8_t rt = ul_sartic_effective_tech(pi, (uint32_t)clamp(t->mw, 0, 127), (uint32_t)clamp(t->at, 0, 127));
+            float rd = (float)ul_sartic_cfg[pi].depth * (1.0f / 127.0f);
+            if (ul_sartic_cfg[pi].pick_override)
+                q.position = 0.2f * (float)ul_sartic_cfg[pi].pick_pos * (1.0f / 127.0f) + 0.8f * q.position;
+            if (rt == SART_PALM_MUTE) { q.damping *= (1.0f - 0.50f * rd); q.brightness *= (1.0f - 0.45f * rd); }
+            else if (rt == SART_FINGERSTYLE) { q.brightness *= (1.0f - 0.25f * rd); }
+            else if (rt == SART_TREM_DEAD) { q.damping *= 0.35f; }
+            else if (rt == SART_PINCH_HARM) { q.note += 12.0f; q.brightness = q.brightness * 0.5f + 0.5f; }
+            else if (rt == SART_NAT_HARM) { q.note += 12.0f; q.damping = q.damping * 0.5f + 0.45f; }
+        }
     }
 
     aux_mix = (float)clamp(p[P_E6], 0, 127) * (1.0f / 127.0f);
@@ -202,6 +216,19 @@ static uint32_t mir_post_f32(track_t *t, float *out_m, float *out_s, uint32_t n)
         q.damping = (float)clamp(p[P_E3], 0, 127) * (1.0f / 127.0f);
         q.position = (float)clamp(p[P_E4], 0, 127) * (1.0f / 127.0f);
         q.exc_level = st->cur_vel > 0.05f ? st->cur_vel : 0.75f;
+        /* v5.31 light string articulation hook on #37 RINGS */
+        ul_sartic_ensure_init(pi);
+        {
+            uint8_t rt = ul_sartic_effective_tech(pi, (uint32_t)clamp(t->mw, 0, 127), (uint32_t)clamp(t->at, 0, 127));
+            float rd = (float)ul_sartic_cfg[pi].depth * (1.0f / 127.0f);
+            if (ul_sartic_cfg[pi].pick_override)
+                q.position = 0.2f * (float)ul_sartic_cfg[pi].pick_pos * (1.0f / 127.0f) + 0.8f * q.position;
+            if (rt == SART_PALM_MUTE) { q.damping *= (1.0f - 0.50f * rd); q.brightness *= (1.0f - 0.45f * rd); }
+            else if (rt == SART_FINGERSTYLE) { q.brightness *= (1.0f - 0.25f * rd); }
+            else if (rt == SART_TREM_DEAD) { q.damping *= 0.35f; }
+            else if (rt == SART_PINCH_HARM) { q.note += 12.0f; q.brightness = q.brightness * 0.5f + 0.5f; }
+            else if (rt == SART_NAT_HARM) { q.note += 12.0f; q.damping = q.damping * 0.5f + 0.45f; }
+        }
     }
     aux_mix = (float)clamp(p[P_E6], 0, 127) * (1.0f / 127.0f);
     gain = (0.75f + (float)clamp(p[P_E7], 0, 127) * (1.65f / 127.0f)) * (0.45f + 0.55f * q.exc_level) * 1.25f;

@@ -99,6 +99,7 @@ int main(void)
     song.g[G_BPM] = 137;
     song.master_q12 = 1777;
     ul_bench_init_track(0u, 3u);
+    uint8_t saved_eng = trk[0].engine;
     trk[0].p[P_LEVEL] = 77;
     trk[0].step[0] = (step_t){{62}, 1, ST_NOTE, 0, 0};
 
@@ -160,7 +161,7 @@ int main(void)
     /* Verify live user state preserved bit-exact after all 3 benchmark tiers */
     check("Snapshot/restore preserved live song BPM, master_q12, track engine, level, and step",
           song.g[G_BPM] == 137 && song.master_q12 == 1777 &&
-          trk[0].engine == 3u && trk[0].p[P_LEVEL] == 77 && trk[0].step[0].note[0] == 62u);
+          trk[0].engine == saved_eng && trk[0].p[P_LEVEL] == 77 && trk[0].step[0].note[0] == 62u);
 
     free(json_buf);
     printf("\nSUMMARY: %d passed, %d failed\n", g_pass, g_fail);

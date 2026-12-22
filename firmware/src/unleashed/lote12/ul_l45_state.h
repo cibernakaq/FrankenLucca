@@ -45,7 +45,7 @@ typedef struct {
     int8_t   v_pan[NVOICE];     /* resolved Q6 stereo pan -64..+64 per voice */
     uint8_t  pan_rr;            /* sequential voice counter for ROT4/ROT8/PING3 */
     uint8_t  sost_on;           /* CC66 Sostenuto pedal active */
-    uint16_t sost_mask;         /* bit v: voice v is sostenuto-sustained */
+    uint32_t sost_mask;         /* bit v: voice v is sostenuto-sustained (32 voices) */
     uint8_t  step_pos;          /* current 64-step LFO index */
     int32_t  step_q15;          /* slewed Q15 step LFO value */
     uint32_t last_ph;           /* wrap detection for clock step advance */

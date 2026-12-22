@@ -110,8 +110,10 @@ static inline P5_FAST void p5_filter_coefs(float cutoff, float k, float *g_out, 
     g = P5_TPT_G[i];
     if (i < 127u)
         g += (P5_TPT_G[i + 1u] - g) * (cutoff - (float)i);
-    /* Exact half-angle tangent for 2x oversampling: tan(theta/2) = g / (1 + sqrt(1 + g^2)) */
+    /* Convert G = g/(1+g) back to g = G/(1-G), apply exact half-angle tan(theta/2), then back to G2 */
+    g = g / (1.0f - g + 1e-6f);
     g = g / (1.0f + fm_sqrtf(1.0f + g * g));
+    g = g / (1.0f + g);
     g2 = g * g, g3 = g2 * g, g4 = g3 * g;
     *g_out = g;
     *g2_out = g2;
@@ -206,8 +208,8 @@ P5_FAST void p5_render(int32_t *__restrict out, uint32_t n, uint32_t *ph, int32_
         if (a->sync && ib && nb < pb) {              /* B wrapped inside this sample: A restarts there */
             float frac = p5_minf((float)(0u - pb) * inv_ib, 1.0f), rem = 1.0f - frac;
             uint32_t at = pa + (uint32_t)((float)da * frac);
-            float before = p5_wave(at, da, a->pw_a, a->saw_a, a->pulse_a, 0, &unused);
-            float after = p5_wave(0, da, a->pw_a, a->saw_a, a->pulse_a, 0, &unused);
+            float before = p5_wave(at, 0, a->pw_a, a->saw_a, a->pulse_a, 0, &unused);
+            float after = p5_wave(0, 0, a->pw_a, a->saw_a, a->pulse_a, 0, &unused);
             float jump = (after - before) * 0.5f;
             xa += jump * rem * rem;
             tail = -jump * frac * frac;

@@ -348,6 +348,12 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/eng_modular_x.c"             /* 88 MODULAR-X: Polyphonic Semi-Modular Patchable Synth */
 #include "unleashed/wave8/eng_piano_pm.c"        /* 89 PIANO-PM: 3-String Stiff Waveguide + NEON Soundboard Piano */
 #include "unleashed/wave8/eng_additive64.c"      /* 90 ADDITIVE-64: 64-Partial NEON Additive Spectral Synth */
+#include "unleashed/wave9/eng_wasserstein.c"     /* 91 WASSERSTEIN: 64-Partial 1D Optimal Transport Morph */
+#include "unleashed/wave9/eng_phisem.c"          /* 92 PHISEM: Stochastic Particle Physical Modeling */
+#include "unleashed/wave9/eng_iter_mod.c"        /* 93 ITER-MOD: Di Scipio FIS + ModFM + WPPM (4x OS) */
+#include "unleashed/wave9/eng_quantum.c"         /* 94 QUANTUM: 1D Schrodinger Split-Step FFT (64-pt) */
+#include "unleashed/wave9/eng_port_ham.c"        /* 95 PORT-HAM: Port-Hamiltonian Coupled Nonlinear Synth */
+#include "unleashed/wave9/eng_morpho_rd.c"       /* 96 MORPHO-RD: Reaction-Diffusion + CA + Walsh-Hadamard */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
@@ -476,6 +482,12 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_MODULARX,               /* 88 (ENGI_MODULARX) */
     &ENG_PIANO_PM,               /* 89 (ENGI_PIANO_PM) */
     &ENG_ADDITIVE64,             /* 90 (ENGI_ADDITIVE64) */
+    &ENG_WASSERSTEIN,            /* 91 (ENGI_WASSERSTEIN) */
+    &ENG_PHISEM,                 /* 92 (ENGI_PHISEM) */
+    &ENG_ITER_MOD,               /* 93 (ENGI_ITER_MOD) */
+    &ENG_QUANTUM,                /* 94 (ENGI_QUANTUM) */
+    &ENG_PORT_HAM,               /* 95 (ENGI_PORT_HAM) */
+    &ENG_MORPHO_RD,              /* 96 (ENGI_MORPHO_RD) */
 #endif
 };
 
@@ -581,7 +593,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     13,                          /* SLICE */
     ENGI_GRIMM,                  /* GRIMM */
     ENGI_VOXPRO,                 /* VOX PRO */
-    ENGI_VOXSING,                /* TTS-VOX (#54 hybrid C11 ES/EN + Neural WAV) */
+    ENGI_VOXSING,                /* LYRIC-VOX (#54 HNM-6F DDSP + Neural WAV) */
     ENGI_LPC_BEND,               /* LPC-BEND */
     ENGI_DRONE,                  /* DRONE */
     /* Family 6: Bio-Acoustic, Organic & Percussion (6) */
@@ -605,6 +617,12 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     ENGI_WAVELET,                /* WAVELET */
     ENGI_SWARM_3D,               /* SWARM-3D */
     ENGI_ADDITIVE64,             /* ADDITIVE-64 */
+    ENGI_WASSERSTEIN,            /* WASSERSTEIN */
+    ENGI_PHISEM,                 /* PHISEM */
+    ENGI_ITER_MOD,               /* ITER-MOD */
+    ENGI_QUANTUM,                /* QUANTUM */
+    ENGI_PORT_HAM,               /* PORT-HAM */
+    ENGI_MORPHO_RD,              /* MORPHO-RD */
 #else
     0,                           /* ANALOG */
     12,                          /* FM6 */

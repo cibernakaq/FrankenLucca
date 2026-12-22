@@ -33,7 +33,7 @@
 
 #define SH_MIX_N          16u
 #define SH_SUB_N           4u
-#define N_SUBHARM_PRESETS 26u
+#define N_SUBHARM_PRESETS 38u
 
 static const char *const N_SH_DIV_SET[SH_MIX_N] = {
     "OCT+5TH", "UND MAJ", "UND MIN", "SUB 248",
@@ -304,9 +304,9 @@ static void subharm_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     float fc_body = sh_clampf(150.0f + 0.45f * f0_hz, 160.0f, 760.0f);
     float ba1, ba2, ba3;
     sh_svf_coef(fc_body, fs, 0.78f, &ba1, &ba2, &ba3);
-    float drv_gain = 1.65f + 2.65f * drive01 * drive01;
-    float drv_comp = 1.0f / (1.0f + 0.25f * drive01);
-    float q_gain_comp = 1.0f / (1.0f + 0.14f * reso01);
+    float drv_gain = 0.68f + 1.95f * drive01 * drive01;
+    float drv_comp = 1.0f / (1.0f + 0.42f * drive01);
+    float q_gain_comp = 1.0f / (1.0f + 0.22f * reso01);
 
     float ph_main = vs->ph_main;
     float ph_s0 = vs->ph_sub[0], ph_s1 = vs->ph_sub[1], ph_s2 = vs->ph_sub[2], ph_s3 = vs->ph_sub[3];
@@ -361,21 +361,24 @@ static void subharm_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         sh_svf_step(mix_r, fb1, fb2, fb3, &vs->f2_s1_r, &vs->f2_s2_r, &r_lp2, &r_bp2);
         sh_svf_step(mix_r, ba1, ba2, ba3, &vs->f3_s1_r, &vs->f3_s2_r, &r_lp3, &r_bp3);
 
-        float fmt_w1 = 1.24f + 0.54f * reso01;
-        float fmt_w2 = 0.96f + 0.48f * reso01;
-        float fmt_l = (mix_l * 0.50f
-                     + (l_bp1 * 0.64f + l_lp1 * 0.36f) * fmt_w1
+        /* v5.38: reduce fixed dry/body dominance when FORMNT1/2 & RESO are active */
+        float dry_w  = 0.34f * (1.0f - 0.58f * reso01);
+        float body_w = 0.58f * (1.0f - 0.45f * reso01);
+        float fmt_w1 = 1.42f + 0.85f * reso01;
+        float fmt_w2 = 1.18f + 0.78f * reso01;
+        float fmt_l = (mix_l * dry_w
+                     + (l_bp1 * 0.78f + l_lp1 * 0.22f) * fmt_w1
                      + l_bp2 * fmt_w2
-                     + (l_lp3 * 0.72f + l_bp3 * 0.28f) * 1.00f) * q_gain_comp;
-        float fmt_r = (mix_r * 0.50f
-                     + (r_bp1 * 0.64f + r_lp1 * 0.36f) * fmt_w1
+                     + (l_lp3 * 0.70f + l_bp3 * 0.30f) * body_w) * q_gain_comp;
+        float fmt_r = (mix_r * dry_w
+                     + (r_bp1 * 0.78f + r_lp1 * 0.22f) * fmt_w1
                      + r_bp2 * fmt_w2
-                     + (r_lp3 * 0.72f + r_bp3 * 0.28f) * 1.00f) * q_gain_comp;
+                     + (r_lp3 * 0.70f + r_bp3 * 0.30f) * body_w) * q_gain_comp;
 
-        /* Warm Telefunken Tube ADAA1 Saturation -> DC Blocker */
-        float bias = 0.06f * drive01;
-        float sat_l = fm_asym_tanh_adaa1(fmt_l * 4.50f * drv_gain * vel_drv, bias, &vs->adaa_l_x1, &vs->adaa_l_F1) * drv_comp * 0.41f;
-        float sat_r = fm_asym_tanh_adaa1(fmt_r * 4.50f * drv_gain * vel_drv, bias, &vs->adaa_r_x1, &vs->adaa_r_F1) * drv_comp * 0.41f;
+        /* Warm Telefunken Tube ADAA1 Saturation -> DC Blocker (v5.38: clean linear Trautonium at low DRIVE, matched loudness) */
+        float bias = 0.05f * drive01;
+        float sat_l = fm_asym_tanh_adaa1(fmt_l * 1.45f * drv_gain * vel_drv, bias, &vs->adaa_l_x1, &vs->adaa_l_F1) * drv_comp * 1.18f;
+        float sat_r = fm_asym_tanh_adaa1(fmt_r * 1.45f * drv_gain * vel_drv, bias, &vs->adaa_r_x1, &vs->adaa_r_F1) * drv_comp * 1.18f;
 
         float dcl = sat_l - vs->dc_xl + 0.9965f * vs->dc_yl;
         vs->dc_xl = sat_l;
@@ -433,44 +436,55 @@ static void subharm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         ul_voice_side_commit();
 }
 
-/* 26 Curated Mixtur-Trautonium & World Subharmonic Presets (ZERO "INIT"):
+/* 38 Curated Mixtur-Trautonium & World Subharmonic Presets (v5.38: strictly alphabetical ALL-CAPS EN):
  * {SUB_MIX, DIV_SET, FORMNT1, FORMNT2, RESO, WAVEFORM, DRIVE, SPREAD}, {A,D,S,R}, fenv, mono, FX, PAT */
 static const preset_t SUBHARM_PRESETS[N_SUBHARM_PRESETS] = {
-    { "SALA TRAUTONIUM",   {  82,  0,  48,  76,  64,  38,  34,  58 }, {  6, 86, 114, 42 }, 24, 1, FX(0, 14, 24, 54), PAT(4) },
-    { "MIXTURE CHOIR", {  94, 11,  36,  72,  76,  54,  24,  88 }, { 26, 92, 118, 64 }, 18, 0, FX(0, 26, 28, 72), PAT(5) },
-    { "SUBHARMONICON",  {  96,  8,  52,  82,  68,  22,  42,  76 }, {  0, 82, 100, 34 }, 34, 0, FX(2, 16, 36, 52), PAT(13) },
-    { "UNDERTONE BASS", {  88,  3,  26,  48,  52,  16,  54,  18 }, {  0, 78, 108, 28 }, 28, 1, FX(6,  8,  0, 18), PAT(2) },
-    { "PELOG SUB BELL", {  92,  4,  62,  92,  82,  72,  26,  84 }, {  0, 92,  74, 58 }, 24, 0, FX(0, 22, 34, 68), PAT(7) },
-    { "BIRD CRY FORMANT", {  64,  7,  78, 108,  96,  88,  30,  48 }, {  4, 80,  96, 42 }, 38, 1, FX(0, 16, 32, 62), PAT(4) },
-    { "GLASS TRAUTONIUM",  {  78, 10,  68,  98,  74,  82,  18,  86 }, {  2, 88,  92, 60 }, 20, 0, FX(0, 24, 34, 70), PAT(6) },
-    { "ORGAN MIXTURE",  {  84, 12,  44,  74,  48,  46,  28,  64 }, {  2, 86, 118, 38 }, 14, 0, FX(0, 18, 16, 54), PAT(6) },
-
-    { "CINEMA DRONE", { 104, 15,  28,  54,  64,  34,  48,  96 }, { 38, 94, 120, 82 }, 18, 0, FX(4, 32, 34, 84), PAT(5) },
-    { "ACID SUBHARMONIC", {  86,  1,  58,  86,  88,  14,  68,  36 }, {  0, 76,  84, 24 }, 42, 1, FX(8, 10, 24, 30), PAT(1) },
-    { "KOTO UNDERTONE",  {  84, 13,  54,  84,  62,  66,  48,  68 }, {  0, 92,  82, 48 }, 28, 0, FX(0, 16, 28, 52), PAT(3) },
-    { "GAMELAN SUB",  {  96,  5,  60,  88,  78,  76,  28,  92 }, {  0, 92,  76, 62 }, 22, 0, FX(0, 24, 36, 70), PAT(7) },
-    { "VOCAL LEAD",   {  74,  2,  42,  78,  84,  62,  36,  52 }, {  6, 84, 114, 40 }, 26, 1, FX(2, 18, 26, 56), PAT(4) },
-    { "CATHEDRAL PEDAL",  {  98,  3,  22,  46,  54,  24,  44,  44 }, { 14, 90, 118, 58 }, 16, 1, FX(2, 14, 18, 68), PAT(8) },
-    { "SLENDRO PAD",  {  90,  5,  46,  70,  66,  44,  24,  96 }, { 32, 92, 118, 76 }, 18, 0, FX(0, 34, 32, 76), PAT(5) },
-    { "BHAIRAV DRONE",  {  94,  6,  48,  82,  74,  78,  38,  78 }, { 22, 90, 118, 62 }, 22, 1, FX(2, 18, 30, 68), PAT(5) },
-
-    { "UNDERTONE MAJOR",  {  92,  1,  44,  72,  60,  36,  30,  82 }, { 14, 88, 114, 52 }, 20, 0, FX(0, 24, 24, 62), PAT(6) },
-    { "POLY RHYTHM",  { 102,  9,  56,  86,  72,  92,  42,  84 }, {  0, 84, 108, 38 }, 32, 0, FX(2, 18, 38, 54), PAT(13) },
-    { "TUBE TRAUTONIUM",   {  78,  0,  40,  68,  58,  28,  78,  48 }, {  4, 82, 112, 34 }, 26, 1, FX(8, 12, 18, 42), PAT(4) },
-    { "JUST FIFTHS",  {  88,  7,  48,  76,  56,  32,  26,  76 }, { 10, 88, 114, 48 }, 20, 0, FX(0, 22, 26, 58), PAT(6) },
-    { "HOLLOW REED",  {  76,  2,  38,  66,  74,  98,  34,  54 }, {  8, 84, 114, 38 }, 22, 1, FX(0, 14, 24, 52), PAT(4) },
-    { "FORMANT PLUCK", {  84,  8,  54,  84,  80,  48,  48,  72 }, {  0, 92,  80, 46 }, 34, 0, FX(0, 18, 28, 52), PAT(3) },
-    { "DARK SUS 4",   {  92, 14,  34,  62,  62,  40,  38,  86 }, { 26, 92, 118, 68 }, 18, 0, FX(2, 28, 30, 74), PAT(5) },
-    { "TRAUTONIUM KEYS",   {  78,  0,  52,  80,  54,  52,  44,  66 }, {  0, 88, 102, 46 }, 22, 0, FX(0, 20, 24, 54), PAT(6) },
-    { "SUB PULSE",    {  96,  9,  36,  64,  70, 108,  52,  42 }, {  0, 78,  98, 28 }, 36, 1, FX(6, 10, 22, 32), PAT(2) },
-    { "VOWEL CHOIR",  {  88, 11,  32,  76,  86,  58,  28,  92 }, { 28, 92, 118, 70 }, 20, 0, FX(0, 30, 28, 74), PAT(5) }
+    { "ACID SUBHARMONIC", {  86,  1,  58,  98,  98,  14,  88,  36 }, {  0, 58,  20, 22 }, 48, 1, FX(8, 10, 24, 30), PAT(1) },
+    { "BARITONE FORMANT", {  82,  2,  26,  62,  92,  42,  16,  52 }, { 14, 88, 112, 46 }, 24, 1, FX(0, 18, 22, 58), PAT(4) },
+    { "BHAIRAV DRONE",    {  94,  6,  48,  88,  86,  78,  38,  78 }, { 22, 90, 118, 62 }, 22, 1, FX(2, 18, 30, 68), PAT(5) },
+    { "BIRD CRY FORMANT", {  64,  7,  86, 118, 112,  94,  18,  48 }, {  4, 72,  68, 38 }, 42, 1, FX(0, 16, 32, 62), PAT(4) },
+    { "BRONZE CHIME",     {  92, 10,  78, 116,  94, 104,  10, 108 }, {  0, 76,   0, 64 }, 26, 0, FX(0, 26, 38, 78), PAT(7) },
+    { "CATHEDRAL PEDAL",  { 108,  3,  16,  38,  52,  20,  34,  44 }, { 16, 90, 118, 62 }, 14, 1, FX(2, 14, 18, 74), PAT(8) },
+    { "CELLO UNDERTONE",  {  88,  0,  32,  68,  76,  18,  14,  66 }, { 28, 92, 116, 56 }, 18, 0, FX(0, 20, 24, 62), PAT(5) },
+    { "CINEMA DRONE",     { 112, 15,  20,  46,  72,  34,  52, 104 }, { 42, 96, 122, 86 }, 18, 0, FX(4, 34, 36, 86), PAT(5) },
+    { "CLEAN SUB SINE",   {  96,  3,  14,  28,  22,   0,   0,  12 }, {  0, 74, 116, 28 }, 10, 1, FX(4,  4,  0, 14), PAT(2) },
+    { "CLOCKWORK PLUCK",  {  98,  8,  66, 102,  88,  98,  22,  92 }, {  0, 52,   0, 26 }, 38, 0, FX(0, 14, 34, 48), PAT(13) },
+    { "CRYSTAL BELL",     {  86, 10,  94, 124, 102,  84,   0, 112 }, {  0, 82,   0, 72 }, 22, 0, FX(0, 28, 42, 82), PAT(7) },
+    { "DARK SUS 4",       {  94, 14,  28,  58,  72,  40,  38,  86 }, { 26, 92, 118, 68 }, 18, 0, FX(2, 28, 30, 74), PAT(5) },
+    { "FORMANT PLUCK",    {  84,  8,  58,  94,  92,  48,  32,  72 }, {  0, 62,   0, 36 }, 40, 0, FX(0, 18, 28, 52), PAT(3) },
+    { "GAMELAN SUB",      {  98,  5,  68, 104,  94,  76,  14, 102 }, {  0, 78,   0, 62 }, 24, 0, FX(0, 24, 36, 70), PAT(7) },
+    { "GLASS TRAUTONIUM", {  78, 10,  78, 112,  88,  82,   6,  92 }, {  2, 80,  48, 58 }, 20, 0, FX(0, 24, 34, 70), PAT(6) },
+    { "HOLLOW REED",      {  76,  2,  34,  64,  86, 108,  20,  54 }, {  8, 84, 114, 38 }, 22, 1, FX(0, 14, 24, 52), PAT(4) },
+    { "INDUSTRIAL SUB",   { 102, 15,  38,  78,  96,  26, 108,  68 }, {  0, 76,  96, 30 }, 44, 1, FX(10, 12, 24, 38), PAT(1) },
+    { "JUST FIFTHS",      {  88,  7,  48,  76,  56,  32,  12,  76 }, { 10, 88, 114, 48 }, 20, 0, FX(0, 22, 26, 58), PAT(6) },
+    { "KOTO UNDERTONE",   {  84, 13,  56,  92,  74,  66,  26,  68 }, {  0, 60,   0, 42 }, 32, 0, FX(0, 16, 28, 52), PAT(3) },
+    { "MIXTURE CHOIR",    {  94, 11,  36,  78,  92,  54,   8,  96 }, { 30, 92, 118, 68 }, 18, 0, FX(0, 26, 28, 72), PAT(5) },
+    { "NASAL OBOE SUB",   {  72,  7,  52,  96, 104, 116,  16,  42 }, {  6, 82, 110, 34 }, 26, 1, FX(0, 12, 20, 46), PAT(4) },
+    { "ORGAN MIXTURE",    {  84, 12,  44,  78,  48,  46,  18,  64 }, {  2, 86, 118, 38 }, 14, 0, FX(0, 18, 16, 54), PAT(6) },
+    { "PELOG SUB BELL",   {  92,  4,  72, 106,  96,  72,  10,  94 }, {  0, 74,   0, 58 }, 26, 0, FX(0, 22, 34, 68), PAT(7) },
+    { "POLY RHYTHM",      { 104,  9,  60,  96,  84,  92,  28,  88 }, {  0, 66,  38, 32 }, 36, 0, FX(2, 18, 38, 54), PAT(13) },
+    { "QUARTAL CHORD",    {  90, 14,  50,  86,  78,  58,  12, 102 }, { 18, 90, 112, 66 }, 20, 0, FX(0, 26, 32, 74), PAT(6) },
+    { "SALA TRAUTONIUM",  {  82,  0,  48,  84,  78,  38,  22,  58 }, {  6, 86, 114, 42 }, 24, 1, FX(0, 14, 24, 54), PAT(4) },
+    { "SLENDRO PAD",      {  90,  5,  46,  74,  76,  44,  10,  98 }, { 32, 92, 118, 76 }, 18, 0, FX(0, 34, 32, 76), PAT(5) },
+    { "SOPRANO AH SUB",   {  78, 11,  62, 108, 108,  60,   6,  88 }, { 24, 92, 116, 68 }, 20, 0, FX(0, 28, 32, 76), PAT(5) },
+    { "SUB HARP PLUCK",   {  88,  1,  54,  88,  82,  30,   8,  86 }, {  0, 68,   0, 50 }, 28, 0, FX(0, 22, 30, 64), PAT(3) },
+    { "SUB PULSE",        {  96,  9,  36,  64,  76, 118,  48,  42 }, {  0, 68,  72, 26 }, 38, 1, FX(6, 10, 22, 32), PAT(2) },
+    { "SUBHARMONICON",    {  96,  8,  52,  86,  78,  22,  36,  76 }, {  0, 72,  46, 30 }, 36, 0, FX(2, 16, 36, 52), PAT(13) },
+    { "THUNDER SUB",      { 118, 15,  14,  34,  48,   8,  72,  32 }, {  2, 82, 108, 36 }, 30, 1, FX(8,  6,  8, 28), PAT(8) },
+    { "TRAUTONIUM KEYS",  {  78,  0,  54,  86,  64,  52,  24,  66 }, {  0, 74,  56, 42 }, 22, 0, FX(0, 20, 24, 54), PAT(6) },
+    { "TUBE TRAUTONIUM",  {  78,  0,  40,  72,  66,  28,  98,  48 }, {  4, 82, 112, 34 }, 26, 1, FX(8, 12, 18, 42), PAT(4) },
+    { "UNDERTONE BASS",   {  88,  3,  24,  48,  58,  16,  54,  18 }, {  0, 72,  92, 26 }, 30, 1, FX(6,  8,  0, 18), PAT(2) },
+    { "UNDERTONE MAJOR",  {  92,  1,  44,  76,  68,  36,  14,  82 }, { 14, 88, 114, 52 }, 20, 0, FX(0, 24, 24, 62), PAT(6) },
+    { "VOCAL LEAD",       {  74,  2,  44,  88,  98,  62,  18,  52 }, {  6, 84, 114, 40 }, 26, 1, FX(2, 18, 26, 56), PAT(4) },
+    { "VOWEL CHOIR",      {  88, 11,  30,  82, 102,  58,  10,  94 }, { 28, 92, 118, 70 }, 20, 0, FX(0, 30, 28, 74), PAT(5) }
 };
 
 static const char *const SUBHARM_CAT[N_SUBHARM_PRESETS] = {
-    "LEAD",  "VOCAL", "SEQ",   "BASS",  "PLUCK", "FX",    "KEYS",  "ORGAN",
-    "PAD",   "BASS",  "PLUCK", "PLUCK", "VOCAL", "BASS",  "PAD",   "FX",
-    "PAD",   "SEQ",   "LEAD",  "KEYS",  "LEAD",  "PLUCK", "PAD",   "KEYS",
-    "BASS",  "VOCAL"
+    "BASS",  "VOCAL", "FX",    "FX",    "KEYS",  "BASS",  "STRING","PAD",
+    "BASS",  "PLUCK", "KEYS",  "PAD",   "PLUCK", "PLUCK", "KEYS",  "LEAD",
+    "BASS",  "KEYS",  "PLUCK", "VOCAL", "LEAD",  "ORGAN", "PLUCK", "SEQ",
+    "CHORD", "LEAD",  "PAD",   "VOCAL", "PLUCK", "BASS",  "SEQ",   "BASS",
+    "KEYS",  "LEAD",  "BASS",  "PAD",   "VOCAL", "VOCAL"
 };
 _Static_assert(NELEM(SUBHARM_CAT) == NELEM(SUBHARM_PRESETS), "SUBHARM_CAT matches presets");
 

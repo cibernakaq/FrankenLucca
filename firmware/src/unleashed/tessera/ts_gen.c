@@ -690,9 +690,25 @@ static void ts_step_post_process(track_t *t, uint32_t ti, uint32_t idx, step_t *
                 s->n = 1u; s->time = ST_NOTE;
                 step_set_vel(s, 68u);
             } else if (c->se_how >= TS_SEVO_SER_RET && s->time == ST_NOTE && s->n) {
-                /* SERIAL: Invert around C4(60) or Octave jump */
+                /* SERIAL: Retrograde, Invert, Rotate, Augment */
                 if (c->se_how == TS_SEVO_SER_INV)
                     s->note[0] = (uint8_t)clamp(120 - (int32_t)s->note[0], 24, 108);
+                else if (c->se_how == TS_SEVO_SER_RET) {
+                    uint32_t len_s = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
+                    const step_t *rs = &seq_eff_steps(t)[(len_s - 1u - (idx % len_s))];
+                    if (rs->time == ST_NOTE && rs->n) s->note[0] = rs->note[0];
+                } else if (c->se_how == TS_SEVO_SER_ROT) {
+                    uint32_t len_s = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
+                    const step_t *rs = &seq_eff_steps(t)[(idx + (r->step_cnt / 16u)) % len_s];
+                    if (rs->time == ST_NOTE && rs->n) s->note[0] = rs->note[0];
+                } else if (c->se_how == TS_SEVO_SER_AUG) {
+                    if (idx & 1u) { s->time = ST_REST; }
+                    else {
+                        uint32_t len_s = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
+                        const step_t *rs = &seq_eff_steps(t)[(idx >> 1) % len_s];
+                        if (rs->time == ST_NOTE && rs->n) s->note[0] = rs->note[0];
+                    }
+                }
             }
         }
     }
@@ -716,6 +732,7 @@ static void ts_step_post_process(track_t *t, uint32_t ti, uint32_t idx, step_t *
             else if (c->tw_fol == TS_FOL_CONTRA) fn = (uint8_t)clamp(120 - (int32_t)fn, 24, 108);
             else if (c->tw_fol == TS_FOL_BASS)   fn = (uint8_t)clamp((int32_t)(fn % 12u) + 36, 24, 60);
             else if (c->tw_fol == TS_FOL_CANON2) fn = sr->canon_ring[(sr->canon_w + 6u) & 7u] ? sr->canon_ring[(sr->canon_w + 6u) & 7u] : fn;
+            else if (c->tw_fol == TS_FOL_HARM)   fn = ts_snap_to_scale(t, clamp((int32_t)fn + ((idx & 1u) ? 3 : 4), 24, 108));
             if (s->time != ST_NOTE) { s->time = ST_NOTE; s->n = 1u; step_set_vel(s, 88u); }
             s->note[0] = fn;
         }
@@ -741,14 +758,18 @@ static void ts_step_post_process(track_t *t, uint32_t ti, uint32_t idx, step_t *
     /* Conditional trigger (LOGIC page COND: ALWAYS, 1/2, 1/4, FILL, !FILL) */
     {
         uint8_t cond = ts_cfg.tw_cond[ti];
-        if (cond == 1u && (r->step_cnt & 1u)) { s->time = ST_REST; return; }
-        if (cond == 2u && (r->step_cnt & 3u)) { s->time = ST_REST; return; }
-        if (cond == 3u && !ts_rt.cord_fill)  { s->time = ST_REST; return; }
-        if (cond == 4u && ts_rt.cord_fill)   { s->time = ST_REST; return; }
+        int fill_now = (ts_rt.cord_fill || seq_fill) ? 1 : 0;
+        if (cond == 1u && (r->step_cnt & 1u)) { r->gate_on = 0u; r->step_cnt++; s->time = ST_REST; return; }
+        if (cond == 2u && (r->step_cnt & 3u)) { r->gate_on = 0u; r->step_cnt++; s->time = ST_REST; return; }
+        if (cond == 3u && !fill_now)          { r->gate_on = 0u; r->step_cnt++; s->time = ST_REST; return; }
+        if (cond == 4u && fill_now)           { r->gate_on = 0u; r->step_cnt++; s->time = ST_REST; return; }
     }
 
-    /* Update Canon ring & telemetry */
+    /* Update Canon ring & telemetry (also keeps step_cnt/gate_on/last_note alive on STEP tracks) */
+    r->step_cnt++;
+    r->gate_on = (s->time == ST_NOTE && (s->n || s->hit)) ? 1u : 0u;
     if (s->time == ST_NOTE && s->n) {
+        r->last_note = s->note[0];
         r->canon_ring[r->canon_w] = s->note[0];
         r->canon_w = (uint8_t)((r->canon_w + 1u) & 7u);
         r->nl_last_dur = (uint8_t)ts_nl_dur_32nds(ti, idx, s->note[0], r->live_held);

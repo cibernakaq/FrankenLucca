@@ -122,19 +122,23 @@ static int32_t     grn_xf_base_r[NTRK][NVOICE] __attribute__((section(".pool")))
 static tsvf_t      grn_fc_prev[NTRK][NVOICE]   __attribute__((section(".pool")));
 static int32_t     grn_fb_prev[NTRK][NVOICE]   __attribute__((section(".pool")));
 static uint8_t     grn_coef_init[NTRK][NVOICE] __attribute__((section(".pool")));
-static uint32_t    grn_rng_st = 0x5A3C91D7u;
+static uint32_t    grn_rng_st[NTRK][NVOICE] __attribute__((section(".pool")));
 #if !defined(__PI32V2__)
-static float       grn_w3_src[NTRK][GRN_PCM_LEN] __attribute__((section(".pool")));
+#define GRN_W3_MAX_LEN 262144u /* v5.33: ~5.94 s @ 44.1 kHz for Signalsmith Stretch on RAM/USR loops */
+static float       grn_w3_src[NTRK][GRN_W3_MAX_LEN] __attribute__((section(".pool")));
 static const int16_t *grn_w3_ptr[NTRK] __attribute__((section(".pool")));
 static uint32_t    grn_w3_len[NTRK] __attribute__((section(".pool")));
 static double      grn_w3_pos[NTRK][NVOICE] __attribute__((section(".pool")));
 static uint8_t     grn_w3_reset[NTRK][NVOICE] __attribute__((section(".pool")));
 #endif
 
-static inline uint32_t grn_rand(void)
+static inline uint32_t grn_rand_v(uint32_t ti, uint32_t vi)
 {
-    grn_rng_st = grn_rng_st * 1664525u + 1013904223u;
-    return grn_rng_st;
+    uint32_t st = grn_rng_st[ti][vi];
+    if (!st) st = 0x5A3C91D7u ^ (ti * 2654435761u) ^ (vi * 40503u + 1u);
+    st = st * 1664525u + 1013904223u;
+    grn_rng_st[ti][vi] = st;
+    return st;
 }
 
 static void grn_ensure_bank(uint32_t b)
@@ -263,7 +267,7 @@ static int grn_spawn(uint32_t ti, uint32_t vi, uint32_t gr_lo, uint32_t gr_hi, u
     }
 
     grn_grain_t *g = &gr[free_slot];
-    uint32_t r = grn_rand();
+    uint32_t r = grn_rand_v(ti, vi);
     int32_t jitter = 0;
     uint32_t gspan = (gr_hi > gr_lo) ? (gr_hi - gr_lo) : len;
     if (!gspan) gspan = 1u;
@@ -590,7 +594,7 @@ static void grnsm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
 #if !defined(__PI32V2__)
     if (ul_w3_hooks.stretch_f32 && (mode == GRM_STRETCH || mode == GRM_FREEZE) && n <= CTL) {
-        uint32_t wlen = len > GRN_PCM_LEN ? GRN_PCM_LEN : len;
+        uint32_t wlen = len > GRN_W3_MAX_LEN ? GRN_W3_MAX_LEN : len;
         if (use_live || grn_w3_ptr[ti] != pcm || grn_w3_len[ti] != wlen) {
             for (i = 0u; i < wlen; i++)
                 grn_w3_src[ti][i] = (float)pcm[i] * (1.0f / 32768.0f);

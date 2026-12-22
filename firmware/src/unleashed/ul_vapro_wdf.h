@@ -201,9 +201,9 @@ static inline float ul_nr2_diode_tick(float *s1, float *s2, float *s3, float *s4
 
     float z1 = *s1, z2 = *s2, z3 = *s3, z4 = *s4;
     float nfb3 = z4 * b4;
-    float nfb2 = (*fb3 * hg + z3) * b3;
-    float nfb1 = (*fb2 * hg + z2) * b2;
-    float fo1 = (*fb1 * gc + z1) * b1;
+    float nfb2 = (nfb3 * hg + z3) * b3;
+    float nfb1 = (nfb2 * hg + z2) * b2;
+    float fo1 = (nfb1 * gc + z1) * b1;
     float sigma = sg1 * fo1 + sg2 * nfb1 + sg3 * nfb2 + nfb3;
 
     float r = ul_vp_clampf(reso01, 0.0f, 1.0f);

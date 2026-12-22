@@ -63,8 +63,8 @@ static const layer_t LAYERS[LAYER_N] = {
     {B_GLO, LK_SET, FAM_HOME, "[GLO] SET", {{KC_PLAY, "RESTART"}, {KC_OCTDN, "UNDO"}, {KC_GLO, "DONE"}}},
     {B_SCL, LK_SET, FAM_SCL, "[SCL] SET", {{KC_KEYS, "ROOT"}, {KC_OCTDN, "UNDO"}, {KC_SCL, "DONE"}}},
     {B_EDIT, LK_SET, FAM_HOME, "[EDIT] SET", {{KC_KEYS, "ENGINE"}, {KC_OCTDN, "UNDO"}, {KC_EDIT, "DONE"}}},
-    {B_SEQ, LK_SET, FAM_SEQ, "[SEQ] TOOLS", {{KC_KEYS, "TOOLS"}, {KC_OCTDN, "UNDO"}, {KC_SEQ, "DONE"}}},
-    {B_REC, LK_SET, FAM_HOME, "[REC] SET", {{KC_KEYS, "RECORDING"}, {KC_OCTDN, "UNDO"}, {KC_REC, "DONE"}}},
+    {B_SEQ, LK_SET, FAM_SEQ, "[SEQ] TOOLS", {{KC_K14, "ACTION"}, {KC_OCTUP, "EXEC"}, {KC_OCTDN, "UNDO"}}},
+    {B_REC, LK_SET, FAM_HOME, "[REC] SET", {{KC_K14, "ACTION"}, {KC_OCTUP, "EXEC"}, {KC_OCTDN, "UNDO"}}},
 };
 static const uint8_t LY_KC[LAYER_N] = {0, KC_FX, KC_GLO, KC_SCL, KC_EDIT, KC_SEQ, KC_REC};
 /* SCL's knobs: the key and its chord (cur_page() while the layer edits or draws them: page_over) */
@@ -176,6 +176,7 @@ static void layer_arm(uint32_t pressed, uint32_t now)
 
 /* the armed layer lets go (its button up, or its lock closed): FX's macros snap back (FX LATCH: they stay); one that
  * opened, or a combo: KNOB 1..4 quiet for a while (#39: the knob still turning is not the page's) */
+static uint8_t ly_seq_sel; /* v5.38: keyboard-free active tool selection in LAYER_SEQ */
 static void layer_let_go(uint32_t quiet)
 {
     if (eu.on)                                          /* (SEQ TOOLS: an open EUCLID is applied) */
@@ -507,10 +508,10 @@ static void rec_key(uint32_t p)
 static const char *const PF_NAME[PF_NFX + 1] = {"REPEAT 1/8", "REPEAT 1/16", "REPEAT 1/32", "REVERSE", "LPF", "HPF",
     "TAPE STOP", "FREEZE", "OCT UP", "OCT DN", "FLANGER", "PHASER", "REV THROW", "ECHO THROW",
     "VIBRATO", "PITCH DIVE", "STUT 1/8", "STUT 1/16", "HALF TEMPO", "DECAY -", "DECAY +", "ATTACK +", "RANDOM",
-    "GATE", "DUB", "NONE"};
+    "GATE", "DUB", "DJFX LOOPER", "VINYL BRAKE", "NONE"};
 static const char *const PF_CELL[PF_NFX] = {"1/8", "1/16", "1/32", "REV", "LPF", "HPF", "STOP", "FRZ", "OCT+", "OCT-",
     "FLNG", "PHSR", "VERB", "ECHO",
-    "VIB", "DIVE", "ST8", "ST16", "HALF", "DEC-", "DEC+", "ATK+", "RND", "GATE", "DUB"};
+    "VIB", "DIVE", "ST8", "ST16", "HALF", "DEC-", "DEC+", "ATK+", "RND", "GATE", "DUB", "DJFX", "BRK"};
 #else
 static const char *const PF_NAME[PF_NFX + 1] = {"REPEAT 1/8", "REPEAT 1/16", "REPEAT 1/32", "REVERSE", "LPF", "HPF",
     "TAPE STOP", "FREEZE", "OCT UP", "OCT DN", "FLANGER", "PHASER", "REV THROW", "ECHO THROW", "NONE"};
@@ -833,6 +834,7 @@ static void layer_oct_open(uint32_t pressed)
     }
 }
 
+static int rec_clearable(void);
 /* OCT- / OCT+ in a SET layer: no octave; OCT- let go puts back what the layer changed. Returns the taps left */
 static uint32_t layer_oct(uint32_t pressed, uint32_t oct)
 {
@@ -845,6 +847,31 @@ static uint32_t layer_oct(uint32_t pressed, uint32_t oct)
         ui_message(mine & 2u ? "EUCLID APPLIED" : "EUCLID CANCELLED");
         ui.force = 1;
         mine = 0;
+    }
+    if ((mine & 2u) && lys.l == LAYER_REC) {            /* v5.38: OCT+ executes CLEAR keyboard-free */
+        track_t *t = &trk[lys.trk % NTRK];
+        if (chain_busy())
+            ui_message("STOP TO EDIT");
+        else if (!rec_clearable())
+            ui_message("EMPTY");
+        else {
+            tl_do(t, TL_CLEAR, 0u);
+            lys.loaded = 1;
+            ui_message("SEQUENCE CLEARED");
+            ui.force = 1;
+        }
+        mine &= ~2u;
+    }
+    if ((mine & 2u) && lys.l == LAYER_SEQ && !eu.on) {  /* v5.38: OCT+ executes selected tool keyboard-free */
+        track_t *t = &trk[lys.trk % NTRK];
+        if (chain_busy())
+            ui_message("STOP TO EDIT");
+        else if (tl_do(t, (uint32_t)(ly_seq_sel % TL_N), ui.lane)) {
+            lys.loaded = 1;
+            ui_message("TOOL APPLIED");
+            ui.force = 1;
+        }
+        mine &= ~2u;
     }
     if (mine & 1u) {                                    /* OCT-: back to when it opened */
         if (lys.l == LAYER_FX) {                        /* (FX LATCH) every effect and macro off */
@@ -959,7 +986,13 @@ static uint32_t layer_leds(uint32_t *br)
  * short name, 4 a row); the footer the keycaps. A cell: RAISE
  * (can be pressed), the selection's fill (the value now, SET), the accent (held, HOLD), DIM (cannot now: pressing
  * it says why), KEY (a muted track, as the MUTE badge); HOLD cells in a SET layer: a corner triangle */
-static const char B_NOTE[NTRK] = {'F', 'G', 'A', 'C'};  /* black keys 1..4: F# G# A# C# */
+static const char B_NOTE[NTRK] = {
+#if FELUCCA_UNLEASHED
+    'F', 'G', 'A', 'C', 'D', 'F', 'G', 'A'
+#else
+    'F', 'G', 'A', 'C'
+#endif
+};  /* black keys 1..8 (T1..T8 on Unleashed) */
 #define LC_X(c) (6 + 58 * (int32_t)(c))                 /* cell column c: 54 px wide, 4 px apart */
 #define LC_W 54
 #define LC_H 42                                          /* the big cells: rows at y 4 and 50 */
@@ -1644,19 +1677,18 @@ static void layer_euclid(void)
 static void layer_seq(void)
 {
     uint32_t p, st = chain_busy() ? LS_DIM : LS_OFF, drum = (uint32_t)drum_track(TSEL);
-    char n[3] = {0, 0, 0}, nm[8];
+    char nm[12];
     if (eu.on)
         layer_euclid();
     for (p = 0; p < TL_DOUBLE && !eu.on; p++) {
         if (!tl_cell(TSEL, p))
             continue;
-        n[0] = W_NOTE[p];
         str_cpy(nm, TL_NAME[p], sizeof nm);
         if (p >= TL_LCLR) {                             /* the lane's: "CLR BD" */
             str_cpy(nm + str_len(nm), " ", 2);
             str_cpy(nm + str_len(nm), drum_lane_abbr(TSEL, ui.lane), sizeof nm - str_len(nm));
         }
-        lcell(LC_X(p % 4u), 4 + 32 * (int32_t)(p / 4u), 28, n, TL_ICON[p], 0, nm, st, 0);
+        lcell(LC_X(p % 4u), 4 + 32 * (int32_t)(p / 4u), 28, "", TL_ICON[p], 0, nm, (p == ly_seq_sel) ? LS_SEL : st, 0);
     }
     for (p = 0; drum && p < NLANE; p++) {               /* the lanes (black keys 1..8): 8 cells of 18 px, 2 px apart */
         int32_t x = 6 + 20 * (int32_t)p;
@@ -1667,11 +1699,8 @@ static void layer_seq(void)
     for (p = TL_DOUBLE; !eu.on && p < TL_N; p++) {     /* 1.5.5: D5 DOUBLE (x2), E5 HALF (/2) at the row's end, */
         int32_t x = 168 + 35 * (int32_t)(p - TL_DOUBLE);   /* 31 px each (the lanes' row: no room for their names) */
         uint16_t ink, fill = lc_box(x, 100, 31, 18, lc_fill(st, &ink));
-        n[0] = W_NOTE[p];
         GFX_HOOK_ALIGN(0, 100, 0, 118, AL_V, "tools resize cell on its middle");
-        cv_text_on(x + 5, 100 + CAP_IN(S, 18), &AF_S, n, fill == T_RAISE || fill == T_SURF ? T_MID : ink, fill);
-        GFX_HOOK_ALIGN(0, 100, 0, 118, AL_V, "tools resize cell on its middle");
-        cv_text_r(x + 26, 100 + CAP_IN(S, 18), &AF_S, p == TL_DOUBLE ? "x2" : "/2", ink, fill);
+        cv_text_in(x, 100 + CAP_IN(S, 18), 31, &AF_S, p == TL_DOUBLE ? "x2" : "/2", ink, fill);
     }
 }
 
@@ -1683,18 +1712,15 @@ static void layer_seq(void)
 static void layer_rec(void)
 {
     uint32_t r, v;
-    char n[3] = {0, 0, 0}, b[16];
+    char b[16];
     for (r = 0; r < 4u; r++) {
         int32_t y = 4 + (LR_H + 4) * (int32_t)r, x = 6, vx = 6 + LR_KW + 4;
         uint32_t dim = r == 0u && (chain_busy() || !rec_clearable());
         uint16_t ink, fill = lc_box(x, y, LR_KW, LR_H, lc_fill(dim ? LS_DIM : LS_OFF, &ink));
-        n[0] = W_NOTE[r];
         GFX_HOOK_ALIGN(0, y, 0, y + LR_H, AL_V, "rec layer key cell on its middle");
-        cv_text_on(x + 5, y + CAP_IN(S, LR_H), &AF_S, n, fill == T_RAISE || fill == T_SURF ? T_MID : ink, fill);
+        cv_icon_in(x + 8, y, 0, LR_H, 12, r ? RL_ICON[r - 1u] : ICON_CLEAR, ink, fill);
         GFX_HOOK_ALIGN(0, y, 0, y + LR_H, AL_V, "rec layer key cell on its middle");
-        cv_icon_in(x + 15, y, 0, LR_H, 12, r ? RL_ICON[r - 1u] : ICON_CLEAR, ink, fill);
-        GFX_HOOK_ALIGN(0, y, 0, y + LR_H, AL_V, "rec layer key cell on its middle");
-        cv_text_r(x + LR_KW - 5, y + CAP_IN(S, LR_H), &AF_S, r ? RL_LABEL[r - 1u] : "CLEAR", ink, fill);
+        cv_text_r(x + LR_KW - 6, y + CAP_IN(S, LR_H), &AF_S, r ? RL_LABEL[r - 1u] : "CLEAR", ink, fill);
         if (r == 0u) {                                   /* "T2 SEQUENCE" / "T2 EMPTY" (a song playing: why not) */
             int32_t w = 234 - vx;
             b[0] = 'T';
@@ -2506,11 +2532,9 @@ static void layer_seq_wide(void)
             int32_t px = L.lx0 + (int32_t)(i % 4u) * L.pstep_x;
             int32_t py = L.py0 + (int32_t)(i / 4u) * L.pstep_y;
             int ok = tl_cell(TSEL, i);
-            uint32_t cst = (!ok || chain_busy()) ? LS_DIM : st_dim;
+            uint32_t cst = (!ok || chain_busy()) ? LS_DIM : (i == ly_seq_sel ? LS_SEL : st_dim);
             uint16_t ink, fill = lc_box(px, py, L.pw_p, L.ph_p, lc_fill(cst, &ink));
-            char n[2] = {W_NOTE[i], 0};
-            cv_text_on(px + 5, py + (L.hd ? 5 : 3), &AF_S, n, ok ? T_MID : T_DIM, fill);
-            cv_icon_in(px, py + (L.hd ? 24 : 11), L.pw_p, L.hd ? 18 : 14, L.hd ? 16 : 12, TL_ICON[i], ink, fill);
+            cv_icon_in(px, py + (L.hd ? 22 : 10), L.pw_p, L.hd ? 18 : 14, L.hd ? 16 : 12, TL_ICON[i], ink, fill);
             cv_text_in(px, py + (L.hd ? 46 : 27), L.pw_p, &AF_S, SHORT_TL[i], ink, fill);
         }
     }
@@ -2790,14 +2814,12 @@ static void layer_rec_wide(void)
         cv_text_in(L.qx2, L.qy2 + CAP_IN(S, L.qh), L.qw, &AF_S, b, sk_take_cnt ? T_INK : T_MID, sk_take_cnt ? T_THEME : T_BG);
     }
 
-    /* Hardware Key Controls: CLEAR, CLICK, COUNT-IN, LEVEL */
+    /* Touch / Encoder Controls: CLEAR, CLICK, COUNT-IN, LEVEL (keyboard-free v5.38) */
     for (r = 0; r < 4u; r++) {
         int32_t ry = L.ky0 + (int32_t)r * L.kstep;
         uint32_t dim = (r == 0u) && (chain_busy() || !rec_clearable());
         uint16_t ink, fill = lc_box(L.lx0, ry, L.kw_k, L.kh, lc_fill(dim ? LS_DIM : LS_OFF, &ink));
-        char n[2] = {W_NOTE[r], 0};
-        cv_text_on(L.lx0 + 6, ry + CAP_IN(S, L.kh), &AF_S, n, dim ? T_DIM : T_MID, fill);
-        cv_text_r(L.lx0 + L.kw_k - 6, ry + CAP_IN(S, L.kh), &AF_S, r ? RL_LABEL[r - 1u] : "CLEAR", ink, fill);
+        cv_text_in(L.lx0, ry + CAP_IN(S, L.kh), L.kw_k, &AF_S, r ? RL_LABEL[r - 1u] : "CLEAR", ink, fill);
         if (r == 0u) {
             b[0] = 'T'; b[1] = (char)('1' + song.sel % NTRK);
             str_cpy(b + 2, rec_clearable() ? " SEQUENCE" : " EMPTY", sizeof b - 2);

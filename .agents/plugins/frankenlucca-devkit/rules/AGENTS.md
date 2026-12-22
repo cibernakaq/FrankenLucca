@@ -4,14 +4,22 @@ This plugin connects both repositories around one boundary:
 
 - **Core (`Felucca Unleashed`):** Portable C11/C++17 synthesizer brain (`67` consolidated engines / `91` total, `53` FX incl. `IT_OTT3B`, `1024`-step SEQ/Tessera/GEN LAB, presets, state). Optimized via `firmware/src/fl_simd.h` (ARM64 NEON + x86 SSE2 + scalar fallback) and `platform/fl_hal.h`.
 - **Host (`RemoteFM1Android`):** Thin Kotlin/Jetpack Compose Android interface inspired by flagship hardware synths (Iridium MK2, Leviasynth, MiniFreak). Zero DSP/sequencer duplication in Kotlin.
+- **Plan Completeness Gate:** Always audit and verify that every item in an approved plan is implemented completely end-to-end (Core C + JNI + UI + QA + docs) before concluding; never leave silent stubs or unwired plumbing, and explicitly report any real technical blocker.
 
 ## Unified QA Runner
-Prefer `python tools/run_qa.py --profile <profile>` from `Felucca Unleashed/`:
+Prefer `python tools/run_qa.py --profile <profile>` from `Felucca Unleashed/` (always start with **`audit`** — Zero-Token Bug-Hunting Gate):
+- `audit`: mandatory first gate — `audit_static_invariants.py` (leaks, `IT_N`, Kotlin `P_*`, `category.c`, `preset_trim_lut.h` offsets, Android `packs/factory_catalog.json` mirror, hardcoded QA counts) + `test_all_fx_qa` + `test_parallel_perf_qa` + `test_stress_bench_unit`.
 - `quick`: header-leak check, `test_fl_simd_unit` (SIMD + scalar), `test_multicore_voice_safety`, `test_p5_noclick_release`, `platform/` CMake + CTest.
-- `dsp`: all 6 mandatory audio audits (`master_qc --strict`, `rms`, `melody_poly`, `distinctness`, `noclick`, `multicore`) + `test_fl_simd_unit`.
+- `dsp`: all 6 mandatory audio audits (`master_qc --strict` with **ITU-R BS.1770-4 Dual-Regime**, `rms`, `melody_poly`, `distinctness`, `noclick`, `multicore`) + `test_fl_simd_unit` + feature QA tests.
+- `diversity`: 20-dim BS.1770-normalized MFCC + spectral objective diversity matrix (`tests/test_preset_diversity_matrix.c`) across all factory presets → `build/preset_diversity_latest.csv`.
 - `bench`: per-engine CPU benchmark (`tests/test_dsp_cpu_bench.c`) writing `build/dsp_cpu_bench_latest.csv`.
 - `sbc`: header-leak check, `platform/` build + CTest, and `check_versions.py --target felucca`.
-- `all`: `sbc` + `dsp` + `bench`.
+- `all`: `sbc` + `dsp` + `diversity` + `bench`.
+
+## DSP Conformance, Polish & References Gate
+- **Academic Mathematical Verification Rule (Mandatory for New/Revised Engines):** Before coding any new synthesis engine (or revising a core model), verify against authoritative peer-reviewed academic sources (IEEE, DAFx, JASA, CMJ, AES): the mathematical model and governing equations, exact equation-to-code correspondence (signs, discretization, CFL/stability, normalization, `FS` invariance), and published follow-up improvements and critiques. *Rationale:* Without upfront verification, agents can emit erroneous equations that silently persist across iterations and distort the intended sound. Record citations, critiques, and deliberate deviations in `docs/ENGINE_ACADEMIC_REFERENCES.md`.
+- Before any DSP refactor, snapshot `build/qc_master_latest.csv` and diff afterward via `python tools/diff_engine_audio_qa.py` to polish shifted engines/presets.
+- Verify CFL/stability, dispersion sign, PolyBLEP/BLAMP/ADAA, and `FS` invariance; update `docs/ENGINE_ACADEMIC_REFERENCES.md` whenever an engine is added or revised.
 
 ## Available Skills & Subagents
 - Skills: `dsp-neon-engineering`, `sbc-portability-gate`, `studio-flagship-ui`, `tablet-release-deploy`, `dual-repo-release`, `promo-flyers-bilingual`.

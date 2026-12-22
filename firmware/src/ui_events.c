@@ -330,6 +330,9 @@ static void ev_step_knob(track_t *t, uint32_t slot, int32_t s, uint32_t c)
         step_undo_take(t, 0x400u | slot | k << 4);      /* (a knob turned on, this kind of row) */
         ev_sput(&t->step[a], k, ev_sdefv(k));
         ev_sput(&t->step[to], k, v);
+#if FELUCCA_UNLEASHED
+        if (k == EVK_NUDGE) { sk_step[trk_index(t)][a] &= (uint16_t)~SK_NUDGE64_ON; sk_step[trk_index(t)][to] &= (uint16_t)~SK_NUDGE64_ON; }
+#endif
         if (ui.ev_keep == c)
             ui.ev_keep = EVC(k, to);
         c = EVC(k, to);
@@ -342,6 +345,9 @@ static void ev_step_knob(track_t *t, uint32_t slot, int32_t s, uint32_t c)
             return;
         step_undo_take(t, 0x400u | slot | k << 4);
         ev_sput(&t->step[a], k, v);
+#if FELUCCA_UNLEASHED
+        if (k == EVK_NUDGE) sk_step[trk_index(t)][a] &= (uint16_t)~SK_NUDGE64_ON;
+#endif
         ui.ev_keep = (uint16_t)c;                      /* (back at its default it stays listed while edited) */
     } else {
         return;
@@ -471,6 +477,9 @@ static void ev_oct(void)
             }
             step_undo_take(t, 0);
             ev_sput(&t->step[ui.ev_step], sk, ev_sadd(sk));
+#if FELUCCA_UNLEASHED
+            if (sk == EVK_NUDGE) sk_step[trk_index(t)][ui.ev_step] &= (uint16_t)~SK_NUDGE64_ON;
+#endif
             motion_undo_done(t);
             ev_follow(EVC(sk, ui.ev_step));
             ui_message(sk == EVK_CHANCE ? "CHANCE ADDED" : sk == EVK_RATCH ? "RATCH ADDED" :
@@ -530,6 +539,9 @@ static void ev_delete(void)
     } else {
         step_undo_take(t, 0);
         ev_sput(&t->step[EVC_A(c)], k, ev_sdefv(k));
+#if FELUCCA_UNLEASHED
+        if (k == EVK_NUDGE) sk_step[trk_index(t)][EVC_A(c)] &= (uint16_t)~SK_NUDGE64_ON;
+#endif
         if (ui.ev_keep == c)
             ui.ev_keep = 0;
     }

@@ -53,7 +53,7 @@ Prev: [19c — LFOs & Deep Modulation](19c-hyper8-lfo-modulation-depth.md) | [Ma
 | Setting (`MENU > AUDIO > PRESET FX`) | Behavior on `HYPER8` & Workstation Presets | Best Context |
 | --- | --- | --- |
 | **`AUTHENTIC`** *(Default)* | Preserves full built-in FX sends on modern flagship engines like **`HYPER8`**, `VITALIS`, and `SEEDS`, while capping delay/reverb on classic vintage & drum engines (`FM6`, `JUNO`, `P5`, `FRODHES`). | Multi-track layering and live performance. |
-| **`FULL`** | Loads every preset's complete catalog FX send values verbatim across all 69 engines. | Solo auditioning of vintage patches with full wet ambience. |
+| **`FULL`** | Loads every preset's complete catalog FX send values verbatim across all 73 engines. | Solo auditioning of vintage patches with full wet ambience. |
 | **`DRY`** | Zeroes `DLY` and `REV` sends on preset load (`0` send). | Clean studio tracking or external DAW reverb/delay buses. |
 
 - **Triple Serial Inserts (`FX > INSERT 1..3`):** Chain `#49 NNTUBE` (`TAPE`/`TUBE` saturation) or `COMP` in `INS 1`, `#43 ROTRY` / `JUNO` chorus in `INS 2`, and `EQ3` or `#47 CONVL` room IR in `INS 3`.

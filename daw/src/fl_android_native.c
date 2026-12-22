@@ -420,6 +420,211 @@ FM1CORE_EXPORT int32_t fl_rave_inject_latent(uint32_t track_idx, const float *la
 #endif
 }
 
+FM1CORE_EXPORT int32_t fl_rave_inject_spectral64(uint32_t track_idx, const float *h64, const float *n16, float disp)
+{
+#if FELUCCA_UNLEASHED
+    ul_rave_inject_spectral64(track_idx, h64, n16, disp);
+    return 0;
+#else
+    (void)track_idx; (void)h64; (void)n16; (void)disp;
+    return -1;
+#endif
+}
+
+FM1CORE_EXPORT int32_t fl_nwdf_inject_profile(uint32_t track_idx, const float *p6, uint32_t dim)
+{
+#if FELUCCA_UNLEASHED
+    ul_nwdf_inject_profile(track_idx, p6, dim);
+    return 0;
+#else
+    (void)track_idx; (void)p6; (void)dim;
+    return -1;
+#endif
+}
+
+/* GENO-DNA Host Bridge: cmd 0=seed, 1=set_parent(a=slot), 2=breed(a=mut%,b=rng),
+ * 3=audition(a=branch,b=morph_q10), 4=star(a=branch), 5=locks(a=mask), 6=undo, 7=commit */
+FM1CORE_EXPORT int32_t fl_geno_cmd(uint32_t track_idx, uint32_t cmd, int32_t arg_a, int32_t arg_b)
+{
+#if FELUCCA_UNLEASHED
+    uint32_t ti = track_idx % NTRK;
+    switch (cmd) {
+    case 0u: ul_geno_seed_from_track(ti); return 0;
+    case 1u: ul_geno_set_parent(ti, (uint32_t)(arg_a != 0)); return 0;
+    case 2u: ul_geno_breed(ti, (uint32_t)clamp(arg_a, 0, 100), (uint32_t)arg_b); return (int32_t)ul_geno_col[ti].generation;
+    case 3u: ul_geno_audition_branch(ti, (uint32_t)arg_a, (float)clamp(arg_b, 0, 1000) * 0.001f); return 0;
+    case 4u: ul_geno_toggle_star(ti, (uint32_t)arg_a); return (int32_t)ul_geno_col[ti].branch[(uint32_t)arg_a % UL_GENO_BRANCHES].starred;
+    case 5u: ul_geno_set_locks(ti, (uint8_t)arg_a); return (int32_t)ul_geno_col[ti].lock_mask;
+    case 6u: return ul_geno_undo(ti);
+    case 7u: ul_geno_commit(ti); return 0;
+    default: return -1;
+    }
+#else
+    (void)track_idx; (void)cmd; (void)arg_a; (void)arg_b;
+    return -1;
+#endif
+}
+
+/* Telemetry: packs 12 ints: [gen, lock_mask, active_branch, undo_count, fit0..fit7 (0..1000), stars_bits in upper byte of [3]] */
+FM1CORE_EXPORT int32_t fl_geno_status(uint32_t track_idx, int32_t *out12)
+{
+#if FELUCCA_UNLEASHED
+    uint32_t ti = track_idx % NTRK, b, stars = 0u;
+    const ul_geno_colony_t *c = &ul_geno_col[ti];
+    if (!out12) return -1;
+    for (b = 0u; b < UL_GENO_BRANCHES; b++) {
+        if (c->branch[b].starred) stars |= (1u << b);
+        out12[4u + b] = (int32_t)c->branch[b].fitness_q10;
+    }
+    out12[0] = (int32_t)c->generation;
+    out12[1] = (int32_t)c->lock_mask;
+    out12[2] = (int32_t)c->active_branch;
+    out12[3] = (int32_t)(c->undo_count | (stars << 8) | (c->has_parents ? (1u << 16) : 0u));
+    return c->inited ? 1 : 0;
+#else
+    (void)track_idx; (void)out12;
+    return 0;
+#endif
+}
+
+FM1CORE_EXPORT int32_t fl_geno_match_wav_load(uint32_t track_idx, const float *pcm, uint32_t n_smp, uint32_t sr)
+{
+#if FELUCCA_UNLEASHED
+    return ul_geno_set_target_pcm(track_idx, pcm, n_smp, sr);
+#else
+    (void)track_idx; (void)pcm; (void)n_smp; (void)sr;
+    return 0;
+#endif
+}
+
+FM1CORE_EXPORT int32_t fl_geno_match_wav_step(uint32_t track_idx, float mut01)
+{
+#if FELUCCA_UNLEASHED
+    return (int32_t)ul_geno_match_step_live(track_idx, mut01);
+#else
+    (void)track_idx; (void)mut01;
+    return 0;
+#endif
+}
+
+FM1CORE_EXPORT int32_t fl_dsl_eval_patch(uint32_t track_idx, const char *src, char *err_buf, uint32_t err_cap)
+{
+#if FELUCCA_UNLEASHED
+    ul_patch_dsl_res_t r = ul_patch_dsl_eval(track_idx, src);
+    if (err_buf && err_cap > 0u) {
+        uint32_t k = 0u;
+        while (r.error[k] && k + 1u < err_cap) { err_buf[k] = r.error[k]; k++; }
+        err_buf[k] = '\0';
+    }
+    return r.ok ? (int32_t)r.applied : -((int32_t)(r.line > 0u ? r.line : 1u));
+#else
+    (void)track_idx; (void)src; (void)err_buf; (void)err_cap;
+    return -1;
+#endif
+}
+
+FM1CORE_EXPORT int32_t fl_dsl_compile_synth(uint32_t track_idx, const char *src, char *err_buf, uint32_t err_cap)
+{
+#if FELUCCA_UNLEASHED
+    uint32_t ti = track_idx % NTRK;
+    ul_sdsl_res_t r = ul_sdsl_compile(ti, src);
+    if (err_buf && err_cap > 0u) {
+        uint32_t k = 0u;
+        while (r.error[k] && k + 1u < err_cap) { err_buf[k] = r.error[k]; k++; }
+        err_buf[k] = '\0';
+    }
+    if (r.ok) {
+        trk[ti].engine = ENGI_USERDSP;
+        trk[ti].eng_req = ENGI_USERDSP;
+        trk[ti].p[P_E0] = (int16_t)UDSP_SCRIPT;
+    }
+    return r.ok ? (int32_t)r.n_ops : -((int32_t)(r.line > 0u ? r.line : 1u));
+#else
+    (void)track_idx; (void)src; (void)err_buf; (void)err_cap;
+    return -1;
+#endif
+}
+
+/* v5.31 #96 MORPHO-RD Impact & A<->B Oscillating Trajectory */
+FM1CORE_EXPORT int32_t fl_morpho_rd_set(uint32_t track_idx, uint32_t impact, uint32_t traj, uint32_t manual_pos)
+{
+#if FELUCCA_UNLEASHED
+    uint32_t ti = track_idx % NTRK;
+    ul_mrd_ensure_init(ti);
+    ul_mrd_cfg[ti].impact = (uint8_t)clamp((int32_t)impact, 0, 127);
+    ul_mrd_cfg[ti].traj = (uint8_t)(traj & 3u);
+    ul_mrd_cfg[ti].manual_pos = (uint8_t)clamp((int32_t)manual_pos, 0, 127);
+    return 0;
+#else
+    (void)track_idx; (void)impact; (void)traj; (void)manual_pos;
+    return -1;
+#endif
+}
+
+/* v5.31 CROSS-MORPH (Same & Cross-Engine Track A <-> Track B) */
+FM1CORE_EXPORT int32_t fl_xmorph_set(uint32_t en, uint32_t ta, uint32_t tb, uint32_t mode,
+                                     uint32_t traj, uint32_t mirror, uint32_t pos,
+                                     uint32_t rate, uint32_t depth)
+{
+#if FELUCCA_UNLEASHED
+    uint32_t tb_c = tb % NTRK;
+    ul_xmorph_configure((uint8_t)en, (uint8_t)ta, (uint8_t)tb_c, (uint8_t)mode,
+                        (uint8_t)traj, (uint8_t)mirror, (uint8_t)pos,
+                        (uint8_t)rate, (uint8_t)depth);
+    if (en && part_off(tb_c))
+        parts_set_off(tb_c, 0);
+    return 0;
+#else
+    (void)en; (void)ta; (void)tb; (void)mode; (void)traj; (void)mirror; (void)pos; (void)rate; (void)depth;
+    return -1;
+#endif
+}
+
+FM1CORE_EXPORT int32_t fl_xmorph_status(int32_t *out10)
+{
+#if FELUCCA_UNLEASHED
+    if (!out10) return -1;
+    out10[0] = (int32_t)ul_xmorph.enabled;
+    out10[1] = (int32_t)ul_xmorph.trk_a;
+    out10[2] = (int32_t)ul_xmorph.trk_b;
+    out10[3] = (int32_t)ul_xmorph.mode;
+    out10[4] = (int32_t)ul_xmorph.traj;
+    out10[5] = (int32_t)ul_xmorph.midi_mirror;
+    out10[6] = (int32_t)(ul_xmorph.cur_pos * 127.0f + 0.5f);
+    out10[7] = (int32_t)ul_xmorph.rate_u8;
+    out10[8] = (int32_t)ul_xmorph.depth_u8;
+    out10[9] = (int32_t)ul_xmorph.pos_u8;
+    return ul_xmorph.enabled ? 1 : 0;
+#else
+    (void)out10;
+    return 0;
+#endif
+}
+
+/* v5.31 Guitar & String Articulations (10 techniques + pick position + triple-way flags) */
+FM1CORE_EXPORT int32_t fl_sartic_set(uint32_t track_idx, uint32_t tech, uint32_t pick_pos,
+                                     uint32_t depth, uint32_t flags)
+{
+#if FELUCCA_UNLEASHED
+    ul_sartic_set_cfg(track_idx, (uint8_t)tech, (uint8_t)pick_pos, (uint8_t)depth, (uint8_t)flags);
+    return 0;
+#else
+    (void)track_idx; (void)tech; (void)pick_pos; (void)depth; (void)flags;
+    return -1;
+#endif
+}
+
+FM1CORE_EXPORT int32_t fl_sartic_trigger(uint32_t track_idx, uint32_t tech)
+{
+#if FELUCCA_UNLEASHED
+    ul_sartic_trigger(track_idx, (uint8_t)tech);
+    return 0;
+#else
+    (void)track_idx; (void)tech;
+    return -1;
+#endif
+}
+
 FM1CORE_EXPORT void fl_rt_telem_read(float *out48)
 {
 #if FELUCCA_UNLEASHED

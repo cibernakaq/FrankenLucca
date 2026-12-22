@@ -9,14 +9,17 @@ static const char *const N_CS80_FT[6] = {"16'", "8'", "5.3'", "4'", "2.7'", "2'"
 static const int8_t CS80_FT[6] = {-12, 0, 7, 12, 19, 24};
 static adaa1_q15_t cs80_adaa[NPART][CS80_POLY][3];
 
+static uint32_t cs80_free_ph = 0x13579BDFu;
 static void cs80_note_on(track_t *t, voice_t *v)
 {
     uint32_t i;
     uint32_t part = (uint32_t)(t - trk) % NPART;
     uint32_t vi = (uint32_t)(v - t->v) % CS80_POLY;
     if (!v->env && !v->env_out) {
-        v->ph[0] = 0;
-        v->ph[1] = 0x55555555u;
+        /* v5.38: free-running analog VCO phases (per-note deterministic scatter) */
+        cs80_free_ph = cs80_free_ph * 1664525u + 1013904223u;
+        v->ph[0] = cs80_free_ph;
+        v->ph[1] = cs80_free_ph ^ 0x55555555u;
         v->ph[2] = 0;
         for (i = 0; i < 8u; i++)
             v->s[i] = 0;
@@ -82,7 +85,16 @@ static void cs80_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
     int32_t mix = clamp(p[P_E3], -64, 63), ring = clamp(p[P_E7], 0, 127), k = cs80_k(p[P_E6]);
     int32_t g1 = mix <= 0 ? 32767 : (63 - mix) * 520, g2 = mix >= 0 ? 32767 : (64 + mix) * 512;
     int32_t pwq = clamp(16384 - ((m->shape - (64 << 8)) >> 1), 1638, 16384);
-    int32_t mod = m->cutoff + ((m->pitch16 - 60 * 16) << 4) + (((int32_t)v->vel - 100) * 24);
+    /* v5.38 Yamaha CS-80 expression: per-key Poly-AT (fallback channel AT) -> Brilliance + Level + Vibrato */
+    int32_t pat = (int32_t)ul_v_poly_at[part][vi];
+    int32_t at_eff = (pat > (int32_t)t->at) ? pat : (int32_t)t->at;
+    int32_t at_bril = (at_eff * 64); /* up to +32 steps of LPF brilliance on aftertouch */
+    int32_t at_lvl  = 32768 + ((at_eff * 8192) / 127); /* up to +25% swell per key */
+    int32_t vib_q16 = (at_eff > 4) ? ((osc_sine(v->ph[2] * 3u) * at_eff) >> 14) : 0;
+    int32_t key_trk = (m->pitch16 - 60 * 16) << 4;
+    int32_t vel_bril = ((int32_t)v->vel - 80) * 84; /* stronger CS-80 velocity->brilliance */
+    int32_t lpf_mod = m->cutoff + key_trk + vel_bril + at_bril;
+    int32_t hpf_mod = key_trk >> 1; /* v5.38: decouple fenv from HPF so brass attacks keep deep CS-80 lows! */
     int32_t acc1[CTL], acc2[CTL], side[CTL];
     uint32_t pw = (uint32_t)pwq << 17, i;
     tsvf_t hp, lp;
@@ -92,15 +104,18 @@ static void cs80_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         acc1[i] = 0;
         acc2[i] = 0;
     }
-    /* v5.28: Subtle deterministic per-voice CS-80 analog card drift */
+    /* v5.28/v5.38: Per-voice CS-80 analog card VCF & subtle VCO thermal drift */
     int32_t cs_drift = ((int32_t)((vi * 29u + 7u) & 15u) - 8) * 18;
-    tsvf_coef_k(&hp, (p[P_E4] << 8) + mod + cs_drift, k);
-    tsvf_coef_k(&lp, (p[P_E5] << 8) + mod + cs_drift, k);
-    if (g1)
-        cs80_chan(v, 0, w1, m->inc, pw, g1, &hp, &lp, k, acc1, &cs80_adaa[part][vi][0], n);
+    int32_t vco_drift_f = (((int32_t)((vi * 13u + 3u) & 15u) - 8) * 3) + (vib_q16 >> 4);
+    tsvf_coef_k(&hp, clamp((p[P_E4] << 8) + hpf_mod + cs_drift, 0, 127 << 8), k);
+    tsvf_coef_k(&lp, clamp((p[P_E5] << 8) + lpf_mod + cs_drift, 0, 127 << 8), k);
+    if (g1) {
+        uint32_t inc1 = (uint32_t)((int32_t)m->inc + ((int32_t)(m->inc >> 11) * vco_drift_f));
+        cs80_chan(v, 0, w1, inc1, pw, g1, &hp, &lp, k, acc1, &cs80_adaa[part][vi][0], n);
+    }
     if (g2) {
         int32_t det = (int32_t)t->p[P_DETUNE] * 20 / 127;
-        uint32_t inc2 = det_inc(m->pitch16 + CS80_FT[clamp(p[P_E2], 0, 5)] * 16, det, m->fine);
+        uint32_t inc2 = det_inc(m->pitch16 + CS80_FT[clamp(p[P_E2], 0, 5)] * 16, det, m->fine + (vco_drift_f >> 1));
         cs80_chan(v, 1, w2, inc2, pw, g2, &hp, &lp, k, acc2, &cs80_adaa[part][vi][1], n);
     }
     for (i = 0; i < n; i++) {
@@ -109,11 +124,15 @@ static void cs80_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         side[i] = (c2 - c1) >> 2; /* subtle analog stereo spread: Ch I slightly L, Ch II slightly R */
     }
     if (ring) {
-        uint32_t rinc = pitch_inc((uint32_t)((ring - 1) * 1600 / 126)), rph = v->ph[2];
+        /* v5.38: continuous 0..100% Ring Mod wet mix + classic CS-80 pitch-sweep envelope */
+        int32_t rm_wet = (ring * 32767) / 127;
+        int32_t rm_dry = 32767 - rm_wet;
+        int32_t rm_env_p = (v->env >> 9) * (ring > 48 ? 6 : 3);
+        uint32_t rinc = pitch_inc((uint32_t)clamp(((ring - 1) * 1600 / 126) + rm_env_p, 0, 2000)), rph = v->ph[2];
         for (i = 0; i < n; i++, rph += rinc) {
             int32_t rs = osc_sine(rph);
-            acc1[i] = mulq15(acc1[i], 8192) + mulq15(mulq15(acc1[i], rs), 24576);
-            side[i] = mulq15(side[i], 8192) + mulq15(mulq15(side[i], rs), 24576);
+            acc1[i] = mulq15(acc1[i], rm_dry) + mulq15(mulq15(acc1[i], rs), rm_wet);
+            side[i] = mulq15(side[i], rm_dry) + mulq15(mulq15(side[i], rs), rm_wet);
         }
         v->ph[2] = rph;
     }
@@ -121,7 +140,7 @@ static void cs80_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         int32_t *vside = ul_voice_side_ptr();
         adaa1_q15_t *out_adaa = &cs80_adaa[part][vi][2];
         for (i = 0; i < n; i++) {
-            int32_t amp = amp_at(m, i);
+            int32_t amp = mulq15(amp_at(m, i), at_lvl);
             out[i] += VOICE_OUT(softclip_adaa1(acc1[i] >> 1, out_adaa), amp, 1);
             vside[i] = VOICE_OUT(clamp(side[i] >> 1, -32767, 32767), amp, 1);
         }

@@ -891,6 +891,12 @@ static int ul_modpro_sysex(uint32_t op, const uint8_t *d, uint32_t len)
     if (op == 94u) {
         /* [94, act(0=get,1=set_ui_sel), trk, smat_slot, kmpx_sel, kmpx_mode, nlock_note, nlock_oct, nlock_page] */
         uint32_t act = len >= 1u ? d[0] : 0u;
+        if (act >= 2u)
+            return 0;
+        if (act == 0u && len >= 2u && d[1] >= 1u && d[1] <= 5u)
+            return 0;
+        if (act == 1u && len < 8u)
+            return 0;
         uint32_t ti  = (len >= 2u ? d[1] : song.sel) % NTRK;
         if (act == 1u && len >= 8u) {
             ul_smat_ui_slot[ti]  = d[2] % UL_SMAT_SLOTS;

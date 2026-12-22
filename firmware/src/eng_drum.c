@@ -318,7 +318,16 @@ static void drum_note_on(track_t *t, voice_t *v)
         v->env = 1 << 24;
         drum_ul_note_on(&U[lane], kit - DK_UL0, lane, gmn, acc_v, t->p,
                         ul_ext.sk[ti].dlane_tune[lane], ul_ext.sk[ti].dlane_decay[lane]);
-        if (lane == DV_HATC && kit != DK_AFROPERU) {
+        uint8_t cg = ul_ext.sk[ti].dlane_choke[lane];
+        if (cg > 0u) {
+            for (uint32_t ol = 0u; ol < DV_NLANE; ol++) {
+                if (ol == lane) continue;
+                if (ul_ext.sk[ti].dlane_choke[ol] == cg) {
+                    drum_ul_choke(&U[ol]);
+                    if (K[ol].v.live) dv_choke(&K[ol].v);
+                }
+            }
+        } else if (lane == DV_HATC && kit != DK_AFROPERU) {
             drum_ul_choke(&U[DV_HATO]);
             if (K[DV_HATO].v.live)
                 dv_choke(&K[DV_HATO].v);
@@ -352,8 +361,19 @@ static void drum_note_on(track_t *t, voice_t *v)
     }
 #endif
     dv_trigger(&L->v);
-    if (lane == DV_HATC && K[DV_HATO].v.live)            /* a closed hat chokes the open one */
-        dv_choke(&K[DV_HATO].v);
+    {
+        uint32_t ti_c = (uint32_t)(t - trk) % NPART;
+        uint8_t cg = ul_ext.sk[ti_c].dlane_choke[lane];
+        if (cg > 0u) {
+            for (uint32_t ol = 0u; ol < DV_NLANE; ol++) {
+                if (ol == lane) continue;
+                if (ul_ext.sk[ti_c].dlane_choke[ol] == cg && K[ol].v.live)
+                    dv_choke(&K[ol].v);
+            }
+        } else if (lane == DV_HATC && K[DV_HATO].v.live) { /* a closed hat chokes the open one */
+            dv_choke(&K[DV_HATO].v);
+        }
+    }
 }
 
 /* the voice's amplitude: the hit, not the ADSR (which still runs, held at full so a release never ends
@@ -525,6 +545,18 @@ static const preset_t DRUM_PRESETS[] = {
     {"FESTEJO PERUVIAN KIT", {DK_AFROPERU, 66, 74, 62, 78, 108, 0, 10}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(12)},
     {"LANDO CRIOLLO KIT",   {DK_AFROPERU, 58, 54, 72, 56, 100, 0, 6},  {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 22), PAT(12)},
     {"MARINERA AFRO KIT",   {DK_AFROPERU, 64, 68, 66, 72, 104, 0, 8},  {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 18), PAT(12)},
+    {"ANALOG SUB KICK",     {DK_X808,     54, 78, 58, 62, 112, 1, 14}, {0, 100, 127, 100}, 0, 0, FX(4, 0, 0, 14), PAT(12)},
+    {"ELECTRO CRISP KIT",   {DK_X909,     68, 56, 76, 70, 108, 1, 10}, {0, 100, 127, 100}, 0, 0, FX(6, 0, 8, 16), PAT(12)},
+    {"GARAGE PUNCH KIT",    {DK_UL0 + 10, 66, 54, 70, 66, 108, 1, 12}, {0, 100, 127, 100}, 0, 0, FX(4, 0, 6, 16), PAT(12)},
+    {"ARENA ROCK KIT",      {DK_STD,      60, 72, 74, 72, 114, 1, 20}, {0, 100, 127, 100}, 0, 0, FX(6, 0, 10, 34), PAT(12)},
+    {"CLASSIC ROCK KIT",    {DK_STD,      64, 62, 68, 68, 110, 0, 12}, {0, 100, 127, 100}, 0, 0, FX(4, 0,  8, 26), PAT(12)},
+    {"PUNK GARAGE KIT",     {DK_UL0 + 10, 70, 74, 54, 76, 116, 1, 26}, {0, 100, 127, 100}, 0, 0, FX(8, 0,  4, 14), PAT(12)},
+    /* v5.33 Hip-Hop / Drill / Phonk Kits (+2) */
+    {"UK DRILL KIT",        {DK_XSTYLE0 + 4, 60, 70, 62, 74, 114, 1, 20}, {0, 100, 127, 100}, 0, 0, FX(6, 0,  4, 12), PAT(12)},
+    {"MEMPHIS PHONK KIT",   {DK_X808,        58, 56, 68, 72, 116, 1, 28}, {0, 100, 127, 100}, 0, 0, FX(14, 0, 8, 18), PAT(12)},
+    /* v5.34 City Pop & Nu Metal Kits (+2 -> 31) */
+    {"CITY POP 80S KIT",    {DK_STD,         66, 68, 60, 66, 112, 0, 16}, {0, 100, 127, 100}, 0, 0, FX(2, 0,  8, 38), PAT(12)},
+    {"NU METAL PICCOLO KIT",{DK_UL0 + 10,    72, 78, 52, 76, 118, 1, 26}, {0, 100, 127, 100}, 0, 0, FX(10, 0, 6, 20), PAT(12)},
 #endif
 };
 

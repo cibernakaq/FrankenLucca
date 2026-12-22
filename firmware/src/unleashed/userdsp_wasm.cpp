@@ -1055,7 +1055,11 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
             checkSignature(flTransport, 3, trArgs, 0)) {
             next->fnTransport = flTransport;
         }
-    } else if (M3Function *hvNew = findHvConstructor(mod)) {
+    } else if (M3Function *hvNew = [&]() -> M3Function * {
+                   M3Function *f = nullptr;
+                   if (m3_FindFunction(&f, next->rt, "hv_new") == nullptr && f) return f;
+                   return findHvConstructor(mod);
+               }()) {
         // 2) ABI_HVCC_HEAVY
         M3Function *hvProc = nullptr;
         bool isInline = false;

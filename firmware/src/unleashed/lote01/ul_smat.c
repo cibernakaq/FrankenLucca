@@ -17,7 +17,7 @@ static int sm_src_is_voice(uint32_t s)
 static int sm_src_is_bipolar(uint32_t s)
 {
     return s == SM_SRC_LFO || s == SM_SRC_KEY || s == SM_SRC_RAND || s == SM_SRC_SH || s == SM_SRC_SLEW ||
-           s == SM_SRC_LFO2 || s == SM_SRC_SH2 || s == SM_SRC_SLEW2 || s == SM_SRC_CYC ||
+           s == SM_SRC_LFO2 || s == SM_SRC_SH2 || s == SM_SRC_SLEW2 ||
            s == SM_SRC_NOTE || s == SM_SRC_DRIFT || (s >= SM_SRC_TIDE1 && s <= SM_SRC_SWARM8) ||
            s == SM_SRC_ENERGY || s == SM_SRC_BUSA || s == SM_SRC_BUSB ||
            (s >= SM_SRC_MAC1 && s <= SM_SRC_MAC5) ||
@@ -67,7 +67,7 @@ static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
     case SM_SRC_VEL:     return (int32_t)t->m_vel * 258;
     case SM_SRC_KEY:     return mod_key(t->m_key);
     case SM_SRC_RAND:    return t->m_rnd;
-    case SM_SRC_MODW:    return t->mw * 258;
+    case SM_SRC_MODW:    return clamp(((int32_t)t->mw * (int32_t)ul_mw_range_pct * 258) / 100, 0, 32767);
     case SM_SRC_AT:      return t->at * 258;
     case SM_SRC_EXPR:    return (127 - t->ex_off) * 258;
     case SM_SRC_SH:      return mod_sh(t);
@@ -238,8 +238,8 @@ static int32_t sm_ctrl_scale_q15(uint32_t ctrl_src, int32_t raw_q15, int32_t ctr
 }
 
 /* Backup buffers in .pool for safe per-block restoration (CPU2-safe by track index) */
-static int16_t       sm_bak_p[NTRK][24] __attribute__((section(".pool")));
-static uint8_t       sm_bak_id[NTRK][24] __attribute__((section(".pool")));
+static int16_t       sm_bak_p[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+static uint8_t       sm_bak_id[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
 static uint8_t       sm_bak_n[NTRK];
 static ul_duell_trk_t sm_duell_bak[NTRK] __attribute__((section(".pool")));
 static ul_ins2_cfg_t  sm_ins2_bak[NTRK] __attribute__((section(".pool")));
@@ -409,10 +409,12 @@ static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t po
         const param_desc_t *pd = pid >= P_E0 ? &ENGINES[t->engine]->edit[pid - P_E0] : &TP[pid];
         if (pd->max <= pd->min) return;
         for (j = 0; j < sm_bak_n[ti] && sm_bak_id[ti][j] != pid; j++) ;
-        if (j == sm_bak_n[ti] && j < 24u) {
+        if (j == sm_bak_n[ti] && j < UL_SMAT_SLOTS) {
             sm_bak_id[ti][j] = (uint8_t)pid;
             sm_bak_p[ti][j] = t->p[pid];
             sm_bak_n[ti]++;
+        } else if (j >= UL_SMAT_SLOTS) {
+            return; /* never mutate without backup */
         }
         int32_t rng = pd->max - pd->min;
         t->p[pid] = (int16_t)clamp((int32_t)t->p[pid] + ((o * rng) >> 15), pd->min, pd->max);
@@ -451,7 +453,7 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
         for (i = 0; i < UL_SMAT_SLOTS; i++) {
             const ul_smod_slot_t *sl = &ul_smat[ti][i];
             if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS)) continue;
-            if (sl->src == SM_SRC_ENV2 || sl->ctrl_src == SM_SRC_ENV2) { need_e2 = 1; break; }
+            if (sl->src == SM_SRC_ENV2 || sl->ctrl_src == SM_SRC_ENV2 || ul_smat_via[ti][i] == SM_SRC_ENV2) { need_e2 = 1; break; }
         }
         if (need_e2) {
             sk_m_env2[ti] = 0;
@@ -515,14 +517,37 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
                 ul_smat_eff_amt[ti][i] = clamp((ea * vs + (ea >= 0 ? 16383 : -16383)) / 32767, -100, 100);
             }
         }
-        ul_smat_out[ti][i] = (int16_t)clamp((raw_blk[ti][i] * ul_smat_eff_amt[ti][i]) / 100, -32767, 32767);
+        int32_t target_out = clamp((raw_blk[ti][i] * ul_smat_eff_amt[ti][i]) / 100, -32767, 32767);
+        uint8_t slew_v = ul_smat_slew[ti][i];
+        if (slew_v > 0u) {
+            int32_t shift = 1 + (slew_v >> 4); /* 1..8 -> smooth lag across blocks */
+            int32_t prev = ul_smat_sm[ti][i];
+            int32_t step = (target_out - prev) >> shift;
+            if (!step && target_out != prev) step = (target_out > prev) ? 1 : -1;
+            prev += step;
+            ul_smat_sm[ti][i] = prev;
+            target_out = prev;
+        } else {
+            ul_smat_sm[ti][i] = target_out;
+        }
+        ul_smat_out[ti][i] = (int16_t)target_out;
     }
 
     /* Apply block destinations (40 Super-Matrix slots + 3 XYZ direct routes) */
+    ul_sm_lfo2_rate_d[ti] = 0;
+    ul_sm_arp_ent_d[ti] = 0;
+    ul_sm_arp_off_d[ti] = 0;
     for (i = 0; i < UL_SMAT_SLOTS; i++) {
         const ul_smod_slot_t *sl = &ul_smat[ti][i];
         int32_t a = ul_smat_eff_amt[ti][i], sx = raw_blk[ti][i], o = ul_smat_out[ti][i];
         if (!sl->src || !sl->dst || (sl->flags & SM_FLG_BYPASS) || (!a && !sl->scale_vca)) continue;
+        if (sl->dst == SM_DST_LFO2_RTE) {
+            ul_sm_lfo2_rate_d[ti] = (int8_t)clamp((int32_t)ul_sm_lfo2_rate_d[ti] + ((o * 64) >> 15), -64, 63);
+        } else if (sl->dst == SM_DST_ARP_ENT) {
+            ul_sm_arp_ent_d[ti] = (int8_t)clamp((int32_t)ul_sm_arp_ent_d[ti] + ((o * 64) >> 15), -64, 63);
+        } else if (sl->dst == SM_DST_ARP_OFF) {
+            ul_sm_arp_off_d[ti] = (int8_t)clamp((int32_t)ul_sm_arp_off_d[ti] + ((o * 16) >> 15), -16, 16);
+        }
         if (sl->dst >= SM_DST_PITCH && sl->dst <= SM_DST_AMP) continue;
         if (sm_dst_self_idx(sl->dst) >= 0) continue;
         if (sl->dst == SM_DST_VEL) continue;

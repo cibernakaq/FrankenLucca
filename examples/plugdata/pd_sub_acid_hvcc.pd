@@ -1,0 +1,9 @@
+#N canvas 0 0 450 300 10;
+#X obj 40 40 r freq @hv_param 55 880 110;
+#X obj 40 80 phasor~ 110;
+#X obj 40 120 r cutoff @hv_param 120 6000 950;
+#X obj 40 160 r res @hv_param 0.2 1.8 0.65;
+#X obj 40 200 r drive @hv_param 0.5 4 1.8;
+#X obj 40 240 dac~;
+#X connect 1 0 5 0;
+#X connect 1 0 5 1;

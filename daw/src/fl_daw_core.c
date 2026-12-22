@@ -1223,6 +1223,18 @@ void fl_daw_userdsp_set_midi_config(fl_daw_t *ctx, int channel_mode, int poly_vo
     fl_userdsp_wasm_set_dry_wet(slot, dry_wet);
 }
 
+void fl_daw_userdsp_set_mpe_bend_range(fl_daw_t *ctx, int semis)
+{
+    if (!ctx) return;
+    fl_userdsp_wasm_set_mpe_bend_range(daw_userdsp_slot(ctx), semis);
+}
+
+void fl_daw_userdsp_set_param_cc(fl_daw_t *ctx, int idx, int cc)
+{
+    if (!ctx) return;
+    fl_userdsp_wasm_set_param_cc(daw_userdsp_slot(ctx), idx, cc);
+}
+
 void fl_daw_userdsp_midi(fl_daw_t *ctx, uint8_t status, uint8_t d1, uint8_t d2)
 {
     if (!ctx) return;

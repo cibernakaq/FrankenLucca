@@ -146,6 +146,8 @@ static int st_erase(uint32_t off) { (void)off; return -1; }
 
 typedef struct {
     float lufs;
+    float m_max;
+    float crest_db;
     float rms;
     float pre_pk;
     float post_pk;
@@ -351,6 +353,9 @@ static void render_qc_window(uint32_t e, uint32_t pi, const uint8_t *notes, uint
     double tot_e = 0.0, nyq_e = 0.0;
     float post_pk = 0.0f, sust_dmax = 0.0f;
     float prev_l = 0.0f, prev_r = 0.0f;
+    double mom_win[4] = {0.0, 0.0, 0.0, 0.0}; /* 4 x 100 ms ring = 400 ms sliding window */
+    double mom_acc = 0.0, m_max_ms = 0.0;
+    uint32_t mom_cnt = 0u, mom_idx = 0u;
     int nan_c = 0, clp_c = 0;
     uint32_t b, i, k;
     uint32_t eff_e;
@@ -409,6 +414,17 @@ static void render_qc_window(uint32_t e, uint32_t pi, const uint8_t *notes, uint
             if (al > post_pk) post_pk = al;
             if (ar > post_pk) post_pk = ar;
             sum_sq += 0.5 * ((double)fl * (double)fl + (double)fr * (double)fr);
+            mom_acc += 0.5 * ((double)fl * (double)fl + (double)fr * (double)fr);
+            mom_cnt++;
+            if (mom_cnt >= (uint32_t)(FS / 10u)) { /* 100 ms hop */
+                double hop_ms = mom_acc / (double)mom_cnt;
+                mom_win[mom_idx & 3u] = hop_ms;
+                mom_idx++;
+                double m400 = 0.25 * (mom_win[0] + mom_win[1] + mom_win[2] + mom_win[3]);
+                if (m400 > m_max_ms) m_max_ms = m400;
+                mom_acc = 0.0;
+                mom_cnt = 0u;
+            }
             sum_l += (double)fl;
             sum_r += (double)fr;
             if (b > 64u) {
@@ -437,6 +453,12 @@ static void render_qc_window(uint32_t e, uint32_t pi, const uint8_t *notes, uint
         out->lufs = ul_lufs_master.integrated_lufs;
         if (out->lufs <= -69.5f && out->rms > 1e-5f)
             out->lufs = -0.691f + 20.0f * log10f(out->rms);
+        out->m_max = (m_max_ms > 1e-10) ? (-0.691f + 10.0f * (float)log10(m_max_ms)) : out->lufs;
+        if (out->m_max < out->lufs) out->m_max = out->lufs;
+        {
+            float pk_db = 20.0f * log10f(fmaxf(pre_pk, 1e-4f));
+            out->crest_db = pk_db - out->lufs;
+        }
         out->pre_pk = pre_pk;
         out->post_pk = post_pk;
         out->sat_pct = 100.0f * (float)ul_pre_lim_sat_hits / (float)total_samp;
@@ -498,7 +520,7 @@ int main(int argc, char **argv)
             fprintf(stderr, "Cannot open CSV output %s\n", csv_path);
             return 2;
         }
-        fprintf(csv, "eng_id,eng_name,preset_idx,preset_name,lufs,rms,pre_pk,post_pk,sat_pct,dc_abs,nyq_ratio,is_drum,centroid_hz,b_low,b_mid,b_himid,b_air\n");
+        fprintf(csv, "eng_id,eng_name,preset_idx,preset_name,lufs,m_max,crest_db,rms,pre_pk,post_pk,sat_pct,dc_abs,nyq_ratio,is_drum,centroid_hz,b_low,b_mid,b_himid,b_air\n");
     }
 
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -552,9 +574,9 @@ int main(int argc, char **argv)
             render_qc_window(e, pi, &note, 1u, 110u, 1378u, &m);
             total_presets++;
             if (csv) {
-                fprintf(csv, "%u,\"%s\",%u,\"%s\",%.3f,%.5f,%.5f,%.5f,%.3f,%.5f,%.4f,%d,%.1f,%.4f,%.4f,%.4f,%.4f\n",
+                fprintf(csv, "%u,\"%s\",%u,\"%s\",%.3f,%.3f,%.2f,%.5f,%.5f,%.5f,%.3f,%.5f,%.4f,%d,%.1f,%.4f,%.4f,%.4f,%.4f\n",
                         (unsigned)e, N_ENGNAME[e], (unsigned)pi, pname,
-                        m.lufs, m.rms, m.pre_pk, m.post_pk, m.sat_pct, m.dc_abs, m.nyq_ratio,
+                        m.lufs, m.m_max, m.crest_db, m.rms, m.pre_pk, m.post_pk, m.sat_pct, m.dc_abs, m.nyq_ratio,
                         is_drum_engine(e), m.centroid_hz, m.b_low, m.b_mid, m.b_himid, m.b_air);
             }
             if (m.lufs < min_lu) min_lu = m.lufs;
@@ -574,15 +596,21 @@ int main(int argc, char **argv)
                            (unsigned)e, N_ENGNAME[e], pname, m.sat_pct);
             }
             {
-                float pk_db = 20.0f * log10f(fmaxf(m.pre_pk, 1e-4f));
-                float crest_db = pk_db - m.lufs;
-                float pk_lim = (is_drum_engine(e) || e == 23u || e == 37u || e == 50u || e == 66u || crest_db > 13.5f)
-                             ? 0.665f : ((filter_spec && filter_spec[0]) ? 0.630f : 0.570f);
+                /* ITU-R BS.1770-4 Dual-Regime Gate:
+                 *   Sustained (crest <= 13.5 dB): Gated LUFS [-17.5..-14.0], pre_pk <= 0.57
+                 *   Transient (crest >  13.5 dB): 400 ms M_max [-17.0..-13.0], pre_pk <= 0.65 */
+                int is_trans = (m.crest_db > 13.5f || is_drum_engine(e));
+                float pk_lim = is_trans ? 0.650f : ((filter_spec && filter_spec[0]) ? 0.630f : 0.570f);
                 if (m.pre_pk > pk_lim) { e_hot_pk++; hot_pre++; }
+                if (is_trans) {
+                    if (m.m_max < -17.0f && m.pre_pk < 0.28f) quiet_lufs++;
+                    if (m.m_max > -13.0f) hot_lufs++;
+                } else {
+                    if (m.lufs < -17.5f && m.pre_pk < 0.28f) quiet_lufs++;
+                    if (m.lufs > ((filter_spec && filter_spec[0]) ? -13.0f : -14.0f)) hot_lufs++;
+                }
             }
             if (m.dc_abs > 0.0045f) { e_dc++; dc_bad++; }
-            if (m.lufs < -24.0f && m.pre_pk < 0.28f) quiet_lufs++;
-            if (m.lufs > ((filter_spec && filter_spec[0]) ? -13.0f : -14.0f)) hot_lufs++;
         }
 
         /* 4-note chord, C2/C6 & spectral brightness audit on showcase preset */

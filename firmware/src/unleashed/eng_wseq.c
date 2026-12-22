@@ -195,7 +195,12 @@ static inline int32_t wseq_shape_xf(int32_t f_0_256, uint8_t shape)
     switch (shape % WSEQ_XF_N) {
     case WSEQ_XF_EXP:   return (f * f) >> 8;
     case WSEQ_XF_LOG:   return 256 - (((256 - f) * (256 - f)) >> 8);
-    case WSEQ_XF_EQPWR: return (f * f * (768 - 2 * f)) >> 16; /* smooth S-curve 3t^2 - 2t^3 */
+    case WSEQ_XF_EQPWR: {
+        /* True equal-power quarter-sine curve: sin(pi/2 * f) in Q8 */
+        float t = (float)f * (1.0f / 256.0f);
+        float s = fm_sin_turns(t * 0.25f);
+        return clamp((int32_t)(s * 256.0f + 0.5f), 0, 256);
+    }
     default:            return f;
     }
 }
@@ -299,6 +304,12 @@ static void wseq_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
         nk = stopped ? k : wseq_next(k, (int32_t)n_st, lp, &d2);
     }
     wseq_get_step_info(seq_idx, nk, &nk_wave, &nk_semi, &nk_lvl, &nk_xf, &nk_dur, 0);
+    if (p[P_E4] > 0) {
+        uint32_t np_step = (uint32_t)(nk % (n_st > 3u ? (n_st - 1u) : n_st));
+        uint8_t dw, dl, dx, dd; int8_t ds = nk_semi;
+        wseq_get_step_info(seq_idx, (int32_t)np_step, &dw, &ds, &dl, &dx, &dd, 0);
+        nk_semi = ds;
+    }
     ia = wseq_inc(m->pitch16 + (int32_t)st_semi * 16 * pscale / 64, m);
     ib = wseq_inc(m->pitch16 + (int32_t)nk_semi * 16 * pscale / 64, m);
     fmod_s += ((p[P_E4] > 0 ? f_lane_mod : 0) - fmod_s) >> 2;
@@ -331,6 +342,7 @@ static void wseq_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
                     wseq_get_step_info(seq_idx, k, &st_wave, &st_semi, &st_lvl, &st_xf, &st_dur, 0);
                     len = wseq_step_len(base_len, st_dur, sync_div);
                     xf = len * (uint32_t)clamp(p[P_E2], 0, 127) / 128u;
+                    if (xf < 128u && len > 256u) xf = 128u;
                     xinv = xf ? ((256u << 16) / xf) : 0u;
                     into = len - xf;
                     if (xf) {
@@ -344,6 +356,12 @@ static void wseq_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const 
                         nk = wseq_next(k, (int32_t)n_st, lp, &d3);
                     }
                     wseq_get_step_info(seq_idx, nk, &nk_wave, &nk_semi, &nk_lvl, &nk_xf, &nk_dur, 0);
+    if (p[P_E4] > 0) {
+        uint32_t np_step = (uint32_t)(nk % (n_st > 3u ? (n_st - 1u) : n_st));
+        uint8_t dw, dl, dx, dd; int8_t ds = nk_semi;
+        wseq_get_step_info(seq_idx, (int32_t)np_step, &dw, &ds, &dl, &dx, &dd, 0);
+        nk_semi = ds;
+    }
                     ib = wseq_inc(m->pitch16 + (int32_t)nk_semi * 16 * pscale / 64, m);
                 }
             }

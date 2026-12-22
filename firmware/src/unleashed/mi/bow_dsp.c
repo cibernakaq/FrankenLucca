@@ -237,17 +237,20 @@ static void el_bow_run(el_bow_t *E, const el_bowg_t *G, uint32_t nw, const int32
 }
 
 /* --------------------------------------------------------------- flow --- */
-typedef struct { uint32_t rng; int32_t state; } el_flow_t;   /* state: +-0.5, Q16; 0 = start */
+typedef struct { uint32_t rng; int32_t state; int32_t smooth; } el_flow_t;   /* state: +-0.5, Q16; 0 = start */
 /* a sample, +-1 at most, Q16. scale: her parameter ^4 (Q16); thr: how often it flips, of 2^32 a sample (hers:
  * 0.0001 + scale / 8, at 32 kHz) */
 static inline int32_t el_flow_tick(el_flow_t *s, int32_t scale, uint32_t thr)
 {
     uint32_t r = el_word(&s->rng);
-    if (!s->state)
+    if (!s->state) {
         s->state = 32768;
+        s->smooth = 32768;
+    }
     if (r < thr)
         s->state = -s->state;
-    return s->state + (int32_t)(((int64_t)((int32_t)(r >> 16) - 32768 - s->state) * scale) >> 16);
+    s->smooth += (s->state - s->smooth) >> 3;
+    return s->smooth + (int32_t)(((int64_t)((int32_t)(r >> 16) - 32768 - s->smooth) * scale) >> 16);
 }
 
 /* --------------------------------------------------------------- tube --- */

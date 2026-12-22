@@ -277,17 +277,41 @@ static void hex_note_on(track_t *t, voice_t *v)
     if (lane == DV_KICK)
         ul_duck_hit();
 
-    tune_semi = ((t->p[P_E1] - 64) * 24) / 64;
-    note_eff = clamp(60 + (int32_t)L->st + tune_semi, 12, 108);
-    memset(&L->lx, 0, sizeof(L->lx));
-    hex_build_par(&HEX_KITS[kit].s[snd], t->p, &p);
-    lx_trigger(&L->lx, &p, (uint32_t)note_eff, v->vel ? v->vel : 100u);
+    /* v5.33: wire per-lane tuning (dlane_tune) + decay (dlane_decay) + pan (dlane_pan) + user choke groups */
+    {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        int32_t ltune = ul_ext.sk[ti].dlane_tune[lane];
+        int32_t ldec  = ul_ext.sk[ti].dlane_decay[lane];
+        tune_semi = ((t->p[P_E1] - 64) * 24) / 64;
+        note_eff = clamp(60 + (int32_t)L->st + tune_semi + ltune, 12, 108);
+        memset(&L->lx, 0, sizeof(L->lx));
+        hex_build_par(&HEX_KITS[kit].s[snd], t->p, &p);
+        if (ldec != 0)
+            p.dec = (uint8_t)clamp((int32_t)p.dec + ldec, 1, 127);
+        lx_trigger(&L->lx, &p, (uint32_t)note_eff, v->vel ? v->vel : 100u);
+    }
+    v->s[1] = 88; /* 2 ms retrigger de-click ramp counter */
 
-    /* Closed hat chokes open hat immediately */
-    if (lane == DV_HATC) {
-        K->lane[DV_HATO].alive = 0;
-        K->lane[DV_HATO].lx.astate = LE_STOPPED;
-        K->lane[DV_HATO].lx.aval = 0.0f;
+    /* v5.33: user-assignable choke groups (Group 1 defaults to CHH -> OHH) */
+    {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        uint8_t cg = (ul_ext.sk[ti].dlane_choke[lane] & 7u);
+        if (cg == 0u && lane == DV_HATC) cg = 1u;
+        if (cg > 0u) {
+            for (uint32_t ol = 0u; ol < DV_NLANE; ol++) {
+                if (ol == lane || !K->lane[ol].alive) continue;
+                uint8_t ocg = (ul_ext.sk[ti].dlane_choke[ol] & 7u);
+                if (ocg == 0u && (ol == DV_HATO)) ocg = 1u;
+                if (ocg == cg && (lane == DV_HATC || ul_ext.sk[ti].dlane_choke[lane] != 0u)) {
+                    K->lane[ol].lx.aval *= 0.25f;
+                    if (K->lane[ol].lx.aval < 0.005f) {
+                        K->lane[ol].alive = 0;
+                        K->lane[ol].lx.astate = LE_STOPPED;
+                        K->lane[ol].lx.aval = 0.0f;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -329,18 +353,31 @@ static void hex_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         ml.amp1 = ((m->amp1 >> 4) * gl) >> 11;
         m = &ml;
     }
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
     kit = (uint32_t)clamp(tp[P_E0], 0, 4);
     hex_build_par(&HEX_KITS[kit].s[L->snd % HEX_LANES], tp, &p);
-    tune_semi = ((tp[P_E1] - 64) * 24) / 64;
+    if (ul_ext.sk[ti].dlane_decay[ln] != 0)
+        p.dec = (uint8_t)clamp((int32_t)p.dec + (int32_t)ul_ext.sk[ti].dlane_decay[ln], 1, 127);
+    tune_semi = ((tp[P_E1] - 64) * 24) / 64 + ul_ext.sk[ti].dlane_tune[ln];
     note_eff = clamp(60 + (int32_t)L->st + tune_semi, 12, 108);
 
     if (!lx_render(&L->lx, &p, b, n, (uint32_t)note_eff))
         L->alive = 0;
 
+    int32_t lpan = ul_ext.sk[ti].dlane_pan[ln];
+    int32_t *vside = (lpan != 0) ? ul_voice_side_ptr() : 0;
     for (i = 0; i < n; i++) {
         int32_t s = (int32_t)b[i];
-        out[i] += voice_amp(soft_knee(s + (s >> 1), 28000), m, i);
+        if (v->s[1] > 0) {
+            int32_t rg = 89 - v->s[1];
+            s = (s * rg) / 88;
+            v->s[1]--;
+        }
+        int32_t vy = voice_amp(soft_knee(s + (s >> 1), 28000), m, i);
+        out[i] += vy;
+        if (vside) vside[i] += (vy * lpan) / 64;
     }
+    if (vside) ul_voice_side_commit();
 }
 
 static const preset_t HEX_PRESETS[] = {
@@ -354,10 +391,19 @@ static const preset_t HEX_PRESETS[] = {
     {"HEX TECHNO", {1, 60, 58, 72, 74, 24,  0, 78}, {0, 100, 127, 100}, 0, 0, FX(12,  0, 10, 14), PAT(12)},
     {"HEX DUB",    {4, 54, 78, 52, 70,  8,  0, 52}, {0, 100, 127, 100}, 0, 0, FX( 4,  6, 26, 32), PAT(12)},
     {"HEX CRUSH",  {2, 62, 56, 58, 80, 36, 48, 74}, {0, 100, 127, 100}, 0, 0, FX(16,  0, 18, 22), PAT(12)},
+    {"HEX 808 SUB",    {0, 48, 86, 48, 42, 16,  0, 46}, {0, 100, 127, 100}, 0, 0, FX( 6,  0,  4, 16), PAT(12)},
+    {"HEX BREAKS",     {1, 68, 52, 78, 62, 18, 12, 82}, {0, 100, 127, 100}, 0, 0, FX( 8,  0, 12, 18), PAT(12)},
+    {"HEX ELECTRO",    {3, 72, 58, 84, 74, 22, 18, 86}, {0, 100, 127, 100}, 0, 0, FX(10,  4, 16, 22), PAT(12)},
+    {"HEX FM PERC",    {2, 74, 62, 88, 68, 14, 24, 78}, {0, 100, 127, 100}, 0, 0, FX( 8,  6, 20, 28), PAT(12)},
+    {"HEX HOUSE",      {0, 66, 60, 74, 58, 12,  0, 72}, {0, 100, 127, 100}, 0, 0, FX( 4,  4, 10, 20), PAT(12)},
+    {"HEX INDUSTRIAL", {2, 52, 72, 64, 86, 44, 38, 84}, {0, 100, 127, 100}, 0, 0, FX(22,  8, 24, 32), PAT(12)},
+    {"HEX LO-FI",      {4, 56, 66, 46, 54, 28, 36, 48}, {0, 100, 127, 100}, 0, 0, FX(14,  6, 18, 26), PAT(12)},
+    {"HEX MINIMAL",    {3, 62, 46, 66, 56,  6,  8, 68}, {0, 100, 127, 100}, 0, 0, FX( 2,  0, 22, 24), PAT(12)},
 };
 
 static const engine_t ENG_HEX = {
     .name = "HEX",
+    .mem = sizeof(hex_part_t),
     .page_title = {"KIT", "TONE"},
     .edit = {
         {"KIT",  F_ENUM, 0, 4,    0, N_HEX_KIT, 0},

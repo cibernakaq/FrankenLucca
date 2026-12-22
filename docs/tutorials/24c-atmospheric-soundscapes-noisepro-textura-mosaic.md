@@ -24,7 +24,7 @@ Eight tailored stochastic & filter algorithms model real physical noise spectra 
 
 ## 2. `#73 TEXTURA` (`44` Presets) — Multi-Layer Biomes & Harmonic Fusion
 
-`#73 TEXTURA` fuses **3 concurrent DSP layers**: stereo micro-event bursts (`BIOME`), slow Perlin broadband wind/surf air (`ATMOS`), and pitch-tracked filtered harmonic drones (`TONETRK`), across `8` biomes (`RAIN`, `STORM`, `WIND`, `FIRE`, `STREAM`, `OCEAN`, `FOREST`, `URBAN`).
+`#73 TEXTURA` fuses **3 concurrent DSP layers**: non-chirping bandpass droplet micro-event bursts (`TX_EV_DROPLET`, suppressed artificial bubbles across `STORM`/`OCEAN`/`FOREST`), slow Perlin broadband wind/surf air (`ATMOS`), and pitch-tracked filtered harmonic drones (`TONETRK`), across `8` biomes (`RAIN`, `STORM`, `WIND`, `FIRE`, `STREAM`, `OCEAN`, `FOREST`, `URBAN`).
 
 | Biome Extension Presets (`32..43`) | Biome Base | Musical Application |
 | --- | --- | --- |

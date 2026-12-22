@@ -124,15 +124,17 @@ static const char *const N_ITYPE[] = {
     "WARPS", "FREQS",
     "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL", "TWID", "TDRV",
     "OTT", "DSTR", "PHAS8", "MAXM", "TAPE+", "ROTRY", "EXCIT", "SCMP", UL_ORBIT360_NAME,
-    "CONVL", "MBSPLT", "NNTUBE", "USER", "INHARM", "P12", "OTT3B",
+    "CONVL", "MBSPLT", "NNTUBE", "USER", "INHARM", "P12", "OTT3B", "914FB",
+    "SPRNG", "NWDF", "SHFDN", "SPFRZ", "HTUNE",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
 static const char *const N_WCARR[] = {"SELF", "SIN", "TRI", "SAW", 0};
-static const char *const N_SCMP_SRC[] = {"CLK", "TRK 1", "TRK 2", "TRK 3", "TRK 4", "SUM", 0};
+static const char *const N_SCMP_SRC[] = {"CLK", "TRK 1", "TRK 2", "TRK 3", "TRK 4", "TRK 5", "TRK 6", "TRK 7", "TRK 8", "SUM"};
 static const char *const N_CONVL_IR[] = {"ROOM", "HALL", "SPRG", "PLAT", "CAB", "BODY", "THRT", "METL", 0};
 static const char *const N_SPLT_MODE[] = {"LP/HP", "M/S", "SUB", 0};
 static const char *const N_SPLT_BYP[] = {"SPLIT", "LOBYP", 0};
+static const char *const N_NWDF_MDL[] = {"TWEED", "BRIT", "NEVE", "TAPE", "FUZZ"};
 static const char *const N_NN_MODL[] = {"TUBE", "TAPE", "TRNS", 0};
 #else
 static const char *const N_ITYPE[] = {"OFF", "SOFT", "HARD", "FOLD", "FUZZ", "CRUSH", "PHASR", "FLANG", "CHOR"};
@@ -185,6 +187,8 @@ static const char *const N_ENGNAME[] = {"ANALOG", FELUCCA_FM4 ? "DIGITAL" : "-",
                                              "PLATE-2D", "WAVELET", "RAVE-AI", "TAPE-TRON",
                                              "COLLIDE-NL", "SWARM-3D", "MODULAR-X",
                                              "PIANO-PM", "ADDITIVE-64",
+                                             "WASSERSTEIN", "PHISEM", "ITER-MOD",
+                                             "QUANTUM", "PORT-HAM", "MORPHO-RD",
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -341,6 +345,12 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("STRC", F_PCT, 58, 0, 0), PU("DCAY", F_PCT, 68, 0, 0), PU("DAMP", F_PCT, 48, 0, 0)},               /* 38 INHARM */
     {PU("DRIV", F_PCT, 40, 0, 0), PU("HACK", F_PCT, 20, 0, 0), PU("TFBK", F_PCT, 32, 0, 0)},               /* 39 P12 */
     {PU("DPTH", F_PCT, 72, 0, 0), PU("UPWD", F_PCT, 64, 0, 0), PU("TIME", F_PCT, 52, 0, 0)},               /* 40 OTT3B */
+    {PU("CRV", F_PCT, 24, 0, 0), PU("TILT", F_PCT, 64, 0, 0), PU("RESO", F_PCT, 58, 0, 0)},                /* 41 914FB */
+    {PU("DRIP", F_PCT, 56, 0, 0), PU("TENS", F_PCT, 62, 0, 0), PU("DAMP", F_PCT, 44, 0, 0)},               /* 42 SPRNG */
+    {PE("CIRC", N_NWDF_MDL, 0), PU("DRIV", F_PCT, 48, 0, 0), PU("TONE", F_PCT, 68, 0, 0)},                 /* 43 NWDF */
+    {PU("SIZE", F_PCT, 68, 0, 0), PU("SHIM", F_PCT, 40, 0, 0), PU("DAMP", F_PCT, 42, 0, 0)},               /* 44 SHFDN */
+    {PU("FREZ", F_PCT, 64, 0, 0), PU("BLUR", F_PCT, 58, 0, 0), PU("SHFT", F_PCT, 64, 0, 0)},               /* 45 SPFRZ */
+    {PU("RTUN", F_PCT, 96, 0, 0), PU("HUMN", F_PCT, 24, 0, 0), PU("CORR", F_PCT, 100, 0, 0)},              /* 46 HTUNE */
 #endif
 };
 #undef PU
@@ -376,7 +386,7 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 37) return &INS_DESC[24][k];
     if (type >= 38 && type <= 45) return &INS_DESC[type - 13][k];
     if (type == (int32_t)UL_ORBIT360_INS_ID) return &INS_DESC[33][k];
-    if (type >= 47 && type <= 53) return &INS_DESC[type - 13][k];
+    if (type >= 47 && type <= 59) return &INS_DESC[type - 13][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }
@@ -490,6 +500,14 @@ static const param_desc_t *track_desc(const track_t *t, uint32_t id)
  * only; range and default are the same): what the editor protocol, user presets and projects use */
 static const param_desc_t *param_desc_of(uint32_t e, uint32_t id)
 {
+    if (id >= P_IA && id <= P_IC)
+        return ins_desc(TSEL->p[P_ITYPE], id - P_IA);
+    if (TSEL->p[P_ESYNC] && (id == P_ATK || id == P_DEC || id == P_REL))
+        return &ESYNC_DESC[id == P_ATK ? 0 : id == P_DEC ? 1 : 2];
+#if FELUCCA_UNLEASHED
+    if (e == ENGI_P600 && id >= P_FM1_ATK && id <= P_FM4_REL)
+        return &P600_XDESC[id - P_FM1_ATK];
+#endif
     return id >= P_E0 ? &ENGINES[e]->edit[id - P_E0] : &TP[id];
 }
 
@@ -743,7 +761,7 @@ enum { GR_NONE, GR_ADSR, GR_LFO, GR_STEPS, GR_ARP, GR_SCALE, GR_FX, GR_ROLL, GR_
        GR_TS_MATRIX, GR_TS_KEY, GR_TS_CHAIN, GR_TS_PERF,
        GR_KOMPLEX, GR_NLOCK, GR_FFT_SPEC, GR_DIGI_FRM, GR_PLAITS_PRO, GR_BRAIDS_PRO,
        GR_VAPRO_PRO, GR_WAVE_PRO, GR_WAYPNTS, GR_H8_TMPL, GR_TAPE_MOT, GR_ARP2, GR_VITALIS, GR_GEN3, GR_GEN4, GR_FAUNA_PRO,
-       GR_BB_EXPR, GR_ATTR_MOD
+       GR_BB_EXPR, GR_ATTR_MOD, GR_MIDI_LIB, GR_MIDI_MIX, GR_MIDI_SEQ
 }; /* (+ Skiff..Wave4) */
 
 typedef struct {
@@ -863,10 +881,10 @@ static const page_t PAGES[] = {
     {"VA PRO+", FAM_EDIT, SC_TRACK, GR_VAPRO_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"WAVE+", FAM_EDIT, SC_TRACK, GR_WAVE_PRO, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"H8 MACRO", FAM_EDIT, SC_TRACK, GR_H8_TMPL, {0xFF, 0xFF, 0xFF, 0xFF}},
-    {"FAUNA+", FAM_EDIT, SC_TRACK, GR_FAUNA_PRO, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_FAUNA + 1u},
+    {"FAUNA+", FAM_EDIT, SC_TRACK, GR_FAUNA_PRO, {P_E0, P_E1, P_E2, P_E3}, ENGI_FAUNA + 1u},
     {"VITALIS", FAM_EDIT, SC_TRACK, GR_VITALIS, {P_E1, P_E2, P_E3, P_E4}, ENGI_VITALIS + 1u},
-    {"BB EXPR", FAM_EDIT, SC_TRACK, GR_BB_EXPR, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_BYTEBEAT + 1u},
-    {"CHAOS MOD", FAM_EDIT, SC_TRACK, GR_ATTR_MOD, {0xFF, 0xFF, 0xFF, 0xFF}, ENGI_ATTRACTOR + 1u},
+    {"BB EXPR", FAM_EDIT, SC_TRACK, GR_BB_EXPR, {P_E0, P_E1, P_E3, P_E4}, ENGI_BYTEBEAT + 1u},
+    {"CHAOS MOD", FAM_EDIT, SC_TRACK, GR_ATTR_MOD, {P_E0, P_E1, P_E2, P_E3}, ENGI_ATTRACTOR + 1u},
     {"OP1 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM1_ATK, P_FM1_DEC, P_FM1_SUS, P_FM1_REL}},
     {"OP2 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM2_ATK, P_FM2_DEC, P_FM2_SUS, P_FM2_REL}},
     {"OP3 ENV", FAM_EDIT, SC_TRACK, GR_ADSR, {P_FM3_ATK, P_FM3_DEC, P_FM3_SUS, P_FM3_REL}},
@@ -913,7 +931,9 @@ static const page_t PAGES[] = {
 #if FELUCCA_UNLEASHED
     {"PRST FIND", FAM_SAVE, SC_GLOBAL, GR_BFIND, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif
+#if !FELUCCA_UNLEASHED
     {"PHRASES", FAM_SAVE, SC_GLOBAL, GR_PATS, {0xFF, 0xFF, 0xFF, 0xFF}},
+#endif
     {"PROJECT", FAM_SAVE, SC_GLOBAL, GR_SLOTS, {G_SLOT, 0xFF, G_LOAD, G_SAVE}},
     {"TOOLS", FAM_SAVE, SC_GLOBAL, GR_TOOLS, {G_CLRSEQ, G_INITSND, 0xFF, 0xFF}},
 #if FELUCCA_UNLEASHED
@@ -940,6 +960,9 @@ static const page_t PAGES[] = {
     /* 9. SEQUENCER: 3 Contiguous Groups — G1:STEP -> G2:TESSERA -> G3:GEN LAB */
     /* 9A. Group 1: STEP / SKIFF */
     {"STEP", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},
+#if FELUCCA_UNLEASHED
+    {"PATTERN", FAM_SEQ, SC_TRACK, GR_NONE, {P_SLEN, P_SDIV, P_SSWING, P_SGATE}},
+#endif
     {"DETAIL", FAM_SEQ, SC_STEP, GR_ROLL, {0, 1, 2, 3}},
 #if FELUCCA_UNLEASHED
     {"PHRASES", FAM_SEQ, SC_TRACK, GR_PATS, {0xFF, 0xFF, 0xFF, 0xFF}},
@@ -966,6 +989,10 @@ static const page_t PAGES[] = {
     {"GEN 2", FAM_SEQ, SC_TRACK, GR_GEN2, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"GEN 3", FAM_SEQ, SC_TRACK, GR_GEN3, {0xFF, 0xFF, 0xFF, 0xFF}},
     {"GEN 4", FAM_SEQ, SC_TRACK, GR_GEN4, {0xFF, 0xFF, 0xFF, 0xFF}},
+    /* 9D. Group 4: MIDI LIBRARY MANAGER (v5.32) */
+    {"MIDI LIB", FAM_SEQ, SC_GLOBAL, GR_MIDI_LIB, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MIDI MIX", FAM_SEQ, SC_GLOBAL, GR_MIDI_MIX, {0xFF, 0xFF, 0xFF, 0xFF}},
+    {"MIDI>SEQ", FAM_SEQ, SC_GLOBAL, GR_MIDI_SEQ, {0xFF, 0xFF, 0xFF, 0xFF}},
 #else
     {"AUTOMATION", FAM_SEQ, SC_TRACK, GR_EVENTS, {0xFF, 0xFF, 0xFF, 0xFF}},
 #endif

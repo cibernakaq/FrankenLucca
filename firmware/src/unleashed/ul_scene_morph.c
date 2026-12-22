@@ -223,7 +223,7 @@ static void ul_rt_telem_publish(const track_t *t, uint32_t ti)
 
     dst->mod_src[0] = lfo1_f;
     dst->mod_src[1] = (float)sm_read_block_src(t, ti, SM_SRC_LFO2) * (1.0f / 32768.0f);
-    dst->mod_src[2] = (float)t->v[t->m_vi % NVOICE].env * (1.0f / 32768.0f);
+    dst->mod_src[2] = (float)t->v[t->m_vi % NVOICE].env * (1.0f / 16777216.0f);
     dst->mod_src[3] = (float)ul_mseg_val_of(ti, t->m_vi % NVOICE) * (1.0f / 32768.0f);
     dst->mod_src[4] = (float)ul_xyz_cur[ti][0] * (1.0f / 32768.0f);
     dst->mod_src[5] = (float)ul_xyz_cur[ti][1] * (1.0f / 32768.0f);
@@ -272,6 +272,10 @@ static void ul_rt_telem_publish(const track_t *t, uint32_t ti)
         }
         if (ntot_v > 255u) ntot_v = 255u;
         flags |= (ntot_v << 16);
+        {
+            int32_t oct_c = song.octave < -4 ? -4 : (song.octave > 4 ? 4 : song.octave);
+            flags |= (1u << 14) | ((uint32_t)(oct_c + 4) << 10);
+        }
         nd->flags = flags;
         ul_rt_notes_write_commit();
     }

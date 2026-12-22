@@ -1,0 +1,8 @@
+#N canvas 0 0 450 300 10;
+#X obj 40 40 r freq @hv_param 80 1200 220;
+#X obj 40 80 r damp @hv_param 0.2 0.98 0.72;
+#X obj 40 120 r fb @hv_param 0.85 0.998 0.99;
+#X obj 40 160 r bright @hv_param 0 1 0.6;
+#X obj 40 200 noise~;
+#X obj 40 240 dac~;
+#X connect 4 0 5 0;

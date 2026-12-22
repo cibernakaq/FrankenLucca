@@ -810,7 +810,7 @@ public:
         info->classFlags = 1u; /* kDistributable */
         copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
         copyAsciiBounded(info->vendor, sizeof(info->vendor), "Hugelton Instruments / Felucca Unleashed");
-        copyAsciiBounded(info->version, sizeof(info->version), "0.60.0");
+        copyAsciiBounded(info->version, sizeof(info->version), "5.33.0");
         copyAsciiBounded(info->sdkVersion, sizeof(info->sdkVersion), "VST 3.7.9");
         return kResultOk;
     }
@@ -827,7 +827,7 @@ public:
         info->classFlags = 1u;
         copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
         copyAsciiTo16(info->vendor, PClassInfo2::kVendorSize, "Hugelton Instruments / Felucca Unleashed");
-        copyAsciiTo16(info->version, PClassInfo2::kVersionSize, "0.60.0");
+        copyAsciiTo16(info->version, PClassInfo2::kVersionSize, "5.33.0");
         copyAsciiTo16(info->sdkVersion, PClassInfo2::kVersionSize, "VST 3.7.9");
         return kResultOk;
     }

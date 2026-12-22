@@ -23,6 +23,10 @@ static const int32_t MIE_GAIN[4] = {56000, 56000, 18000, 42000};
 
 typedef struct {
     uint8_t model;
+    uint8_t fade_rem;
+    uint8_t last_note;
+    int32_t last_y;
+    int32_t fade_y;
     em_modal_t m;
     union {
         em_bow_t bow;
@@ -95,8 +99,15 @@ static void mie_note_on(track_t *t, voice_t *v)
     }
     {
         mie_slot_t *S = &mie.slot[p][vi];
-        if ((!v->env && !v->env_out) || S->model != md)
+        if ((!v->env && !v->env_out) || S->model != md || (md == MIE_BOW && S->last_note != v->note)) {
+            int32_t py = S->last_y;
             mie_reset_slot(S, md);
+            if (py != 0) {
+                S->fade_y = py;
+                S->fade_rem = 48u;
+            }
+        }
+        S->last_note = v->note;
         if (md == MIE_BOUNC || md == MIE_PICK)
             S->m.trig = 1;
     }
@@ -110,6 +121,17 @@ static void mie_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         return;
     if (n > CTL)
         n = CTL;
+
+    static const int32_t MIE_POLY_Q15[9] = {
+        32768, 32768, 25200, 20800, 17800, 15800, 14200, 13000, 12000
+    };
+    uint32_t n_act = 0u, k_v;
+    int32_t poly_q15;
+    for (k_v = 0u; k_v < MIE_POLY; k_v++) {
+        if (t->v[k_v].gate || t->v[k_v].env || t->v[k_v].env_out)
+            n_act++;
+    }
+    poly_q15 = MIE_POLY_Q15[n_act <= 8u ? n_act : 8u];
 
     if (md == MIE_OMIN) {
         void *o = mie_omin_slot(t, v);
@@ -142,6 +164,7 @@ static void mie_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             for (i = 0; i < k; i++) {
                 float f = b[i] * 32767.0f;
                 int32_t x = f > 32767.0f ? 32767 : (f < -32767.0f ? -32767 : (int32_t)f);
+                x = (x * poly_q15) >> 15;
                 int32_t d, ap_o, pan, sx;
                 sph += (uint32_t)sp_inc;
                 dl[wp & 31u] = (int16_t)x;
@@ -176,6 +199,14 @@ static void mie_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         int32_t g = MIE_GAIN[md];
         if (S->model != md)
             mie_reset_slot(S, md);
+        /* v5.39: High-register energy balance for BOUNC/PICK (compensates 1/cut exciter + EM_HR_TOP mode drop above C4) */
+        if ((md == MIE_BOUNC || md == MIE_PICK) && m->inc > 25479194u) {
+            uint32_t r16 = (uint32_t)(((uint64_t)m->inc << 16) / 25479194u);
+            uint32_t c16 = em_isqrt64((uint64_t)r16 << 16);
+            if (c16 < 65536u) c16 = 65536u;
+            if (c16 > 147456u) c16 = 147456u;
+            g = (int32_t)(((int64_t)g * c16) >> 16);
+        }
 
         if (md == MIE_BOUNC || md == MIE_PICK) {
             S->m.gen = md == MIE_BOUNC ? EM_GEN_BOUNCE : EM_GEN_PICK;
@@ -210,6 +241,13 @@ static void mie_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
                 a = 24000 + (softclip(clamp(a - 24000, 0, 1 << 20) * 2) >> 1);
                 s = s < 0 ? -a : a;
             }
+            s = (s * poly_q15) >> 15;
+            if (S->fade_rem > 0u) {
+                int32_t fw = (int32_t)S->fade_rem;
+                s = (s * (48 - fw) + S->fade_y * fw) / 48;
+                S->fade_rem--;
+            }
+            S->last_y = s;
             out[i] += voice_amp(s, m, i);
         }
     }
@@ -242,7 +280,7 @@ static const param_desc_t *mie_desc(const track_t *t, uint32_t k)
 
 static const preset_t MIE_PRESETS[] = {
     /* BOUNC / PICK / BOW / BLOW / OMIN (16 curated presets) */
-    {"BOUNCE BAR",  {0, 116, 62,  72, 24, 100,  70, 20}, { 0, 100, 127, 60}, 0, 0, FX(0,  0, 14, 34), PAT(3)},
+    {"BOUNCE BAR",  {0,  68, 74, 102, 24,  84,  88,  4}, { 0, 100, 127, 68}, 0, 0, FX(0,  0, 14, 34), PAT(3)},
     {"MARBLES",     {0,  98, 98,  54, 10, 110,  44, 36}, { 0, 100, 127, 42}, 0, 0, FX(0,  0, 20, 30), PAT(7)},
     {"RATTLE BELL", {0,  70, 90, 110, 12,  92, 110,  8}, { 0, 100, 127, 92}, 0, 0, FX(0, 10, 24, 56), PAT(7)},
     {"PICKED BAR",  {1, 116, 72,  82, 24, 100,  50, 20}, { 0, 100, 127, 56}, 0, 0, FX(0,  0, 16, 32), PAT(3)},

@@ -2691,7 +2691,7 @@ static const char *eng_abbr(const char *name)
                                        {"ADDTV", "ADDT"}, {"DRUM-X", "DRMX"}, {"PLAITS", "PLTS"},
                                        {"RINGS", "RNGS"}, {"BRAIDS", "BRDS"}, {"BEADS", "BEDS"},
                                        {"HADES", "HADS"}, {"ENSEMB", "ENSM"},
-                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}, {"SURGE", "SURG"}, {"VOX SING", "SING"}, {"HYPER8", "HYP8"}, {"VA PRO", "VAPR"}, {"FRODHES", "FRDH"}, {"BS-MONO", "BSMN"}, {"GRIMM", "GRIM"}, {"VITALIS", "VITL"}, {"FAUNA", "FAUN"}, {"PULSAR", "PLSR"}, {"SCANNED", "SCAN"}, {"NEURAL", "NRL"}, {"MOSAIC", "MOSC"}, {"ATTRACTOR", "ATTR"}, {"SPECTRA", "SPCT"}
+                                       {"RODEO", "RODO"}, {"HYBRID", "HYBR"}, {"P600", "P600"}, {"DWAVE", "DWAV"}, {"GRNSM", "GRNS"}, {"PHYS 2", "PHY2"}, {"VOX PRO", "VOXP"}, {"SURGE", "SURG"}, {"LYRIC-VOX", "LYRC"}, {"VOX SING", "LYRC"}, {"HYPER8", "HYP8"}, {"VA PRO", "VAPR"}, {"FRODHES", "FRDH"}, {"BS-MONO", "BSMN"}, {"GRIMM", "GRIM"}, {"VITALIS", "VITL"}, {"FAUNA", "FAUN"}, {"PULSAR", "PLSR"}, {"SCANNED", "SCAN"}, {"NEURAL", "NRL"}, {"MOSAIC", "MOSC"}, {"ATTRACTOR", "ATTR"}, {"SPECTRA", "SPCT"}, {"MODULAR-X", "MODX"}, {"PIANO-PM", "PIAN"}, {"ADDITIVE-64", "AD64"}, {"WASSERSTEIN", "WASS"}, {"PHISEM", "PHIS"}, {"ITER-MOD", "ITER"}, {"QUANTUM", "QNTU"}, {"PORT-HAM", "PHAM"}, {"MORPHO-RD", "MRPH"}
 #endif
     };
     uint32_t i;
@@ -3315,8 +3315,8 @@ static void graph_voxsing(const track_t *t, uint16_t col)
     uint32_t c1_cap = hd ? 32u : 24u;
     uint32_t tlen = (uint32_t)str_len(cfg->text), c1 = tlen > c1_cap ? c1_cap : tlen;
 
-    str_cpy(hdr, "VOX SING [", 11);
-    str_cpy(hdr + 10, cfg->lang == SING_LANG_ES ? "ES] " : "EN] ", 5);
+    str_cpy(hdr, "LYRIC-VOX [", 12);
+    str_cpy(hdr + 11, cfg->lang == SING_LANG_ES ? "ES] " : "EN] ", 5);
     fmt_int(hdr + str_len(hdr), (int32_t)(act + 1u));
     str_cpy(hdr + str_len(hdr), "/", 2);
     fmt_int(hdr + str_len(hdr), (int32_t)cnt);
@@ -4038,11 +4038,13 @@ static void home_track_row(uint32_t slot)
             }
             carry = st->time == ST_TIE && carry;
         }
-        if (np > 1u) {                               /* LEN > 16: the pages, top to bottom */
+        if (np > 1u) {                               /* LEN > 16: the pages, clamped to visible max (1024-step safe) */
             int32_t px = hd ? (mx - 9) : TR_PX;
-            for (i = 0; i < np; i++)
-                cv_rect(px, sb - (hd ? 5 : 3) * (int32_t)(np - i) + 1, hd ? 5 : 3, hd ? 3 : 2,
-                        i == pg ? (sel ? T_INK : T_THEME) : cs);
+            uint32_t vis_np = (np > 8u) ? 8u : np;
+            uint32_t base_pg = (np > 8u) ? (pg / 8u) * 8u : 0u;
+            for (i = 0; i < vis_np && (base_pg + i) < np; i++)
+                cv_rect(px, sb - (hd ? 5 : 3) * (int32_t)(vis_np - i) + 1, hd ? 5 : 3, hd ? 3 : 2,
+                        (base_pg + i) == pg ? (sel ? T_INK : T_THEME) : cs);
         }
     }
     tr_meter_ex(mx, my, mw, mh, slot, cs, sel ? T_INK : T_MID, bg);
@@ -7858,6 +7860,12 @@ static int ul_hd_core_graph(const page_t *pg)
     case GR_PATS:
     case GR_EVENTS:
     case GR_FILES:
+    case GR_MIDI_LIB:
+    case GR_MIDI_MIX:
+    case GR_MIDI_SEQ:
+    case GR_FAUNA_PRO:
+    case GR_BB_EXPR:
+    case GR_ATTR_MOD:
     case GR_PARTS:
     case GR_PARTS2:
         return 1;
@@ -8122,6 +8130,18 @@ static void draw_graph(void)
         case GR_FILES:
             cv_oy = 0;
             graph_files();
+            break;
+        case GR_MIDI_LIB:
+            cv_oy = 0;
+            ul_mlib_ui_draw(0u);
+            break;
+        case GR_MIDI_MIX:
+            cv_oy = 0;
+            ul_mlib_ui_draw(1u);
+            break;
+        case GR_MIDI_SEQ:
+            cv_oy = 0;
+            ul_mlib_ui_draw(2u);
             break;
         case GR_MORPH:
             graph_morph(4, T_SURF, T_THEME);

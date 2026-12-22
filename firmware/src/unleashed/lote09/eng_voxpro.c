@@ -1054,7 +1054,7 @@ static void voxpro_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
         if (vs->ph_ch1 >= 1.0f) vs->ph_ch1 -= 1.0f;
         vs->ph_ch2 += dt * (1.0f - ch_det);
         if (vs->ph_ch2 >= 1.0f) vs->ph_ch2 -= 1.0f;
-        vs->ph_oct += dt * ((v->note < 62u) ? 2.0f : 0.5f);
+        vs->ph_oct += dt * 0.5f;
         if (vs->ph_oct >= 1.0f) vs->ph_oct -= 1.0f;
         vs->sub_ph += 0.5f * dt;
         if (vs->sub_ph >= 1.0f) vs->sub_ph -= 1.0f;
@@ -1091,9 +1091,13 @@ static void voxpro_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
             e_side = (e1 - e2) * choir01 * 0.5f;
         }
         if (cfg->poly_mode == VXP2_POLY_SATB_OCT) {
-            float eo = vxp2_lf_pulse(vs->ph_oct, dt * ((v->note < 62u) ? 2.0f : 0.5f), tp, te, ta * 1.25f);
-            e0 += 0.22f * eo;
-            e_side += (((vi & 1u) ? 0.14f : -0.14f) * eo);
+            /* Keep consistent musical sub-octave (0.5x), fading smoothly below C3 (48) — never flip +1 OCT mid-keyboard */
+            float sub_g = (v->note < 40u) ? 0.0f : (v->note < 48u ? ((float)(v->note - 40u) * (1.0f / 8.0f)) : 1.0f);
+            if (sub_g > 0.001f) {
+                float eo = vxp2_lf_pulse(vs->ph_oct, dt * 0.5f, tp, te, ta * 1.25f) * sub_g;
+                e0 += 0.22f * eo;
+                e_side += (((vi & 1u) ? 0.14f : -0.14f) * eo);
+            }
         }
         /* v5.28 Clean-room Khoomei / Kargyraa overtone singing (zero GPLv3/AGPL code):
          * Integer-locked overtone whistle H2..H13 + Kargyraa f0/2,f0/3 subharmonic + ModW/XYZ Y control. */

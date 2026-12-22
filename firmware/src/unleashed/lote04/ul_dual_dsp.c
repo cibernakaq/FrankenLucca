@@ -121,7 +121,7 @@ static inline float du_ptrim_inv(const track_t *t, uint32_t ti)
     if (!t || t->user || trk_ext_lib[ti % NTRK])
         return 1.0f;
     float ptrim = ul_preset_trim_f32((uint32_t)t->engine,
-                                     (trk_init_flag[ti % NTRK] || t->preset >= 512u) ? 0xFFFEu : (uint32_t)t->preset);
+                                     (trk_init_flag[ti % NTRK] || t->preset == 0xFFu) ? 0xFFFEu : (uint32_t)t->preset);
     if (!(ptrim > 0.15f && ptrim < 10.0f))
         return 1.0f;
     return 1.0f / ptrim;

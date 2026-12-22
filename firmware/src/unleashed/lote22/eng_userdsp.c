@@ -14,6 +14,10 @@
 
 #include "ul_v100_serum2.h"
 #include "../userdsp_wasm.h"
+#include "../ul_synth_dsl.c"
+#if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+#include "../../generated/userdsp_wasm_bank.h"
+#endif
 
 #define USERDSP_POLY 32u
 
@@ -26,11 +30,13 @@ enum {
     UDSP_ADD_TILT,
     UDSP_RING_FM,
     UDSP_NOIS_RES,
+    UDSP_SCRIPT,
+    UDSP_WASM,
     UDSP_ALGO_N
 };
 
 static const char *const N_UDSP_ALGO[UDSP_ALGO_N] = {
-    "VA-FOLD", "PM-BELL", "SUPR-WT", "PHAS-PD", "FORMNT", "ADD-TLT", "RING-FM", "NOISRES"
+    "VA-FOLD", "PM-BELL", "SUPR-WT", "PHAS-PD", "FORMNT", "ADD-TLT", "RING-FM", "NOISRES", "SCRIPT", "WASM"
 };
 
 typedef struct {
@@ -88,7 +94,31 @@ static uint32_t udsp_wasm_hash_prev[NPART];
 static uint32_t udsp_wasm_seq_mask[NPART];
 static uint8_t  udsp_wasm_seq_note[NPART][USERDSP_POLY];
 static uint8_t  udsp_wasm_seq_gate[NPART][USERDSP_POLY];
+static uint8_t  udsp_wasm_bank_loaded[NPART]; /* 0=none/user, 1..UDSP_WASM_BANK_N = factory bank idx+1 */
 static uint8_t  udsp_in_midi_event;
+
+static void udsp_wasm_sync_preset(uint32_t p, const track_t *t)
+{
+    if (p >= NPART || !t) return;
+    if (t->p[P_E0] == UDSP_WASM && t->preset >= 22u && t->preset < 22u + UDSP_WASM_BANK_N) {
+        uint8_t bi = (uint8_t)(t->preset - 22u);
+        if (udsp_wasm_bank_loaded[p] != (uint8_t)(bi + 1u) || !fl_userdsp_wasm_is_loaded(p)) {
+            char err[96];
+            err[0] = '\0';
+            if (fl_userdsp_wasm_load_bytes(p, UDSP_WASM_BANK[bi].wasm, UDSP_WASM_BANK[bi].wasm_len,
+                                           UDSP_WASM_BANK[bi].name, UDSP_WASM_BANK[bi].meta,
+                                           err, (uint32_t)sizeof(err))) {
+                udsp_wasm_bank_loaded[p] = (uint8_t)(bi + 1u);
+                fl_userdsp_wasm_set_mode(p, FL_USERDSP_MODE_SYNTH);
+                fl_userdsp_wasm_set_bypass(p, 0);
+                fl_userdsp_wasm_set_sample_rate(p, (int)FS);
+            }
+        }
+    } else if (t->p[P_E0] != UDSP_WASM && udsp_wasm_bank_loaded[p] != 0u) {
+        fl_userdsp_wasm_unload(p);
+        udsp_wasm_bank_loaded[p] = 0u;
+    }
+}
 #endif
 
 static void userdsp_note_on(track_t *t, voice_t *v)
@@ -99,7 +129,11 @@ static void userdsp_note_on(track_t *t, voice_t *v)
     userdsp_vst_t *vs;
     if (p >= NPART || vi >= USERDSP_POLY)
         return;
+    ul_sdsl_voice_reset(p, vi, (uint32_t)(v->note * 2654435761u + vi * 97u + 1u));
+    if (t->p[P_E0] == UDSP_SCRIPT && !ul_sdsl_prog[p].valid)
+        ul_sdsl_load_factory(p, (uint32_t)(t->preset % UL_SDSL_N_FACTORY));
 #if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+    udsp_wasm_sync_preset(p, t);
     if (fl_userdsp_wasm_is_loaded(p) && !udsp_in_midi_event) {
         if ((udsp_wasm_seq_mask[p] & (1u << vi)) && udsp_wasm_seq_gate[p][vi]) {
             fl_userdsp_wasm_push_midi(p, (uint8_t)(0x80u | (p & 0x0Fu)), udsp_wasm_seq_note[p][vi], 0u);
@@ -147,6 +181,7 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     if (ti >= NPART || vi >= USERDSP_POLY)
         return;
 #if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+    udsp_wasm_sync_preset(ti, t);
     if (fl_userdsp_wasm_is_loaded(ti))
         return; /* Rendered once per block in userdsp_post() */
 #endif
@@ -249,7 +284,7 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             }
             case UDSP_PHASE_PD: {
                 float d = 0.08f + 0.40f * shape01;
-                float wp = (ph < 0.5f) ? (ph * (0.5f / d)) : (0.5f + (ph - 0.5f) * (0.5f / (1.0f - d)));
+                float wp = (ph < d) ? (ph * (0.5f / d)) : (0.5f + (ph - d) * (0.5f / (1.0f - d)));
                 float res_ph = udsp_wrap01(ph * (1.0f + 5.0f * mod01));
                 float w = 1.0f - ph;
                 float cz = fm_sin_turns(wp) * 0.65f + fm_sin_turns(res_ph) * w * (0.45f * mod01);
@@ -284,6 +319,26 @@ static void userdsp_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
                     side_acc = rm * (0.24f * shape01);
                 vs->ph = udsp_wrap01(ph + dt);
                 vs->ph2 = udsp_wrap01(vs->ph2 + dt * (0.5f + 3.5f * mod01));
+                break;
+            }
+            case UDSP_SCRIPT: {
+                float p8[8];
+                p8[0] = shape01; p8[1] = mod01; p8[2] = sub01; p8[3] = drv01;
+                p8[4] = tone01;  p8[5] = (float)clamp(p[P_LD_FLT], 0, 127) * (1.0f / 127.0f);
+                p8[6] = (float)clamp(p[P_LD_SHP], 0, 127) * (1.0f / 127.0f);
+                p8[7] = (float)clamp(p[P_REV], 0, 127) * (1.0f / 127.0f);
+                float env_v = m ? fm_clampf((float)m->amp0 * (1.0f / 32768.0f), 0.0f, 1.0f) : 1.0f;
+                float vel_v = 0.25f + 0.75f * ((float)(v->vel ? v->vel : 100u) * (1.0f / 127.0f));
+                float f0_hz = dt * (float)FS;
+                float lfo_v = fm_sin_turns(vs->ph_sub);
+                float mw_v = (float)t->mw * (1.0f / 127.0f);
+                float at_v = (float)t->at * (1.0f / 127.0f);
+                uint32_t ti_s = (uint32_t)(t - trk) % NTRK;
+                uint32_t vi_s = (uint32_t)(v - t->v) % UL_SDSL_VPOLY;
+                if (!ul_sdsl_prog[ti_s].valid)
+                    ul_sdsl_load_factory(ti_s, (uint32_t)(t->preset % UL_SDSL_N_FACTORY));
+                src = ul_sdsl_eval_sample(ti_s, vi_s, f0_hz, vel_v, env_v, lfo_v, mw_v, at_v, p8) * 0.85f;
+                vs->ph = udsp_wrap01(ph + dt);
                 break;
             }
             case UDSP_NOIS_RES:
@@ -350,6 +405,7 @@ static uint32_t userdsp_post(track_t *t, int32_t *out, uint32_t n)
 
     if (ti >= NPART || !out || n == 0u || n > CTL)
         return 0u;
+    udsp_wasm_sync_preset(ti, t);
     if (!fl_userdsp_wasm_is_loaded(ti)) {
         udsp_wasm_p_init[ti] = 0u;
         udsp_wasm_seq_mask[ti] = 0u;
@@ -417,8 +473,8 @@ static uint32_t userdsp_post(track_t *t, int32_t *out, uint32_t n)
 }
 #endif
 
-/* 16 Curated Presets (ZERO "INIT"): {ALGO, SHAPE, MOD, SUB, CUT, RES, DRIVE, TONE}, {A,D,S,R}, fenv, mono, FX, PAT */
-static const preset_t USERDSP_PRESETS[16] = {
+/* 34 Curated Presets (16 C-DSP + 6 SYNTH-DSL + 12 Faust/PlugData WASM): {ALGO, SHAPE, MOD, SUB, CUT, RES, DRIVE, TONE} */
+static const preset_t USERDSP_PRESETS[34] = {
     { "SERUM FOLD", { UDSP_VA_FOLD,  68, 42, 64,  96, 36, 48,  96 }, {  2, 76, 108, 44 }, 24, 0, FX(0, 22, 24, 42), PAT(3)  },
     { "GLASS BELL", { UDSP_PM_BELL,  54, 62, 24, 112, 24, 16, 110 }, {  0, 86,  42, 72 }, 18, 0, FX(0, 28, 36, 68), PAT(7)  },
     { "HYPER SAW",  { UDSP_SUPR_WT,  84, 72, 78, 104, 32, 42, 102 }, {  4, 82, 114, 52 }, 22, 0, FX(0, 44, 28, 56), PAT(4)  },
@@ -438,6 +494,26 @@ static const preset_t USERDSP_PRESETS[16] = {
     { "METAL HIT",  { UDSP_RING_FM,  92, 84, 36, 106, 62, 66,  98 }, {  0, 58,  24, 38 }, 28, 0, FX(4, 12, 22, 44), PAT(13) },
     { "ORGAN FORMANT", { UDSP_FORMANT,  48, 34, 62,  94, 36, 32,  90 }, {  2, 78, 112, 34 }, 14, 0, FX(0, 28, 16, 40), PAT(6)  },
     { "SHIMMER KEYS",  { UDSP_ADD_TILT, 90, 76, 46, 114, 32, 26, 114 }, {  6, 86,  96, 66 }, 20, 0, FX(0, 34, 36, 68), PAT(3)  },
+    /* 6 SYNTH-DSL Live-Coding Factory Scripts (UDSP_SCRIPT = 8) */
+    { "DSL ACID PIPE",   { UDSP_SCRIPT, 52, 74, 62,  96, 48, 56,  94 }, {  0, 68,  72, 28 }, 36, 1, FX(6, 10, 22, 26), PAT(1)  },
+    { "DSL CHORD DRIVE", { UDSP_SCRIPT, 68, 72, 48, 104, 34, 44, 102 }, {  8, 84, 112, 56 }, 22, 0, FX(0, 32, 28, 58), PAT(3)  },
+    { "DSL COMB PLUCK",  { UDSP_SCRIPT, 44, 64, 58, 108, 30, 30, 104 }, {  0, 74,  28, 48 }, 20, 0, FX(0, 24, 32, 56), PAT(6)  },
+    { "DSL NOISE RES",   { UDSP_SCRIPT, 70, 66, 64,  98, 52, 42,  96 }, {  6, 80,  94, 52 }, 28, 0, FX(4, 22, 34, 64), PAT(7)  },
+    { "DSL PM BELL",     { UDSP_SCRIPT, 58, 68, 42, 112, 26, 20, 112 }, {  0, 88,  34, 72 }, 18, 0, FX(0, 28, 36, 70), PAT(7)  },
+    { "DSL SAW FOLD",    { UDSP_SCRIPT, 64, 70, 44, 102, 38, 40, 100 }, {  2, 78, 108, 46 }, 24, 0, FX(0, 26, 24, 48), PAT(4)  },
+    /* 12 Curated Faust (8) + PlugData hvcc (4) WASM Factory Presets (UDSP_WASM = 9, v5.38) */
+    { "FAUST BAMBOO WIND", { UDSP_WASM, 64, 64, 64,  96, 32, 24,  96 }, {  8, 92, 116, 64 }, 16, 0, FX(0, 18, 28, 66), PAT(5)  },
+    { "FAUST BROOK",       { UDSP_WASM, 64, 64, 64,  96, 32, 24,  96 }, {  8, 92, 116, 64 }, 16, 0, FX(0, 16, 24, 62), PAT(5)  },
+    { "FAUST CREAK DOOR",  { UDSP_WASM, 64, 64, 64,  96, 32, 24,  96 }, {  4, 88, 108, 48 }, 18, 0, FX(0, 14, 22, 54), PAT(12) },
+    { "FAUST GLASS CHIME", { UDSP_WASM, 64, 64, 64, 108, 24, 16, 108 }, {  0, 92,  76, 72 }, 16, 0, FX(0, 24, 34, 74), PAT(7)  },
+    { "PD FM BELL",        { UDSP_WASM, 64, 64, 64, 104, 28, 20, 104 }, {  0, 88,  48, 68 }, 18, 0, FX(0, 22, 30, 68), PAT(7)  },
+    { "PD KARPLUS PLUCK",  { UDSP_WASM, 64, 64, 64,  96, 30, 24,  98 }, {  0, 78,  32, 48 }, 20, 0, FX(0, 18, 26, 52), PAT(3)  },
+    { "PD SUB ACID",       { UDSP_WASM, 64, 64, 64,  82, 56, 48,  84 }, {  0, 72,  84, 28 }, 28, 1, FX(4, 10, 18, 28), PAT(1)  },
+    { "PD WIND CHIME",     { UDSP_WASM, 64, 64, 64, 106, 24, 18, 106 }, {  0, 90,  64, 72 }, 16, 0, FX(0, 26, 34, 72), PAT(7)  },
+    { "FAUST TIN RAIN",    { UDSP_WASM, 64, 64, 64,  98, 28, 22,  98 }, {  6, 92, 114, 58 }, 16, 0, FX(0, 18, 26, 62), PAT(5)  },
+    { "FAUST ROOSTER",     { UDSP_WASM, 64, 64, 64,  96, 32, 24,  96 }, {  2, 86, 102, 44 }, 18, 0, FX(0, 14, 24, 54), PAT(13) },
+    { "FAUST THUNDER",     { UDSP_WASM, 64, 64, 64,  88, 36, 32,  88 }, { 12, 94, 116, 76 }, 18, 0, FX(2, 22, 34, 78), PAT(5)  },
+    { "FAUST WOOD KNOCK",  { UDSP_WASM, 64, 64, 64,  92, 32, 28,  92 }, {  0, 62,  16, 32 }, 20, 0, FX(0, 12, 22, 48), PAT(12) },
 };
 
 static const engine_t ENG_USERDSP = {

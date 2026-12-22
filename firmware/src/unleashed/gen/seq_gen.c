@@ -122,8 +122,13 @@ static const uint8_t SGEN_MODES[6][7] = {
 
 static uint32_t sgen_mode_of_scale(int32_t scl)
 {
-    static const uint8_t M[16] = {0, 1, 0, 2, 4, 0, 1, 0, 3, 1, 5, 2, 0, 0, 0, 0};
-    return M[(uint32_t)scl & 15u];
+    /* Full 23-scale mapping (0..15 Western + 16..22 Japanese pentatonic/hexatonic) -> SGEN_MODES[0..5] */
+    static const uint8_t M[23] = {
+        0, 1, 0, 2, 4, 0, 1, 0, 3, 1, 5, 2, 0, 0, 0, 0,
+        3, 2, 1, 2, 3, 2, 0  /* IN, YO, MINYO, HIRA, IWATO, KUMOI, RYUKYU */
+    };
+    uint32_t idx = (scl < 0) ? 0u : ((uint32_t)scl < 23u ? (uint32_t)scl : 0u);
+    return M[idx];
 }
 
 static uint8_t sgen_scale_note(uint32_t root, uint32_t mode, int32_t deg, int32_t base_oct)
@@ -189,7 +194,7 @@ static void sgen_run_grids(track_t *t)
 
     for (i = 0; i < len; i++) {
         step_t *s = &t->step[i];
-        uint32_t st32 = (i * 2u) & 31u; /* 16th-note grid over Grids' 32-step map */
+        uint32_t st32 = i & 31u; /* Full 32-step Grids topographic map (no odd-step skip) */
         int32_t p0 = chaos ? (int32_t)((sgen_xorshift(&rng) & 127u) * chaos / 127u) : 0;
         int32_t p1 = chaos ? (int32_t)((sgen_xorshift(&rng) & 127u) * chaos / 127u) : 0;
         int32_t p2 = chaos ? (int32_t)((sgen_xorshift(&rng) & 127u) * chaos / 127u) : 0;
@@ -387,7 +392,7 @@ static void sgen_run_tb3po(track_t *t)
             if (sgen_randf(&rng) < acc_p)
                 flags = SF_ACCENT;
             if (sgen_randf(&rng) < sld_p)
-                flags = SF_SLIDE;
+                flags |= SF_SLIDE;
             s->time = ST_NOTE;
             s->n = 1;
             s->note[0] = sgen_scale_note(root, mode, deg, 2 + oct);
@@ -541,8 +546,9 @@ static void sgen_harmony_track(track_t *t, uint32_t role, uint32_t root, uint32_
 
 static void sgen_run_harmony(track_t *sel_t)
 {
-    uint32_t root = (uint32_t)clamp(trk[0].p[P_ROOT], 0, 11);
-    uint32_t mode = sgen_mode_of_scale(trk[0].p[P_SCALE]);
+    const track_t *ref_t = (sgen.h_all || !sel_t) ? &trk[0] : sel_t;
+    uint32_t root = (uint32_t)clamp(ref_t->p[P_ROOT], 0, 11);
+    uint32_t mode = sgen_mode_of_scale(ref_t->p[P_SCALE]);
     uint32_t rng = 0xD1B54A32u ^ ((uint32_t)sgen.h_seed * 2654435761u) ^ ((uint32_t)sgen.h_prog << 11);
     if (sgen.h_all) {
         uint32_t ti;

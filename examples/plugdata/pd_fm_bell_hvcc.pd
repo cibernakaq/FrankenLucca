@@ -1,0 +1,9 @@
+#N canvas 0 0 450 300 10;
+#X obj 40 40 r freq @hv_param 110 2000 440;
+#X obj 40 80 osc~ 440;
+#X obj 40 120 r ratio @hv_param 0.5 8 2.756;
+#X obj 40 160 r index @hv_param 0 6 2.4;
+#X obj 40 200 r decay @hv_param 0.1 1 0.65;
+#X obj 40 240 dac~;
+#X connect 1 0 5 0;
+#X connect 1 0 5 1;

@@ -45,8 +45,8 @@
 #define COLLIDE_POLY           6u
 #define COLLIDE_BODY_A         6u
 #define COLLIDE_BODY_B         4u
-#define N_COLLIDE_TOPO         6u
-#define N_COLLIDE_NL_PRESETS   32u
+#define N_COLLIDE_TOPO         7u
+#define N_COLLIDE_NL_PRESETS   37u
 
 enum {
     COLLIDE_TOPO_PLT_BAR = 0,
@@ -54,11 +54,12 @@ enum {
     COLLIDE_TOPO_RAT_STR,
     COLLIDE_TOPO_ABY_HUL,
     COLLIDE_TOPO_TEC_BEM,
-    COLLIDE_TOPO_CHN_SPR
+    COLLIDE_TOPO_CHN_SPR,
+    COLLIDE_TOPO_STK_SLP   /* v5.33: LuGre/Stribeck unlubricated metal joint / creaking swing */
 };
 
 static const char *const N_COLLIDE_TOPO_NAME[N_COLLIDE_TOPO] = {
-    "PLT-BAR", "TWN-PLT", "RAT-STR", "ABY-HUL", "TEC-BEM", "CHN-SPR"
+    "PLT-BAR", "TWN-PLT", "RAT-STR", "ABY-HUL", "TEC-BEM", "CHN-SPR", "STK-SLP"
 };
 
 typedef struct {
@@ -145,6 +146,18 @@ static const collide_topo_spec_t COLLIDE_TOPO[N_COLLIDE_TOPO] = {
         .damp_scale = 1.15f,
         .gap_scale  = 0.84f,
         .stiff_stretch = 0.028f
+    },
+    /* 6: STK-SLP — Unlubricated rusted metal joint / swing hinge (LuGre/Stribeck stick-slip) */
+    {
+        .ratioA = { 1.000f, 1.890f, 2.756f, 4.120f, 5.404f, 7.620f },
+        .ratioB = { 0.620f, 1.380f, 2.210f, 3.490f },
+        .wA     = { 0.620f, -0.470f, 0.420f, -0.350f, 0.300f, -0.260f },
+        .wB     = { 0.600f, -0.490f, 0.430f, -0.380f },
+        .ampA   = { 0.940f, 0.560f, 0.420f, 0.280f, 0.190f, 0.130f },
+        .ampB   = { 0.460f, 0.340f, 0.240f, 0.160f },
+        .damp_scale = 0.88f,
+        .gap_scale  = 0.72f,
+        .stiff_stretch = 0.038f
     }
 };
 
@@ -159,6 +172,8 @@ typedef struct {
     float           exc_inc;
     float           exc_amp;
     float           bow_ph;
+    float           lugre_z;    /* v5.33: LuGre elastic bristle deflection state */
+    float           lugre_ph;   /* v5.33: slow swing/load velocity cycle phase */
     float           vel01;
     float           dt;
     float           dc_xl, dc_yl;
@@ -263,6 +278,8 @@ static void collide_nl_note_on(track_t *t, voice_t *v)
     vs->dt = cnl_clampf((float)b_inc * (1.0f / 4294967296.0f), 1e-5f, 0.38f);
     vs->vel01 = cnl_clampf((float)v->vel * (1.0f / 127.0f), 0.14f, 1.0f);
     vs->bow_ph = (float)(vi & 3u) * 0.25f;
+    vs->lugre_z = 0.0f;
+    vs->lugre_ph = 0.0f;
 
     /* Raised-cosine Hann mallet strike duration (~32..72 samples): zero sample-0 discontinuity */
     float stiff01 = (float)clamp(p[P_E2], 0, 127) * (1.0f / 127.0f);
@@ -273,7 +290,8 @@ static void collide_nl_note_on(track_t *t, voice_t *v)
 
     /* Pitch-scaled target modal displacement so low notes (e.g. TAKO SPRING) don't blast contact_buzz */
     float w0 = 2.0f * fm_sinf(FM_PI * cnl_clampf(vs->dt, 0.0005f, 0.34f));
-    float disp_scale = cnl_clampf(vs->dt / 0.006f, 0.25f, 1.0f);
+    /* v5.36: Sqrt bass scaling preserves C2-B3 body without blasting contact_buzz */
+    float disp_scale = fm_sqrtf(cnl_clampf(vs->dt / 0.006f, 0.30f, 1.0f));
     float disp_tgt = 0.22f * (0.35f + 0.65f * vs->vel01) * disp_scale;
     if (p[P_ATK] > 24)
         disp_tgt /= (1.0f + 0.012f * (float)(p[P_ATK] - 24));
@@ -392,7 +410,9 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
     float amp0 = m ? ((float)m->amp0 * (1.0f / 32768.0f)) : 1.0f;
     float amp1 = m ? ((float)m->amp1 * (1.0f / 32768.0f)) : 1.0f;
     float d_amp = (amp1 - amp0) / (float)n;
-    float vfs_scale = (float)VOICE_FS * (1.0f / 32768.0f) * 3.85f * poly_comp * vel_gain;
+    /* v5.36: Lift native struck/coupled level (~+4.5 dB) closer to 0 dB trim parity; keep STK_SLP balanced */
+    float topo_gain = (p[P_E0] == COLLIDE_TOPO_STK_SLP) ? 2.15f : 4.40f;
+    float vfs_scale = (float)VOICE_FS * (1.0f / 32768.0f) * topo_gain * poly_comp * vel_gain;
 
     /* Sustain bow gain calibrated to |U/F| = 1 / ((1 - r) * w) */
     float bow_drv = (sus01 > 0.70f && v->gate) ? ((sus01 - 0.70f) * (1.0f / 0.30f)) : 0.0f;
@@ -418,7 +438,7 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
 
     for (i = 0u; i < n; i++) {
         float n_tap = cnl_rand_bi(&vs->rng);
-        n_lp += 0.35f * (n_tap - n_lp);
+        n_lp += 0.08f * (n_tap - n_lp);
 
         /* 1. Dual Excitation: Smooth Hann mallet pulse + optional bow sustain + Sidechain/Audio-In */
         float strike_f = 0.0f;
@@ -429,13 +449,38 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
         }
 
         float bow_f = 0.0f;
-        if (bow_drv > 0.0f) {
+        if (topo_idx == COLLIDE_TOPO_STK_SLP) {
+            /* v5.33: Dynamic LuGre / Stribeck stick-slip friction (Avanzini / Serafin / Van den Doel).
+             * Slow pendular load velocity sweeps across static stiction Fs -> kinetic Coulomb Fc
+             * injecting asymmetric impulse ratchets into the 10 coupled metallic modes. */
+            float swing_hz = 0.45f + 2.4f * (0.35f * stiff_c + 0.65f * sc_c);
+            vs->lugre_ph += swing_hz * inv_fs;
+            if (vs->lugre_ph >= 1.0f) vs->lugre_ph -= 1.0f;
+            float v_swing = 0.38f + 0.62f * fm_sin_turns(vs->lugre_ph);
+            float load_drive = (v->gate ? (0.30f + 0.70f * vs->vel01) : 0.0f) * (0.55f + 0.90f * col_c);
+            if (load_drive > 0.0f) {
+                float v_drv = (0.045f + 0.22f * v_swing * (0.4f + 0.6f * (1.0f - mass_c))) * load_drive;
+                float v_rel = v_drv - ((vs->vA[0] - vs->vB[0]) * 6.0f);
+                float Fc = 0.14f + 0.18f * col_c;
+                float Fs = Fc + (0.28f + 0.44f * col_c); /* negative Stribeck slope triggers relaxation creaks */
+                float vs_str = 0.055f + 0.09f * (1.0f - stiff_c);
+                float vn = v_rel / vs_str;
+                float g_v = Fc + (Fs - Fc) * fm_expf(-vn * vn);
+                float rust = 1.0f + 0.18f * n_lp;
+                float z = vs->lugre_z;
+                float dz = (v_rel - ((v_rel < 0.0f ? -v_rel : v_rel) / (g_v > 0.02f ? g_v : 0.02f)) * z);
+                z = cnl_clampf(z + dz * (0.14f + 0.20f * stiff_c), -1.5f, 1.5f);
+                vs->lugre_z = cnl_flushf(z);
+                float f_fric = (1.15f * z + 0.22f * dz + 0.04f * v_rel) * rust;
+                bow_f = cnl_clampf(f_fric, -1.2f, 1.2f) * k_ref * (0.28f + 0.65f * nl_c) * (1.0f + 0.45f * bow_drv);
+            }
+        } else if (bow_drv > 0.0f) {
             bow_ph += dt_v;
             if (bow_ph >= 1.0f) bow_ph -= 1.0f;
             float slip = fm_sin_turns(bow_ph)
                        + 0.28f * fm_sin_turns(bow_ph * 2.0f)
                        + 0.10f * fm_sin_turns(bow_ph * 3.0f)
-                       + 0.025f * n_lp;
+                       + 0.005f * n_lp;
             bow_f = bow_gain * slip;
         }
 
@@ -544,7 +589,7 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
             float u_n = cnl_clampf(vs->uA[k] + v_n, -4.0f, 4.0f);
             vs->vA[k] = v_n;
             vs->uA[k] = u_n;
-            float mode_out = topo->ampA[k] * (u_n + 0.14f * v_n / (wA_rad[k] + 0.02f));
+            float mode_out = topo->ampA[k] * (u_n + 0.08f * v_n / (wA_rad[k] + 0.02f));
             if ((k & 1u) == 0u) s_A_even += mode_out;
             else                s_A_odd  += mode_out;
         }
@@ -555,7 +600,7 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
             float u_n = cnl_clampf(vs->uB[k] + v_n, -4.0f, 4.0f);
             vs->vB[k] = v_n;
             vs->uB[k] = u_n;
-            float mode_out = topo->ampB[k] * (u_n + 0.12f * v_n / (wB_rad[k] + 0.02f));
+            float mode_out = topo->ampB[k] * (u_n + 0.07f * v_n / (wB_rad[k] + 0.02f));
             if ((k & 1u) == 0u) { s_B_l += mode_out; s_B_r += mode_out; }
             else                { s_B_l += mode_out; s_B_r -= mode_out; }
         }
@@ -564,7 +609,7 @@ static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *o
         /* pen_norm is > 0 strictly during unilateral barrier penetration/rattle; smoothly scaled to avoid bass buzz */
         float buzz_gate = cnl_clampf(pen_norm * 0.35f, 0.0f, 0.35f);
         float buzz_pitch = cnl_clampf(dt_v / 0.005f, 0.20f, 1.0f);
-        float contact_buzz = col_c * buzz_gate * buzz_pitch * (0.045f * n_lp + 0.045f * fm_tanhf(F_cpl / (k_ref + 1e-6f)));
+        float contact_buzz = col_c * buzz_gate * buzz_pitch * (0.024f * fm_tanhf(F_cpl / (k_ref + 1e-6f)));
         float mono_sig = s_A_even + s_A_odd + 0.50f * (s_B_l + s_B_r)
                        + contact_buzz + 0.06f * sc_c * sc_in;
         float side_sig = wid_c * (0.42f * (s_A_odd - 0.30f * s_A_even) + 0.58f * (s_B_l - s_B_r)
@@ -699,14 +744,21 @@ static const preset_t COLLIDE_NL_PRESETS[N_COLLIDE_NL_PRESETS] = {
     { "MAGNETIC SPRING",      { COLLIDE_TOPO_CHN_SPR, 50,  58,  86,  64,  26,   0,  46 }, {  8, 94, 116, 54 }, 18, 1, FX(2, 22, 32, 56), PAT(4)  },
     { "SONAR HULL PING",      { COLLIDE_TOPO_ABY_HUL, 66,  42,  44,  22,  24,   0,  96 }, {  0, 96,  92, 74 }, 14, 0, FX(0, 28, 40, 84), PAT(7)  },
     { "COLLISION PAD SC",     { COLLIDE_TOPO_TWN_PLT, 64,  56,  72,  76,  24,  88, 112 }, { 26, 98, 116, 84 }, 14, 0, FX(0, 34, 38, 84), PAT(5)  },
-    { "CHAOS BARRAGE",        { COLLIDE_TOPO_CHN_SPR, 30,  96, 120, 122,  28,   0, 118 }, {  0, 96,  96, 78 }, 24, 0, FX(6, 28, 38, 82), PAT(8)  }
+    { "CHAOS BARRAGE",        { COLLIDE_TOPO_CHN_SPR, 30,  96, 120, 122,  28,   0, 118 }, {  0, 96,  96, 78 }, 24, 0, FX(6, 28, 38, 82), PAT(8)  },
+    /* 32..36: v5.33 Unlubricated Metal Mechanisms & Stick-Slip Joints (+5) */
+    { "RUSTY SWING CREAK",    { COLLIDE_TOPO_STK_SLP, 64,  58,  76,  88,  34,  18,  86 }, {  8, 96, 118, 56 }, 18, 0, FX(4, 14, 24, 58), PAT(5)  },
+    { "DRY IRON HINGE",       { COLLIDE_TOPO_STK_SLP, 52,  72,  82,  96,  42,   8,  72 }, {  4, 94, 116, 48 }, 20, 0, FX(6, 12, 20, 52), PAT(5)  },
+    { "STRAINED BOLT GROAN",  { COLLIDE_TOPO_STK_SLP, 86,  66,  98, 106,  38,  28,  64 }, { 12, 98, 120, 62 }, 22, 1, FX(8, 10, 18, 46), PAT(2)  },
+    { "CRANE WINCH SQUEAL",   { COLLIDE_TOPO_STK_SLP, 44,  92,  88, 112,  28,  46,  94 }, {  6, 96, 122, 54 }, 20, 0, FX(6, 18, 28, 66), PAT(5)  },
+    { "OXIDIZED METAL JOINT", { COLLIDE_TOPO_STK_SLP, 68,  64,  84,  94,  36,  24,  90 }, { 10, 96, 120, 58 }, 18, 0, FX(6, 16, 26, 60), PAT(5)  }
 };
 
 static const char *const COLLIDE_NL_CAT[N_COLLIDE_NL_PRESETS] = {
     "PERC",  "KEYS",  "KEYS",  "PERC",  "PERC",  "BASS",  "PAD",   "PAD",
     "FX",    "PAD",   "FX",    "FX",    "PAD",   "PERC",  "PLUCK", "BASS",
     "PLUCK", "KEYS",  "PERC",  "PERC",  "LEAD",  "LEAD",  "BASS",  "KEYS",
-    "BASS",  "PERC",  "PLUCK", "KEYS",  "LEAD",  "PLUCK", "PAD",   "FX"
+    "BASS",  "PERC",  "PLUCK", "KEYS",  "LEAD",  "PLUCK", "PAD",   "FX",
+    "FX",    "FX",    "FX",    "FX",    "FX"
 };
 _Static_assert(NELEM(COLLIDE_NL_CAT) == NELEM(COLLIDE_NL_PRESETS), "COLLIDE_NL_CAT matches presets");
 

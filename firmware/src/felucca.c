@@ -54,7 +54,7 @@
 #define FM1_CRASH_CTX_N 1u         /* chip/fm1_irq.h: the registers of the last crash only (80 B of .noinit; four would
                                     * not fit beside the project slots) */
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v5.29"    /* FrankenLucca Unleashed version (shown in menu, console, native bundle, and /demo/) */
+#define FELUCCA_VERSION "v5.39"    /* FrankenLucca Unleashed version (shown in menu, console, native bundle, and /demo/) */
 #endif
 #if FELUCCA_OTA && !FELUCCA_FLASH
 #error "FELUCCA_OTA needs FELUCCA_FLASH"
@@ -100,6 +100,9 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "../bsp/chip/usb.c"
 #if FELUCCA_UART
 #include "midi_uart.c"
+#endif
+#if FELUCCA_UNLEASHED
+#include "unleashed/seq_pro/ul_seq_pro_rt.h"
 #endif
 #include "song_chain.c"
 #include "seq.c"

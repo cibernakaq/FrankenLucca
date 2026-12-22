@@ -173,6 +173,7 @@ static vtl_usr_slot_t vtl_usr_slots[VTL_USR_SLOTS] __attribute__((section(".pool
 static uint16_t       vtl_usr_ver[VTL_USR_SLOTS];
 static vtl_trk_cfg_t  vtl_trk_cfg[NTRK];
 static float          vtl_side_svf[NTRK][VITALIS_POLY][2];
+static float          vtl_side_dc[NTRK][VITALIS_POLY][2];
 static float          vtl_osc2_ph[NTRK][VITALIS_POLY] __attribute__((section(".pool")));
 static uint8_t        vtl_q_ext_bank[NTRK][VITALIS_POLY];
 static uint8_t        vtl_vis_ext_bank[NTRK];
@@ -1965,11 +1966,7 @@ static inline float vtl_warp_sample(const float *wt, float ph, uint32_t warp_m, 
         float ac = (c < 0.0f ? -c : c) * 2.0f;
         float ac_w = ac * (1.0f - w * 0.82f * (1.0f - ac * ac));
         float psq = 0.5f + 0.5f * sign * ac_w;
-        if (dt > 1e-6f && dt < 0.45f) {
-            float sl0 = 1.0f + 1.64f * w;
-            float slh = 1.0f - 0.82f * w;
-            psq += vtl_polyblamp_corner(p, 0.5f, dt, (sl0 - slh) * 0.15f * w);
-        }
+        (void)dt;
         return vtl_wt_lookup(wt, psq);
     }
     case VTL_WARP_PWM: {
@@ -2265,6 +2262,8 @@ static void vitalis_note_on(track_t *t, voice_t *v)
     vs->agc_g16  = vtl_agc_u16(1.85f);
     vtl_side_svf[p][vi][0] = 0.0f;
     vtl_side_svf[p][vi][1] = 0.0f;
+    vtl_side_dc[p][vi][0] = 0.0f;
+    vtl_side_dc[p][vi][1] = 0.0f;
 #if !defined(__PI32V2__)
     dsp_hiir_2x_init(&vs->hiir);
 #endif
@@ -2470,6 +2469,7 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     int stereo_un = (uni_n > 1u) || (d2_mode != VTL_D2_OFF && d2_mix > 0.02f && tcfg->dual_osc_det > 8u);
     int32_t *vside = stereo_un ? ul_voice_side_ptr() : 0;
     float s_svf1 = vtl_side_svf[p_idx][vi][0], s_svf2 = vtl_side_svf[p_idx][vi][1];
+    float s_dc_x = vtl_side_dc[p_idx][vi][0], s_dc_y = vtl_side_dc[p_idx][vi][1];
 
     uint32_t i;
     for (i = 0u; i < n; i++) {
@@ -2654,14 +2654,14 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 
         float fout = (ftype == 1u) ? v1_sat : (ftype == 2u ? (xin - k_svf * v1_sat - v2) : v2);
 
-        /* Causal RMS leveler + ADAA1 soft ceiling + clean DC blocker (peak < 0.85 FS) */
+        /* Causal RMS leveler + ADAA1 soft ceiling + clean DC blocker (no Mid-only 2.33 kHz LPF!) */
         blk_sq += fout * fout;
         float y_lim = fm_tanh_adaa1(fout * agc, &vs->adaa_x1, &vs->adaa_F1);
         float dc = y_lim - dc_x + 0.9965f * dc_y;
         dc_x = y_lim;
         dc_y = dc;
-        dc_lp = 0.28f * dc + 0.72f * dc_lp;
-        int32_t samp = (int32_t)(vtl_clampf(dc_lp, -0.95f, 0.95f) * 27400.0f);
+        dc_lp = dc;
+        int32_t samp = (int32_t)(vtl_clampf(dc, -0.95f, 0.95f) * 23000.0f);
         out[i] += voice_amp(samp, m, i);
 
         if (stereo_un) {
@@ -2674,7 +2674,10 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             s_svf2 = 2.0f * sv2 - s_svf2;
             float sfout = (ftype == 1u) ? sv1_d : (ftype == 2u ? (sxin - k_svf * sv1_d - sv2) : sv2);
             float ys = fm_tanhf(sfout * agc);
-            int32_t ssamp = (int32_t)(vtl_clampf(ys, -0.95f, 0.95f) * 27400.0f);
+            float sdc = ys - s_dc_x + 0.9965f * s_dc_y;
+            s_dc_x = ys;
+            s_dc_y = sdc;
+            int32_t ssamp = (int32_t)(vtl_clampf(sdc, -0.95f, 0.95f) * 23000.0f);
             vside[i] = voice_amp(ssamp, m, i);
         }
 
@@ -2685,6 +2688,8 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     if (stereo_un) {
         vtl_side_svf[p_idx][vi][0] = vtl_flushf(s_svf1);
         vtl_side_svf[p_idx][vi][1] = vtl_flushf(s_svf2);
+        vtl_side_dc[p_idx][vi][0] = vtl_flushf(s_dc_x);
+        vtl_side_dc[p_idx][vi][1] = vtl_flushf(s_dc_y);
         ul_voice_side_commit();
     }
 

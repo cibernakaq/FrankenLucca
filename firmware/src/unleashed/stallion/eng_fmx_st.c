@@ -38,7 +38,7 @@ typedef struct {
     uint8_t alg;
     uint8_t peg, ptime;
     uint8_t level;
-    char name[10];
+    char name[11];
 } fmx_patch_t;
 
 #define FMX_OP(w, md, c, f, l, a, d, s, r, ve, k) {w, md, c, f, l, {a, d, s, r}, ve, k, 7}

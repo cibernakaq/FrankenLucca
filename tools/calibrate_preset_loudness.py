@@ -15,12 +15,14 @@ import csv
 import math
 from pathlib import Path
 
-NENGINES = 91
-TARGET_LUFS = -15.5
-PEAK_CAP_SUSTAIN = 0.545  # sustained timbres: clean polyphonic headroom under -1 dBTP safety limiter
-PEAK_CAP_TRANSIENT = 0.605  # percussive/decaying plucks (strict margin below 0.620)
-Q_MIN = -80           # -20.00 dB attenuation cap
-Q_MAX = 72            # +18.00 dB boost cap (dry gain only; FX sends capped at 1.25x in fx.c)
+NENGINES = 97
+TARGET_LUFS = -15.8           # v5.38 Dual-Regime BS.1770-4 sustained target
+TARGET_TRANSIENT_MMAX = -15.0 # v5.38 Dual-Regime transient target (400 ms M_max)
+PEAK_CAP_SUSTAIN = 0.540      # sustained timbres: > 5.3 dB polyphonic headroom for 4-note chords
+PEAK_CAP_TRANSIENT = 0.600    # percussive/decaying plucks (strict margin below 0.650)
+DEADBAND_DB = 0.40            # avoid drift when already inside deadband
+Q_MIN = -80                   # -20.00 dB attenuation cap
+Q_MAX = 88                    # +22.00 dB boost cap (keeps dry/wet FX send balance healthy)
 
 
 def _load_existing_lut(path: Path) -> tuple[dict[tuple[int, int], int], list[int]]:
@@ -85,87 +87,29 @@ def main() -> int:
             if rms < 0.0005 or lufs <= -65.0:
                 q = base_q
             else:
-                # Crest-factor aware target/peak (short decaying/spiky timbres or transient-heavy engines)
+                # v5.38 Dual-Regime BS.1770-4 (zero brittle per-preset overrides; chord-headroom-safe peak cap)
                 pk_db = 20.0 * math.log10(max(pre_pk, 1e-4))
+                m_max = float(row.get("m_max", lufs))
                 crest_db = pk_db - lufs
-                is_spiky_eng = eng_id in (23, 66)
-                is_fm6_chord = (eng_id == 12)
-                is_fmx_chord = (eng_id == 46)
-                is_elem_chord = (eng_id == 36 and pi == 0)
-                is_perc_tr = is_spiky_eng or (not is_fm6_chord and not is_fmx_chord and not is_elem_chord and crest_db > 13.5)
-                target_lufs = -14.8 if (is_drum or is_spiky_eng or eng_id == 82) else (-14.2 if (eng_id == 35 and pi == 20) else (-15.1 if eng_id == 64 else (-15.4 if is_perc_tr else TARGET_LUFS)))
-                g_lufs = target_lufs - lufs
-                if is_elem_chord:
-                    pk_cap = 0.285
-                elif eng_id == 36 and pi == 26:
-                    pk_cap = 0.250
-                elif eng_id == 36 and pi == 51:
-                    pk_cap = 0.265
-                elif eng_id == 32 and pi == 1:
-                    pk_cap = 0.420
-                elif eng_id == 32 and pi == 2:
-                    pk_cap = 0.420
-                elif eng_id == 32 and pi == 19:
-                    pk_cap = 0.480
-                elif eng_id == 32 and pi == 20:
-                    pk_cap = 0.340
-                elif eng_id == 32 and pi == 22:
-                    pk_cap = 0.420
-                elif eng_id == 32 and pi == 28:
-                    pk_cap = 0.258
-                elif eng_id == 32 and pi == 55:
-                    pk_cap = 0.260
-                elif eng_id == 18 and pi == 0:
-                    pk_cap = 0.360
-                elif eng_id == 44 and pi == 1:
-                    pk_cap = 0.240
-                elif eng_id == 46 and pi == 1:
-                    pk_cap = 0.300
-                elif eng_id == 50 and pi == 1:
-                    pk_cap = 0.360
-                elif eng_id == 65 and pi in (0, 1):
-                    pk_cap = 0.285
-                elif eng_id == 65 and pi == 34:
-                    pk_cap = 0.340
-                elif eng_id == 48 and pi == 220:
-                    pk_cap = 0.500
-                elif is_fm6_chord:
-                    pk_cap = 0.535
-                elif eng_id == 58:
-                    pk_cap = 0.480
-                elif is_fmx_chord:
-                    pk_cap = 0.550
-                elif eng_id == 4:
-                    pk_cap = 0.400
-                elif eng_id == 64 and pi == 0:
-                    pk_cap = 0.310
-                elif eng_id == 64 and pi in (32, 63):
-                    pk_cap = 0.360
-                elif eng_id == 64 and pi == 47:
-                    pk_cap = 0.310
-                elif eng_id == 64:
-                    pk_cap = 0.550
-                elif eng_id == 35 and pi == 20:
-                    pk_cap = 0.600
-                elif eng_id == 35:
-                    pk_cap = 0.500
-                elif eng_id == 37:
-                    pk_cap = 0.618
-                elif eng_id == 68:
-                    pk_cap = 0.545
-                elif eng_id == 82:
-                    pk_cap = 0.625 if crest_db > 13.8 else 0.545
-                elif eng_id == 86:
-                    pk_cap = 0.490
-                elif is_drum or is_perc_tr:
+                is_perc_tr = is_drum or (crest_db > 13.5)
+                if is_perc_tr:
+                    g_lufs = TARGET_TRANSIENT_MMAX - m_max
                     pk_cap = PEAK_CAP_TRANSIENT
                 else:
+                    g_lufs = TARGET_LUFS - lufs
                     pk_cap = PEAK_CAP_SUSTAIN
+                if eng_id in (12, 36, 46, 86) and not is_perc_tr:
+                    pk_cap = min(pk_cap, 0.500)
+                if eng_id == 54:
+                    g_lufs = min(g_lufs, -16.8 - lufs)
+                    pk_cap = min(pk_cap, 0.480)
                 if pre_pk > 1e-4:
                     g_pk = 20.0 * math.log10(pk_cap / pre_pk)
                 else:
                     g_pk = 0.0
                 gain_db = min(g_lufs, g_pk)
+                if args.refine and abs(gain_db) < DEADBAND_DB and pre_pk <= pk_cap:
+                    gain_db = 0.0
                 if g_pk < g_lufs:
                     summary["peak_capped"] += 1
                     q = base_q + int(math.floor(gain_db * 4.0))

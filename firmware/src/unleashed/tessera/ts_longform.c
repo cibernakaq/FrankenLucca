@@ -38,7 +38,7 @@ typedef struct {
     int16_t bpm, g_swing;
     uint8_t engines[NTRK], presets[NTRK];
     int16_t tp[NTRK][P_COUNT];
-    step_t  steps[NTRK][16];
+    step_t  steps[NTRK][NSTEP];
     ts_cfg_t cfg;
 } ts_gen_bak_t;
 static ts_gen_bak_t ts_gen_bak __attribute__((section(".pool")));
@@ -159,7 +159,7 @@ static uint32_t ts_guess_role(uint32_t ti)
     const track_t *t = &trk[ti];
     const ts_trk_cfg_t *c = &ts_cfg.trk[ti];
     if (c->mode == TS_ENG_CHORD || t->p[P_CHRD]) return TS_ROLE_HARM;
-    if (c->mode == TS_ENG_ATLAS || t->engine == ENGI_DRUM || t->engine == ENGI_DRUMX || t->engine == 8u /* NOISE */)
+    if (c->mode == TS_ENG_ATLAS || t->engine == ENGI_DRUM || t->engine == ENGI_DRUMX || t->engine == ENGI_NOISEPRO || t->engine == ENGI_HEX)
         return TS_ROLE_RHY;
     if (t->p[P_TRANS] <= -12 || (ts_run[ti].last_note && ts_run[ti].last_note < 48u))
         return TS_ROLE_BASS;
@@ -208,7 +208,7 @@ static void ts_entries_eval_phrase(uint32_t phrase_idx, int is_section_edge, uin
         for (uint32_t r = 0; r < 4u && out_now < max_out; r++) {
             uint32_t pick = (ts_lf_hash(seed, phrase_idx, 10u + r) % NTRK);
             for (uint32_t k = 0; k < NTRK && out_now < max_out; k++) {
-                uint32_t tr = (pick + k) & 3u;
+                uint32_t tr = (pick + k) & 7u;
                 if (!(present & (1u << tr)) || (anchors & (1u << tr))) continue;
                 if (ts_guess_role(tr) == OUT_ORD[r]) {
                     ts_rt.ent_mute[tr] = 1u;

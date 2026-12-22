@@ -49,8 +49,11 @@ static int motion_valid(const motion_store_t *m)
     if (m->count > MOTION_MAX || (m->on & ~((1u << NTRK) - 1u))) return 0;
     for (i = 0; i < m->count; i++) {
         const motion_event_t *e = &m->event[i];
-        if (MOTION_TRK(e) >= NTRK || MOTION_STEP(e) >= NSTEP || !motion_param(MOTION_ID(e)) ||
-            e->value < -64 || e->value > 127) return 0;
+        if (MOTION_TRK(e) >= NTRK || MOTION_STEP(e) >= NSTEP || !motion_param(MOTION_ID(e))
+#if !FELUCCA_UNLEASHED
+            || e->value < -64 || e->value > 127
+#endif
+        ) return 0;
         for (j = 0; j < i; j++)
             if (m->event[j].place == e->place && MOTION_ID(&m->event[j]) == MOTION_ID(e)) return 0;
     }
@@ -171,7 +174,11 @@ static int motion_put(track_t *t, uint32_t step, uint32_t id, int16_t value, uin
     const param_desc_t *d;
     if (k >= NTRK || step >= NSTEP || !motion_param(id)) return 1;
     d = param_desc_of(eng_idx(t->eng_req), id);
+#if FELUCCA_UNLEASHED
+    if (value < d->min || value > d->max) return 1;
+#else
     if (value < d->min || value > d->max || value < -64 || value > 127) return 1;
+#endif
     value = (int16_t)param_fit(d, value);                    /* (a retired KIT: the kit it plays) */
     place = MOTION_PLACE(k, step);
     f = motion_guard();

@@ -47,6 +47,8 @@ static void fs1_ui_ensure_scan(void);
 static void fs1_ui_set_kind(uint32_t k);
 static void fs1_ui_move(int32_t d);
 static uint32_t fs1_ui_sig(void);
+static void ul_mlib_ui_knob(uint32_t pg_idx, uint32_t slot, int32_t steps);
+static void ul_mlib_ui_draw(uint32_t pg_idx);
 static int fs1_save_named(uint32_t kind, const char *name);
 static int fs1_ui_load_cur(void);
 static int fs1_ui_delete_cur(void);
@@ -170,7 +172,6 @@ static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >>
  * [31] bit 0: CURVE STOCK, bit 1: EFFECTS OFF, bit 2: MIDI KNOBS OFF; [30]: 3D visualizer mode */
 #define ui_ul_prefs (favorites.factory[ENGI_DIGITAL][31])
 #define ui_ul_g3d   (favorites.factory[ENGI_DIGITAL][30])   /* 0 OFF, 1 AUTO, 2..12 DISC..HELIX */
-#define ui_ul_g3d   (favorites.factory[ENGI_DIGITAL][30])
 #define UL_PREF_STOCK      1u
 #define UL_PREF_FX_OFF     2u
 #define UL_PREF_MKNOBS_OFF 4u
@@ -330,9 +331,9 @@ static const ul_efam_t UL_ENG_FAM[UL_EFAM_N] = {
     {"SMP/VX", "GRANULAR, SMP & VOX",  (uint8_t)(40u + FELUCCA_FM4), 9u},
     {"BIO/PR", "BIO, NOISE & PERC",    (uint8_t)(49u + FELUCCA_FM4), 6u},
     {"MOD/AI", "MODULAR, AI & WASM",   (uint8_t)(55u + FELUCCA_FM4), 4u},
-    {"EXP/SP", "SPECTRAL & MICROSD",   (uint8_t)(59u + FELUCCA_FM4), 8u},
+    {"EXP/SP", "SPECTRAL & MICROSD",   (uint8_t)(59u + FELUCCA_FM4), 14u},
 };
-typedef char ul_efam_fits[(67u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
+typedef char ul_efam_fits[(73u + FELUCCA_FM4) == NENG_SHOWN ? 1 : -1];
 static uint32_t ul_efam_of_eng(uint32_t eng)
 {
     uint32_t rk = eng_rank(eng), f;
@@ -941,10 +942,14 @@ static void cursor_set(int32_t c)
     ui.entry_open = 0;
 }
 
-static void cursor_fix(void)                           /* LEN got shorter: onto the last step */
+static void cursor_fix(void)                           /* LEN got shorter: onto the last step & clamp bank */
 {
-    if (ui.cursor >= (uint32_t)TSEL->p[P_SLEN])
-        cursor_set(TSEL->p[P_SLEN] - 1);
+    int32_t len = TSEL->p[P_SLEN] > 0 ? TSEL->p[P_SLEN] : 1;
+    uint32_t max_bank = (uint32_t)((len - 1) / 16);
+    if (ui.cursor >= (uint32_t)len)
+        cursor_set(len - 1);
+    if (ui.bank > max_bank)
+        ui.bank = (uint8_t)max_bank;
 }
 
 /* COLOR's value v (the menu, the editor): a built-in palette, or CUSTOM when one is stored */
@@ -1032,10 +1037,14 @@ static void open_family(uint32_t fam)
         }
         ui.page = (uint8_t)i;
     } else if (fam == FAM_SAVE) {
-        uint32_t i;
-        for (i = 0; i < NPAGES; i++)
-            if (PAGES[i].graph == GR_USER) break;
-        ui.page = (uint8_t)i;                         /* SAVE enters the sound save screen directly */
+        uint32_t i = ui.fam_last[FAM_SAVE];
+        if (i && i < NPAGES && PAGES[i].fam == FAM_SAVE && page_visible(i)) {
+            ui.page = (uint8_t)i;
+        } else {
+            for (i = 0; i < NPAGES; i++)
+                if (PAGES[i].graph == GR_USER) break;
+            ui.page = (uint8_t)i;
+        }
     } else {
         uint32_t i = ui.fam_last[fam];
         ui.page = (uint8_t)(i && i < NPAGES && PAGES[i].fam == fam && page_visible(i) ? i : page_first(fam));
@@ -1679,7 +1688,7 @@ static void load_ul_phrase(track_t *t, uint32_t idx)
         step_clear(&t->step[i]);
     for (e = 0u; e < ph->nev; e++) {
         const ul_seq_ev_t *ev = &ph->ev[e];
-        if (ev->step >= NSTEP) continue;
+        if ((uint32_t)ev->step >= NSTEP) continue;
         step_t *st = &t->step[ev->step];
         uint32_t cnt = 0u, k;
         for (k = 0u; k < 4u; k++) {
@@ -1732,9 +1741,11 @@ static void pat_label(uint32_t n, char *tag, char *name)   /* tag: 4 bytes ("01"
 #if FELUCCA_UNLEASHED
     } else if (n < NPATTERNS + N_UL_SEQ_PHRASES) {
         uint32_t pi = n - NPATTERNS;
+        uint32_t num = pi + 1u;
         tag[0] = 'L';
-        tag[1] = (char)('0' + ((pi + 1u) % 10u));
-        tag[2] = 0;
+        tag[1] = (char)('0' + (num / 10u) % 10u);
+        tag[2] = (char)('0' + (num % 10u));
+        tag[3] = 0;
         str_cpy(name, UL_SEQ_PHRASES[pi].name, UL_PNAME_MAX);
     } else {
         uint32_t k = up_pat_nth(n - NPATTERNS - N_UL_SEQ_PHRASES);
@@ -2112,6 +2123,22 @@ static void apply_preset_to(track_t *t, uint32_t pi)
 #ifdef UNLEASHED_UL_SING_STATE_H
     if (t->eng_req % NENGINES == ENGI_VOXSING)
         ul_sing_apply_preset(trk_index(t), pi);
+#endif
+#ifdef UNLEASHED_ENG_MORPHO_RD_C
+    if (t->eng_req % NENGINES == ENGI_MORPHO_RD)
+        mrd_apply_preset(trk_index(t), pi);
+#endif
+#ifdef UNLEASHED_ENG_WGUIDE_C
+    if (t->eng_req % NENGINES == ENGI_PHYS2)
+        wg_apply_preset(trk_index(t), pi);
+#endif
+#ifdef UNLEASHED_ENG_ADDITIVE64_C
+    if (t->eng_req % NENGINES == ENGI_ADDITIVE64)
+        add64_apply_preset(trk_index(t), pi);
+#endif
+#ifdef ENGI_BSMONO
+    if (t->eng_req % NENGINES == ENGI_BSMONO)
+        bs2_apply_preset(trk_index(t), pi);
 #endif
     ul_showcase_apply(t, trk_index(t), t->eng_req % NENGINES, pi);
     ul_apply_preset_fx_mode(t->eng_req, t->p);
@@ -3491,6 +3518,36 @@ static void preset_step(int32_t direction)
     preset_go(cur >= total ? (direction > 0 ? 0 : total - 1) :
               (cur + (direction > 0 ? 1u : total - 1u)) % total);
 }
+#if FELUCCA_UNLEASHED
+static void ul_preset_step_active_list(int32_t direction)
+{
+    uint32_t g = ui.home ? 0u : cur_page()->graph;
+    if (g == GR_BROWSE || g == GR_BFIND) {
+        preset_step(direction);
+        return;
+    }
+    if (br_sort_az) {
+        uint8_t saved_eng_only = br_eng_only;
+        uint8_t saved_fav = favorites.filter;
+        uint8_t saved_cat = ul_list_cat;
+        uint8_t saved_find[4];
+        memcpy(saved_find, br_find, sizeof(saved_find));
+        br_eng_only = 1u;
+        favorites.filter = 0u;
+        ul_list_cat = 0u;
+        memset(br_find, 0, sizeof(br_find));
+        br_sig = 0u;
+        preset_step(direction);
+        br_eng_only = saved_eng_only;
+        favorites.filter = saved_fav;
+        ul_list_cat = saved_cat;
+        memcpy(br_find, saved_find, sizeof(br_find));
+        br_sig = 0u;
+        return;
+    }
+    eng_list_step(direction);
+}
+#endif
 static void preset_jump(int32_t direction, uint32_t by)
 {
     uint32_t total, cur = preset_pos(&total), step;

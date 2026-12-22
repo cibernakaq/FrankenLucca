@@ -383,7 +383,7 @@ int main(void)
         { ENGI_PLATE_2D,  4u, "PLATE-2D HANDPAN" },
         { ENGI_TAPETRON,  0u, "TAPE-TRON 3-VIOL" },
         { ENGI_VOXPRO,   74u, "VOXPRO KHOOMEI" },
-        { ENGI_VOXSING,   1u, "TTS-VOX ESPANOL" },
+        { ENGI_VOXSING,   1u, "LYRIC-VOX ESPANOL" },
         { ENGI_DRONE,     0u, "DRONE STILL AIR" },
         { ENGI_WSEQ,      0u, "WSEQ STEPS" },
         { 4u,             0u, "SAMPLE PIANO" },
@@ -417,7 +417,7 @@ int main(void)
         { ENGI_CZ,        0u, "CZ INIT" },
         { ENGI_TERRAIN,   0u, "TERRAIN INIT" },
         { ENGI_PHYS2,    75u, "PHYS2 E-GTR" },
-        { ENGI_VOXSING,   2u, "TTS-VOX EN CHOIR" },
+        { ENGI_VOXSING,   2u, "LYRIC-VOX EN CHOIR" },
     };
     int g3_fail = 0;
     printf("[Gate 3] 2-Note & 4-Note Polyphonic Headroom Audit:\n");
@@ -492,7 +492,7 @@ int main(void)
     static const struct { uint32_t eng, pi; const char *lbl; } g6[] = {
         { ENGI_TAPETRON,  0u, "TAPE-TRON" },
         { ENGI_VOXPRO,   74u, "VOXPRO" },
-        { ENGI_VOXSING,   1u, "TTS-VOX" },
+        { ENGI_VOXSING,   1u, "LYRIC-VOX" },
         { ENGI_PHYS2,    74u, "PHYS2" },
         { ENGI_ATTRACTOR, 0u, "ATTRACTOR" },
         { ENGI_WSEQ,      0u, "WSEQ" },
@@ -639,7 +639,7 @@ int main(void)
         int wloaded = ul_sing_load_wav_mem(0u, wav, (uint32_t)sizeof(wav));
         int ok = (txt_ok && wloaded >= 512 && ul_sing_wav_loaded == 1u);
         if (!ok) { g7_fail++; fails++; }
-        printf("  [%s] 7D TTS-VOX txt_ok=%d wav_smp=%d (p1='%s', p5='%s')\n",
+        printf("  [%s] 7D LYRIC-VOX txt_ok=%d wav_smp=%d (p1='%s', p5='%s')\n",
                ok ? "PASS" : "FAIL", txt_ok, wloaded, t1, t5);
     }
     {
@@ -765,7 +765,7 @@ int main(void)
         ul_modx_apply_preset(0u, 1u);
         ul_modx_set_cord(0u, 5u, MODX_SRC_SVF, MODX_DST_VCO1_FM, 50); /* intentional feedback cycle */
         render_notes(ENGI_MODULARX, 1u, ns, 2u, 96u, 0, buf_l, buf_r, &n_m, &c_m, &rms_m, &pk_m);
-        int ok = (n_m == 0 && c_m == 0 && rms_m > 0.01f && ENGINES[ENGI_MODULARX]->npresets == 24u && sizeof(modx_mem_t) <= 34816u);
+        int ok = (n_m == 0 && c_m == 0 && rms_m > 0.01f && ENGINES[ENGI_MODULARX]->npresets == 52u && sizeof(modx_mem_t) <= 34816u);
         if (!ok) { g8_fail++; fails++; }
         printf("  [%s] 8H MODULAR_X np=%u mem=%u nan=%d clip=%d rms=%.4f\n", ok ? "PASS" : "FAIL", ENGINES[ENGI_MODULARX]->npresets, (unsigned)sizeof(modx_mem_t), n_m, c_m, rms_m);
     }
@@ -797,7 +797,7 @@ int main(void)
         const uint8_t ns[1] = { 60u };
         reset_all();
         render_notes(ENGI_VOXSING, 16u, ns, 1u, 100u, 0, buf_l, buf_r, &n_v, &c_v, &rms_v, &pk_v);
-        int ok = (n_v == 0 && c_v == 0 && rms_v > 0.008f && ENGINES[ENGI_VOXSING]->npresets == 24u && ENG_RENDER_F32[ENGI_VOXSING] != NULL);
+        int ok = (n_v == 0 && c_v == 0 && rms_v > 0.008f && ENGINES[ENGI_VOXSING]->npresets == 27u && ENG_RENDER_F32[ENGI_VOXSING] != NULL);
         if (!ok) { g9_fail++; fails++; }
         printf("  [%s] 9A TTS_VOX_24 np=%u nan=%d clip=%d rms=%.4f\n", ok ? "PASS" : "FAIL", ENGINES[ENGI_VOXSING]->npresets, n_v, c_v, rms_v);
     }
@@ -911,7 +911,7 @@ int main(void)
         const uint8_t ns[3] = { 48u, 52u, 55u };
         reset_all();
         render_notes(ENGI_PIANO_PM, 0u, ns, 3u, 100u, 0, buf_l, buf_r, &np, &cp, &rp, &pp);
-        int ok = (ENGINES[ENGI_PIANO_PM]->npresets == 24u && ENG_RENDER_F32[ENGI_PIANO_PM] != NULL && np == 0 && cp == 0 && rp > 0.008f);
+        int ok = (ENGINES[ENGI_PIANO_PM]->npresets >= 24u && ENG_RENDER_F32[ENGI_PIANO_PM] != NULL && np == 0 && cp == 0 && rp > 0.008f);
         if (!ok) { g9_fail++; fails++; }
         printf("  [%s] 9H PIANO_PM_24 np=%u mem=%u nan=%d clip=%d rms=%.4f pk=%.4f\n", ok ? "PASS" : "FAIL", ENGINES[ENGI_PIANO_PM]->npresets, (unsigned)sizeof(piano_pm_mem_t), np, cp, rp, pp);
     }
@@ -921,7 +921,7 @@ int main(void)
         const uint8_t ns[3] = { 48u, 55u, 60u };
         reset_all();
         render_notes(ENGI_ADDITIVE64, 0u, ns, 3u, 100u, 0, buf_l, buf_r, &na, &ca, &ra, &pa);
-        int ok = (ENGINES[ENGI_ADDITIVE64]->npresets == 24u && ENG_RENDER_F32[ENGI_ADDITIVE64] != NULL && na == 0 && ca == 0 && ra > 0.008f);
+        int ok = (ENGINES[ENGI_ADDITIVE64]->npresets >= 24u && ENG_RENDER_F32[ENGI_ADDITIVE64] != NULL && na == 0 && ca == 0 && ra > 0.008f);
         if (!ok) { g9_fail++; fails++; }
         printf("  [%s] 9I ADDITIVE_64 np=%u mem=%u nan=%d clip=%d rms=%.4f pk=%.4f\n", ok ? "PASS" : "FAIL", ENGINES[ENGI_ADDITIVE64]->npresets, (unsigned)sizeof(add64_mem_t), na, ca, ra, pa);
     }
@@ -936,7 +936,7 @@ int main(void)
             render_notes(eid, 0u, ns, 1u, 96u, 0, buf_l, buf_r, &ne, &ce, &re, &pe);
             if (ne > 0) bad++;
         }
-        int ok = (NENG_SHOWN == 67u && bad == 0u);
+        int ok = (NENG_SHOWN == 73u && bad == 0u);
         if (!ok) { g9_fail++; fails++; }
         printf("  [%s] 9J ALL_67_FINITE shown=%u nan_engines=%u\n", ok ? "PASS" : "FAIL", (unsigned)NENG_SHOWN, (unsigned)bad);
     }

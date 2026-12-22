@@ -136,8 +136,8 @@ static void vector_point_f32(const track_t *t, voice_t *v, vec_vst_t *vs, const 
             if (vc->env4_loop == 0u && vs->env4_phase >= 3.0f) {
                 ex0 = ((float)vc->env4_x[3] + 64.0f) * (1.0f / 127.0f);
                 ey0 = ((float)vc->env4_y[3] + 64.0f) * (1.0f / 127.0f);
-                x01 = ex0;
-                y01 = ey0;
+                x01 = ex0 + (x01 - 0.5f) * 0.4f;
+                y01 = ey0 + (y01 - 0.5f) * 0.4f;
             } else {
                 float sm = frac * frac * (3.0f - 2.0f * frac);
                 x01 = ex0 + sm * (ex1 - ex0) + (x01 - 0.5f) * 0.4f;
@@ -185,8 +185,9 @@ static void vector_point_f32(const track_t *t, voice_t *v, vec_vst_t *vs, const 
         }
         case VM_RND: case VM_RNDF: {
             if (ph + inc < ph || v->s[6] < 0) {
-                uint32_t r = v->ph[2] = v->ph[2] * 1664525u + 1013904223u;
-                v->s[5] = (int32_t)((r & 0xFFFF0000u) | ((r >> 16) & 0xFFFFu));
+                uint32_t rx_n = v->ph[2] = v->ph[2] * 1664525u + 1013904223u;
+                uint32_t ry_n = v->ph[2] = v->ph[2] * 1664525u + 1013904223u;
+                v->s[5] = (int32_t)((ry_n & 0xFFFF0000u) | ((rx_n >> 16) & 0xFFFFu));
             }
             float tx = ((float)(int16_t)(v->s[5] & 0xFFFF) * (1.0f / 32768.0f)) * radius;
             float ty = ((float)(int16_t)(v->s[5] >> 16) * (1.0f / 32768.0f)) * radius;

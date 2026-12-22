@@ -56,7 +56,7 @@ static void strings_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
                 s += mulq15(str_reg(ph, inc, shp), g16);
             if (g8)
                 s += mulq15(str_reg(ph << 1, inc << 1, shp), g8);
-            if (g4)
+            if (g4 && inc < 0x20000000u)
                 s += mulq15(str_reg(ph << 2, inc << 2, shp), g4);
             acc[i] += s;
         }
@@ -109,7 +109,7 @@ static void strings_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
             float sf = 0.0f;
             if (g16 > 0.0f) sf += (float)str_reg(ph, inc, shp) * (g16 * (1.0f / 32768.0f));
             if (g8  > 0.0f) sf += (float)str_reg(ph << 1, inc << 1, shp) * (g8  * (1.0f / 32768.0f));
-            if (g4  > 0.0f) sf += (float)str_reg(ph << 2, inc << 2, shp) * (g4  * (1.0f / 32768.0f));
+            if (g4  > 0.0f && inc < 0x20000000u) sf += (float)str_reg(ph << 2, inc << 2, shp) * (g4  * (1.0f / 32768.0f));
             acc_l[i] += sf * pl;
             acc_r[i] += sf * pr;
         }
@@ -122,6 +122,11 @@ static void strings_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         int32_t xr = clamp((int32_t)(acc_r[i] * 16384.0f), -65535, 65535);
         float yl = (float)(soft_knee(tsvf_lp(&flt, xl, &ic1, &ic2), 16000) << 1) * (1.0f / 32768.0f);
         float yr = (float)(soft_knee(tsvf_lp(&flt, xr, &ic1_r, &ic2_r), 16000) << 1) * (1.0f / 32768.0f);
+        /* Violin / Cello wooden body presence EQ tilt driven by 16'/4' register balance */
+        float body_tilt = (g16 - g4) * 0.18f;
+        float mid_s = 0.5f * (yl + yr);
+        yl += body_tilt * mid_s * 0.4f;
+        yr += body_tilt * mid_s * 0.4f;
         float amp = (a0 + da * (float)i) * vfs;
         out_l[i] += yl * amp;
         out_r[i] += yr * amp;

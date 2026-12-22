@@ -4,17 +4,19 @@
 #ifndef UNLEASHED_TS_SCALES_H
 #define UNLEASHED_TS_SCALES_H
 
-#define TS_MICRO_COUNT 73u
+#define TS_MICRO_COUNT 77u
 
 typedef struct { uint8_t count; const int32_t *pitch; } ts_micro_scale_t;
 
 static const char *const TS_MICRO_NAMES[TS_MICRO_COUNT] = {
     "5EDO", "7EDO", "9EDO", "10EDO", "13EDO", "14EDO", "15EDO", "16EDO", "17EDO", "18EDO", "19EDO", "20EDO", "21EDO", "22EDO", "23EDO", "24EDO", "26EDO", "27EDO", "29EDO", "31EDO", "34EDO", "36EDO", "41EDO", "53EDO", "JI-MAJ", "JI-MIN", "JI-12", "JI-7L", "JI-7", "HARM8", "HARM16", "PARTCH", "HARRIS", "PYTH", "MT-1/4", "MT-1/3", "MT-1/6", "WERCK3", "KIRN3", "VALLOT", "YOUNG2", "RAST-J", "SABA-J", "SHRUTI", "SLENDR", "PELOG", "BP-ET", "BP-JI", "RAST", "BAYATI", "HIJAZ", "SABA", "HUSAYN", "SIKAH", "IN", "YO", "HIRA", "IWATO", "KUMOI", "RYUKYU", "MINYO",
-    "ANDEAN", "SIKURI", "NAHAWD", "HIJAZK", "USSAK", "BHAIRO", "BHAIRV", "TODI", "YAMAN", "PELG-B", "SLND-J", "KORA-W"
+    "ANDEAN", "SIKURI", "NAHAWD", "HIJAZK", "USSAK", "BHAIRO", "BHAIRV", "TODI", "YAMAN", "PELG-B", "SLND-J", "KORA-W",
+    "CARLOS-A", "CARLOS-B", "CARLOS-G", "72EDO"
 };
 static const char *const TS_MICRO_TITLES[TS_MICRO_COUNT] = {
     "5-tone equal division", "7-tone equal division", "9-tone equal division", "10-tone equal division", "13-tone equal division", "14-tone equal division", "15-tone equal division", "16-tone equal division", "17-tone equal division", "18-tone equal division", "19-tone equal division", "20-tone equal division", "21-tone equal division", "22-tone equal division", "23-tone equal division", "24-tone equal division", "26-tone equal division", "27-tone equal division", "29-tone equal division", "31-tone equal division", "34-tone equal division", "36-tone equal division", "41-tone equal division", "53-tone equal division", "Just major", "Just minor", "Just chromatic", "7-limit chromatic", "Just diatonic", "Harmonic series 8", "Harmonic series 16", "Partch 43-tone", "Harrison 8-tone", "Pythagorean", "Quarter-comma meantone", "Third-comma meantone", "Sixth-comma meantone", "Werckmeister III", "Kirnberger III", "Vallotti", "Young II", "Rast 11-limit", "Saba just", "Indian 22 shruti", "Slendro average", "Pelog", "Bohlen-Pierce equal", "Bohlen-Pierce just", "Rast", "Bayati", "Hijaz", "Saba", "Husayni", "Sikah", "In (Miyako-bushi)", "Yo", "Hirajoshi", "Iwato", "Kumoi", "Ryukyu", "Min'yo",
-    "Andean 5-tone", "Andean Sikuri 7", "Maqam Nahawand", "Maqam Hijaz Kar", "Makam Ussak", "Raga Bhairav JI", "Raga Bhairavi JI", "Raga Todi JI", "Raga Yaman JI", "Balinese Pelog", "Javanese Slendro", "West African Kora"
+    "Andean 5-tone", "Andean Sikuri 7", "Maqam Nahawand", "Maqam Hijaz Kar", "Makam Ussak", "Raga Bhairav JI", "Raga Bhairavi JI", "Raga Todi JI", "Raga Yaman JI", "Balinese Pelog", "Javanese Slendro", "West African Kora",
+    "Wendy Carlos Alpha (78c)", "Wendy Carlos Beta (63.8c)", "Wendy Carlos Gamma (35.1c)", "72-tone equal division"
 };
 
 static const int32_t TS_SCALE_P16[] = {0, 24000, 48000, 72000, 96000, 120000};
@@ -90,6 +92,28 @@ static const int32_t TS_SCALE_P85[] = {0, 20391, 38631, 59022, 70196, 90587, 108
 static const int32_t TS_SCALE_P86[] = {0, 12000, 27000, 67000, 79000, 120000};
 static const int32_t TS_SCALE_P87[] = {0, 23800, 47900, 71800, 95900, 120000};
 static const int32_t TS_SCALE_P88[] = {0, 20391, 38631, 49804, 70196, 88436, 108827, 120000};
+/* v5.32: Wendy Carlos Alpha (78c x 15), Beta (63.8c x 19), Gamma (35.1c x 34), 72-EDO */
+static const int32_t TS_SCALE_P89[] = {
+    0, 7800, 15600, 23400, 31200, 39000, 46800, 54600,
+    62400, 70200, 78000, 85800, 93600, 101400, 109200, 117000
+};
+static const int32_t TS_SCALE_P90[] = {
+    0, 6380, 12760, 19140, 25520, 31900, 38280, 44660, 51040, 57420,
+    63800, 70180, 76560, 82940, 89320, 95700, 102080, 108460, 114840, 121220
+};
+static const int32_t TS_SCALE_P91[] = {
+    0, 3510, 7020, 10530, 14040, 17550, 21060, 24570, 28080, 31590, 35100, 38610,
+    42120, 45630, 49140, 52650, 56160, 59670, 63180, 66690, 70200, 73710, 77220, 80730,
+    84240, 87750, 91260, 94770, 98280, 101790, 105300, 108810, 112320, 115830, 119340
+};
+static const int32_t TS_SCALE_P92[] = {
+    0, 1667, 3333, 5000, 6667, 8333, 10000, 11667, 13333, 15000, 16667, 18333,
+    20000, 21667, 23333, 25000, 26667, 28333, 30000, 31667, 33333, 35000, 36667, 38333,
+    40000, 41667, 43333, 45000, 46667, 48333, 50000, 51667, 53333, 55000, 56667, 58333,
+    60000, 61667, 63333, 65000, 66667, 68333, 70000, 71667, 73333, 75000, 76667, 78333,
+    80000, 81667, 83333, 85000, 86667, 88333, 90000, 91667, 93333, 95000, 96667, 98333,
+    100000, 101667, 103333, 105000, 106667, 108333, 110000, 111667, 113333, 115000, 116667, 118333, 120000
+};
 
 static const ts_micro_scale_t TS_MICRO_SCALE[TS_MICRO_COUNT] = {
     {5, TS_SCALE_P16}, /* 5EDO */
@@ -165,6 +189,10 @@ static const ts_micro_scale_t TS_MICRO_SCALE[TS_MICRO_COUNT] = {
     {5, TS_SCALE_P86}, /* PELG-B */
     {5, TS_SCALE_P87}, /* SLND-J */
     {7, TS_SCALE_P88}, /* KORA-W */
+    {15, TS_SCALE_P89}, /* CARLOS-A */
+    {19, TS_SCALE_P90}, /* CARLOS-B */
+    {34, TS_SCALE_P91}, /* CARLOS-G */
+    {72, TS_SCALE_P92}, /* 72EDO */
 };
 
 #endif /* UNLEASHED_TS_SCALES_H */

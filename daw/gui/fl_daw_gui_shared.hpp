@@ -1460,7 +1460,7 @@ struct GuiState {
 
         /* Top Signal-Flow Hardware Header */
         char hdr[96];
-        std::snprintf(hdr, sizeof hdr, "DECK v5.29 · T%u %s", unsigned(telem.active_track + 1), telem.engine_name);
+        std::snprintf(hdr, sizeof hdr, "DECK v5.33 · T%u %s", unsigned(telem.active_track + 1), telem.engine_name);
         drawDeckTabKey(d, rectDeckHdrTitle(), hdr, true, secCol);
         static const char *TABS[6] = {"1 · OSC", "2 · FLT", "3 · ENV", "4 · MOD", "5 · FX", "6 · SEQ"};
         for (int i = 0; i < 6; ++i)

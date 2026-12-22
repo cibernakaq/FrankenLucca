@@ -41,8 +41,10 @@ typedef struct {
     float           dc_x, dc_y;
     float           dc_xs, dc_ys;
 #if !defined(__PI32V2__)
-    dsp_hiir_2x_t   hiir_l;
-    dsp_hiir_2x_t   hiir_s;
+    dsp_hiir_2x_t   hiir_l_up;
+    dsp_hiir_2x_t   hiir_l_dn;
+    dsp_hiir_2x_t   hiir_s_up;
+    dsp_hiir_2x_t   hiir_s_dn;
     fm_adaa2_t      adaa_l;
     fm_adaa2_t      adaa_s;
 #else
@@ -60,6 +62,7 @@ typedef struct {
     uint16_t        ca_state;
     uint8_t         sys;
     uint8_t         inited;
+    float           sub_ph;
 } attractor_vst_t;
 
 typedef struct {
@@ -331,8 +334,10 @@ static void attractor_note_on(track_t *t, voice_t *v)
     att_seed_system(vs, sys, vi, chaos01, sync01, bifurc01);
 
 #if !defined(__PI32V2__)
-    dsp_hiir_2x_init(&vs->hiir_l);
-    dsp_hiir_2x_init(&vs->hiir_s);
+    dsp_hiir_2x_init(&vs->hiir_l_up);
+    dsp_hiir_2x_init(&vs->hiir_l_dn);
+    dsp_hiir_2x_init(&vs->hiir_s_up);
+    dsp_hiir_2x_init(&vs->hiir_s_dn);
     fm_adaa2_init(&vs->adaa_l);
     fm_adaa2_init(&vs->adaa_s);
 #endif
@@ -678,9 +683,13 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
             vis_ox = ca_m;
             vis_oy = ca_r;
         } else {
-            /* ATT_GRAY_RD: 16 complex-phasor harmonics driven by Gray-Scott RD field */
-            float ncr = ph_cr * cos_dt - ph_ci * sin_dt;
-            float nci = ph_cr * sin_dt + ph_ci * cos_dt;
+            /* ATT_GRAY_RD: 16 complex-phasor harmonics driven by Gray-Scott RD field + Lorenz pitch drift */
+            float dt_eff = dt_base * pitch_drift;
+            if (dt_eff > 0.44f) dt_eff = 0.44f;
+            float c_dt = fm_cosf(FM_TWO_PI * dt_eff);
+            float s_dt = fm_sin_turns(dt_eff);
+            float ncr = ph_cr * c_dt - ph_ci * s_dt;
+            float nci = ph_cr * s_dt + ph_ci * c_dt;
             float r2 = ncr * ncr + nci * nci;
             float renorm = 1.5f - 0.5f * r2;
             ph_cr = ncr * renorm;
@@ -742,17 +751,22 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
         float fold_drv = drv_gain * (1.0f + 0.65f * d_fld * (0.5f + 0.5f * vs->mod_z));
         float fold_bias = 0.28f * d_fld * vs->mod_x;
         float amp_mod = 1.0f - 0.28f * d_amp * (0.5f - 0.5f * vs->mod_z);
-        float sub_s = d_sub > 0.01f ? (fm_sin_turns(ph * 0.5f) * 0.22f * d_sub * (0.4f + 0.6f * (vs->mod_z > 0.0f ? vs->mod_z : -vs->mod_z))) : 0.0f;
+        float sub_s = 0.0f;
+        if (d_sub > 0.01f) {
+            vs->sub_ph += 0.5f * dt_base * pitch_drift;
+            if (vs->sub_ph >= 1.0f) vs->sub_ph -= fm_floorf(vs->sub_ph);
+            sub_s = fm_sin_turns(vs->sub_ph) * 0.22f * d_sub * (0.4f + 0.6f * (vs->mod_z > 0.0f ? vs->mod_z : -vs->mod_z));
+        }
         float mid_in  = att_clampf((has_stereo ? (filt_l + 0.5f * spread01 * (filt_r - filt_l)) : filt_l) + sub_s, -2.0f, 2.0f);
         float pan_orb = 0.55f * d_pan * vs->mod_x + 0.25f * d_pan * vs->mod_y;
         float side_in = att_clampf((has_stereo ? (0.5f * spread01 * (filt_r - filt_l)) : 0.0f) + mid_in * pan_orb, -2.0f, 2.0f);
 
 #if !defined(__PI32V2__)
         float u0, u1, d0, d1;
-        dsp_hiir_2x_up(&vs->hiir_l, mid_in, &u0, &u1);
+        dsp_hiir_2x_up(&vs->hiir_l_up, mid_in, &u0, &u1);
         d0 = fm_tanh_adaa2(u0 * fold_drv + fold_bias, &vs->adaa_l) * drv_comp * amp_mod;
         d1 = fm_tanh_adaa2(u1 * fold_drv + fold_bias, &vs->adaa_l) * drv_comp * amp_mod;
-        float mid_drv = dsp_hiir_2x_down(&vs->hiir_l, d0, d1);
+        float mid_drv = dsp_hiir_2x_down(&vs->hiir_l_dn, d0, d1);
 #else
         float mid_drv = fm_tanh_adaa1(mid_in * fold_drv + fold_bias, &vs->adaa_l_x1, &vs->adaa_l_F1) * drv_comp * amp_mod;
 #endif
@@ -764,10 +778,10 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
         if (has_stereo) {
 #if !defined(__PI32V2__)
             float su0, su1, sd0, sd1;
-            dsp_hiir_2x_up(&vs->hiir_s, side_in, &su0, &su1);
+            dsp_hiir_2x_up(&vs->hiir_s_up, side_in, &su0, &su1);
             sd0 = fm_tanh_adaa2(su0 * drv_gain, &vs->adaa_s) * drv_comp;
             sd1 = fm_tanh_adaa2(su1 * drv_gain, &vs->adaa_s) * drv_comp;
-            float side_drv = dsp_hiir_2x_down(&vs->hiir_s, sd0, sd1);
+            float side_drv = dsp_hiir_2x_down(&vs->hiir_s_dn, sd0, sd1);
 #else
             float side_drv = fm_tanh_adaa1(side_in * drv_gain, &vs->adaa_s_x1, &vs->adaa_s_F1) * drv_comp;
 #endif

@@ -82,12 +82,13 @@ static slc_man_t *slice_edit_begin(uint32_t *k)
     uint32_t src, div, n, i, a, b, st;
     const slc_src_t *s = slice_src(&src, &div);
     slc_man_t *m;
-    if (!s || !src || src == SLC_SRC_PIANO) {
+    uint32_t mk = slc_man_slot_for_src(src);
+    if (!s || mk >= SLC_MAN_SLOTS) {
         static const char *const EMPTY[3] = {"USR1 EMPTY", "USR2 EMPTY", "USR3 EMPTY"};
-        ui_message(src && src != SLC_SRC_PIANO ? EMPTY[src - 1u] : "SRC USR1-3 TO EDIT");
+        ui_message((src >= 1u && src <= SMP_USER_SLOTS) ? EMPTY[src - 1u] : (src >= SLC_SRC_RAM0 ? "RAM SLOT EMPTY" : "SRC USR/RAM EDIT"));
         return 0;
     }
-    *k = src - 1u;
+    *k = mk;
     if (div != SLC_DIV_MAN && slc_man_of(s)) {       /* the slot has slices set by hand: those, not the grid; this */
         TSEL->p[P_E1] = SLC_DIV_MAN;                 /* touch only shows them (its marker was another one) */
         ui_message("DIV MAN");

@@ -397,6 +397,30 @@ static inline int32_t ts_micro_pitch_c10(uint32_t ti, const track_t *t, uint8_t 
     return 0;
 }
 
+/* Active track scale period in cents (e.g. 1200.0 for octave scales, ~1901.96 for Bohlen-Pierce 3:1,
+ * 1170.0 for Wendy Carlos Alpha, or loaded Scala .scl period) for Sethares timbre-scale coupling. */
+static inline int32_t ul_micro_period_c100(uint32_t ti)
+{
+    uint32_t ms = ts_cfg.trk[ti % NTRK].micro_scl;
+    if (ms >= 1u && ms <= TS_MICRO_COUNT) {
+        const ts_micro_scale_t *s = &TS_MICRO_SCALE[ms - 1u];
+        if (s->count > 0u && s->pitch[s->count] > 0)
+            return s->pitch[s->count];
+    } else if (ms >= TS_MICRO_COUNT + 2u) {
+        uint32_t slot = ms - (TS_MICRO_COUNT + 2u);
+        if (slot < ul_scala_cnt && ul_scala_bank[slot].valid && ul_scala_bank[slot].count > 0u) {
+            int32_t p = ul_scala_bank[slot].pitch[ul_scala_bank[slot].count];
+            if (p > 0) return p;
+        }
+    }
+    return 120000;
+}
+
+static inline float ul_micro_period_cents(uint32_t ti)
+{
+    return (float)ul_micro_period_c100(ti) * 0.01f;
+}
+
 /* Forward declarations across unity translation unit */
 static void ts_organic_play(void);
 static void ts_organic_tick(uint32_t n);

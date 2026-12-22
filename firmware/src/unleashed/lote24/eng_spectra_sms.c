@@ -49,8 +49,10 @@ typedef struct {
     float           dc_x, dc_y;
     float           dc_xs, dc_ys;
 #if !defined(__PI32V2__)
-    dsp_hiir_2x_t   hiir_l;
-    dsp_hiir_2x_t   hiir_s;
+    dsp_hiir_2x_t   hiir_l_up;
+    dsp_hiir_2x_t   hiir_l_dn;
+    dsp_hiir_2x_t   hiir_s_up;
+    dsp_hiir_2x_t   hiir_s_dn;
     fm_adaa2_t      adaa_out_l;
     fm_adaa2_t      adaa_out_s;
 #else
@@ -286,8 +288,10 @@ static void spectra_note_on(track_t *t, voice_t *v)
     }
 
 #if !defined(__PI32V2__)
-    dsp_hiir_2x_init(&vs->hiir_l);
-    dsp_hiir_2x_init(&vs->hiir_s);
+    dsp_hiir_2x_init(&vs->hiir_l_up);
+    dsp_hiir_2x_init(&vs->hiir_l_dn);
+    dsp_hiir_2x_init(&vs->hiir_s_up);
+    dsp_hiir_2x_init(&vs->hiir_s_dn);
     fm_adaa2_init(&vs->adaa_out_l);
     fm_adaa2_init(&vs->adaa_out_s);
 #endif
@@ -321,7 +325,7 @@ static void spectra_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         spectra_note_on(t, v);
 
     uint32_t model  = (uint32_t)clamp(p[P_E0], 0, SPC_MODEL_N - 1);
-    float form_tgt  = spectra_clampf(((float)p[P_E1] + (m ? (float)(m->cutoff - (64 << 8)) * (0.45f / 256.0f) : 0.0f)) * (1.0f / 127.0f), 0.0f, 1.0f);
+    float form_tgt  = spectra_clampf(((float)p[P_E1] + (m ? (float)m->cutoff * (0.45f / 256.0f) : 0.0f)) * (1.0f / 127.0f), 0.0f, 1.0f);
     float str_tgt   = (float)clamp(p[P_E2], 0, 127) * (1.0f / 127.0f);
     float oe_tgt    = spectra_clampf(((float)p[P_E3] + (m ? (float)(m->shape  - (64 << 8)) * (0.45f / 256.0f) : 0.0f)) * (1.0f / 127.0f), 0.0f, 1.0f);
     float smear_tgt = (float)clamp(p[P_E4], 0, 127) * (1.0f / 127.0f);
@@ -509,10 +513,10 @@ static void spectra_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 
 #if !defined(__PI32V2__)
         float u0, u1, d0, d1;
-        dsp_hiir_2x_up(&vs->hiir_l, raw_mid * 1.32f, &u0, &u1);
+        dsp_hiir_2x_up(&vs->hiir_l_up, raw_mid * 1.32f, &u0, &u1);
         d0 = fm_tanh_adaa2(u0, &vs->adaa_out_l);
         d1 = fm_tanh_adaa2(u1, &vs->adaa_out_l);
-        float drv_mid = dsp_hiir_2x_down(&vs->hiir_l, d0, d1);
+        float drv_mid = dsp_hiir_2x_down(&vs->hiir_l_dn, d0, d1);
 #else
         float drv_mid = fm_tanh_adaa1(raw_mid * 1.32f, &vs->adaa_l_x1, &vs->adaa_l_F1);
 #endif
@@ -527,10 +531,10 @@ static void spectra_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
             raw_side = spectra_clampf(raw_side, -1.8f, 1.8f);
 #if !defined(__PI32V2__)
             float su0, su1, sd0, sd1;
-            dsp_hiir_2x_up(&vs->hiir_s, raw_side * 1.15f, &su0, &su1);
+            dsp_hiir_2x_up(&vs->hiir_s_up, raw_side * 1.15f, &su0, &su1);
             sd0 = fm_tanh_adaa2(su0, &vs->adaa_out_s);
             sd1 = fm_tanh_adaa2(su1, &vs->adaa_out_s);
-            float drv_side = dsp_hiir_2x_down(&vs->hiir_s, sd0, sd1);
+            float drv_side = dsp_hiir_2x_down(&vs->hiir_s_dn, sd0, sd1);
 #else
             float drv_side = fm_tanh_adaa1(raw_side * 1.15f, &vs->adaa_s_x1, &vs->adaa_s_F1);
 #endif

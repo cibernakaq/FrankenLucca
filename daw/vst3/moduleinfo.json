@@ -1,6 +1,6 @@
 {
   "Name": "FrankenLucca Unleashed",
-  "Version": "2.1.0",
+  "Version": "5.33.0",
   "Factory Info": {
     "Vendor": "Hugelton Instruments / FrankenLucca Unleashed",
     "URL": "https://cibernakaq.github.io/FrankenLucca/",
@@ -18,7 +18,7 @@
       "Category": "Audio Module Class",
       "Name": "FrankenLucca Unleashed",
       "Vendor": "Hugelton Instruments / FrankenLucca Unleashed",
-      "Version": "2.1.0",
+      "Version": "5.33.0",
       "SDKVersion": "VST 3.7.9",
       "Sub Categories": [
         "Instrument",

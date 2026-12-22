@@ -528,7 +528,8 @@ static inline float pv_exc_sample(pvoc_vst_t *vs, uint32_t src, float dt, float 
         vs->ph3 = pv_wrap01(vs->ph3 + (d3 < 0.48f ? d3 : 0.0f));
         float ping = fm_sin_turns(vs->ph) + ((d2 < 0.45f) ? 0.35f * vs->tr_env * fm_sin_turns(vs->ph2) : 0.0f);
         float sh   = (d3 < 0.45f) ? 0.24f * fm_sin_turns(vs->ph3) : 0.0f;
-        sig = 0.68f * ping + sh + 0.08f * pv_rng_uni(rng);
+        /* v5.38: decay sonar noise floor with ping transient (eliminates +26.6 dB formant noise inversion) */
+        sig = 0.68f * ping + sh + 0.03f * vs->tr_env * pv_rng_uni(rng);
         break;
     }
     case PV_SRC_SAW:
@@ -925,7 +926,10 @@ static void pv_process_frame(phase_voc_part_t *pm, uint32_t src,
                 float mu = fk - (float)i0;
                 env_sh = env[i0] + mu * (env[i0 + 1u] - env[i0]);
             }
-            float gain = pv_clampf(env_sh / (env[k] + 1e-4f), 0.18f, 3.80f);
+            /* v5.38: floor-weight formant-shift ratio gain so empty noise bins are never boosted 3.8x */
+            float mag_w_gate = (env[k] > 0.008f) ? 1.0f : (env[k] * (1.0f / 0.008f));
+            float raw_g = env_sh / (env[k] + 0.0035f);
+            float gain = pv_clampf(1.0f + mag_w_gate * (raw_g - 1.0f), 0.25f, 2.40f);
             mag_w[k] *= gain;
         }
     }
@@ -1466,7 +1470,7 @@ static const preset_t PHASE_VOC_PRESETS[N_PHASE_VOC_PRESETS] = {
     { "ANGELIC PAD", { PV_SRC_CHOIR,     88,  98,  18,   0,   0,  12, 122 }, { 40, 98, 122, 90 }, 10, 0, FX(0, 46, 40, 90), PAT(5)  },
     { "SUB ZERO BASS", { PV_SRC_CELLO,      0,  34, -44,   0,  12, -36,  24 }, {  4, 86, 116, 36 }, 20, 1, FX(6,  8, 10, 24), PAT(8)  },
     { "PHASE PLUCK", { PV_SRC_GLASS,      0,  20,  20,   0,  22,  16,  88 }, {  0, 90,  82, 52 }, 22, 0, FX(0, 22, 32, 62), PAT(3)  },
-    { "ALIEN FORMANT", { PV_SRC_SONAR,     36,  52,  46,   0,  74,  18, 112 }, { 10, 92, 114, 68 }, 20, 0, FX(2, 30, 42, 78), PAT(13) },
+    { "ALIEN FORMANT", { PV_SRC_SONAR,     20,  28,  34,   0,  58,  10, 108 }, { 10, 92, 114, 68 }, 20, 0, FX(2, 30, 42, 78), PAT(13) },
     { "NEON LEAD",   { PV_SRC_SUPERSAW,   0,  24,  16,   0,  42,  22,  80 }, {  2, 86, 116, 44 }, 24, 1, FX(4, 24, 28, 52), PAT(4)  },
     { "GLASS CHORD", { PV_SRC_GLASS,     46,  62,   6,   0,  10,  18, 110 }, { 16, 94, 118, 76 }, 14, 0, FX(0, 36, 34, 80), PAT(6)  },
     { "HOLLOW REED", { PV_SRC_ORGAN,      0,  44, -18,   0,  32,  -6,  84 }, { 10, 90, 116, 56 }, 18, 0, FX(0, 26, 28, 66), PAT(4)  },

@@ -73,7 +73,8 @@ enum {
     TX_EV_GUST,
     TX_EV_FOAM,
     TX_EV_HUM,
-    TX_EV_SHIMMER
+    TX_EV_SHIMMER,
+    TX_EV_DROPLET
 };
 
 typedef struct {
@@ -246,7 +247,7 @@ typedef struct {
 static const tx_biome_cfg_t TX_BIOMES[TX_BIOME_N] = {
     /* 0: RAIN — steady liquid curtain + leaf/puddle drops + gutter canopy modes */
     {
-        .bed_pink_w   = 0.74f, .bed_brown_w = 0.30f, .bed_velvet_w = 0.36f,
+        .bed_pink_w   = 0.74f, .bed_brown_w = 0.30f, .bed_velvet_w = 0.08f,
         .shear1_hz    = 360.0f, .shear1_span = 460.0f, .shear1_k = 1.15f,
         .shear2_hz    = 1850.0f, .shear2_span = 2200.0f, .shear2_k = 1.25f,
         .gust_hz      = 0.28f, .swell_hz = 0.14f, .swell_depth = 0.24f,
@@ -255,7 +256,7 @@ static const tx_biome_cfg_t TX_BIOMES[TX_BIOME_N] = {
     },
     /* 1: STORM — heavy squalls, deep thunder rumble, dark cavity modes */
     {
-        .bed_pink_w   = 0.62f, .bed_brown_w = 0.56f, .bed_velvet_w = 0.30f,
+        .bed_pink_w   = 0.62f, .bed_brown_w = 0.56f, .bed_velvet_w = 0.06f,
         .shear1_hz    = 190.0f, .shear1_span = 340.0f, .shear1_k = 0.90f,
         .shear2_hz    = 1250.0f, .shear2_span = 1900.0f, .shear2_k = 0.85f,
         .gust_hz      = 0.44f, .swell_hz = 0.19f, .swell_depth = 0.44f,
@@ -343,9 +344,7 @@ static void textura_spawn_event(textura_vst_t *vs, uint32_t biome, float f0_hz, 
             slot = i;
         }
     }
-    if (!found_free && min_env > 0.03f &&
-        (biome == TX_BIOME_WIND || biome == TX_BIOME_OCEAN ||
-         biome == TX_BIOME_FOREST || biome == TX_BIOME_URBAN)) {
+    if (!found_free && min_env > 0.05f) {
         return;
     }
 
@@ -358,10 +357,10 @@ static void textura_spawn_event(textura_vst_t *vs, uint32_t biome, float f0_hz, 
     uint8_t etype = TX_EV_LEAF_TIN;
     switch (biome) {
     case TX_BIOME_RAIN:
-        etype = (r_type < 0.55f) ? TX_EV_LEAF_TIN : (r_type < 0.90f ? TX_EV_BUBBLE : TX_EV_SNAP);
+        etype = (r_type < 0.58f) ? TX_EV_DROPLET : (r_type < 0.90f ? TX_EV_LEAF_TIN : (r_type < 0.97f ? TX_EV_SNAP : TX_EV_BUBBLE));
         break;
     case TX_BIOME_STORM:
-        etype = (r_type < 0.40f) ? TX_EV_LEAF_TIN : (r_type < 0.65f ? TX_EV_BUBBLE : (r_type < 0.85f ? TX_EV_SNAP : TX_EV_THUMP));
+        etype = (r_type < 0.42f) ? TX_EV_DROPLET : (r_type < 0.66f ? TX_EV_GUST : (r_type < 0.84f ? TX_EV_THUMP : TX_EV_SNAP));
         break;
     case TX_BIOME_WIND:
         etype = (r_type < 0.72f) ? TX_EV_GUST : (r_type < 0.90f ? TX_EV_SHIMMER : TX_EV_CHIME);
@@ -370,13 +369,13 @@ static void textura_spawn_event(textura_vst_t *vs, uint32_t biome, float f0_hz, 
         etype = (r_type < 0.62f) ? TX_EV_CRACKLE : (r_type < 0.90f ? TX_EV_SNAP : TX_EV_THUMP);
         break;
     case TX_BIOME_STREAM:
-        etype = (r_type < 0.66f) ? TX_EV_BUBBLE : (r_type < 0.90f ? TX_EV_LEAF_TIN : TX_EV_SNAP);
+        etype = (r_type < 0.52f) ? TX_EV_DROPLET : (r_type < 0.74f ? TX_EV_FOAM : (r_type < 0.88f ? TX_EV_LEAF_TIN : TX_EV_BUBBLE));
         break;
     case TX_BIOME_OCEAN:
-        etype = (r_type < 0.58f) ? TX_EV_FOAM : (r_type < 0.86f ? TX_EV_THUMP : TX_EV_BUBBLE);
+        etype = (r_type < 0.58f) ? TX_EV_FOAM : (r_type < 0.84f ? TX_EV_THUMP : TX_EV_DROPLET);
         break;
     case TX_BIOME_FOREST:
-        etype = (r_type < 0.48f) ? TX_EV_SHIMMER : (r_type < 0.76f ? TX_EV_CHIME : (r_type < 0.90f ? TX_EV_BUBBLE : TX_EV_GUST));
+        etype = (r_type < 0.46f) ? TX_EV_SHIMMER : (r_type < 0.74f ? TX_EV_CHIME : (r_type < 0.90f ? TX_EV_GUST : TX_EV_SNAP));
         break;
     default: /* TX_BIOME_URBAN */
         etype = (r_type < 0.52f) ? TX_EV_HUM : (r_type < 0.76f ? TX_EV_CHIME : (r_type < 0.90f ? TX_EV_THUMP : TX_EV_GUST));
@@ -399,14 +398,24 @@ static void textura_spawn_event(textura_vst_t *vs, uint32_t biome, float f0_hz, 
     float f_mus = f0_hz * TX_PENTATONIC[deg];
 
     if (etype == TX_EV_BUBBLE) {
-        float f_nat = (420.0f + 1480.0f * r_pitch * r_pitch) * bright_scale;
-        float f_use = f_nat + tone_trk * (tx_clampf(f_mus * 2.0f, 180.0f, 6800.0f) - f_nat);
-        float dur_s = 0.014f + 0.032f * tx_uni(&vs->rng_l);
-        e->inc = tx_clampf(f_use * inv_fs, 0.002f, 0.32f);
-        e->dinc = 1.0f + (0.28f + 0.42f * (1.0f - tone_trk * 0.6f)) * inv_fs / dur_s;
-        e->att = 0.08f;
+        float f_nat = (420.0f + 1280.0f * r_pitch * r_pitch) * bright_scale;
+        float f_use = f_nat + tone_trk * (tx_clampf(f_mus * 2.0f, 180.0f, 6400.0f) - f_nat);
+        float dur_s = 0.010f + 0.018f * tx_uni(&vs->rng_l);
+        e->inc = tx_clampf(f_use * inv_fs, 0.002f, 0.30f);
+        /* v5.39: gentle physical drop micro-chirp (no cartoon bloops) */
+        float chirp_tot = 0.14f + 0.16f * (1.0f - tone_trk * 0.6f);
+        e->dinc = 1.0f + chirp_tot * inv_fs / (dur_s * 1.6f);
+        e->att = 0.12f;
         e->dec = fm_expf(-1.0f / (dur_s / inv_fs));
-        e->amp = 0.52f * r_amp;
+        e->amp = 0.20f * r_amp;
+    } else if (etype == TX_EV_DROPLET) {
+        float f_nat = (1200.0f + 3400.0f * r_pitch) * bright_scale;
+        float dur_s = 0.005f + 0.013f * tx_uni(&vs->rng_l);
+        e->inc = tx_clampf(f_nat * inv_fs, 0.01f, 0.36f);
+        e->dinc = 1.0f;
+        e->att = 0.22f;
+        e->dec = fm_expf(-1.0f / (dur_s / inv_fs));
+        e->amp = 0.48f * r_amp;
     } else if (etype == TX_EV_CRACKLE) {
         float f_nat = (1400.0f + 4200.0f * r_pitch) * bright_scale;
         float dur_s = 0.004f + 0.014f * tx_uni(&vs->rng_l);
@@ -779,7 +788,25 @@ static void textura_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
                 float over = (e->type == TX_EV_CHIME) ? 0.25f * fm_sin_turns(e->ph * 2.756f) : 0.0f;
                 /* Smooth zero-click onset shaping */
                 float shape_env = e->env * (1.0f - e->env * e->env * (1.0f - e->att));
-                sig = (osc + over) * shape_env * e->amp;
+                if (e->type == TX_EV_BUBBLE) {
+                    /* Blend 25% soft bandpass splash noise on onset so stream drops sound organic */
+                    float nz = tx_bipo(&vs->rng_l) * e->env;
+                    float ea1, ea2, ea3, elp, ebp;
+                    tx_svf_coef(e->inc * fs, 0.78f, inv_fs, &ea1, &ea2, &ea3);
+                    tx_svf_step(nz, ea1, ea2, ea3, &e->bp_s1, &e->bp_s2, &elp, &ebp);
+                    sig = (osc * 0.75f * shape_env + (ebp * 0.7f + elp * 0.3f) * 0.25f) * e->amp;
+                } else {
+                    sig = (osc + over) * shape_env * e->amp;
+                }
+            } else if (e->type == TX_EV_DROPLET) {
+                /* Short non-chirped bandpass droplet splash (zero sinusoidal bloop) */
+                float nz = tx_bipo(&vs->rng_l);
+                float onset = (e->env > 0.86f) ? ((1.0f - e->env) * (1.0f / 0.14f)) : 1.0f;
+                float imp = nz * e->env * onset;
+                float ea1, ea2, ea3, elp, ebp;
+                tx_svf_coef(e->inc * fs, 0.78f, inv_fs, &ea1, &ea2, &ea3);
+                tx_svf_step(imp, ea1, ea2, ea3, &e->bp_s1, &e->bp_s2, &elp, &ebp);
+                sig = (ebp * 0.62f + elp * 0.25f) * e->amp;
             } else if (e->type == TX_EV_HUM) {
                 float bell = 2.598f * e->env * (1.0f - e->env * e->env);
                 float osc = fm_sin_turns(e->ph) + 0.32f * fm_sin_turns(e->ph * 2.0f);
@@ -802,14 +829,15 @@ static void textura_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
                     sig = (ebp * 0.85f + elp * 0.20f) * e->amp;
                 }
             } else {
-                /* Crackle, snap, leaf/tin impulse: noise burst shaped by damped resonant SVF */
+                /* Crackle, snap, leaf/tin impulse: smooth C1 onset + exponential decay (zero cliff) */
                 float nz = tx_bipo(&vs->rng_l);
-                float imp = ((e->env > 0.72f) ? 1.0f : 0.35f) * nz * e->env;
+                float onset = (e->env > 0.88f) ? ((1.0f - e->env) * (1.0f / 0.12f)) : 1.0f;
+                float imp = nz * e->env * onset;
                 float f_ev = e->inc * fs;
                 float ea1, ea2, ea3, elp, ebp;
-                tx_svf_coef(f_ev, (e->type == TX_EV_CRACKLE) ? 0.28f : 0.45f, inv_fs, &ea1, &ea2, &ea3);
+                tx_svf_coef(f_ev, (e->type == TX_EV_CRACKLE) ? 0.32f : 0.52f, inv_fs, &ea1, &ea2, &ea3);
                 tx_svf_step(imp, ea1, ea2, ea3, &e->bp_s1, &e->bp_s2, &elp, &ebp);
-                sig = (ebp * 0.65f + imp * 0.28f) * e->amp;
+                sig = (ebp * 0.72f + elp * 0.18f) * e->amp;
             }
             ev_l += sig * e->pan_l;
             ev_r += sig * e->pan_r;
@@ -843,8 +871,8 @@ static void textura_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         float mix_r = (bed_r * bed_mix + ev_r * ev_mix + can_r * res_mix) * bc->norm_gain + halo_r * halo_mix;
 
         /* ADAA1 soft-knee saturation + DC block + envelope ramp */
-        float sat_l = fm_tanh_adaa1(mix_l * 1.65f, &vs->adaa_l_x1, &vs->adaa_l_F1) * 0.88f;
-        float sat_r = fm_tanh_adaa1(mix_r * 1.65f, &vs->adaa_r_x1, &vs->adaa_r_F1) * 0.88f;
+        float sat_l = fm_tanh_adaa1(mix_l * 1.65f, &vs->adaa_l_x1, &vs->adaa_l_F1) * 0.84f;
+        float sat_r = fm_tanh_adaa1(mix_r * 1.65f, &vs->adaa_r_x1, &vs->adaa_r_F1) * 0.84f;
 
         float dcl = sat_l - dc_xl + 0.9965f * dc_yl;
         dc_xl = sat_l; dc_yl = dcl;

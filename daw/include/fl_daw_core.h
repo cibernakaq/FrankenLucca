@@ -261,6 +261,8 @@ float     fl_daw_userdsp_get_param(const fl_daw_t *ctx, int idx);
 void      fl_daw_userdsp_set_bypass(fl_daw_t *ctx, int bypass);
 void      fl_daw_userdsp_set_mode(fl_daw_t *ctx, int mode);
 void      fl_daw_userdsp_set_midi_config(fl_daw_t *ctx, int channel_mode, int poly_voices, float dry_wet);
+void      fl_daw_userdsp_set_mpe_bend_range(fl_daw_t *ctx, int semis);
+void      fl_daw_userdsp_set_param_cc(fl_daw_t *ctx, int idx, int cc);
 void      fl_daw_userdsp_midi(fl_daw_t *ctx, uint8_t status, uint8_t d1, uint8_t d2);
 int       fl_daw_userdsp_status(const fl_daw_t *ctx, char *json_out, uint32_t cap);
 

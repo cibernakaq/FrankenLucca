@@ -132,7 +132,7 @@ static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
             rc = 1u;
         } else {
             char sn[36];
-            eng_list_step(dir);
+            ul_preset_step_active_list(dir);
 #ifdef UL_WS_TELEM_HASH_DEFINED
             sound_name(TSEL, sn);
 #else
@@ -1649,6 +1649,41 @@ static int ed_crv_v100_op124(const uint8_t *a, uint32_t n)
         ed_b(ul_user_dsp_cfg[ti].prog_hash & 0x7Fu);
         ed_b((ul_user_dsp_cfg[ti].prog_hash >> 7) & 0x7Fu);
         ed_b(rc);
+        return 1;
+    }
+    case 4u: { /* set_param_cc: [124, 4, trk, param_idx(0..7), cc(0..127 or 127=off)] */
+        uint32_t pidx = n >= 4u ? a[3] : 127u;
+        uint32_t cc   = n >= 5u ? a[4] : 127u;
+        if (n < 5u || a[2] >= NTRK || pidx >= 8u) {
+            rc = 1u;
+        } else {
+            ti = a[2];
+#if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+            fl_userdsp_wasm_set_param_cc(ti, (int)pidx, cc <= 126u ? (int)cc : -1);
+#else
+            (void)cc;
+#endif
+        }
+        ed_b(124u); ed_b(4u); ed_b(ti & 0x7Fu); ed_b(pidx & 7u); ed_b(cc & 0x7Fu); ed_b(rc);
+        return 1;
+    }
+    case 5u: { /* set_midi_cfg: [124, 5, trk, ch_mode(0..18), poly(1..32), mpe_bend(2..48)] */
+        uint32_t ch = n >= 4u ? a[3] : 0u;
+        uint32_t pv = n >= 5u ? a[4] : 8u;
+        uint32_t br = n >= 6u ? a[5] : 48u;
+        if (n < 4u || a[2] >= NTRK) {
+            rc = 1u;
+        } else {
+            ti = a[2];
+#if defined(FL_USERDSP_WASM) && FL_USERDSP_WASM
+            fl_userdsp_wasm_set_channel_filter(ti, (int)(ch <= 18u ? ch : 0u));
+            fl_userdsp_wasm_set_poly_voices(ti, (int)(pv >= 1u && pv <= 32u ? pv : 8u));
+            fl_userdsp_wasm_set_mpe_bend_range(ti, (int)(br >= 2u && br <= 48u ? br : 48u));
+#else
+            (void)ch; (void)pv; (void)br;
+#endif
+        }
+        ed_b(124u); ed_b(5u); ed_b(ti & 0x7Fu); ed_b(ch & 0x7Fu); ed_b(pv & 0x7Fu); ed_b(br & 0x7Fu); ed_b(rc);
         return 1;
     }
     default:
@@ -3236,6 +3271,30 @@ static int ed_crv_op87(const uint8_t *a, uint32_t n)
                 sgen.mode = a[4];
                 if (n >= 9u) {
                     switch (sgen.mode) {
+                    case SGEN_GRIDS:
+                        sgen.g_x = (uint8_t)clamp((int32_t)a[5], 0, 127);
+                        sgen.g_y = (uint8_t)clamp((int32_t)a[6], 0, 127);
+                        sgen.g_fill = (uint8_t)clamp((int32_t)a[7], 0, 127);
+                        sgen.g_chaos = (uint8_t)clamp((int32_t)a[8], 0, 127);
+                        break;
+                    case SGEN_MARBL:
+                        sgen.m_deja = (uint8_t)clamp((int32_t)a[5], 0, 127);
+                        sgen.m_bias = (uint8_t)clamp((int32_t)a[6], 0, 127);
+                        sgen.m_steps = (uint8_t)clamp((int32_t)a[7], 0, 127);
+                        sgen.m_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_TB3PO:
+                        sgen.t_dens = (uint8_t)clamp((int32_t)a[5], 0, 127);
+                        sgen.t_acc = (uint8_t)clamp((int32_t)a[6], 0, 127);
+                        sgen.t_slide = (uint8_t)clamp((int32_t)a[7], 0, 127);
+                        sgen.t_seed = a[8] ? a[8] : 1u;
+                        break;
+                    case SGEN_HARM:
+                        sgen.h_prog = (uint8_t)(a[5] % 6u);
+                        sgen.h_dens = (uint8_t)clamp((int32_t)a[6], 0, 127);
+                        sgen.h_all = a[7] ? 1u : 0u;
+                        sgen.h_seed = a[8] ? a[8] : 1u;
+                        break;
                     case SGEN_CA1D:
                         sgen.ca_rule = (uint8_t)(a[5] & 3u);
                         sgen.ca_dens = (uint8_t)clamp((int32_t)a[6], 10, 100);
@@ -3572,6 +3631,9 @@ static int ed_crv_op87(const uint8_t *a, uint32_t n)
     ed_b(1u);
     return 1;
 }
+
+#include "../seq_pro/ul_seq_pro_sysex.c"
+#include "../ul_v536_sysex.c"
 
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
@@ -3942,6 +4004,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         return ul_mut_crv_handle(a, n, ed_b_u8);
     if (op == 92u) {
         ul_lmid_host_ensure_bound();
+        if (n >= 2u && a[1] >= 20u && a[1] <= 29u)
+            return ul_mlib_crv_handle(a, n, ed_b_u8);
         return ul_lmid_crv_handle(a, n, ed_b_u8);
     }
 #ifdef UNLEASHED_UL_FAUNA2_STATE_H
@@ -3955,6 +4019,10 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
          * sub 2: SMAT key-range (ti, slot, klo, khi) -> [94,2,1]
          * sub 3: PARTS DIVIDE zone (ti, lo, hi, oct_bias64) -> [94,3,1] */
         uint32_t sub = n >= 2u ? a[1] : 0u;
+        if (sub >= 30u && sub <= 35u)
+            return ed_crv_seq_pro(sub, n >= 2u ? a + 2u : a, n >= 2u ? n - 2u : 0u);
+        if (sub >= 36u && sub <= 44u)
+            return ul_v536_sysex_handle(a, n);
         if (sub == 0u) {
             if (n >= 3u) {
                 uint32_t cmd = a[2];
@@ -4087,8 +4155,9 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 uint32_t k;
                 ed_b(94u); ed_b(9u); ed_b((uint8_t)ti_m); ed_b(mc->n_cords & 127u);
                 for (k = 0u; k < MODX_MAX_CORDS; k++) {
+                    uint8_t sc = (mc->cords[k].flags >> 1) & 3u;
                     ed_b(mc->cords[k].src & 127u);
-                    ed_b(mc->cords[k].dst & 127u);
+                    ed_b((uint8_t)((mc->cords[k].dst & 31u) | (sc << 5)));
                     int32_t av = (int32_t)mc->cords[k].amt + 100;
                     if (av < 0) av = 0; else if (av > 200) av = 200;
                     ed_b((uint8_t)(av >> 1)); /* 0..100 maps -100..+100 in 7-bit */
@@ -4096,10 +4165,13 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 return 1;
             }
             if (sub == 10u && n >= 7u) {
+                uint8_t dst_raw = a[5] & 127u;
+                uint8_t dst_id = dst_raw & 31u;
+                uint8_t scene = (n >= 8u) ? (a[7] & 3u) : ((dst_raw >> 5) & 3u);
                 int32_t amt_s = ((int32_t)(a[6] & 127u) * 2) - 100;
                 if (amt_s > 100) amt_s = 100;
                 if (amt_s < -100) amt_s = -100;
-                ul_modx_set_cord(ti_m, a[3] % MODX_MAX_CORDS, a[4] & 127u, a[5] & 127u, (int8_t)amt_s);
+                ul_modx_set_cord_ex(ti_m, a[3] % MODX_MAX_CORDS, a[4] & 127u, dst_id, (int8_t)amt_s, scene);
                 ed_b(94u); ed_b(10u); ed_b((uint8_t)ti_m); ed_b(a[3] & 15u); ed_b(mc->n_cords & 127u);
                 return 1;
             }
@@ -4115,19 +4187,47 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 return 1;
             }
             if (sub == 13u) {
+                /* Extended v5.30 cfg (backward compatible):
+                 * legacy: [94,13,trk,v1o,v2o,v3o,svf_lo7,sh,lfo2,env2]
+                 * ext:    + [cp3_lo7,vco_lo7,slope_lo7,rung_lo7,s960c_lo7,s960s_lo7,hi_bits]
+                 *   hi_bits: b0=svf[7], b1=cp3[7], b2=vco[7], b3=slope[7], b4=rung[7], b5=s960c[7], b6=s960s[7] */
                 if (n >= 10u) {
                     mc->vco1_oct  = a[3] % 5u;
                     mc->vco2_oct  = a[4] % 5u;
                     mc->vco3_oct  = a[5] % 5u;
-                    mc->svf_mode  = a[6] % 3u;
                     mc->sh_rate   = a[7] & 127u;
                     mc->lfo2_rate = a[8] & 127u;
                     mc->env2_dec  = a[9] & 127u;
+                    if (n >= 17u) {
+                        uint8_t hi = a[16] & 127u;
+                        mc->svf_mode    = (uint8_t)((a[6] & 127u)  | (((hi >> 0) & 1u) << 7));
+                        mc->cp3_drive   = (uint8_t)((a[10] & 127u) | (((hi >> 1) & 1u) << 7));
+                        mc->vco_cfg     = (uint8_t)((a[11] & 127u) | (((hi >> 2) & 1u) << 7));
+                        mc->slope_cfg   = (uint8_t)((a[12] & 127u) | (((hi >> 3) & 1u) << 7));
+                        mc->rung_cfg    = (uint8_t)((a[13] & 127u) | (((hi >> 4) & 1u) << 7));
+                        mc->seq960_cfg  = (uint8_t)((a[14] & 127u) | (((hi >> 5) & 1u) << 7));
+                        mc->seq960_skip = (uint8_t)((a[15] & 127u) | (((hi >> 6) & 1u) << 7));
+                    } else {
+                        mc->svf_mode = (uint8_t)((mc->svf_mode & 0xF8u) | (a[6] % 6u));
+                    }
                 }
+                uint8_t hi_out = (uint8_t)(
+                    (((mc->svf_mode >> 7) & 1u) << 0) |
+                    (((mc->cp3_drive >> 7) & 1u) << 1) |
+                    (((mc->vco_cfg >> 7) & 1u) << 2) |
+                    (((mc->slope_cfg >> 7) & 1u) << 3) |
+                    (((mc->rung_cfg >> 7) & 1u) << 4) |
+                    (((mc->seq960_cfg >> 7) & 1u) << 5) |
+                    (((mc->seq960_skip >> 7) & 1u) << 6)
+                );
                 ed_b(94u); ed_b(13u); ed_b((uint8_t)ti_m);
                 ed_b(mc->vco1_oct & 7u); ed_b(mc->vco2_oct & 7u); ed_b(mc->vco3_oct & 7u);
-                ed_b(mc->svf_mode & 3u); ed_b(mc->sh_rate & 127u);
+                ed_b(mc->svf_mode & 127u); ed_b(mc->sh_rate & 127u);
                 ed_b(mc->lfo2_rate & 127u); ed_b(mc->env2_dec & 127u);
+                ed_b(mc->cp3_drive & 127u); ed_b(mc->vco_cfg & 127u);
+                ed_b(mc->slope_cfg & 127u); ed_b(mc->rung_cfg & 127u);
+                ed_b(mc->seq960_cfg & 127u); ed_b(mc->seq960_skip & 127u);
+                ed_b(hi_out & 127u);
                 return 1;
             }
 #else
@@ -4191,6 +4291,52 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             ed_b((uint8_t)(cap.elastic_sync[ti_c] ? 1u : 0u));
             ed_b((uint8_t)(cap.loop_vary[ti_c] & 0x7Fu));
             return 1;
+        }
+        if (sub == 17u && n >= 4u) {
+            /* v5.30 Moog 914 Fixed Filter Bank (IT_FFB914) custom 14-band EQ:
+             * act 0: get   [94,17,0,trk] -> [94,17,0,trk,custom,b0..b13]
+             * act 1: band  [94,17,1,trk,band(0..13),val(0..127)]
+             * act 2: all14 [94,17,2,trk,b0..b13]
+             * act 3: reset [94,17,3,trk] */
+#ifdef UNLEASHED_UL_FFB914_H
+            uint32_t act = a[2] & 3u;
+            uint32_t ti_f = a[3] % NTRK;
+            uint32_t kb;
+            ul_ffb914_cfg_t *fc = &ul_ffb914_cfg[ti_f];
+            if (act == 1u && n >= 6u) {
+                uint32_t bi = a[4] % UL_FFB914_N_BANDS;
+                fc->bands[bi] = a[5] & 127u;
+                fc->custom = 1u;
+            } else if (act == 2u && n >= (4u + UL_FFB914_N_BANDS)) {
+                for (kb = 0u; kb < UL_FFB914_N_BANDS; kb++)
+                    fc->bands[kb] = a[4u + kb] & 127u;
+                fc->custom = 1u;
+            } else if (act == 3u) {
+                ul_ffb914_reset_cfg_trk(ti_f);
+            }
+            ed_b(94u); ed_b(17u); ed_b((uint8_t)act); ed_b((uint8_t)ti_f);
+            ed_b(fc->custom & 1u);
+            for (kb = 0u; kb < UL_FFB914_N_BANDS; kb++)
+                ed_b(fc->bands[kb] & 127u);
+            return 1;
+#else
+            ed_b(94u); ed_b(17u); ed_b(0u);
+            return 1;
+#endif
+        }
+        if (sub == 18u && n >= 3u) {
+            /* v5.30 #88 MODULAR-X DICE PATCH deterministic mutator:
+             * [94, 18, trk, seed_lo7, seed_hi7] -> [94, 18, trk, n_cords] */
+#ifdef UNLEASHED_UL_MODX_STATE_H
+            uint32_t ti_d = a[2] % NTRK;
+            uint32_t sd_d = (n >= 5u) ? ((uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 127u) << 7)) : 1u;
+            ul_modx_mutate(ti_d, sd_d);
+            ed_b(94u); ed_b(18u); ed_b((uint8_t)ti_d); ed_b(ul_modx_cfg[ti_d].n_cords & 127u);
+            return 1;
+#else
+            ed_b(94u); ed_b(18u); ed_b(0u); ed_b(0u);
+            return 1;
+#endif
         }
         ed_b(94u); ed_b((uint8_t)sub); ed_b(0u);
         return 1;
@@ -4265,6 +4411,74 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(ul_resamp.dest & 0x7Fu);
         ed_b(ul_resamp_pct() & 0x7Fu);
         ed_b(pk7 & 0x7Fu);
+        return 1;
+    }
+    if (op == 96u) {
+        /* v5.31 #96 MORPHO-RD Impact & A<->B Trajectory:
+         * [96, 0, ti] -> [96, 0, ti, impact, traj, manual_pos]
+         * [96, 1, ti, impact, traj, manual_pos] -> [96, 1, ti, impact, traj, manual_pos] */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_mrd_ensure_init(ti);
+        if (sub == 1u && n >= 6u) {
+            ul_mrd_cfg[ti].impact = (uint8_t)clamp((int32_t)a[3], 0, 127);
+            ul_mrd_cfg[ti].traj = (uint8_t)(a[4] & 3u);
+            ul_mrd_cfg[ti].manual_pos = (uint8_t)clamp((int32_t)a[5], 0, 127);
+        }
+        ed_b(96u);
+        ed_b(sub & 0x7Fu);
+        ed_b((uint8_t)ti);
+        ed_b(ul_mrd_cfg[ti].impact & 0x7Fu);
+        ed_b(ul_mrd_cfg[ti].traj & 3u);
+        ed_b(ul_mrd_cfg[ti].manual_pos & 0x7Fu);
+        return 1;
+    }
+    if (op == 97u) {
+        /* v5.31 CROSS-MORPH (Same & Cross-Engine Track A <-> Track B):
+         * [97, 0] -> [97, 0, en, ta, tb, mode, traj, mirror, cur_pos, rate, depth, pos_tgt]
+         * [97, 1, en, ta, tb, mode, traj, mirror, pos, rate, depth] -> status */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        ul_xmorph_init_defaults();
+        if (sub == 1u && n >= 11u) {
+            uint8_t tb_c = (uint8_t)(a[4] % NTRK);
+            ul_xmorph_configure(a[2], a[3], tb_c, a[5], a[6], a[7], a[8], a[9], a[10]);
+            if (a[2] && part_off(tb_c))
+                parts_set_off(tb_c, 0);
+        }
+        ed_b(97u);
+        ed_b(sub & 0x7Fu);
+        ed_b(ul_xmorph.enabled & 1u);
+        ed_b(ul_xmorph.trk_a & 7u);
+        ed_b(ul_xmorph.trk_b & 7u);
+        ed_b(ul_xmorph.mode & 3u);
+        ed_b(ul_xmorph.traj & 3u);
+        ed_b(ul_xmorph.midi_mirror & 1u);
+        ed_b((uint8_t)clamp((int32_t)(ul_xmorph.cur_pos * 127.0f + 0.5f), 0, 127));
+        ed_b(ul_xmorph.rate_u8 & 0x7Fu);
+        ed_b(ul_xmorph.depth_u8 & 0x7Fu);
+        ed_b(ul_xmorph.pos_u8 & 0x7Fu);
+        return 1;
+    }
+    if (op == 98u) {
+        /* v5.31 Guitar & String Articulations:
+         * [98, 0, ti] -> [98, 0, ti, tech, pick_pos, depth, flags]
+         * [98, 1, ti, tech, pick_pos, depth, flags] -> status
+         * [98, 2, ti, tech] -> momentary trigger */
+        uint32_t sub = n >= 2u ? a[1] : 0u;
+        uint32_t ti = (n >= 3u ? a[2] : song.sel) % NTRK;
+        ul_sartic_ensure_init(ti);
+        if (sub == 1u && n >= 7u) {
+            ul_sartic_set_cfg(ti, a[3], a[4], a[5], a[6]);
+        } else if (sub == 2u && n >= 4u) {
+            ul_sartic_trigger(ti, a[3]);
+        }
+        ed_b(98u);
+        ed_b(sub & 0x7Fu);
+        ed_b((uint8_t)ti);
+        ed_b(ul_sartic_cfg[ti].tech & 0x0Fu);
+        ed_b(ul_sartic_cfg[ti].pick_pos & 0x7Fu);
+        ed_b(ul_sartic_cfg[ti].depth & 0x7Fu);
+        ed_b(ul_sartic_cfg[ti].flags & 0x0Fu);
         return 1;
     }
     if (op == 127u)
@@ -4922,7 +5136,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(sk->thr_ret % THR_N);
         return 1;
     }
-    if (op == 35u) { /* GET/SET Drum Lane Mix: [35, sub, trk, lane, pan+63, tune+24, decay+64, usr_role] */
+    if (op == 35u) { /* GET/SET Drum Lane Mix: [35, sub, trk, lane, pan+63, tune+24, decay+64, usr_role (, choke_grp)] */
         uint32_t sub = n >= 2u ? a[1] : 0u;
         uint32_t trk_i = (n >= 3u ? a[2] : song.sel) % NTRK;
         uint32_t ln = (n >= 4u ? a[3] : 0u) & 7u;
@@ -4932,6 +5146,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             sk->dlane_tune[ln] = (int8_t)clamp((int32_t)(a[5] & 127u) - 24, -24, 24);
             sk->dlane_decay[ln] = (int8_t)clamp((int32_t)(a[6] & 127u) - 64, -64, 63);
             ul_ext.sk_usr_kit[ln] = (uint8_t)(a[7] <= DVT_COUNT ? a[7] : 0u);
+            if (n >= 9u)
+                sk->dlane_choke[ln] = (uint8_t)(a[8] <= 4u ? a[8] : 0u);
             ui.force = 1;
         }
         ed_b(35u);
@@ -4941,6 +5157,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b((uint32_t)((int32_t)sk->dlane_tune[ln] + 24));
         ed_b((uint32_t)((int32_t)sk->dlane_decay[ln] + 64));
         ed_b(ul_ext.sk_usr_kit[ln]);
+        ed_b(sk->dlane_choke[ln] & 7u);
         return 1;
     }
     if (op == 36u) { /* FREE TAKE: [36, act(0=inspect,1=push,2=analyze,3=commit,4=clear), ...] */
@@ -4973,7 +5190,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         ed_b(sk_free_bars & 127u);
         return 1;
     }
-    if (op == 37u) { /* THROW & PERFORM extra: [37, act(0=get,1=add(trk,k,d+64),2=rel,3=pf_set(gate,dub)), ...] */
+    if (op == 37u) { /* THROW, PERFORM extra & v5.33 Beatmaking/MC (act 0..10) */
         uint32_t act = n >= 2u ? a[1] : 0u;
         uint32_t trk_i = (n >= 3u ? a[2] : song.sel) % NTRK;
         if (act == 1u && n >= 5u) sk_throw_add(trk_i, a[3] & 3u, (int32_t)(a[4] & 127u) - 64);
@@ -4982,6 +5199,113 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             if (a[2]) perf_held |= PF_BIT(PF_GATE); else perf_held &= ~PF_BIT(PF_GATE);
             if (a[3]) perf_held |= PF_BIT(PF_DUB);  else perf_held &= ~PF_BIT(PF_DUB);
         }
+#if FELUCCA_UNLEASHED
+        else if (act == 4u) { /* Note Repeat: [37, 4, trk, rate(0..8), vel(0..127), note(0..127), gate(0/1)] */
+            if (n >= 4u) ul_nr_set_rate((uint8_t)a[3]);
+            if (n >= 7u) {
+                if (a[6]) ul_nr_pad_event((uint8_t)trk_i, (uint8_t)(a[5] & 127u), (uint8_t)(a[4] & 127u), 1u);
+                else      ul_nr_pad_event((uint8_t)trk_i, (uint8_t)(a[5] & 127u), 0u, 0u);
+            } else if (n >= 5u) {
+                ul_nr_set_live_vel((uint8_t)(a[4] & 127u));
+            }
+            ed_b(37u); ed_b(4u); ed_b(trk_i); ed_b(ul_nr_state.rate & 127u);
+            ed_b(ul_nr_state.vel & 127u); ed_b(ul_nr_state.note & 127u); ed_b(ul_nr_state.held & 1u);
+            return 1;
+        }
+        else if (act == 5u) { /* Groove Template: [37, 5, trk, tpl(0..7), amt(0..100)] */
+            if (n >= 4u) {
+                uint32_t tpl = a[3] < UL_GRV_COUNT ? a[3] : 0u;
+                uint32_t amt = n >= 5u ? (a[4] > 100u ? 100u : a[4]) : 100u;
+                const ul_groove_def_t *g = &UL_GROOVE_DEFS[tpl];
+                load_begin(&trk[trk_i], UNDO_PAT);
+                trk[trk_i].p[P_SSWING] = (int16_t)((g->swing_pct * (int32_t)amt) / 100);
+                trk[trk_i].p[P_SQNT] = 0; /* v5.35: enable micro-timing so Groove Template nudges actually play */
+                uint32_t sl = (uint32_t)clamp(trk[trk_i].p[P_SLEN], 1, NSTEP);
+                for (uint32_t si = 0u; si < sl; si++) {
+                    step_t *st_s = &trk[trk_i].step[si];
+                    sk_step_set_nudge64(trk_i, si, st_s, (int32_t)((g->nudge16[si & 15u] * (int32_t)amt) / 100));
+                }
+                load_end(&trk[trk_i]);
+                ui.force = 1;
+            }
+            ed_b(37u); ed_b(5u); ed_b(trk_i); ed_b((uint32_t)clamp(trk[trk_i].p[P_SSWING], 0, 127));
+            return 1;
+        }
+        else if (act == 6u) { /* SLICE per-pad cfg: [37, 6, trk, slice(0..31), pitch_p24(0..48), gain(0..127), rev(0/1), choke(0..4), timelock(0/1)] */
+            slc_scfg_ensure();
+            uint32_t sl = n >= 4u ? (a[3] & 31u) : 0u;
+            if (n >= 9u) {
+                slc_scfg[trk_i][sl].pitch_st  = (int8_t)clamp((int32_t)a[4] - 24, -24, 24);
+                slc_scfg[trk_i][sl].gain      = (uint8_t)(a[5] & 127u);
+                slc_scfg[trk_i][sl].rev       = (uint8_t)(a[6] ? 1u : 0u);
+                slc_scfg[trk_i][sl].choke_grp = (uint8_t)(a[7] <= 4u ? a[7] : 0u);
+                slc_timelock[trk_i]           = (uint8_t)(a[8] ? 1u : 0u);
+                ui.force = 1;
+            }
+            ed_b(37u); ed_b(6u); ed_b(trk_i); ed_b(sl);
+            ed_b((uint32_t)clamp((int32_t)slc_scfg[trk_i][sl].pitch_st + 24, 0, 48));
+            ed_b(slc_scfg[trk_i][sl].gain & 127u);
+            ed_b(slc_scfg[trk_i][sl].rev & 1u);
+            ed_b(slc_scfg[trk_i][sl].choke_grp & 7u);
+            ed_b(slc_timelock[trk_i] & 1u);
+            return 1;
+        }
+        else if (act == 7u) { /* SLICE Lazy Chop: [37, 7, trk, cmd(0=disarm, 1=arm, 2=tap)] */
+            uint32_t cmd = n >= 4u ? a[3] : 0u;
+            int res = 0;
+            if (cmd == 0u)      slc_lazy_chop_arm(trk_i, 0u);
+            else if (cmd == 1u) slc_lazy_chop_arm(trk_i, 1u);
+            else if (cmd == 2u) res = slc_lazy_chop_tap(trk_i);
+            ed_b(37u); ed_b(7u); ed_b(trk_i); ed_b(slc_lazy_armed[trk_i] & 1u);
+            ed_b((uint32_t)(res > 0 ? (res & 127) : 0));
+            return 1;
+        }
+        else if (act == 8u) { /* Live MC Bus: [37, 8, en, htune_on, htune_retune, throw_on, gate_thr, comp_amt, (opt) gain, (opt) deess] */
+            if (n >= 8u) {
+                ul_mic_bus.enabled      = (uint8_t)(a[2] ? 1u : 0u);
+                ul_mic_bus.htune_mix    = (uint8_t)(a[3] ? 127u : 0u);
+                ul_mic_bus.htune_retune = (uint8_t)(a[4] & 127u);
+                ul_mic_bus.throw_amt    = (uint8_t)(a[5] ? 127u : 0u);
+                ul_mic_bus.gate_thr     = (uint8_t)(a[6] & 127u);
+                ul_mic_bus.comp         = (uint8_t)(a[7] & 127u);
+                if (n >= 9u) ul_mic_bus.gain  = (uint8_t)(a[8] & 127u);
+                else if (ul_mic_bus.gain == 0u) ul_mic_bus.gain = 72u;
+                if (n >= 10u) ul_mic_bus.deess = (uint8_t)(a[9] & 127u);
+                ui.force = 1;
+            }
+            ed_b(37u); ed_b(8u); ed_b(ul_mic_bus.enabled & 1u);
+            ed_b(ul_mic_bus.htune_mix ? 1u : 0u);
+            ed_b(ul_mic_bus.htune_retune & 127u);
+            ed_b(ul_mic_bus.throw_amt ? 1u : 0u);
+            ed_b(ul_mic_bus.gate_thr & 127u);
+            ed_b(ul_mic_bus.comp & 127u);
+            ed_b(ul_mic_bus.gain & 127u);
+            ed_b(ul_mic_bus.deess & 127u);
+            return 1;
+        }
+        else if (act == 9u) { /* Master Vinyl Sim + Ducking: [37, 9, vinyl_on, vinyl_amt, duck_rel, bypass_lo7, bypass_hi1] */
+            if (n >= 7u) {
+                ul_vinyl_on         = (uint8_t)(a[2] ? 1u : 0u);
+                ul_vinyl_amt        = (uint8_t)(a[3] & 127u);
+                ul_duck_rel         = (uint8_t)(a[4] & 127u);
+                ul_duck_bypass_mask = (uint8_t)((a[5] & 0x7Fu) | ((a[6] & 1u) << 7));
+                ui.force = 1;
+            }
+            ed_b(37u); ed_b(9u); ed_b(ul_vinyl_on & 1u); ed_b(ul_vinyl_amt & 127u);
+            ed_b(ul_duck_rel & 127u); ed_b(ul_duck_bypass_mask & 0x7Fu); ed_b((ul_duck_bypass_mask >> 7) & 1u);
+            return 1;
+        }
+        else if (act == 10u) { /* Perform PF_DJFX / PF_BRAKE: [37, 10, djfx_on, brake_on] */
+            if (n >= 4u) {
+                if (a[2]) perf_held |= PF_BIT(PF_DJFX);  else perf_held &= ~PF_BIT(PF_DJFX);
+                if (a[3]) perf_held |= PF_BIT(PF_BRAKE); else perf_held &= ~PF_BIT(PF_BRAKE);
+            }
+            ed_b(37u); ed_b(10u);
+            ed_b((perf_held & PF_BIT(PF_DJFX)) != 0u);
+            ed_b((perf_held & PF_BIT(PF_BRAKE)) != 0u);
+            return 1;
+        }
+#endif
         ed_b(37u);
         ed_b(trk_i);
         ed_b((uint32_t)clamp(sk_thr_off[trk_i][0] + 64, 0, 127));
@@ -6268,6 +6592,51 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             ed_b((u >> 14) & 127u);
             ed_b((u >> 7) & 127u);
             ed_b(u & 127u);
+            return 1;
+        } else if (sub == 7u) {
+            /* v5.32 Sethares Timbre-Scale Coupling for #90 ADDITIVE-64:
+             * [79, 7, ti] -> get; [79, 7, ti, on(0/1)] -> set */
+#ifdef UNLEASHED_ENG_ADDITIVE64_C
+            if (n >= 4u) {
+                ul_add64_set_sethares(ti, (uint8_t)(a[3] ? 1u : 0u));
+                ui.force = 1;
+            }
+            ed_b(79u); ed_b(7u); ed_b(ti & 127u); ed_b(ul_add64_sethares[ti] & 1u);
+#else
+            ed_b(79u); ed_b(7u); ed_b(ti & 127u); ed_b(0u);
+#endif
+            return 1;
+        } else if (sub == 8u) {
+            /* v5.32 Active microtonal status query:
+             * [79, 8, ti] -> [79, 8, ti, micro_scl, count, period_hi, period_mid, period_lo, sethares, scala_cnt, kbm_cnt, kbm_sel] */
+            uint32_t ms = ts_cfg.trk[ti].micro_scl;
+            uint32_t cnt = 12u;
+            int32_t pc100 = 120000;
+            if (ms >= 1u && ms <= TS_MICRO_COUNT) {
+                cnt = TS_MICRO_SCALE[ms - 1u].count;
+                pc100 = TS_MICRO_SCALE[ms - 1u].pitch[cnt];
+            } else if (ms >= TS_MICRO_COUNT + 2u) {
+                uint32_t sl = ms - (TS_MICRO_COUNT + 2u);
+                if (sl < ul_scala_count() && ul_scala_bank[sl].valid) {
+                    cnt = ul_scala_bank[sl].count;
+                    pc100 = ul_scala_bank[sl].pitch[cnt];
+                }
+            }
+            uint32_t pu = (uint32_t)clamp(pc100, 0, 400000);
+            uint32_t seth = 0u;
+#ifdef UNLEASHED_ENG_ADDITIVE64_C
+            seth = ul_add64_sethares[ti] & 1u;
+#endif
+            ed_b(79u); ed_b(8u); ed_b(ti & 127u);
+            ed_b(ms & 127u);
+            ed_b(cnt & 127u);
+            ed_b((pu >> 14) & 127u);
+            ed_b((pu >> 7) & 127u);
+            ed_b(pu & 127u);
+            ed_b(seth);
+            ed_b(ul_scala_count() & 127u);
+            ed_b(ul_kbm_count() & 127u);
+            ed_b(ul_kbm_sel[ti] & 127u);
             return 1;
         }
         {

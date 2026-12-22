@@ -222,7 +222,7 @@ static const char *const COUNTIN_N[3] = {"OFF", "1 BAR", "2 BARS"};
 #if FELUCCA_UNLEASHED
 static const char *const CURVE_N[2] = {"PRO", "STOCK"};
 static const char *const VIEW_N[2] = {"STD", "DETAIL"};
-static const char *const TONE_N[3] = {"FULL", "SOFT", "NIGHT"};
+static const char *const TONE_N[3] = {"VIVID", "SOFT", "NIGHT"};
 static const char *const VALLOC_N[2] = {"STEAL", "ACTIVE"};
 static const char *const TAKEOVER_N[2] = {"JUMP", "JOIN"};
 static const char *const MWDEF_N[4] = {"VIBRATO", "TREMOLO", "CUTOFF", "OFF"};
@@ -311,7 +311,7 @@ static uint32_t menu_get(uint32_t row)
     case MI_TONE: return favorites.factory[ENGI_DIGITAL][29] ? (favorites.factory[ENGI_DIGITAL][29] - 1u) % 3u : 1u;
     case MI_VALLOC: return (ui_ul_prefs & 0x40u) != 0u;
     case MI_TAKEOVER: return (ui_ul_prefs & 0x20u) != 0u;
-    case MI_AUTOSAVE: return (ui_ul_prefs & 0x80u) == 0u && (ui_prefs & PREF_RESTORE_OFF) == 0u;
+    case MI_AUTOSAVE: return (ui_ul_prefs & 0x80u) == 0u;
     case MI_CURVE: return (ui_ul_prefs & UL_PREF_STOCK) != 0u;
     case MI_FXOFF: return (ui_ul_prefs & UL_PREF_FX_OFF) != 0u;
     case MI_MKNOBS: return (ui_ul_prefs & UL_PREF_MKNOBS_OFF) != 0u;
@@ -406,12 +406,7 @@ static void menu_put(uint32_t row, uint32_t v)
         fx_usb_fixed = (ui_prefs & PREF_USB_FIXED) != 0u;   /* (at once; every frame too: ui_input) */
         scope_mix = (ui_prefs2 & (PREF_SCOPE_MIX >> 16)) != 0u;
 #if FELUCCA_UNLEASHED
-        if (row == MI_RESTORE) {
-            if (ui_prefs & PREF_RESTORE_OFF)
-                ui_ul_prefs |= 0x80u;
-            else
-                ui_ul_prefs &= (uint8_t)~0x80u;
-        }
+        /* MI_RESTORE controls PREF_RESTORE_OFF independently of MI_AUTOSAVE (ui_ul_prefs & 0x80u). */
 #endif
 #if FELUCCA_CPU2
         if (row == MI_CPU2)                            /* (the second core starts at power-on only, main.c; and
@@ -475,13 +470,10 @@ static void menu_put(uint32_t row, uint32_t v)
         ui.force = 1;
         break;
     case MI_AUTOSAVE:
-        if (v) {
+        if (v)
             ui_ul_prefs &= (uint8_t)~0x80u;
-            ui_prefs &= (uint8_t)~PREF_RESTORE_OFF;
-        } else {
+        else
             ui_ul_prefs |= 0x80u;
-            ui_prefs |= PREF_RESTORE_OFF;
-        }
         ui.force = 1;
         break;
     case MI_CURVE:

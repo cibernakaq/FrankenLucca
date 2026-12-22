@@ -40,7 +40,7 @@
 #define TAPETRON_POLY      16u
 #define TT_STRIP_N         10u
 #define TT_PLAY_N          3u
-#define N_TAPETRON_PRESETS 32u
+#define N_TAPETRON_PRESETS 33u
 
 enum {
     TT_STRIP_0 = 0, /* 3-VIOLINS */
@@ -499,19 +499,19 @@ static void tapetron_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     if (mix_cur > 0.001f && strip_b != strip_a)
         tt_build_strip_coef(sb, fs, inv_fs, &cb);
 
-    /* Shared capstan motor sag on polyphonic load (authentic Mellotron PSU/flywheel droop) */
+    /* Polyphony-safe capstan sag (read-only per voice; avoids multicore data race on pm->capstan_sag) */
     uint32_t n_act = 0u, vi_k;
     for (vi_k = 0u; vi_k < TAPETRON_POLY; vi_k++) {
         if (t->v[vi_k].active)
             n_act++;
     }
     float sag_tgt = tt_clampf((float)(n_act > 1u ? (n_act - 1u) : 0u) * 0.0024f * (0.35f + 0.65f * wow_cur), 0.0f, 0.012f);
-    pm->capstan_sag += 0.08f * (sag_tgt - pm->capstan_sag);
-    float capstan_mul = 1.0f - pm->capstan_sag;
+    float capstan_sag_eff = (vi == 0u) ? (pm->capstan_sag += 0.08f * (sag_tgt - pm->capstan_sag)) : sag_tgt;
+    float capstan_mul = 1.0f - capstan_sag_eff;
 
     /* Varispeed pitch/tone coupling: lower notes track slightly warmer, upper notes brighter */
     float varispd_st = tt_clampf(((float)v->note - 60.0f) * (1.0f / 24.0f), -1.2f, 1.2f);
-    float tone_eff = tt_clampf(tone_cur + 0.14f * varispd_st - pm->capstan_sag * 12.0f, 0.0f, 1.0f);
+    float tone_eff = tt_clampf(tone_cur + 0.14f * varispd_st - capstan_sag_eff * 12.0f, 0.0f, 1.0f);
 
     /* Magnetic Tape Head EQ: ~100 Hz HPF + 82 Hz magnetic head bump + 860 Hz boxy mid + 1.1-8.2 kHz LPF */
     float hpf_rc = fm_expf(-FM_TWO_PI * 95.0f * inv_fs);
@@ -858,13 +858,15 @@ static const preset_t TAPETRON_PRESETS[N_TAPETRON_PRESETS] = {
     { "DRIFTING REEDS",  { TT_STRIP_8, TT_STRIP_6,  56,  68, 68, 44, 40, TT_PLAY_LOOP    }, { 16, 92, 116, 62 }, 12, 0, FX(0, 26, 30, 62), PAT(6)  },
     { "CHAMBERLIN GTRS", { TT_STRIP_9, TT_STRIP_6,  40,  86, 32, 36, 54, TT_PLAY_LOOP    }, {  0, 92,  82, 54 }, 14, 0, FX(0, 22, 30, 56), PAT(3)  },
     { "SYMPHONIC TAPE",  { TT_STRIP_6, TT_STRIP_5,  46,  90, 28, 28, 34, TT_PLAY_LOOP    }, { 24, 96, 122, 72 }, 14, 0, FX(0, 34, 30, 68), PAT(5)  },
+    { "PROG ROCK MELLOT", { TT_STRIP_0, TT_STRIP_3,  52,  86, 24, 24, 32, TT_PLAY_LOOP   }, { 16, 94, 120, 60 }, 14, 0, FX(2, 26, 32, 64), PAT(5)  },
 };
 
 static const char *const TAPETRON_CAT[N_TAPETRON_PRESETS] = {
     "PAD",   "WIND",  "VOCAL", "STRING","VOCAL", "BRASS", "STRING","KEYS",
     "WIND",  "PLUCK", "PAD",   "WIND",  "VOCAL", "BRASS", "KEYS",  "PLUCK",
     "STRING","VOCAL", "WIND",  "STRING","BRASS", "VOCAL", "WIND",  "PAD",
-    "FX",    "VOCAL", "FX",    "KEYS",  "BASS",  "WIND",  "PLUCK", "PAD"
+    "FX",    "VOCAL", "FX",    "KEYS",  "BASS",  "WIND",  "PLUCK", "PAD",
+    "STRING"
 };
 _Static_assert(NELEM(TAPETRON_CAT) == NELEM(TAPETRON_PRESETS), "TAPETRON_CAT matches presets");
 

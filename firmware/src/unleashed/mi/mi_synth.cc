@@ -169,6 +169,9 @@ struct BrxInst {
   uint32_t drift_rng;
   int32_t drift_lp;
   int32_t prev_s;
+#if !defined(__PI32V2__)
+  float hb_a[3], hb_b[3];
+#endif
 };
 
 static_assert(sizeof(ElxOmin) <= MI_ELX_STRIDE, "MI_ELX_STRIDE too small");
@@ -904,6 +907,10 @@ void mi_brx_init(void *mem) {
   b->drift_rng = 0x6A09E667u;
   b->drift_lp = 0;
   b->prev_s = 0;
+#if !defined(__PI32V2__)
+  b->hb_a[0] = b->hb_a[1] = b->hb_a[2] = 0.0f;
+  b->hb_b[0] = b->hb_b[1] = b->hb_b[2] = 0.0f;
+#endif
 }
 
 void mi_brx_render(void *mem, const mi_brx_params_t *p, int16_t *out, unsigned n) {
@@ -932,7 +939,23 @@ void mi_brx_render(void *mem, const mi_brx_params_t *p, int16_t *out, unsigned n
     b->osc.Render(no_sync, os, k * 2u);
     for (unsigned i = 0; i < k; ++i) {
       int32_t s0 = os[i * 2u], s1 = os[i * 2u + 1u];
+#if !defined(__PI32V2__)
+      /* Exact 2-stage polyphase HIIR halfband 2x downsampler (matching dsp_float.h) */
+      const float c0 = 0.091994724f, c1 = 0.317108117f, c2 = 0.584460827f, c3 = 0.854180069f;
+      float x0 = (float)s0 * (1.0f / 32768.0f);
+      float x1 = (float)s1 * (1.0f / 32768.0f);
+      float p0 = c0 * (x1 - b->hb_a[1]) + b->hb_a[0];
+      float q0 = c1 * (x0 - b->hb_b[1]) + b->hb_b[0];
+      float p1 = c2 * (p0 - b->hb_a[2]) + b->hb_a[1];
+      float q1 = c3 * (q0 - b->hb_b[2]) + b->hb_b[1];
+      b->hb_a[0] = x1; b->hb_a[1] = p0; b->hb_a[2] = p1;
+      b->hb_b[0] = x0; b->hb_b[1] = q0; b->hb_b[2] = q1;
+      int32_t y = (int32_t)(0.5f * (p1 + q1) * 32768.0f);
+      if (y > 32767) y = 32767;
+      if (y < -32768) y = -32768;
+#else
       int32_t y = (b->prev_s + 2 * s0 + s1) >> 2;
+#endif
       b->prev_s = s1;
       out[done + i] = (int16_t)y;
     }

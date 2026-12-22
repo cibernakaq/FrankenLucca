@@ -508,7 +508,7 @@ def run_platform_ctest(vcvars: Optional[str], cmake: Optional[str], ctest: Optio
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Unified FrankenLucca Unleashed QA runner.")
-    ap.add_argument("--profile", choices=("quick", "dsp", "bench", "sbc", "all", "realism", "tablet-smoke", "tablet-full"), default="quick")
+    ap.add_argument("--profile", choices=("quick", "dsp", "speech", "diversity", "bench", "sbc", "audit", "all", "realism", "tablet-smoke", "tablet-full"), default="quick")
     ap.add_argument("--engine", default=None, help="Fast filter by engine ID or name (e.g. 83, WAVELET, HYPER8)")
     ap.add_argument("--rebuild-mi", action="store_true", help="Force rebuild of mi_dsp static library")
     ap.add_argument("--force-compile", action="store_true", help="Force recompilation of C test binaries")
@@ -532,8 +532,11 @@ def main() -> int:
 
     want_sbc = args.profile in ("quick", "sbc", "all")
     want_dsp = args.profile in ("dsp", "all")
+    want_speech = args.profile in ("speech", "all")
+    want_diversity = args.profile in ("diversity", "all")
     want_quick_dsp = args.profile == "quick"
     want_bench = args.profile in ("bench", "all")
+    want_audit = args.profile in ("audit", "all")
     want_realism = args.profile == "realism"
     want_tablet = args.profile in ("tablet-smoke", "tablet-full")
 
@@ -571,7 +574,7 @@ def main() -> int:
             rc, out, dt = _run_cmd([sys.executable, str(ROOT / "tools" / "check_versions.py"), "--target", "felucca"])
             record("check_versions", rc == 0, out.strip(), dt)
 
-    if want_quick_dsp or want_dsp or want_bench or want_realism:
+    if want_quick_dsp or want_dsp or want_speech or want_bench or want_realism:
         ok, msg = ensure_generated_tables()
         record("gen_tables", ok, msg)
         if ok:
@@ -581,6 +584,18 @@ def main() -> int:
     # Assemble C test targets & compile them in parallel
     c_jobs: List[Tuple[str, str, List[str], Optional[List[str]], List[str], bool]] = []
     # tuple: (display_name, bin_name, sources, extra_cflags, run_args, link_mi)
+
+    if want_audit:
+        t0_a = time.monotonic()
+        rc_a, out_a, _ = _run_cmd([sys.executable, str(ROOT / "tools" / "audit_static_invariants.py")])
+        record("audit_static_invariants", rc_a == 0, out_a.strip(), time.monotonic() - t0_a)
+        c_jobs.extend([
+            ("test_all_fx_qa", "test_all_fx_qa", ["tests/test_all_fx_qa.c", "platform/fl_mc_posix.c"], None, [], True),
+            ("test_parallel_perf_qa", "test_parallel_perf_qa", ["tests/test_parallel_perf_qa.c", "platform/fl_mc_posix.c"], None, [], True),
+            ("test_stress_bench_unit", "test_stress_bench_unit", ["tests/test_stress_bench_unit.c", "platform/fl_mc_posix.c"], None, [], True),
+            ("test_sequencer_exhaustive_qa", "test_sequencer_exhaustive_qa", ["tests/test_sequencer_exhaustive_qa.c", "platform/fl_mc_posix.c"], None, [], True),
+            ("test_fx_env_lfo_arp_exhaustive_qa", "test_fx_env_lfo_arp_exhaustive_qa", ["tests/test_fx_env_lfo_arp_exhaustive_qa.c", "platform/fl_mc_posix.c"], None, [], True),
+        ])
 
     if want_quick_dsp or want_dsp:
         c_jobs.append(("test_fl_simd_unit (native)", "test_fl_simd_unit_native", ["tests/test_fl_simd_unit.c"], None, [], False))
@@ -603,6 +618,19 @@ def main() -> int:
         if not args.engine:
             c_jobs.append(("test_multicore_voice_safety", "test_multicore_voice_safety", ["tests/test_multicore_voice_safety.c", "platform/fl_mc_posix.c"], None, [], True))
             c_jobs.append(("test_v525_anti_whine_poly_qa", "test_v525_anti_whine_poly_qa", ["tests/test_v525_anti_whine_poly_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_v530_moog_modular_qa", "test_v530_moog_modular_qa", ["tests/test_v530_moog_modular_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_speech_engine_qa", "test_speech_engine_qa", ["tests/test_speech_engine_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_pitch_monotonicity_qa", "test_pitch_monotonicity_qa", ["tests/test_pitch_monotonicity_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_geno_evolve_qa", "test_geno_evolve_qa", ["tests/test_geno_evolve_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_dsl_qa", "test_dsl_qa", ["tests/test_dsl_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_cross_morph_qa", "test_cross_morph_qa", ["tests/test_cross_morph_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_string_artic_qa", "test_string_artic_qa", ["tests/test_string_artic_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_microtonal_sethares_spfrz_qa", "test_microtonal_sethares_spfrz_qa", ["tests/test_microtonal_sethares_spfrz_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_midi_lib_qa", "test_midi_lib_qa", ["tests/test_midi_lib_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_hiphop_beatmaking_qa", "test_hiphop_beatmaking_qa", ["tests/test_hiphop_beatmaking_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_electro_charango_genres_qa", "test_electro_charango_genres_qa", ["tests/test_electro_charango_genres_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_sequencer_exhaustive_qa", "test_sequencer_exhaustive_qa", ["tests/test_sequencer_exhaustive_qa.c", "platform/fl_mc_posix.c"], None, [], True))
+            c_jobs.append(("test_fx_env_lfo_arp_exhaustive_qa", "test_fx_env_lfo_arp_exhaustive_qa", ["tests/test_fx_env_lfo_arp_exhaustive_qa.c", "platform/fl_mc_posix.c"], None, [], True))
 
     if want_dsp and not args.engine:
         # Gate 1 (v5.25): 44.1 -> 48 kHz resampler.h imaging rejection check when sibling Studio repo is present
@@ -666,6 +694,26 @@ def main() -> int:
             else:
                 rc_r, out_r, _ = _run_cmd([str(test_exe)])
                 record("resampler_44k_48k_rejection", rc_r == 0, out_r.strip(), time.monotonic() - t0_r)
+
+    if want_speech:
+        t0_sp = time.monotonic()
+        ok_sp, exe_sp, msg_sp, dt_sp = compile_c_target(
+            "test_speech_engine_qa",
+            ["tests/test_speech_engine_qa.c", "platform/fl_mc_posix.c"],
+            link_mi=True,
+            force_compile=args.force_compile,
+            core_mtime=_latest_core_mtime(),
+            vcvars=vcvars,
+            clang=clang,
+        )
+        if not ok_sp:
+            record("speech_engine_s1_s10", False, msg_sp, dt_sp)
+        else:
+            rc_sp, out_sp, _ = _run_cmd([sys.executable, str(ROOT / "tools" / "audit_speech_intelligibility.py"), "--bin", str(exe_sp)])
+            record("speech_engine_s1_s10", rc_sp == 0, out_sp.strip(), time.monotonic() - t0_sp)
+
+    if want_diversity:
+        c_jobs.append(("test_preset_diversity_matrix", "test_preset_diversity_matrix", ["tests/test_preset_diversity_matrix.c"], None, ["--dump-csv", "build/preset_diversity_latest.csv"], True))
 
     if want_bench:
         bench_csv = "build/dsp_cpu_bench_engine.csv" if args.engine else "build/dsp_cpu_bench_latest.csv"

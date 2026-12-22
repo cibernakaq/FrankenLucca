@@ -161,23 +161,7 @@ static inline float vp_polyblep(float p, float dt)
 /* Band-limited triangle via C1 PolyBLAMP at p = 0 and p = 0.5 */
 static inline float vp_tri_blamp(float p, float dt)
 {
-    float raw = (p < 0.5f) ? (4.0f * p - 1.0f) : (3.0f - 4.0f * p);
-    if (dt <= 1e-6f || dt >= 0.25f)
-        return raw;
-    if (p < dt) {
-        float u = 1.0f - p / dt;
-        raw += 2.0f * dt * u * u;
-    } else if (p > 1.0f - dt) {
-        float u = 1.0f - (1.0f - p) / dt;
-        raw += 2.0f * dt * u * u;
-    }
-    float d5 = p - 0.5f;
-    if (d5 < 0.0f) d5 = -d5;
-    if (d5 < dt) {
-        float u = 1.0f - d5 / dt;
-        raw -= 2.0f * dt * u * u;
-    }
-    return raw;
+    return fm_tri_blamp(p, dt);
 }
 
 static inline float vp_saw_blep(float p, float dt)
@@ -357,7 +341,7 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     float slp01  = (float)cfg->slope * (1.0f / 127.0f);
 
     ul_vapro_wdf_coef_t wcoef;
-    ul_vapro_wdf_setup(&wcoef, model, (uint8_t)p[P_FTYPE], cut_q8, res01, drv01, bias_b, bass01, slp01, (float)FS);
+    ul_vapro_wdf_setup(&wcoef, model, (uint8_t)p[P_FTYPE], cut_q8, res01, drv01, bias_b, bass01, slp01, 2.0f * (float)FS);
 
     float dt1 = (float)inc1 * (1.0f / 4294967296.0f);
     float dt2 = (float)inc2 * (1.0f / 4294967296.0f);
@@ -437,14 +421,15 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         uint32_t ph2_next = ph2_cur + inc2;
 
         if (sync_on && ph1_next < ph1_cur) {
-            /* Master VCO1 wrapped: reset slave VCO2 at exact fractional offset */
+            /* Master VCO1 wrapped: reset slave VCO2 at exact fractional offset (2-pt PolyBLEP) */
             float frac = (float)ph1_next / (float)(inc1 ? inc1 : 1u);
-            float f_before = 1.0f - frac;
-            uint32_t ph2_wrap = ph2_next - (uint32_t)(frac * (float)inc2);
-            float jump = ((float)ph2_wrap * (2.0f / 4294967296.0f));
-            if (jump > 1.8f) jump = 1.8f;
-            vco2 -= jump * (f_before * f_before * 0.5f);
-            vs->sync_next_blep = -jump * (0.5f * frac * frac - frac + 0.5f);
+            float remain = 1.0f - frac;
+            uint32_t ph2_at = ph2_cur + (uint32_t)(remain * (float)inc2);
+            float v_before = vp_eval_vco((float)ph2_at * (1.0f / 4294967296.0f), 0.0f, shp2_01, pw2);
+            float v_after  = vp_eval_vco(0.0f, 0.0f, shp2_01, pw2);
+            float jump = (v_after - v_before) * 0.5f;
+            vco2 += jump * fm_blep_before(-remain);
+            vs->sync_next_blep = jump * fm_blep_after(frac);
             ph2_next = (uint32_t)(frac * (float)inc2);
         }
 
@@ -477,19 +462,25 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
         float u0, u1, f0, f1;
         dsp_hiir_2x_up(&vs->hiir_up, sig * pre_drv, &u0, &u1);
-        /* v5.28: 2x HIIR oversampled NR2 nonlinear ZDF filters for LAD/DIODE/K35/OB-OTA + audio-rate VCO3->Cutoff */
-        if (model == VP_FLT_LAD) {
-            float g_nr = wcoef.g;
-            if (v3_w > 0.01f && xmod_u > 0.01f) {
-                g_nr = vp_clampf(g_nr * (1.0f + 0.35f * vco3 * xmod_u), 0.0005f, 1.85f);
+        /* v5.28/v5.30: 2x HIIR oversampled NR2 nonlinear ZDF filters for LAD/DIODE/K35/OB-OTA + bipolar audio-rate VCO3->Cutoff */
+        float g_xmod = wcoef.g;
+        {
+            float xmod_bi = (xmod_u - 64.0f) * (1.0f / 63.0f);
+            if (xmod_bi < -1.0f) xmod_bi = -1.0f; else if (xmod_bi > 1.0f) xmod_bi = 1.0f;
+            if (v3_w > 0.01f && (xmod_bi > 0.01f || xmod_bi < -0.01f)) {
+                g_xmod = vp_clampf(g_xmod * (1.0f + 0.35f * vco3 * xmod_bi), 0.0005f, 1.85f);
             }
+        }
+        /* v5.38: ul_vapro_wdf_setup() already pre-warps g at 2*FS; do NOT half-angle a second time */
+        float g_2x = vp_clampf(g_xmod, 0.0005f, 3.5f);
+        if (model == VP_FLT_LAD) {
             float drv_nr = vp_clampf(pre_drv, 0.5f, 3.2f);
             f0 = ul_nr2_ladder_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2], &vs->wdf.s[3],
-                                    u0 / pre_drv, g_nr * 0.5f, res01, drv_nr, bass01) * mdl_gain;
+                                    u0 / pre_drv, g_2x, res01, drv_nr, bass01) * mdl_gain;
             f1 = ul_nr2_ladder_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2], &vs->wdf.s[3],
-                                    u1 / pre_drv, g_nr * 0.5f, res01, drv_nr, bass01) * mdl_gain;
+                                    u1 / pre_drv, g_2x, res01, drv_nr, bass01) * mdl_gain;
         } else if (model == VP_FLT_DIODE) {
-            float g_nr = vp_clampf(wcoef.g * 0.5f, 0.0005f, 1.85f);
+            float g_nr = vp_clampf(g_2x, 0.0005f, 1.85f);
             float drv_nr = vp_clampf(pre_drv, 0.5f, 3.2f);
             f0 = ul_nr2_diode_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2], &vs->wdf.s[3],
                                    &vs->wdf.fb[0], &vs->wdf.fb[1], &vs->wdf.fb[2],
@@ -498,17 +489,18 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
                                    &vs->wdf.fb[0], &vs->wdf.fb[1], &vs->wdf.fb[2],
                                    u1 / pre_drv, g_nr, res01, drv_nr, bias_b) * mdl_gain;
         } else if (model == VP_FLT_K35 && (uint8_t)p[P_FTYPE] == 0u) {
-            float g_nr = vp_clampf(wcoef.g * 0.5f, 0.0005f, 1.85f);
+            float g_nr = vp_clampf(g_2x, 0.0005f, 1.85f);
             float drv_nr = vp_clampf(pre_drv, 0.5f, 3.2f);
             f0 = ul_nr2_k35_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2],
                                  u0 / pre_drv, g_nr, res01, drv_nr, bias_b, 0u) * mdl_gain;
             f1 = ul_nr2_k35_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2],
                                  u1 / pre_drv, g_nr, res01, drv_nr, bias_b, 0u) * mdl_gain;
         } else if (model == VP_FLT_OBOTA && slp01 < 0.85f) {
-            float g_nr = vp_clampf(wcoef.g * 0.5f, 0.0005f, 1.85f);
-            float mode_m = (p[P_FTYPE] == 1) ? 0.5f : (p[P_FTYPE] == 2 ? 1.0f : 0.0f);
-            f0 = ul_nr2_sem_tick(&vs->wdf.s[0], &vs->wdf.s[1], u0 / pre_drv, g_nr, res01, mode_m, pre_drv) * mdl_gain;
-            f1 = ul_nr2_sem_tick(&vs->wdf.s[0], &vs->wdf.s[1], u1 / pre_drv, g_nr, res01, mode_m, pre_drv) * mdl_gain;
+            float g_nr = vp_clampf(g_2x, 0.0005f, 1.85f);
+            int mode_i = (p[P_FTYPE] == 1) ? 1 : (p[P_FTYPE] == 2 ? 2 : 0);
+            float morph_m = (float)mode_i * 0.5f;
+            f0 = ul_nr2_sem_tick(&vs->wdf.s[0], &vs->wdf.s[1], u0 / pre_drv, g_nr, res01, morph_m, mode_i) * mdl_gain;
+            f1 = ul_nr2_sem_tick(&vs->wdf.s[0], &vs->wdf.s[1], u1 / pre_drv, g_nr, res01, morph_m, mode_i) * mdl_gain;
         } else {
             f0 = ul_vapro_wdf_tick(&vs->wdf, &wcoef, u0) * mdl_gain;
             f1 = ul_vapro_wdf_tick(&vs->wdf, &wcoef, u1) * mdl_gain;
@@ -1086,6 +1078,13 @@ static const preset_t VAPRO_PRESETS[] = {
     { "JP-8 ARPEGGIO",  { 82,  12,  12,   0,  84,  32,  26, VP_FLT_LP12  }, {  0,  64,  64,  34 }, 34, 0, FX( 4, 24, 32, 36), PAT(13)},
     { "JP-8 DUAL POLY", { 64,   7,  20,  12,  82,  28,  24, VP_FLT_OBOTA }, {  8,  84, 110,  56 }, 28, 0, FX( 4, 34, 24, 46), PAT(6) },
     { "JP-8 BASS",      { 78, -12,  10,  44,  46,  42,  44, VP_FLT_LP12  }, {  0,  68,  88,  22 }, 48, 1, FX( 8, 18,  0,  8), PAT(2) },
+    /* 64..66 (+3): v5.31 Rock Synth Pack */
+    { "ARENA ROCK LEAD",  { 72,   0,  20,  12,  92,  46,  52, VP_FLT_LAD   }, {  0,  80, 114,  40 }, 38, 1, FX(12, 22, 30, 44), PAT(4) },
+    { "PROG MOOG SOLO",   { 66,  -7,  16,  18,  86,  48,  48, VP_FLT_LAD   }, {  0,  82, 116,  38 }, 36, 1, FX(10, 18, 28, 38), PAT(4) },
+    { "SYNTH ROCK BRASS", { 68,   7,  22,  14,  76,  34,  38, VP_FLT_OBOTA }, {  8,  82, 110,  42 }, 42, 0, FX( 8, 30, 22, 42), PAT(6) },
+    /* 67..68 (+2): v5.34 City Pop Lead & Juno Pad */
+    { "TOKYO FUSION LEAD",{ 74,   0,  18,  10,  94,  38,  42, VP_FLT_OBOTA }, {  0,  78, 114,  34 }, 36, 1, FX( 6, 24, 28, 36), PAT(4) },
+    { "CITY POP JUNO PAD",{ 60,   0,  28,  16,  72,  16,  22, VP_FLT_LP12  }, { 16,  86, 118,  64 }, 24, 0, FX( 0, 48, 22, 54), PAT(6) },
 };
 
 typedef struct {
@@ -1153,6 +1152,11 @@ static const ul_vapro_ext_preset_t VAPRO_EXT_PRESETS[] = {
     { 24, 64, 22, 48,  96,  88,  40,  12, 68,  88,  0,  64, 0 }, /* 61 JP-8 ARPEGGIO */
     { 24, 64, 26, 48, 108,  76,  64,   7, 74,  94,  8,  64, 0 }, /* 62 JP-8 DUAL POLY */
     { 32, 66, 18, 60,  96,  92,  96, -12, 60, 102,  0,  64, 1 }, /* 63 JP-8 BASS */
+    { 38, 66, 22, 58,  96,  72,  76,   0, 74, 104,  0,  64, 0 }, /* 64 ARENA ROCK LEAD */
+    { 36, 64, 18, 64,  96,  64,  80, -12, 62, 106,  0,  64, 1 }, /* 65 PROG MOOG SOLO */
+    { 30, 64, 24, 54, 104,  80,  72,   0, 78,  98,  0,  64, 0 }, /* 66 SYNTH ROCK BRASS */
+    { 28, 64, 20, 48, 104,  84,  68,   0, 74,  98,  0,  64, 0 }, /* 67 TOKYO FUSION LEAD */
+    { 20, 64, 28, 44,  96,  98, 106,   0, 82,  94,  8,  64, 0 }, /* 68 CITY POP JUNO PAD */
 };
 _Static_assert(NELEM(VAPRO_EXT_PRESETS) == NELEM(VAPRO_PRESETS), "VAPRO_EXT_PRESETS matches VAPRO_PRESETS");
 #undef VP_EXT_DEF

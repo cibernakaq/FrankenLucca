@@ -562,12 +562,64 @@ static void ul_pre_lim_reset_metrics(void)
     ul_pre_lim_sat_hits = 0u;
 }
 
+/* v5.33 Master-bus Vinyl Sim (SP-404 / LO-FI flavor: wow/flutter + warm saturation + subtle crackle) */
+static uint8_t ul_vinyl_on;
+static uint8_t ul_vinyl_amt = 64u;
+static struct {
+    float buf_l[256], buf_r[256];
+    uint32_t wp;
+    float wow_ph, flt_ph;
+    float lp_l, lp_r;
+    uint32_t rng_s;
+} ul_vinyl_st = { .rng_s = 0x5A3C91D5u };
+
+static void ul_vinyl_block_f32(float *l, float *r, uint32_t n)
+{
+    if (!ul_vinyl_on || ul_vinyl_amt == 0u) return;
+    float amt = (float)ul_vinyl_amt * (1.0f / 127.0f);
+    for (uint32_t i = 0u; i < n; i++) {
+        ul_vinyl_st.buf_l[ul_vinyl_st.wp & 255u] = l[i];
+        ul_vinyl_st.buf_r[ul_vinyl_st.wp & 255u] = r[i];
+        ul_vinyl_st.wow_ph += 0.55f / 44100.0f;
+        if (ul_vinyl_st.wow_ph >= 1.0f) ul_vinyl_st.wow_ph -= 1.0f;
+        ul_vinyl_st.flt_ph += 6.1f / 44100.0f;
+        if (ul_vinyl_st.flt_ph >= 1.0f) ul_vinyl_st.flt_ph -= 1.0f;
+        float wsin = sinf(6.2831853f * ul_vinyl_st.wow_ph);
+        float fsin = sinf(6.2831853f * ul_vinyl_st.flt_ph);
+        float del = 48.0f + amt * (18.0f * wsin + 3.0f * fsin);
+        uint32_t d0 = (uint32_t)del;
+        float fr = del - (float)d0;
+        float vl = ul_vinyl_st.buf_l[(ul_vinyl_st.wp - d0) & 255u] * (1.0f - fr)
+                 + ul_vinyl_st.buf_l[(ul_vinyl_st.wp - d0 - 1u) & 255u] * fr;
+        float vr = ul_vinyl_st.buf_r[(ul_vinyl_st.wp - d0) & 255u] * (1.0f - fr)
+                 + ul_vinyl_st.buf_r[(ul_vinyl_st.wp - d0 - 1u) & 255u] * fr;
+        /* Warm SP-style soft saturation + subtle rolloff */
+        float drv = 1.0f + amt * 0.65f;
+        vl = vl * drv / (1.0f + fm_fabsf(vl * drv) * 0.45f * amt);
+        vr = vr * drv / (1.0f + fm_fabsf(vr * drv) * 0.45f * amt);
+        float cut = 0.65f - 0.30f * amt;
+        ul_vinyl_st.lp_l += (vl - ul_vinyl_st.lp_l) * cut;
+        ul_vinyl_st.lp_r += (vr - ul_vinyl_st.lp_r) * cut;
+        /* Subtle dust hiss & rare vinyl crackle */
+        uint32_t rs = ul_vinyl_st.rng_s * 1664525u + 1013904223u;
+        ul_vinyl_st.rng_s = rs;
+        float nz = ((float)(int32_t)(rs >> 16) * (1.0f / 32768.0f)) * 0.0018f * amt;
+        float pop = ((rs & 0xFFFFFu) == 0x777u) ? (0.045f * amt) : 0.0f;
+        l[i] = ul_vinyl_st.lp_l + nz + pop;
+        r[i] = ul_vinyl_st.lp_r + nz - pop * 0.7f;
+        ul_vinyl_st.wp++;
+    }
+}
+
 static __attribute__((noinline)) void ul_master_out_f32(float *l, float *r, uint32_t n, int lim_on)
 {
     uint32_t i;
     float gr_pk = lim_on ? ul_mc_f32.gr_pk_db : 0.0f;
     float saf_gr_pk = 0.0f;
     int had_signal = 0;
+
+    if (ul_vinyl_on && ul_vinyl_amt > 0u)
+        ul_vinyl_block_f32(l, r, n);
 
     if (lim_env == LIM_T && dc_l == 0 && dc_r == 0 && dce_l == 0 && dce_r == 0) {
         memset(&ul_mast_f32, 0, sizeof ul_mast_f32);
@@ -676,6 +728,8 @@ static uint8_t ul_duck_trig;
 static uint32_t ul_duck_pump_acc;
 static int32_t ul_duck_env;       /* 0..32768: 32768 at trigger, decays to 0 over 1/8 note */
 static int32_t ul_duck_gain = 32768;
+static uint8_t ul_duck_rel = 64u;          /* v5.33: 0..127 (64 = default half-beat release) */
+static uint8_t ul_duck_bypass_mask = 0u;   /* v5.33: per-track ducking bypass bitmask (bits 0..7) */
 
 static void ul_duck_hit(void)
 {
@@ -718,17 +772,24 @@ static void ul_duck_block(uint32_t n)
         ul_duck_trig = 0;
         ul_duck_env = 32768;
     } else if (ul_duck_env > 0) {
-        uint32_t rel_blks = (beat_samples() >> 1) / (n ? n : CTL);
+        uint32_t rel_scale = 32u + (uint32_t)ul_duck_rel; /* 32..159 (~0.5x..2.5x half-beat) */
+        uint32_t rel_blks = ((beat_samples() >> 1) * rel_scale / 96u) / (n ? n : CTL);
         int32_t step = rel_blks > 0u ? (int32_t)(32768u / rel_blks) : 4096;
         ul_duck_env -= step > 0 ? step : 1;
         if (ul_duck_env < 0)
             ul_duck_env = 0;
     }
-    /* Smooth quadratic curve: deeper dip at hit, musical lift */
+    /* Smooth quadratic curve: deeper dip at hit, musical lift + slew to prevent step clicks */
     {
         int32_t c = (ul_duck_env * ul_duck_env) >> 15;
         int32_t dip = (c * amt * 230) >> 15;             /* up to ~-20 dB at DUCK 127 */
-        ul_duck_gain = 32768 - clamp(dip, 0, 29491);
+        int32_t tgt = 32768 - clamp(dip, 0, 29491);
+        int32_t diff = tgt - ul_duck_gain;
+        if (diff < 0)
+            ul_duck_gain += diff >> 1;                   /* fast smooth attack (~1.5 ms) */
+        else
+            ul_duck_gain += diff >> 2;                   /* smooth click-free release */
+        if (abs(tgt - ul_duck_gain) < 4) ul_duck_gain = tgt;
     }
 }
 

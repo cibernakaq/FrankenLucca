@@ -228,13 +228,6 @@ static inline int32_t smp_next_adpcm(const smp_zone_t *z, voice_t *v, smp_vext_t
         v->s[1] = z->idx;
     }
     v->ph[0] = pos;
-#if !defined(__PI32V2__)
-    /* v5.24: Suppress 4-bit IMA ADPCM ultrasonic quantization hiss on quiet decay tails */
-    if (s > -96 && s < 96) {
-        s = (s * ((s < 0 ? -s : s))) / 96;
-    }
-    s = (s * 3 + vx->ring[7]) >> 2;
-#endif
     return s;
 }
 
@@ -489,7 +482,7 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     int32_t d16 = clamp(m->pitch16 + p[P_E1] * 16 + tune16 - root16, -1536, 576);
     uint32_t r = pow2_q16(d16);
     uint32_t brate = is_pcm ? (sfz->rate_q16 ? sfz->rate_q16 : 65536u) : az->rate;
-    uint32_t stepq = (r >> 8) * (brate >> 8);
+    uint32_t stepq = (uint32_t)(((uint64_t)r * (uint64_t)brate) >> 16);
     if (is_pcm) {
         int32_t tune_rem = tune_c * 16 - tune16 * 100;
         if (tune_rem != 0) {
@@ -587,9 +580,12 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
                 if (is_stereo) vx->ring_r[7] = (int16_t)sr_next;
             } else {
                 int32_t ap = smp_next_adpcm(az, v, vx, do_loop);
-                /* v5.25: Gentle post-ADPCM anti-hiss smoothing filter (uses ring[7] prior sample cleanly) */
+                /* v5.38: Quadratic tail-hiss gate + 2-tap anti-hiss LPF strictly on 4-bit IMA ADPCM (SF2 PCM16 untouched) */
+                if (ap > -96 && ap < 96) {
+                    ap = (ap * (ap < 0 ? -ap : ap)) / 96;
+                }
                 int32_t prev_ap = vx->ring[6];
-                vx->ring[7] = (int16_t)((ap * 3 + prev_ap) >> 2);
+                vx->ring[7] = (int16_t)((ap * 2 + prev_ap + vx->ring[5]) >> 2);
             }
         }
 
@@ -785,7 +781,7 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
     const smp_zone_t *z = smp_zone((uint32_t)v->s[4]);
     uint32_t i, frac = v->ph[1];
     int32_t d16 = clamp(m->pitch16 + p[P_E1] * 16 - z->root16, -1536, 576);   /* <= 3 octaves up: bounded decode load */
-    uint32_t r = pow2_q16(d16), stepq = (r >> 8) * (z->rate >> 8);   /* Q16 samples per output */
+    uint32_t r = pow2_q16(d16), stepq = (uint32_t)(((uint64_t)r * (uint64_t)z->rate) >> 16);   /* Q16 samples per output */
     int32_t bits = p[P_E2], lp = 4000 + ((clamp((p[P_E4] << 8) + m->cutoff, 0, 127 << 8) * 28767) >> 15);
     int32_t drv = p[P_E6], sh = bits / 10;
     if (v->s[6] == 2) {                               /* no sample data: the sine at the note's pitch + TUNE */

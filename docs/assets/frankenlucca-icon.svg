@@ -1,32 +1,48 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
   <defs>
-    <linearGradient id="openCoreArc" x1="130" y1="256" x2="382" y2="256" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FF6B2B" />
-      <stop offset="45%" stop-color="#FF9436" />
-      <stop offset="100%" stop-color="#2DD4BF" />
+    <linearGradient id="flBg" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B222E" />
+      <stop offset="100%" stop-color="#11161F" />
     </linearGradient>
-    <linearGradient id="bgGlow" x1="256" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#171C26" />
-      <stop offset="100%" stop-color="#11141B" />
+    <linearGradient id="flOct" x1="256" y1="128" x2="256" y2="384" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222A37" />
+      <stop offset="100%" stop-color="#121721" />
+    </linearGradient>
+    <linearGradient id="flOrbit" x1="172" y1="322" x2="340" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF" />
+      <stop offset="50%" stop-color="#FF6B2B" />
+      <stop offset="100%" stop-color="#FF8F52" />
+    </linearGradient>
+    <linearGradient id="flWave" x1="146" y1="256" x2="366" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF" />
+      <stop offset="48%" stop-color="#FF6B2B" />
+      <stop offset="100%" stop-color="#A855F7" />
     </linearGradient>
   </defs>
 
-  <!-- Deep studio obsidian rounded square -->
-  <rect width="512" height="512" rx="112" fill="#11141B" />
-  <rect x="6" y="6" width="500" height="500" rx="106" fill="url(#bgGlow)" stroke="#1F2633" stroke-width="4" />
+  <!-- Obsidian squircle chassis -->
+  <rect width="512" height="512" rx="116" fill="url(#flBg)" />
+  <rect x="8" y="8" width="496" height="496" rx="108" stroke="#2B3442" stroke-width="5" />
 
-  <!-- Subtle recessed dial track -->
-  <path d="M 142.86 369.14 A 160 160 0 1 1 369.14 369.14"
-        stroke="#1C2230" stroke-width="26" stroke-linecap="round" />
+  <!-- 3-segment glowing open ring (Amber / Cyan / Violet) -->
+  <!-- Top-left Amber arc (~180° -> 302°) -->
+  <path d="M 78 242 A 178 178 0 0 1 350 105" stroke="#FF6B2B" stroke-width="24" stroke-linecap="butt" />
+  <!-- Right Cyan arc (~312° -> 50°) -->
+  <path d="M 370 121 A 178 178 0 0 1 370 391" stroke="#2DD4BF" stroke-width="24" stroke-linecap="butt" />
+  <!-- Bottom-left Violet arc (~60° -> 170°) -->
+  <path d="M 350 407 A 178 178 0 0 1 78 270" stroke="#A855F7" stroke-width="24" stroke-linecap="butt" />
 
-  <!-- Open-arc rotary dial (open-source "open-core" ring) -->
-  <path d="M 142.86 369.14 A 160 160 0 1 1 369.14 369.14"
-        stroke="url(#openCoreArc)" stroke-width="26" stroke-linecap="round" />
+  <!-- Chamfered obsidian octagon core -->
+  <polygon points="204,132 308,132 380,204 380,308 308,380 204,380 132,308 132,204"
+           fill="url(#flOct)" stroke="#384252" stroke-width="7" stroke-linejoin="round" />
+  <polygon points="210,146 302,146 366,210 366,302 302,366 210,366 146,302 146,210"
+           fill="#141923" stroke="#26303E" stroke-width="4" stroke-linejoin="round" />
 
-  <!-- Hybrid saw/sine synth waveform -->
-  <path d="M 162 256 L 224 186 L 256 256 C 272 291 282 326 303 326 C 324 326 336 291 350 256"
-        stroke="#F8FAFC" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Tilted orbital ellipse -->
+  <ellipse cx="256" cy="256" rx="92" ry="30" transform="rotate(-42 256 256)"
+           stroke="url(#flOrbit)" stroke-width="10" />
 
-  <!-- Minimal spark/node dot in the open-core gap -->
-  <circle cx="256" cy="400" r="15" fill="#FF6B2B" />
+  <!-- Tri-color morphing waveform (cyan saw -> amber peak/valley -> violet sine) -->
+  <path d="M 150 264 L 180 264 L 204 218 L 226 300 L 256 226 C 270 198 282 222 294 256 C 306 290 318 310 330 278 C 338 258 344 254 362 254"
+        stroke="url(#flWave)" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

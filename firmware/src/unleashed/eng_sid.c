@@ -86,8 +86,12 @@ static void sid_render(track_t *t, voice_t *v, int32_t *__restrict out, uint32_t
     uint32_t d0 = inc >> 3, d1 = 0;
     if (!lf)
         lf = SID_LFSR_INIT;
-    if (sync || ring)
-        inc2 = pitch_inc(clamp(m->pitch16 + p[P_E3] * 16, 0, 2047));
+    if (sync || ring) {
+        int32_t f_p = m->pitch16 + p[P_E3] * 16;
+        inc2 = pitch_inc(clamp(f_p, 0, 2047));
+        if (m->fine)
+            inc2 = (uint32_t)cents_inc(clamp(f_p, 0, 2047), 0, m->fine);
+    }
     d1 = inc2 >> 3;
     if (tab)
         gain = SID_TGAIN[model][mask == 3u ? 0 : mask - 4u];
@@ -99,7 +103,7 @@ static void sid_render(track_t *t, voice_t *v, int32_t *__restrict out, uint32_t
     for (i = 0; i < n; i++) {
         uint32_t w = sid_w12(mask, ph0, ph1, pw, ring, lf, wt);
         int32_t y;
-        if (tab) {
+        if (tab || sync) {
             uint32_t j;
             for (j = 1; j < SID_OVER; j++)
                 w += sid_w12(mask, ph0 + j * d0, ph1 + j * d1, pw, ring, lf, wt);

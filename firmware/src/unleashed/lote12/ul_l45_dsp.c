@@ -72,9 +72,9 @@ static void ul_l4_sost_cc(uint32_t ti, uint32_t val)
     uint32_t i;
     if (val >= 64u) {
         if (!rt->sost_on) {
-            uint16_t m = 0u;
+            uint32_t m = 0u;
             for (i = 0u; i < NVOICE; i++)
-                if (t->v[i].gate) m |= (uint16_t)(1u << i);
+                if (t->v[i].gate) m |= (1u << i);
             rt->sost_on = 1u;
             rt->sost_mask = m;
         }

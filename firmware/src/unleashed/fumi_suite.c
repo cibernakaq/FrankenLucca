@@ -325,9 +325,10 @@ static uint32_t fumi_arp_dur(track_t *t, uint32_t period, int32_t sw, int advanc
 {
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
     const ul_fumi_trk_t *ft = &ul_ext.fumi[ti];
-    (void)sw;
-    if (!advance && fumi_arp_cached_dur[ti] > 0u)
+    static uint32_t last_period[NTRK];
+    if (!advance && fumi_arp_cached_dur[ti] > 0u && last_period[ti] == period)
         return fumi_arp_cached_dur[ti];
+    last_period[ti] = period;
 
     if (fumi_oro_start[ti] < 1.0f)
         fumi_oro_start[ti] = fumi_oro_mult[ti] = 1.0f;
@@ -358,6 +359,13 @@ static uint32_t fumi_arp_dur(track_t *t, uint32_t period, int32_t sw, int advanc
     float frac = 0.5f + (pair - 0.5f) * q;
     float s = 2.0f * frac * base;
     float l = 2.0f * base - s;
+    /* Apply swing offset cleanly */
+    if (sw != 0) {
+        s += (t->arp_idx & 1u) ? -(float)sw : (float)sw;
+        if (s < 64.0f) s = 64.0f;
+        l += (t->arp_idx & 1u) ? (float)sw : -(float)sw;
+        if (l < 64.0f) l = 64.0f;
+    }
     const float flam_floor = 0.045f * 44100.0f;   /* 1984.5 samples = 45 ms anti-flam floor */
     if (s < flam_floor) {
         s = flam_floor;

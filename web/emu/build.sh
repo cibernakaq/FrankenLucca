@@ -61,7 +61,7 @@ emcc $OPT -ffp-contract=off -std=gnu99 -w $CFLAGS_EXTRA \
     -c web/emu/felucca_web.c -o build/emu/felucca_web.o
 
 # shellcheck disable=SC2086
-em++ $OPT $CFLAGS_EXTRA --no-entry -sSTANDALONE_WASM -sSTACK_SIZE=1048576 -sINITIAL_MEMORY=67108864 -sFILESYSTEM=0 \
+em++ $OPT $CFLAGS_EXTRA --no-entry -sSTANDALONE_WASM -sSTACK_SIZE=1048576 -sINITIAL_MEMORY=100663296 -sFILESYSTEM=0 \
     build/emu/felucca_web.o $MI_OBJS -o build/emu/felucca.wasm
 
 [ "${EMU_PREVIEW:-1}" = 0 ] && PREVIEW='' || PREVIEW=' (preview)'

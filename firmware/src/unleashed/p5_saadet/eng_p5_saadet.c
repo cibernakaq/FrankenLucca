@@ -117,6 +117,12 @@ static const p5s_recipe_t P5F_RECIPES[] = {
                      22, 0, 1,0,1,
                      58, 0, 0,1,0, 12, 1,0,0,0,1, 0,0,
                       0, 5, 0, 1, 0,   4,24,26,48, 3},
+    {"ARENA ROCK POLY",     24,26, 10, 0,1, 0,1,0, 42,64, 0,0,1,  0,
+                    108,104, 0, 88, 36, 0, 0, 68, 1, 0, 38,
+                      2,78,108,42,  2,78,108,42, 1,
+                      8, 0, 0,1,0,
+                     48, 0, 0,1,0, 12, 1,1,0,0,0, 0,0,
+                      0, 5, 2, 1, 0,   6,32,26,48, 6},
 };
 
 static void p5s_recipe_build_ex(uint32_t pi, p5s_patch_t *out)
@@ -586,8 +592,8 @@ static void p5s_samples(p5s_voice_t *__restrict s, const uint8_t *__restrict p,
             if (p[P5S_SYNC] && nb < s->phase[1] && db) {
                 float frac = p5s_sync_frac(0u - s->phase[1], db), remain = 1.0f - frac;
                 uint32_t at = s->phase[0] + (uint32_t)((float)da * frac);
-                float before = p5s_wave(at, da, pw, p[P5S_SAW_A], p[P5S_PULSE_A], 0, &unused);
-                float after = p5s_wave(0, da, pw, p[P5S_SAW_A], p[P5S_PULSE_A], 0, &unused);
+                float before = p5s_wave(at, 0, pw, p[P5S_SAW_A], p[P5S_PULSE_A], 0, &unused);
+                float after = p5s_wave(0, 0, pw, p[P5S_SAW_A], p[P5S_PULSE_A], 0, &unused);
                 float jump = (after - before) * 0.5f;
                 a += jump * remain * remain;
                 s->sync_tail = -jump * frac * frac;
@@ -702,6 +708,22 @@ static void p5s_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     c.filter_gain = base->filter_gain;
     c.filter_velocity = (float)filter_velocity / 32768.0f;
     c.amp_velocity = 1.0f;
+    {
+        uint32_t seen[4] = { 0u, 0u, 0u, 0u };
+        uint32_t n_notes = 0u, kv;
+        for (kv = 0u; kv < NVOICE; kv++) {
+            if (t->v[kv].gate || t->v[kv].env || t->v[kv].env_out) {
+                uint32_t nt = (uint32_t)t->v[kv].note & 127u;
+                uint32_t bit = 1u << (nt & 31u);
+                if (!(seen[nt >> 5] & bit)) {
+                    seen[nt >> 5] |= bit;
+                    n_notes++;
+                }
+            }
+        }
+        if (n_notes > 1u)
+            c.amp_velocity = fm_rsqrtf(0.45f + 0.55f * (float)n_notes);
+    }
     c.env_amount = base->env_amount;
     c.pa_env = base->pa_env;
     c.pa_b = base->pa_b;
@@ -784,6 +806,7 @@ static const preset_t P5S_PRESETS[] = {
     P5S_PR(53, "P5 MOOGISH BASS",     10,  0,  4, 10, 2),
     P5S_PR(54, "P5 PROG PLUCK",        0, 20, 30, 38, 3),
     P5S_PR(55, "P5 SCI-FI SWEEP",      0, 30, 38, 56, 5),
+    P5S_PR(56, "ARENA ROCK POLY",      6, 32, 26, 48, 6),
 };
 #undef P5S_PR
 _Static_assert(NELEM(P5S_PRESETS) == P5S_NRECIPES + NELEM(P5F_RECIPES), "P5S_PRESETS count must match recipes");

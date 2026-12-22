@@ -43,7 +43,7 @@ static void crv_latch_block(void)
     uint32_t i;
     for (i = 0; i < NTRK; i++) {
         track_t *t = &trk[i];
-        uint8_t cur = (uint8_t)(drum_track(t) ? LT_OFF : crv_latch_mode(t));
+        uint8_t cur = (uint8_t)((drum_track(t) || t->p[P_AMODE]) ? LT_OFF : crv_latch_mode(t));
         if (crv_latch_prev[i] != LT_OFF && cur == LT_OFF)
             crv_latch_release_all(t);
         crv_latch_prev[i] = cur;

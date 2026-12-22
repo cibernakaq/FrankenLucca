@@ -91,8 +91,56 @@ typedef struct {
     uint32_t end;                    /* where the last slice ends (0 = the material's end) */
     uint32_t pos[SLC_AUTO], st[SLC_AUTO];     /* slice starts and their decoder states (as ast) */
 } slc_man_t;
-static slc_man_t slc_man[SMP_USER_SLOTS][2];
-static volatile uint8_t slc_man_cur[SMP_USER_SLOTS];
+#if FELUCCA_UNLEASHED
+#define SLC_MAN_SLOTS (SMP_USER_SLOTS + UL_USR_SMP_SLOTS)
+#else
+#define SLC_MAN_SLOTS SMP_USER_SLOTS
+#endif
+static slc_man_t slc_man[SLC_MAN_SLOTS][2];
+static volatile uint8_t slc_man_cur[SLC_MAN_SLOTS];
+/* v5.33: per-slice pitch (-24..+24 st), gain (0..127), reverse (0/1), choke group (0..4) + Lazy Chop + Time-Lock */
+typedef struct {
+    int8_t  pitch_st;
+    uint8_t gain;
+    uint8_t rev;
+    uint8_t choke_grp;
+} slc_slice_cfg_t;
+static slc_slice_cfg_t slc_scfg[NTRK][SLC_AUTO];
+static uint8_t slc_lazy_armed[NTRK];
+static uint32_t slc_lazy_head[NTRK];
+static uint8_t slc_timelock[NTRK];
+static uint8_t slc_scfg_inited;
+static void slc_scfg_ensure(void)
+{
+    if (slc_scfg_inited) return;
+    for (uint32_t t = 0u; t < NTRK; t++)
+        for (uint32_t j = 0u; j < SLC_AUTO; j++) {
+            slc_scfg[t][j].pitch_st = 0;
+            slc_scfg[t][j].gain = 100u;
+            slc_scfg[t][j].rev = 0u;
+            slc_scfg[t][j].choke_grp = 0u;
+        }
+    slc_scfg_inited = 1u;
+}
+static inline void slc_set_slice_cfg(uint32_t ti, uint32_t j, int8_t pitch_st, uint8_t gain, uint8_t rev, uint8_t choke)
+{
+    slc_scfg_ensure();
+    if (ti >= NTRK || j >= SLC_AUTO) return;
+    slc_scfg[ti][j].pitch_st = (int8_t)clamp(pitch_st, -24, 24);
+    slc_scfg[ti][j].gain = (uint8_t)(gain > 127u ? 127u : gain);
+    slc_scfg[ti][j].rev = rev ? 1u : 0u;
+    slc_scfg[ti][j].choke_grp = (uint8_t)(choke > 4u ? 4u : choke);
+}
+static inline void slc_set_timelock(uint32_t ti, uint8_t on) { if (ti < NTRK) slc_timelock[ti] = on ? 1u : 0u; }
+static uint32_t slc_man_slot_for_src(uint32_t src)
+{
+    if (src >= 1u && src <= SMP_USER_SLOTS) return src - 1u;
+#if FELUCCA_UNLEASHED
+    if (src >= SLC_SRC_RAM0 && src < SLC_SRC_RAM0 + UL_USR_SMP_SLOTS)
+        return SMP_USER_SLOTS + (src - SLC_SRC_RAM0);
+#endif
+    return SLC_MAN_SLOTS;
+}
 static void (*slc_man_load)(uint32_t k);        /* slice_store.c: a slot was read (smp_user_scan): its stored slices */
 static uint8_t slc_man_save;                     /* bit k: slot k's slices changed, to flash (slice_store.c) */
 
@@ -212,16 +260,22 @@ static inline int32_t slc_dec_next(const slc_src_t *s, slc_dec_t *d)
 }
 
 static inline uint32_t slc_gpos(const slc_src_t *s, uint32_t k) { return (k * s->len) >> SLC_GRID_LOG2; }
-/* the user slot of s (0..2), SMP_USER_SLOTS for BREAK / PIANO; its MAN slices in use, 0 = none (BREAK, PIANO: none) */
+/* the user slot of s (0..2 USR1..3, 3..6 RAM1..4 on Unleashed), SLC_MAN_SLOTS otherwise */
 static uint32_t slc_slot_of(const slc_src_t *s)
 {
-    return s >= slc_usr && s < slc_usr + SMP_USER_SLOTS ? (uint32_t)(s - slc_usr) : SMP_USER_SLOTS;
+    if (s >= slc_usr && s < slc_usr + SMP_USER_SLOTS)
+        return (uint32_t)(s - slc_usr);
+#if FELUCCA_UNLEASHED
+    if (s >= slc_ram && s < slc_ram + UL_USR_SMP_SLOTS)
+        return SMP_USER_SLOTS + (uint32_t)(s - slc_ram);
+#endif
+    return SLC_MAN_SLOTS;
 }
 static const slc_man_t *slc_man_of(const slc_src_t *s)
 {
     uint32_t k = slc_slot_of(s);
     const slc_man_t *m;
-    if (k >= SMP_USER_SLOTS)
+    if (k >= SLC_MAN_SLOTS)
         return 0;
     m = &slc_man[k][slc_man_cur[k] & 1u];
     return m->n ? m : 0;
@@ -514,12 +568,66 @@ static int16_t *slc_ring_buf(track_t *t, voice_t *v)
     return (sm && i < NVOICE) ? sm->ring[i] : 0;
 }
 
+/* v5.33: Lazy Chop helpers — capture live voice playback head into MAN slice table (lock-free double buffer) */
+static void slc_lazy_chop_arm(uint32_t ti, uint8_t on)
+{
+    ti %= NTRK;
+    slc_scfg_ensure();
+    slc_lazy_armed[ti] = on ? 1u : 0u;
+    if (on) slc_lazy_head[ti] = 0u;
+}
+
+static int slc_lazy_chop_tap(uint32_t ti)
+{
+    ti %= NTRK;
+    slc_scfg_ensure();
+    if (!slc_lazy_armed[ti]) return -1;
+    track_t *t = &trk[ti];
+    uint32_t src = slc_src_of(t->p);
+    const slc_src_t *s = slc_get(src);
+    uint32_t k = s ? slc_slot_of(s) : SLC_MAN_SLOTS;
+    if (!s || k >= SLC_MAN_SLOTS) return -1;
+    uint32_t pos = slc_lazy_head[ti];
+    for (uint32_t vi = 0u; vi < NVOICE; vi++) {
+        if (t->v[vi].active && ((uint32_t)t->v[vi].s[4] & 15u) == src && t->v[vi].ph[0] > pos)
+            pos = t->v[vi].ph[0];
+    }
+    if (pos >= s->len) pos = s->len > SLC_MIN ? s->len - SLC_MIN : 0u;
+    slc_man_t *m = slc_man_begin(k);
+    if (m->n == 0u) {
+        m->n = 1u;
+        m->end = 0u;
+        m->pos[0] = 0u;
+        m->st[0] = slc_state_at(s, 0u);
+    }
+    if (m->n >= SLC_AUTO) { slc_man_commit(k); return 0; }
+    for (uint32_t i = 0u; i < m->n; i++) {
+        uint32_t d = pos > m->pos[i] ? pos - m->pos[i] : m->pos[i] - pos;
+        if (d < SLC_MIN) { slc_man_commit(k); return 0; }
+    }
+    uint32_t ins = m->n;
+    while (ins > 0u && m->pos[ins - 1u] > pos) {
+        m->pos[ins] = m->pos[ins - 1u];
+        m->st[ins] = m->st[ins - 1u];
+        ins--;
+    }
+    m->pos[ins] = pos;
+    m->st[ins] = slc_state_at(s, pos);
+    m->n++;
+    uint32_t new_n = m->n;
+    slc_man_commit(k);
+    if (new_n >= 2u) t->p[P_E1] = SLC_DIV_MAN;
+    return (int)new_n;
+}
+
 static void slice_note_on(track_t *t, voice_t *v)
 {
     const int16_t *p = t->p;
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
     uint32_t src = slc_src_of(p), div = (uint32_t)clamp(p[P_E1], 0, SLC_DIV_MAN), rev = p[P_E5] != 0;
     uint32_t a, b, st, j;
     const slc_src_t *s = slc_get(src);
+    slc_scfg_ensure();
     v->ph[1] = 0;
     v->s[2] = v->s[3] = 0;
     v->s[5] = 32767;
@@ -533,6 +641,19 @@ static void slice_note_on(track_t *t, voice_t *v)
         return;
     }
     j = slc_note_slice(p, v->note, slc_count(s, div));
+    if (j < SLC_AUTO) {
+        const slc_slice_cfg_t *sc = &slc_scfg[ti][j];
+        if (sc->rev) rev ^= 1u;
+        if (sc->choke_grp > 0u) {
+            for (uint32_t vi = 0u; vi < NVOICE; vi++) {
+                voice_t *ov = &t->v[vi];
+                if (ov == v || !ov->active) continue;
+                uint32_t oj = ((uint32_t)ov->s[4] >> 8) & 0xFFu;
+                if (oj < SLC_AUTO && slc_scfg[ti][oj].choke_grp == sc->choke_grp)
+                    ov->s[6] = 3; /* de-clicked choke fade */
+            }
+        }
+    }
     slc_bounds(s, div, j, &a, &b, &st);
     if (b <= a || (rev && !slc_rb(t, v)))
         return;
@@ -626,10 +747,31 @@ static int32_t slice_amp(track_t *t, voice_t *v, int32_t adsr)
     return v->s[6] == 3 ? 0 : mulq15(adsr, v->s[5]);
 }
 
+/* v5.39: Mild transient soft-knee punch so SLICE breaks match SURGE loudness without clipping */
+static inline int32_t slc_soft_punch(int32_t x)
+{
+    int32_t b = (x * 11) >> 3; /* +2.77 dB body lift */
+    int32_t a = b < 0 ? -b : b;
+    if (a > 16384) {
+        int32_t ex = a - 16384;
+        a = 16384 + (int32_t)(((int64_t)ex * 8616) / (ex + 11000));
+        b = b < 0 ? -a : a;
+    }
+    return clamp(b, -28000, 28000);
+}
+
 static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
     const int16_t *p = t->p;
+    uint32_t ti_sc = (uint32_t)(t - trk) % NTRK;
     uint32_t pk = (uint32_t)v->s[4], i, frac = v->ph[1], rev = (pk >> 7) & 1u, stepq, rem;
+    uint32_t sl_idx = (pk >> 8) & 63u;
+    int32_t sc_pitch_st = 0;
+    int32_t sc_gain_q15 = 32768;
+    if (sl_idx < SLC_AUTO && slc_scfg_inited) {
+        sc_pitch_st = (int32_t)slc_scfg[ti_sc][sl_idx].pitch_st;
+        sc_gain_q15 = ((int32_t)slc_scfg[ti_sc][sl_idx].gain * 32768) / 100;
+    }
     uint32_t pk_src = pk & 15u;
     int32_t lp = 4000 + ((clamp((p[P_E7] << 8) + m->cutoff, 0, 127 << 8) * 28767) >> 15), x;
     int loop = p[P_E4] == SLC_LOOP && v->gate;
@@ -647,16 +789,22 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     }
 #if FELUCCA_UNLEASHED
     if (pk_src >= SLC_SRC_RAM0 && pk_src < SLC_SRC_RAM0 + UL_USR_SMP_SLOTS) {
-        /* v5.26: direct linear PCM16 slice playback for resampled RAM1..RAM4 loops */
+        /* v5.30: Hermite4 PCM16 playback with 2 ms end-of-slice de-click fade & loop crossfade */
         uint32_t rs = pk_src - SLC_SRC_RAM0;
         const int16_t *pcm = ul_usr_pcm[rs];
         uint32_t plen = ul_usr_meta[rs].len, pos = v->ph[0], b_end = v->ph[2];
         uint32_t a_s, b_s, st_s;
         slc_bounds_v(s, v, &a_s, &b_s, &st_s);
         if (!v->s[6]) { pos = rev ? b_s : a_s; b_end = rev ? a_s : b_s; v->s[6] = 1; }
-        stepq = (pow2_q16(clamp(m->pitch16 - v->pitch_cur + p[P_E3] * 16, -1536, 576)) >> 8) * (s->rate >> 8);
+        int32_t pitch_tot = (p[P_E3] + sc_pitch_st) * 16;
+        uint8_t tlock = (slc_timelock[ti_sc] && pitch_tot != 0 && b_s > a_s + 512u);
+        uint32_t tlock_rate = tlock ? (pow2_q16(clamp(pitch_tot, -1536, 576)) >> 8) * (s->rate >> 8) : 0u;
+        stepq = tlock
+              ? (pow2_q16(clamp(m->pitch16 - v->pitch_cur, -1536, 576)) >> 8) * (s->rate >> 8)
+              : (pow2_q16(clamp(m->pitch16 - v->pitch_cur + pitch_tot, -1536, 576)) >> 8) * (s->rate >> 8);
         for (i = 0; i < n; i++) {
-            uint32_t idx0, idx1;
+            uint32_t im1, idx0, idx1, idx2;
+            float f, ym1, y0, y1, y2, c0, c1, c2, c3, hf;
             int32_t y;
             if ((!rev && pos >= b_end) || (rev && pos <= b_end)) {
                 if (loop && b_s > a_s) {
@@ -666,11 +814,56 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
                     break;
                 }
             }
-            idx0 = pos < plen ? pos : (plen - 1u);
-            idx1 = (idx0 + 1u < plen) ? (idx0 + 1u) : idx0;
-            y = pcm[idx0] + (((pcm[idx1] - pcm[idx0]) * (int32_t)(frac >> 1)) >> 15);
+            if (tlock) {
+                /* Zero-heap dual-grain Hann OLA pitch-shifter preserving slice duration (TIME-LOCK) */
+                uint32_t win = 512u;
+                uint32_t gp = (uint32_t)v->s[3];
+                float r_off = (float)(tlock_rate > stepq ? (tlock_rate - stepq) : (stepq - tlock_rate)) * (1.0f / 65536.0f);
+                float dir_s = (tlock_rate >= stepq) ? 1.0f : -1.0f;
+                float g1 = (float)(gp & (win - 1u));
+                float g2 = (float)((gp + (win >> 1)) & (win - 1u));
+                float w1 = 0.5f - 0.5f * cosf(6.2831853f * g1 / (float)win);
+                float w2 = 1.0f - w1;
+                int32_t o1 = (int32_t)(g1 * r_off * dir_s);
+                int32_t o2 = (int32_t)(g2 * r_off * dir_s);
+                int32_t p1 = (int32_t)pos + o1;
+                int32_t p2 = (int32_t)pos + o2;
+                if (p1 < (int32_t)a_s) p1 = (int32_t)a_s;
+                if (p1 >= (int32_t)plen) p1 = (int32_t)plen - 1;
+                if (p2 < (int32_t)a_s) p2 = (int32_t)a_s;
+                if (p2 >= (int32_t)plen) p2 = (int32_t)plen - 1;
+                y = (int32_t)((float)pcm[p1] * w1 + (float)pcm[p2] * w2);
+                v->s[3] = (int32_t)((gp + 1u) & (win - 1u));
+            } else {
+                idx0 = pos < plen ? pos : (plen - 1u);
+                im1  = idx0 > 0u ? (idx0 - 1u) : 0u;
+                idx1 = (idx0 + 1u < plen) ? (idx0 + 1u) : idx0;
+                idx2 = (idx0 + 2u < plen) ? (idx0 + 2u) : idx1;
+                f = (float)frac * (1.0f / 65536.0f);
+                ym1 = (float)pcm[im1]; y0 = (float)pcm[idx0]; y1 = (float)pcm[idx1]; y2 = (float)pcm[idx2];
+                c0 = y0;
+                c1 = 0.5f * (y1 - ym1);
+                c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+                c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+                hf = ((c3 * f + c2) * f + c1) * f + c0;
+                y = (int32_t)hf;
+            }
+            /* 2 ms (88 smp) end-of-slice de-click fade & loop edge blend */
+            {
+                uint32_t dist_end = rev ? ((pos > b_end) ? (pos - b_end) : 0u) : ((b_end > pos) ? (b_end - pos) : 0u);
+                if (dist_end < 88u) {
+                    if (loop && b_s > a_s) {
+                        uint32_t wrap_i = rev ? (b_s - 1u - (87u - dist_end) % (b_s - a_s)) : (a_s + (87u - dist_end) % (b_s - a_s));
+                        if (wrap_i < plen)
+                            y = (y * (int32_t)dist_end + (int32_t)pcm[wrap_i] * (int32_t)(88u - dist_end)) / 88;
+                    } else {
+                        y = (y * (int32_t)dist_end) / 88;
+                    }
+                }
+            }
             v->s[7] += mulq15(y - v->s[7], lp);
-            out[i] += voice_amp(clamp(v->s[7], -28000, 28000), m, i) << 1;
+            int32_t ys = sc_gain_q15 != 32768 ? mulq15(v->s[7], sc_gain_q15) : v->s[7];
+            out[i] += voice_amp(slc_soft_punch(ys), m, i) << 1;
             frac += stepq;
             while (frac >= 65536u) {
                 frac -= 65536u;
@@ -678,11 +871,12 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
                 else pos++;
             }
         }
+        slc_lazy_head[ti_sc] = pos;
         v->ph[0] = pos; v->ph[1] = frac; v->ph[2] = b_end;
         return;
     }
 #endif
-    stepq = (pow2_q16(clamp(m->pitch16 - v->pitch_cur + p[P_E3] * 16, -1536, 576)) >> 8) * (s->rate >> 8);
+    stepq = (pow2_q16(clamp(m->pitch16 - v->pitch_cur + (p[P_E3] + sc_pitch_st) * 16, -1536, 576)) >> 8) * (s->rate >> 8);
     d.pos = v->ph[0];
     d.pred = v->s[0];
     d.idx = v->s[1];
@@ -747,7 +941,8 @@ static void slice_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         v->s[7] += mulq15(y - v->s[7], lp);             /* TONE + v5.24 resonant edge */
         int32_t res_hp = y - v->s[7];
         int32_t filt_y = v->s[7] + (((127 - p[P_E7]) > 18) ? (res_hp >> 4) : 0);
-        out[i] += voice_amp(clamp(filt_y, -28000, 28000), m, i) << 1;
+        if (sc_gain_q15 != 32768) filt_y = mulq15(filt_y, sc_gain_q15);
+        out[i] += voice_amp(slc_soft_punch(filt_y), m, i) << 1;
         if (v->s[6] == 2)
             break;
     }
@@ -789,6 +984,8 @@ static const preset_t SLICE_PRESETS[] = {
     {"MICRO LOOP",     {SLC_SRC_PIANO, 3, 4, 12, SLC_LOOP, 0,  98, 108}, { 2, 112, 106, 26}, 0, 0, FX(0, 28, 30, 46), PAT(6)},
     {"TAPE SCRUB",     {0, 2,            1, -12, SLC_GATE, 1, 112,  82}, { 4, 120, 112, 22}, 0, 0, FX(16, 14, 24, 34), PAT(9)},
     {"DRUM ATOMIC",    {0, 3,            0,  2, SLC_ONE,  0, 106, 124}, { 0, 114, 102, 14}, 0, 0, FX(18, 10, 22, 18), PAT(11)},
+    {"AMEN CHOPPER",   {0, SLC_DIV_AUTO, 1,  7, SLC_ONE,  0, 118, 120}, { 0, 124, 120, 16}, 0, 0, FX(10,  6, 20, 18), PAT(11)},
+    {"VINYL REWIND",   {SLC_SRC_PIANO, 1, 3, -7, SLC_GATE, 1, 108,  88}, { 4, 120, 114, 34}, 0, 0, FX( 8, 28, 34, 54), PAT(9)},
 #endif
 };
 

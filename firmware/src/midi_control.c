@@ -415,6 +415,7 @@ static const uint8_t MIDI_CC_ENG[NENGINES] = {
     0x23, 0x25, 0x23,                                 /* PLATE-2D (STF/DMP), WAVELET (TILT/DET), RAVE-AI (LATX/Y) */
     0x45, 0x00, 0x00, 0x56,                           /* TAPE-TRON (TONE/WOW), COLLIDE-NL, SWARM-3D, MODULAR-X (CUT/RES) */
     0x76, 0x16,                                       /* PIANO-PM (TONE/DAMP), ADDITIVE-64 (TILT/DECAY) */
+    0x57, 0x54, 0x62, 0x72, 0x60, 0x70,               /* 91..96: WASSERSTEIN, PHISEM, ITER-MOD, QUANTUM, PORT-HAM, MORPHO-RD */
 #endif
 };
 static volatile uint16_t cc_hit;
@@ -472,10 +473,10 @@ static uint32_t ml_id(uint32_t code)        /* an entry's code -> P_* id, P_COUN
 {
     return code >= ML_E0 ? P_E0 + code - ML_E0 : code && code <= P_E0 ? code - 1u : P_COUNT;
 }
-static int ml_free_cc(uint32_t cc)          /* (CC1 6 38 64 98..101 120..127: midi_control's own) */
+static int ml_free_cc(uint32_t cc)          /* (CC1 6 38 64 89 90 98..101 120..127: midi_control's own) */
 {
     return cc && cc < 120u && cc != 1u && cc != 6u && cc != 11u && cc != 32u && cc != 38u && cc != 64u &&
-           (cc < 96u || cc > 101u);
+           cc != 89u && cc != 90u && (cc < 96u || cc > 101u);
 }
 /* 1: cc is learned (set here) or taken by MIDI LEARN waiting for one */
 static int __attribute__((noinline)) midi_learned(uint32_t cc, uint32_t value)

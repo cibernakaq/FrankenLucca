@@ -610,7 +610,8 @@ static const char *menu_desc_text(uint32_t row)
     case MI_PRSTFX:return "Preset FX sends: AUTHENTIC vintage, FULL preset, or DRY.";
     case MI_MKNOBS:return "Enables MIDI CC16-19 control of KNOB 1..4.";
     case MI_MWDEF: return "Default MIDI CC1 Mod Wheel target when patch has none.";
-    case MI_AUTOSAVE:return "Automatically saves and restores last session state.";
+    case MI_MWRANGE:return "Scales Modulation Wheel depth from 0% to 200% (100% default).";
+    case MI_AUTOSAVE:return "Periodically autosaves session state in the background.";
 #endif
     case MI_HOLD:  return "Hold duration (0.3-0.6s) to open quick layers and menu.";
     case MI_ACCEL: return "Accelerates wide parameter sweeps on fast encoder turns.";
@@ -701,7 +702,8 @@ static void menu_detail_pane(uint32_t body_h)
             cv_text_in(rx + bw_btn + 10, cy + (UI_HD ? 11 : 10), rw - (bw_btn * 2 + 20), &AF_M, vbuf, T_THEME, T_RAISE);
             if (tot > 2u) {
                 int32_t bw = rw - (bw_btn * 2 + 28), bx = rx + bw_btn + 14;
-                int32_t fw = bw * (int32_t)cur / (int32_t)(tot - 1u);
+                uint32_t pos = (row == MI_ANIM) ? (uint32_t)ANIM_ORD[cur % 3u] : cur;
+                int32_t fw = bw * (int32_t)pos / (int32_t)(tot - 1u);
                 cv_rect(bx, cy + ch - (UI_HD ? 9 : 7), bw, UI_HD ? 4 : 3, T_SURF);
                 if (fw > 0) cv_rect(bx, cy + ch - (UI_HD ? 9 : 7), fw, UI_HD ? 4 : 3, T_ACCENT);
             }
@@ -958,6 +960,7 @@ static void draw_menu(void)
 #if FELUCCA_UNLEASHED
           ux.tone * 33554431u + ui_ul_prefs * 16777213u + ui_ul_g3d * 100003u + (uint32_t)ul_ext.fumi_temper * 99991u +
           (uint32_t)(mw_default_mode & 3u) * 1000003u + (uint32_t)(ul_preset_fx_mode & 3u) * 2000003u +
+          (uint32_t)ul_mw_range_pct * 3000017u +
 #endif
           sw * 65537u + sh * 257u;
     if (!ui.force && sig == ui.menu_sig) {
@@ -1082,6 +1085,15 @@ static void draw_menu(void)
                         int32_t ry = mwr_y(k, vis);
                         if (ry + rh > (int32_t)cy && ry - 1 < (int32_t)(cy + bh))
                             menu_row_at(k, first + sc + k, ry, rh, rx, rw, lx, vr);
+                    }
+                    if (n > vis) {
+                        int32_t sbx = lpx + lpw - (UI_HD ? 6 : 4);
+                        int32_t sbh = (int32_t)body_h - 12;
+                        int32_t th = sbh * (int32_t)vis / (int32_t)n;
+                        int32_t ty = by + 6 + (int32_t)sc * (sbh - th) / (int32_t)(n - vis);
+                        if (th < 14) th = 14;
+                        cv_rrect(sbx, by + 6, 3, sbh, 1, T_LINE, T_SURF);
+                        cv_rrect(sbx, ty, 3, th, 1, T_ACCENT, T_LINE);
                     }
                     menu_detail_pane(body_h);
                     cv_oy = 0;

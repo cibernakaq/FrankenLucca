@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 cmake_minimum_required(VERSION 3.20)
-project(FrankenLuccaDAW VERSION 1.0.0 LANGUAGES C CXX)
+project(FrankenLuccaDAW VERSION 5.33.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

@@ -1040,6 +1040,7 @@ static int fs1_unpack_song(const uint8_t *src, uint32_t len)
 #include "ul_midi_file.c"
 #include "ul_gm_bus.c"
 #include "ul_midi_linear.c"
+#include "ul_midi_lib.c"
 
 static void ul_lmid_host_note_on(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8_t note, uint8_t vel)
 {
@@ -1077,7 +1078,7 @@ static void ul_lmid_host_cc(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8
         } else if (cc == 10u) {
             t->p[P_PAN] = (int16_t)clamp((int32_t)v7 - 64, -64, 63);
         } else if (cc == 11u) {
-            t->ex_off = (int8_t)((int32_t)v7 - 127);
+            t->ex_off = (uint8_t)(127u - (v7 & 0x7Fu));
         } else {
             mod_midi(t, 0xB0u, cc, v7);
         }
@@ -1146,9 +1147,20 @@ static void ul_lmid_host_step_apply(uint32_t dst_trk, const step_t *steps, uint1
     uint32_t ti = dst_trk % NTRK, i, len;
     track_t *t = &trk[ti];
     (void)nnotes;
-    (void)quant_div;
     if (!steps || slen == 0u)
         return;
+    /* v5.35: map quant_div (steps per beat: 1=1/4, 2=1/8, 4=1/16, 8=1/32) onto P_SDIV */
+    if (quant_div > 0u) {
+        int16_t sdiv = t->p[P_SDIV];
+        if (quant_div == 1u) sdiv = 1;       /* 1/4 */
+        else if (quant_div == 2u) sdiv = 3;  /* 1/8 */
+        else if (quant_div == 4u) sdiv = 6;  /* 1/16 */
+        else if (quant_div == 8u) sdiv = 8;  /* 1/32 */
+        else if (quant_div == 3u) sdiv = 5;  /* 1/8T */
+        else if (quant_div == 6u) sdiv = 7;  /* 1/16T */
+        if (sdiv >= 0 && sdiv < (int16_t)(sizeof(N_DIV) / sizeof(N_DIV[0])))
+            t->p[P_SDIV] = sdiv;
+    }
     len = slen > NSTEP ? NSTEP : (uint32_t)slen;
     load_begin(t, UNDO_PAT);
     for (i = 0u; i < NSTEP; i++) {
@@ -2445,14 +2457,16 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 }
             }
         } else if (fs1.job_kind == FS1_KIND_MIDI) {
-            ul_smf_import_opts_t mopts;
-            ul_smf_info_t minfo;
-            ul_smf_import_defaults(&mopts);
-            if (ul_smf_import(fs1.buf, bytes, &mopts, &minfo) == 0) {
+            /* v5.32: non-destructive load into Linear MIDI Library (use SEQ > MIDI>SEQ to export to steps) */
+            if (ul_lmid_load(fs1.buf, bytes) == 0) {
                 char msg[24];
+                ul_lmid_status_t lst;
+                ul_lmid_get_status(&lst);
+                int si = ul_mlib_add_song(fs1.job_path);
+                if (si >= 0) ul_mlib.loaded_song = (uint8_t)si;
                 ok = 1;
-                snprintf(msg, sizeof msg, "MIDI %uT %uBPM",
-                         (unsigned)minfo.eff_tracks, (unsigned)minfo.bpm);
+                snprintf(msg, sizeof msg, "MLIB %uS %uBPM",
+                         (unsigned)ul_lmid.num_sources, (unsigned)(lst.cur_bpm_x10 / 10u));
                 ui_message(msg);
             }
         }

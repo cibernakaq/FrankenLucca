@@ -1400,12 +1400,14 @@ static void draw_foot(void)
             } else {
                 uint32_t i;
                 uint32_t slen_f = (uint32_t)t->p[P_SLEN];
-                uint32_t disp_bank = (song.playing && slen_f > 16u && !follow.hold) ? (t->seq_idx / 16u) : ui.bank;
+                uint32_t disp_bank = ((song.playing || song.paused) && slen_f > 16u && !follow.hold) ? (t->seq_idx / 16u) : ui.bank;
+                if (slen_f > 16u && disp_bank >= (slen_f + 15u) / 16u)
+                    disp_bank = ((slen_f + 15u) / 16u) - 1u;
                 for (i = 0; i < 16u; i++) {
                     uint32_t si = disp_bank * 16u + i;
                     int32_t bw = 41;
                     int32_t sx = 12 + (int32_t)i * 47 + (int32_t)(i / 4u) * 10;
-                    const step_t *st = &seq_steps(t)[si];
+                    const step_t *st = &seq_eff_steps(t)[si];
                     if (si >= slen_f)
                         continue;
                     if (step_on(st))
@@ -1414,8 +1416,18 @@ static void draw_foot(void)
                         cv_rrect(sx, 12, bw, 4, 1, st->time == ST_TIE ? T_MID : T_RAISE, T_BG);
                     if (song.seq_mode && si == ui.cursor)
                         cv_rect(sx, 18, bw, 3, T_ACCENT);
-                    else if (song.playing && si == t->seq_idx)
-                        cv_rect(sx, 18, bw, 3, T_TEXT);
+                    else if ((song.playing || song.paused) && si == t->seq_idx)
+                        cv_rect(sx, 18, bw, 3, song.paused ? T_ACCENT : T_TEXT);
+                }
+                if (song.paused)
+                    cv_text_r(788, 2, &AF_S, "PAUSED", T_ACCENT, T_BG);
+                else if (slen_f > 16u) {
+                    char pgb[16];
+                    str_cpy(pgb, "PG ", sizeof pgb);
+                    fmt_int(pgb + 3, (int32_t)disp_bank + 1);
+                    str_cpy(pgb + str_len(pgb), "/", 4);
+                    fmt_int(pgb + str_len(pgb), (int32_t)((slen_f + 15u) / 16u));
+                    cv_text_r(788, 2, &AF_S, pgb, T_MID, T_BG);
                 }
             }
             {

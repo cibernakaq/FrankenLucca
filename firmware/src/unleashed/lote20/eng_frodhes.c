@@ -160,6 +160,7 @@ typedef struct {
     uint8_t  model;
     uint8_t  cached_model;
     uint8_t  inited;
+    uint8_t  damper_fired;
 } frodhes_vst_t;
 
 typedef struct {
@@ -462,9 +463,9 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 
         /* 3. Normalized velocity-sensitive asymmetric magnetic/electrostatic pickup nonlinearity */
 #if !defined(__PI32V2__)
-        /* v5.25: Taper asym_bias above C5 (523 Hz) to prevent treble s^2 aliasing before ADAA2 */
-        float f0_hz = 440.0f * fm_exp2f(((float)v->note - 69.0f) * (1.0f / 12.0f));
-        float trb_taper = (f0_hz > 523.0f) ? fm_clampf(1.0f - (f0_hz - 523.0f) / 1500.0f, 0.15f, 1.0f) : 1.0f;
+        /* v5.37: Track live pitch (incl. bend/glide) & hoist exp2f out of inner loop */
+        float f0_hz_blk = (m && m->inc > 0u) ? ((float)m->inc * ((float)FS / 4294967296.0f)) : (440.0f * fm_exp2f(((float)v->note - 69.0f) * (1.0f / 12.0f)));
+        float trb_taper = (f0_hz_blk > 523.0f) ? fm_clampf(1.0f - (f0_hz_blk - 523.0f) / 1500.0f, 0.15f, 1.0f) : 1.0f;
         float asym_eff = asym_bias * trb_taper;
         float sum_up[2];
         dsp_hiir_2x_up(&vs->hiir_up, sum, &sum_up[0], &sum_up[1]);
@@ -494,8 +495,20 @@ static void frodhes_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
                      : (model == FRD_MDL_MK1 || model == FRD_MDL_PIANET) ? 0.12f
                      : 0.0f;
         float filtered = v2 + pres_g * v1;
-        if (model == FRD_MDL_CLAV)
-            filtered += 0.22f * (picked - v2); /* clav high-shelf transient snap */
+        if (model == FRD_MDL_CLAV) {
+            /* Clavinet D6 4-way pickup comb selector (A/B/C/D driven by HARD/P_E1 quartiles) */
+            uint32_t pk_sel = (uint32_t)(clamp(t->p[P_E1], 0, 127) >> 5) & 3u;
+            float comb_w = (pk_sel == 0u) ? 0.16f : (pk_sel == 1u ? 0.28f : (pk_sel == 2u ? -0.22f : 0.36f));
+            filtered += 0.22f * (picked - v2) + comb_w * (v1 - v2);
+        }
+        /* One-shot key-off felt damper thump (v5.37: fixed continuous FS/32 release buzz!) */
+        if (v->gate) {
+            vs->damper_fired = 0u;
+        } else if (!vs->damper_fired && v->stage == 4u && model <= FRD_MDL_CLAV) {
+            float dm = 0.015f * (float)(16u - (i & 15u)) * (1.0f / 16.0f);
+            filtered += dm * fm_sin_turns((float)i * 0.08f);
+            if (i >= 15u || i + 1u >= n) vs->damper_fired = 1u;
+        }
 
         /* 5. Clean DC blocker + final soft limiter */
         float dc = filtered - dc_x + 0.9965f * dc_y;
@@ -567,7 +580,7 @@ static uint32_t frodhes_post(track_t *t, int32_t *out, uint32_t n)
  * Wurlitzer 200A, Clavinet D6, Pianet N, Celesta, Toy Piano, Vibes, Marimba, Lo-Fi)
  * {MODEL, HARD, BELL, DECAY, TRM RT, TRM DP, TONE, DRIVE}, {A,D,S,R}, fenv, mono, FX, PAT
  * --------------------------------------------------------------------------- */
-static const preset_t FRODHES_PRESETS[30] = {
+static const preset_t FRODHES_PRESETS[32] = {
     { "SUITCASE",        { FRD_MDL_MK1,     54,  52,  86, 44, 62,  76,  24 }, { 0,  94,  90, 52 }, 16, 0, FX(0, 22, 18, 38), PAT(6) },
     { "MARK I BARK",     { FRD_MDL_MK1,    104,  78,  72, 34, 18,  98,  96 }, { 0,  84,  76, 40 }, 22, 0, FX(8, 12, 14, 28), PAT(6) },
     { "MARK II BRIGHT",  { FRD_MDL_MK1,     96, 108,  76, 38, 30, 120,  36 }, { 0,  90,  82, 48 }, 18, 0, FX(0, 26, 20, 40), PAT(6) },
@@ -606,6 +619,9 @@ static const preset_t FRODHES_PRESETS[30] = {
     { "TINE FM CRYSTAL", { FRD_MDL_TINEFM,  96, 118,  88, 38, 34, 122,  16 }, { 0,  92,  76, 56 }, 18, 0, FX(0, 38, 28, 54), PAT(7) },
     { "TINE FM BALLAD",  { FRD_MDL_TINEFM,  58,  84,  96, 32, 56,  92,  14 }, { 2,  98,  88, 62 }, 14, 0, FX(0, 44, 30, 58), PAT(5) },
     { "TINE FM GROOVE",  { FRD_MDL_TINEFM, 108,  96,  70, 52, 28, 114,  48 }, { 0,  80,  62, 36 }, 22, 0, FX(6, 20, 18, 32), PAT(6) },
+    /* 30..31: v5.31 Rock Keys Pack (+2) */
+    { "ROCK WURLI BARK", { FRD_MDL_WURLI,  112,  94,  68, 48, 32, 116,  78 }, { 0,  78,  60, 32 }, 24, 0, FX(10,14, 16, 28), PAT(6) },
+    { "PROG CLAV DRIVE", { FRD_MDL_CLAV,   118, 110,  44, 34, 16, 124,  94 }, { 0,  54,  24, 18 }, 28, 0, FX(12,12, 14, 24), PAT(4) },
 };
 
 static const engine_t ENG_FRODHES = {

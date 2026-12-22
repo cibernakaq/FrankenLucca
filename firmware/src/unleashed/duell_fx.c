@@ -386,6 +386,9 @@ static void duell_fx_flush_clear(void)
 #if FELUCCA_UNLEASHED
     memset(&qgd, 0, sizeof qgd);
     memset(&afb, 0, sizeof afb);
+    memset(afb_lines, 0, sizeof afb_lines);
+    memset(afb_shim_buf, 0, sizeof afb_shim_buf);
+    rev_ul_clear();
 #endif
 }
 

@@ -7,8 +7,13 @@
 #ifndef UNLEASHED_UL_SCALA_C
 #define UNLEASHED_UL_SCALA_C
 
+#if defined(__PI32V2__)
 #define UL_SCALA_SLOTS   16u
 #define UL_SCALA_MAX_DEG 32u
+#else
+#define UL_SCALA_SLOTS   32u
+#define UL_SCALA_MAX_DEG 72u
+#endif
 #define UL_KBM_SLOTS     16u
 #define UL_KBM_MAX_MAP   64u
 

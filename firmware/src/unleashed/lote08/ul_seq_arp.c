@@ -416,9 +416,10 @@ static int ul_arp_seq_fire(track_t *t, const uint32_t *list, uint32_t len, uint3
     }
 
     if (t->arp_note) arp_off(t);
+    t->slide_glide = 0u; /* v5.35: never leak glide onto subsequent non-slide steps */
     if (st.time != ST_NOTE || st.n == 0u) return 1;
 
-    if ((uint32_t)(rng() & 127u) > (uint32_t)t->p[P_APROB]) return 1;
+    if (t->p[P_APROB] <= 0 || (uint32_t)(rng() & 127u) >= (uint32_t)t->p[P_APROB]) return 1;
 
     t->arp_off = period * (uint32_t)t->p[P_AGATE] / 128u;
     if (st.slide) t->slide_glide = 1u;
@@ -454,18 +455,36 @@ static __attribute__((noinline)) void ul_arp_ratchet_tick(track_t *t, uint32_t n
 {
     uint32_t ti = trk_index(t) % NTRK;
     ul_arp_rt_t *rt = &ul_arp_rt[ti];
-    if (!rt->rat_left || !t->arp_note) return;
+    if (!rt->rat_left) return;
     if (rt->rat_rem > n) {
         rt->rat_rem -= n;
         return;
     }
-    /* Re-trigger same arp pitch as a micro-ratchet hit */
+    if (!t->arp_note && !t->arp_ch[0] && !t->arp_ch[1] && !t->arp_ch[2]) {
+        rt->rat_left = 0u;
+        return;
+    }
+    /* Re-trigger full arp chord with gate-respecting micro-ratchet hit */
     uint8_t nte = t->arp_note;
+    uint8_t vel = (rt->seq_last_n > 0u) ? 96u : 100u;
+    uint32_t gate_q = (uint32_t)clamp(t->p[P_AGATE], 16, 120);
     rt->rat_left--;
     rt->rat_rem = rt->rat_dur;
-    trk_note_off(t, nte);
-    trk_note_on(t, nte, 92u);
-    t->arp_off = (rt->rat_dur * 3u) >> 2;
+    if (nte) trk_note_off(t, nte);
+    for (uint32_t ck = 0u; ck < 3u; ck++)
+        if (t->arp_ch[ck]) trk_note_off(t, t->arp_ch[ck]);
+    if (nte) {
+        trk_note_on(t, nte, vel);
+        if (rec_on(t)) rec_note(t, nte, vel);
+    }
+    for (uint32_t ck = 0u; ck < 3u; ck++) {
+        if (t->arp_ch[ck]) {
+            trk_note_on(t, t->arp_ch[ck], vel);
+            if (rec_on(t)) rec_note(t, t->arp_ch[ck], vel);
+        }
+    }
+    t->arp_off = (rt->rat_dur * gate_q) >> 7;
+    if (!t->arp_off) t->arp_off = 1u;
 }
 
 /* Capture ARP history ring into sequencer steps (0..NSTEP-1).
@@ -484,7 +503,7 @@ static uint32_t ul_arp_capture_to_seq_ex(uint32_t ti, uint32_t reps, uint32_t ap
     ul_arp_rt_t *rt = &ul_arp_rt[ti];
     uint32_t cnt = rt->hist_cnt ? (uint32_t)rt->hist_cnt : 0u;
     uint32_t i, start, base, cur_slen, write_cnt, new_slen;
-    if (!cnt) return 0u;
+    if (!cnt && !ul_arp_poly_cnt[ti]) return 0u;
     if (cnt > 16u) cnt = 16u;
     if (reps > 8u) reps = 8u;
     append_mode = append_mode ? 1u : 0u;
@@ -521,6 +540,38 @@ static uint32_t ul_arp_capture_to_seq_ex(uint32_t ti, uint32_t reps, uint32_t ap
     }
     rt->undo_slen = (uint16_t)t->p[P_SLEN];
     rt->undo_valid = 1u;
+
+    if (ul_arp_poly_cnt[ti] > 0u) {
+        uint32_t pcnt = (uint32_t)ul_arp_poly_cnt[ti];
+        if (pcnt > 32u) pcnt = 32u;
+        uint32_t pstart = (pcnt >= 32u) ? (uint32_t)ul_arp_poly_w[ti] : 0u;
+        uint32_t pw_cnt = reps ? ((pcnt * reps < NSTEP - base) ? (pcnt * reps) : (NSTEP - base)) : (NSTEP - base);
+        for (i = 0u; i < pw_cnt; i++) {
+            uint32_t dst = base + i;
+            uint32_t si = (pstart + (i % pcnt)) & 31u;
+            step_t *s = &t->step[dst];
+            uint8_t meta = ul_arp_poly_meta[ti][si];
+            memset(s, 0, sizeof(*s));
+            if (meta & 1u) {
+                s->time = ST_REST;
+            } else if (meta & 2u) {
+                s->time = ST_TIE;
+            } else {
+                s->time = ST_NOTE;
+                uint8_t nc = 0u;
+                for (uint32_t ci = 0u; ci < 4u; ci++)
+                    if (ul_arp_poly_notes[ti][si][ci]) s->note[nc++] = ul_arp_poly_notes[ti][si][ci];
+                if (!nc) { s->note[0] = 60u; nc = 1u; }
+                s->n = nc;
+                step_set_vel(s, (meta & 8u) ? 120u : (rt->hist_vel[i & 15u] ? rt->hist_vel[i & 15u] : 100u));
+            }
+            sk_step[ti][dst] = 0u;
+        }
+        t->p[P_SLEN] = (int16_t)(base + pw_cnt);
+        t->seq_active = 1u;
+        rt->last_cap = (uint16_t)pw_cnt;
+        return pw_cnt;
+    }
 
     start = (rt->hist_cnt >= 16u) ? (uint32_t)rt->hist_w : 0u;
     for (i = 0u; i < write_cnt; i++) {

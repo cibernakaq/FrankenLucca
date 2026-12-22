@@ -38,7 +38,7 @@
 #define P2D_MODES         4u
 #define P2D_POLY          NVOICE
 #define P2D_MAT_N         10u
-#define N_PLATE_2D_PRESETS 44u
+#define N_PLATE_2D_PRESETS 46u
 
 enum {
     P2D_MAT_STEEL = 0,
@@ -282,13 +282,31 @@ static void p2d_step_mesh(plate_2d_part_t *pm, uint32_t mat, float lam2, float m
 
     /* Apply boundary reflection for semi-free plates vs clamped membranes */
     if (edge_refl > 0.0f) {
-        for (ix = 1u; ix < P2D_NX - 1u; ix++) {
-            pm->u[ix][0]           = edge_refl * pm->u[ix][1];
-            pm->u[ix][P2D_NY - 1u] = edge_refl * pm->u[ix][P2D_NY - 2u];
-        }
-        for (iy = 1u; iy < P2D_NY - 1u; iy++) {
-            pm->u[0][iy]           = edge_refl * pm->u[1][iy];
-            pm->u[P2D_NX - 1u][iy] = edge_refl * pm->u[P2D_NX - 2u][iy];
+        if (circular) {
+            p2d_ensure_masks();
+            const float (*cmask)[P2D_NY] = p2d_mask[1];
+            for (ix = 1u; ix < P2D_NX - 1u; ix++) {
+                for (iy = 1u; iy < P2D_NY - 1u; iy++) {
+                    if (cmask[ix][iy] == 0.0f) {
+                        float acc = 0.0f;
+                        int cnt = 0;
+                        if (cmask[ix - 1u][iy] > 0.0f) { acc += pm->u[ix - 1u][iy]; cnt++; }
+                        if (cmask[ix + 1u][iy] > 0.0f) { acc += pm->u[ix + 1u][iy]; cnt++; }
+                        if (cmask[ix][iy - 1u] > 0.0f) { acc += pm->u[ix][iy - 1u]; cnt++; }
+                        if (cmask[ix][iy + 1u] > 0.0f) { acc += pm->u[ix][iy + 1u]; cnt++; }
+                        pm->u[ix][iy] = (cnt > 0) ? (edge_refl * acc / (float)cnt) : 0.0f;
+                    }
+                }
+            }
+        } else {
+            for (ix = 1u; ix < P2D_NX - 1u; ix++) {
+                pm->u[ix][0]           = edge_refl * pm->u[ix][1];
+                pm->u[ix][P2D_NY - 1u] = edge_refl * pm->u[ix][P2D_NY - 2u];
+            }
+            for (iy = 1u; iy < P2D_NY - 1u; iy++) {
+                pm->u[0][iy]           = edge_refl * pm->u[1][iy];
+                pm->u[P2D_NX - 1u][iy] = edge_refl * pm->u[P2D_NX - 2u][iy];
+            }
         }
     }
 
@@ -629,9 +647,11 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         if (mat == P2D_MAT_MYLAR || mat == P2D_MAT_CALFSKIN || mat == P2D_MAT_TAKO)
             mu_max *= 0.20f; /* Membranes have low bending stiffness */
         float mu2 = mu_max * mu_max;
-        if (0.00371f * mu2 > 0.65f * omega1 * omega1)
-            mu2 = (0.65f * omega1 * omega1) / 0.00371f;
-        float lam2 = p2d_clampf((omega1 * omega1 - 0.00371f * mu2) * (1.0f / 0.0609f), 0.0003f, 0.41f);
+        float eig1 = p2d_is_circular(mat) ? 0.0755f : 0.0609f;
+        float eig1_bih = eig1 * eig1;
+        if (eig1_bih * mu2 > 0.65f * omega1 * omega1)
+            mu2 = (0.65f * omega1 * omega1) / eig1_bih;
+        float lam2 = p2d_clampf((omega1 * omega1 - eig1_bih * mu2) * (1.0f / eig1), 0.0003f, 0.41f);
 
         /* Material-dependent global + thermoelastic HF damping */
         float mat_damp = (mat == P2D_MAT_CALFSKIN || mat == P2D_MAT_TAKO) ? 0.78f
@@ -681,8 +701,8 @@ static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
             pm->dc_yr = dcr;
 
             /* v5.27: Linear FDTD pickup below 0.80, smooth C1 soft ceiling only above 0.80 (zero baked fuzz). */
-            float axl = dcl < 0.0f ? -dcl : dcl;
-            float axr = dcr < 0.0f ? -dcr : dcr;
+            float axl = fm_fabsf(dcl);
+            float axr = fm_fabsf(dcr);
             float sat_l = (axl <= 0.80f) ? dcl : (dcl < 0.0f ? -(0.80f + 0.20f * fm_tanhf((axl - 0.80f) * 5.0f)) : (0.80f + 0.20f * fm_tanhf((axl - 0.80f) * 5.0f)));
             float sat_r = (axr <= 0.80f) ? dcr : (dcr < 0.0f ? -(0.80f + 0.20f * fm_tanhf((axr - 0.80f) * 5.0f)) : (0.80f + 0.20f * fm_tanhf((axr - 0.80f) * 5.0f)));
             pm->adaa_l_x1 = dcl; pm->adaa_r_x1 = dcr;
@@ -1079,7 +1099,10 @@ static const preset_t PLATE_2D_PRESETS[N_PLATE_2D_PRESETS] = {
     { "BOMBO LEGUERO",           { P2D_MAT_CALFSKIN,  8,  42,  12,  18,  16,  26,  52 }, {  0, 68,  10, 54 }, 26, 1, FX(2,  8, 16, 56), PAT(12) },
     { "CAJA CHAYERA",            { P2D_MAT_WOODBX,   38,  72,  88,  84,  68,  62,  64 }, {  0, 58,   0, 34 }, 24, 0, FX(2, 10, 18, 48), PAT(12) },
     { "BOMBO ANDINO ARO",        { P2D_MAT_WOODBX,   68,  64,  34, 122,  18,  56,  60 }, {  0, 60,   0, 36 }, 24, 0, FX(2,  8, 16, 46), PAT(12) },
-    { "RONCADORA CAJA",          { P2D_MAT_WOODBX,   22,  46, 116,  68, 108,  74,  78 }, {  0, 58,   6, 42 }, 22, 0, FX(4, 10, 20, 54), PAT(12) }
+    { "RONCADORA CAJA",          { P2D_MAT_WOODBX,   22,  46, 116,  68, 108,  74,  78 }, {  0, 58,   6, 42 }, 22, 0, FX(4, 10, 20, 54), PAT(12) },
+    /* 44..45: v5.32 Xenharmonic Gamelan Plates (+2) */
+    { "PELOG BRONZE GONG",       { P2D_MAT_GONG,     48,  14,  82,  46,  92,  86, 114 }, {  2, 94,  28, 88 }, 16, 0, FX(0, 28, 36, 86), PAT(7) },
+    { "SLENDRO METALLOPH",       { P2D_MAT_BRONZE,   62,  26,  64,  86,  68,  72,  96 }, {  0, 74,  18, 62 }, 20, 0, FX(0, 24, 32, 74), PAT(6) }
 };
 
 static const char *const PLATE_2D_CAT[N_PLATE_2D_PRESETS] = {
@@ -1090,7 +1113,8 @@ static const char *const PLATE_2D_CAT[N_PLATE_2D_PRESETS] = {
     "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",  "PERC",
     "PAD",   "FX",
     "PERC",  "PERC",  "KEYS",  "PERC",
-    "PERC",  "PERC",  "PERC",  "PERC"
+    "PERC",  "PERC",  "PERC",  "PERC",
+    "PAD",   "KEYS"
 };
 _Static_assert(NELEM(PLATE_2D_CAT) == NELEM(PLATE_2D_PRESETS), "PLATE_2D_CAT matches presets");
 

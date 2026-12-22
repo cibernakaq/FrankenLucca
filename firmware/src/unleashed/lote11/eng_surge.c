@@ -812,19 +812,23 @@ static inline float sg2_filter_run(
         return w2;
     }
     case SG2_FLT_LADDER: {
-        float res = (2.0f - k_res) * 1.92f;
-        float g1 = g / (1.0f + g);
-        float fb = fm_tanhf(s[3] * 1.15f);
-        float u = fm_tanhf(x - res * fb);
-        float y0 = s[0] + g1 * (u - s[0]);
-        float y1 = s[1] + g1 * (y0 - s[1]);
-        float y2 = s[2] + g1 * (y1 - s[2]);
-        float y3 = s[3] + g1 * (y2 - s[3]);
+        /* ZDF/TPT 4-pole ladder solving zero-delay feedback loop gain S & G^4 */
+        float res = (2.0f - k_res) * 1.98f;
+        float G = g / (1.0f + g);
+        float G2 = G * G;
+        float G3 = G2 * G;
+        float G4 = G2 * G2;
+        float S = G3 * s[0] + G2 * s[1] + G * s[2] + s[3];
+        float u = fm_tanhf((x - res * S) / (1.0f + res * G4));
+        float y0 = s[0] + G * (u - s[0]);
+        float y1 = s[1] + G * (y0 - s[1]);
+        float y2 = s[2] + G * (y1 - s[2]);
+        float y3 = s[3] + G * (y2 - s[3]);
         s[0] = fm_flush(2.0f * y0 - s[0]);
         s[1] = fm_flush(2.0f * y1 - s[1]);
         s[2] = fm_flush(2.0f * y2 - s[2]);
         s[3] = fm_flush(2.0f * y3 - s[3]);
-        return y3 * (1.0f + 0.18f * res);
+        return y3 * (1.0f + 0.22f * res);
     }
     case SG2_FLT_OBXD: {
         float v3 = x - s[1] - 0.15f * fm_tanhf(s[0]);
@@ -836,25 +840,31 @@ static inline float sg2_filter_run(
         return 0.78f * v2 + 0.22f * v1 - 0.08f * hp;
     }
     case SG2_FLT_K35: {
-        float res = (2.0f - k_res) * 0.95f;
-        float g1 = g / (1.0f + g);
-        float s35 = s[1] + g1 * (s[0] - s[1]);
-        float y1 = fm_tanhf((x - res * s35) * 1.2f);
-        float lp1 = s[0] + g1 * (y1 - s[0]);
-        float lp2 = s[1] + g1 * (lp1 - s[1]);
+        /* ZDF/TPT Korg MS-20 K35 2-pole LPF solving zero-delay feedback loop */
+        float res = (2.0f - k_res) * 0.98f;
+        float G = g / (1.0f + g);
+        float S35 = G * (s[0] - s[1]) + s[1];
+        float u = (x - res * S35) / (1.0f + res * G * G);
+        float y1 = fm_tanhf(u * 1.2f);
+        float lp1 = s[0] + G * (y1 - s[0]);
+        float lp2 = s[1] + G * (lp1 - s[1]);
         s[0] = fm_flush(2.0f * lp1 - s[0]);
         s[1] = fm_flush(2.0f * lp2 - s[1]);
         return lp2 * 1.15f;
     }
     case SG2_FLT_DIODE: {
-        float res = (2.0f - k_res) * 1.65f;
-        float g1 = g / (1.0f + g);
-        float fb = fm_tanhf(s[3] * 1.4f);
-        float u = fm_tanhf((x - res * fb) * 1.1f);
-        float y0 = s[0] + g1 * (u - s[0]);
-        float y1 = s[1] + g1 * (y0 - s[1]) + 0.12f * (y0 - s[1]);
-        float y2 = s[2] + g1 * (y1 - s[2]);
-        float y3 = s[3] + g1 * (y2 - s[3]);
+        /* ZDF/TPT 4-pole diode ladder with exact zero-delay loop solve */
+        float res = (2.0f - k_res) * 1.80f;
+        float G = g / (1.0f + g);
+        float G2 = G * G;
+        float G3 = G2 * G;
+        float G4 = G2 * G2;
+        float S = G3 * s[0] + G2 * s[1] + G * s[2] + s[3];
+        float u = fm_tanhf(((x - res * S) / (1.0f + res * G4)) * 1.1f);
+        float y0 = s[0] + G * (u - s[0]);
+        float y1 = s[1] + G * (y0 - s[1]) + 0.10f * (y0 - s[1]);
+        float y2 = s[2] + G * (y1 - s[2]);
+        float y3 = s[3] + G * (y2 - s[3]);
         s[0] = fm_flush(2.0f * y0 - s[0]);
         s[1] = fm_flush(2.0f * y1 - s[1]);
         s[2] = fm_flush(2.0f * y2 - s[2]);
@@ -1076,8 +1086,9 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
         float hp = xf - k_svf * v1 - v2;
         float fout = (w_lp * lp + w_bp * bp + w_hp * hp) * bp_comp;
         blk_sq += fout * fout;
-        float sig_m = fout * agc * pre_comp;
-        float y_lim = (drv_i > 0) ? fm_tanh_adaa2(sig_m, &vs->adaa_out[0]) : sg2_soft_limit(sig_m);
+        float sig_m = fout * pre_comp;
+        float y_drv = (drv_i > 0) ? fm_tanh_adaa2(sig_m, &vs->adaa_out[0]) : sg2_soft_limit(sig_m);
+        float y_lim = sg2_soft_limit(y_drv * agc);
         int32_t samp = (int32_t)(y_lim * post_scl);
         if (samp > 65200) samp = 65200;
         else if (samp < -65200) samp = -65200;
@@ -1106,8 +1117,9 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
             float slp = use_res_v2 ? sv2 : ss3;
             float shp = xs - k_svf * sv1 - sv2;
             float sfout = (w_lp * slp + w_bp * sv1 + w_hp * shp) * bp_comp;
-            float sig_s = sfout * agc * pre_comp;
-            float ys = (drv_i > 0) ? fm_tanh_adaa2(sig_s, &vs->adaa_out[1]) : sg2_soft_limit(sig_s);
+            float sig_s = sfout * pre_comp;
+            float ys_drv = (drv_i > 0) ? fm_tanh_adaa2(sig_s, &vs->adaa_out[1]) : sg2_soft_limit(sig_s);
+            float ys = sg2_soft_limit(ys_drv * agc);
             int32_t ssamp = (int32_t)(ys * post_scl);
             if (ssamp > 65200) ssamp = 65200;
             else if (ssamp < -65200) ssamp = -65200;
@@ -1137,11 +1149,11 @@ static void sg_render_legacy(track_t *t, voice_t *v, sg_vstate_t *vs, int32_t *o
             vs->rms_sq = rsq;
             float rms_est = fm_sqrtf(rsq + 1e-6f);
             float tgt = 0.34f / (rms_est > 0.08f ? rms_est : 0.08f);
-            vs->agc_tgt = fm_clampf(tgt, 0.75f, 2.00f);
+            vs->agc_tgt = fm_clampf(tgt, 0.75f, 1.45f);
         } else {
-            vs->agc_tgt = fm_clampf(vs->agc_tgt + 0.05f * (1.15f - vs->agc_tgt), 0.75f, 2.00f);
+            vs->agc_tgt = fm_clampf(vs->agc_tgt + 0.05f * (1.10f - vs->agc_tgt), 0.75f, 1.45f);
         }
-        vs->agc_g = (agc >= 0.0f && agc <= 4.0f) ? fm_clampf(fm_flush(agc), 0.75f, 2.00f) : 1.15f;
+        vs->agc_g = (agc >= 0.0f && agc <= 4.0f) ? fm_clampf(fm_flush(agc), 0.75f, 1.45f) : 1.10f;
     }
 
     sc->f1_s[0][0] = (s1 >= -12.0f && s1 <= 12.0f) ? fm_flush(s1) : 0.0f;
@@ -1437,11 +1449,11 @@ static void sg_render_dual_scene(track_t *t, voice_t *v, sg_vstate_t *vs, int32_
             vs->rms_sq = rsq;
             float rms_est = fm_sqrtf(rsq + 1e-6f);
             float tgt = 0.34f / (rms_est > 0.08f ? rms_est : 0.08f);
-            vs->agc_tgt = fm_clampf(tgt, 0.75f, 2.00f);
+            vs->agc_tgt = fm_clampf(tgt, 0.75f, 1.45f);
         } else {
-            vs->agc_tgt = fm_clampf(vs->agc_tgt + 0.05f * (1.15f - vs->agc_tgt), 0.75f, 2.00f);
+            vs->agc_tgt = fm_clampf(vs->agc_tgt + 0.05f * (1.10f - vs->agc_tgt), 0.75f, 1.45f);
         }
-        vs->agc_g = (agc >= 0.0f && agc <= 4.0f) ? fm_clampf(fm_flush(agc), 0.75f, 2.00f) : 1.15f;
+        vs->agc_g = (agc >= 0.0f && agc <= 4.0f) ? fm_clampf(fm_flush(agc), 0.75f, 1.45f) : 1.10f;
     }
 }
 

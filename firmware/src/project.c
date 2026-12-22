@@ -174,6 +174,22 @@ static ul_h8_trk_t    proj_l9_h8[NTRK] __attribute__((section(".pool")));
 static uint8_t        proj_l9_h8_has;
 static ul_lv_cfg_t    proj_l45_lv[NTRK] __attribute__((section(".pool")));
 static uint8_t        proj_l45_has;
+/* v5.36 persistence buffers: FXRT, ELPR, SMX4, ARPS */
+static ul_fx_route_t     proj_fxrt_buf __attribute__((section(".pool")));
+static uint8_t           proj_fxrt_has;
+static ul_env_pro_cfg_t  proj_elpr_env[UL_ELP_NTRK][2] __attribute__((section(".pool")));
+static ul_lfo_pro_cfg_t  proj_elpr_lfo[UL_ELP_NTRK][2] __attribute__((section(".pool")));
+static ul_envf_pro_cfg_t proj_elpr_ef[UL_ELP_NTRK] __attribute__((section(".pool")));
+static uint8_t           proj_elpr_msync[UL_ELP_NTRK] __attribute__((section(".pool")));
+static uint8_t           proj_elpr_has;
+static uint8_t           proj_smx_via[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+static uint8_t           proj_smx_klo[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+static uint8_t           proj_smx_khi[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+static uint8_t           proj_smx_slew[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
+static uint8_t           proj_smx_has;
+static ul_arp_v536_cfg_t proj_arps_cfg[UL_ARP536_NTRK] __attribute__((section(".pool")));
+static ul_arp_snap_t     proj_arps_snap[NTRK][UL_ARP_SNAP_N] __attribute__((section(".pool")));
+static uint8_t           proj_arps_has;
 #endif
 /* Historical FUN5/6 types are frozen, independent of today's P_COUNT/step_t/NSTEP. */
 typedef struct { uint8_t note[4], n, time, flags, vel, hit, acc; } step10_t;
@@ -1158,6 +1174,73 @@ static int proj_pack(project_store_t *out, const project_t *q)
             memcpy(b + pos, lv, sizeof(proj_l45_lv)); pos += (uint32_t)sizeof(proj_l45_lv);
         }
     }
+    /* v5.36: FXRT (FX routing / width / 3-band EQ) */
+    {
+        const ul_fx_route_t *fr = proj_fxrt_has ? &proj_fxrt_buf : &ul_fx_route;
+        uint32_t nz = 0u, sz = (uint32_t)sizeof(ul_fx_route_t);
+        for (i = 0u; i < sz; i++) if (((const uint8_t *)fr)[i]) { nz = 1u; break; }
+        if (nz && pos + 8u + sz + 8u <= cap) {
+            static const uint8_t MAG[4] = {'F', 'X', 'R', 'T'};
+            uint16_t sz16 = (uint16_t)sz, v16 = 1u;
+            memcpy(b + pos, MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz16, 2u); pos += 2u;
+            memcpy(b + pos, &v16, 2u); pos += 2u;
+            memcpy(b + pos, fr, sz); pos += sz;
+        }
+    }
+    /* v5.36: ELPR (ENV Pro / Poly LFO / EnvFol Pro / MSEG Sync) */
+    {
+        uint32_t sz = (uint32_t)(sizeof(proj_elpr_env) + sizeof(proj_elpr_lfo) + sizeof(proj_elpr_ef) + sizeof(proj_elpr_msync));
+        if (pos + 8u + sz + 8u <= cap) {
+            static const uint8_t MAG[4] = {'E', 'L', 'P', 'R'};
+            uint16_t sz16 = (uint16_t)sz, v16 = NTRK;
+            const void *pe = proj_elpr_has ? (const void *)proj_elpr_env : (const void *)ul_env_pro;
+            const void *pl = proj_elpr_has ? (const void *)proj_elpr_lfo : (const void *)ul_lfo_pro;
+            const void *pf = proj_elpr_has ? (const void *)proj_elpr_ef  : (const void *)ul_envf_pro;
+            const void *pm = proj_elpr_has ? (const void *)proj_elpr_msync : (const void *)ul_mseg_sync;
+            memcpy(b + pos, MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz16, 2u); pos += 2u;
+            memcpy(b + pos, &v16, 2u); pos += 2u;
+            memcpy(b + pos, pe, sizeof(proj_elpr_env)); pos += (uint32_t)sizeof(proj_elpr_env);
+            memcpy(b + pos, pl, sizeof(proj_elpr_lfo)); pos += (uint32_t)sizeof(proj_elpr_lfo);
+            memcpy(b + pos, pf, sizeof(proj_elpr_ef));  pos += (uint32_t)sizeof(proj_elpr_ef);
+            memcpy(b + pos, pm, sizeof(proj_elpr_msync)); pos += (uint32_t)sizeof(proj_elpr_msync);
+        }
+    }
+    /* v5.36: SMX4 (SMAT 40 via / key range / slew) */
+    {
+        uint32_t sz = (uint32_t)(sizeof(proj_smx_via) + sizeof(proj_smx_klo) + sizeof(proj_smx_khi) + sizeof(proj_smx_slew));
+        if (pos + 8u + sz + 8u <= cap) {
+            static const uint8_t MAG[4] = {'S', 'M', 'X', '4'};
+            uint16_t sz16 = (uint16_t)sz, v16 = UL_SMAT_SLOTS;
+            const void *pv = proj_smx_has ? (const void *)proj_smx_via  : (const void *)ul_smat_via;
+            const void *pl = proj_smx_has ? (const void *)proj_smx_klo  : (const void *)ul_smat_key_lo;
+            const void *ph = proj_smx_has ? (const void *)proj_smx_khi  : (const void *)ul_smat_key_hi;
+            const void *ps = proj_smx_has ? (const void *)proj_smx_slew : (const void *)ul_smat_slew;
+            memcpy(b + pos, MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz16, 2u); pos += 2u;
+            memcpy(b + pos, &v16, 2u); pos += 2u;
+            memcpy(b + pos, pv, sizeof(proj_smx_via));  pos += (uint32_t)sizeof(proj_smx_via);
+            memcpy(b + pos, pl, sizeof(proj_smx_klo));  pos += (uint32_t)sizeof(proj_smx_klo);
+            memcpy(b + pos, ph, sizeof(proj_smx_khi));  pos += (uint32_t)sizeof(proj_smx_khi);
+            memcpy(b + pos, ps, sizeof(proj_smx_slew)); pos += (uint32_t)sizeof(proj_smx_slew);
+        }
+    }
+    /* v5.36: ARPS (ARP Pro v5.36 config + 8 snapshots per track) */
+    {
+        uint32_t sz = (uint32_t)(sizeof(proj_arps_cfg) + sizeof(proj_arps_snap));
+        if (pos + 8u + sz + 8u <= cap) {
+            static const uint8_t MAG[4] = {'A', 'R', 'P', 'S'};
+            uint16_t sz16 = (uint16_t)sz, v16 = UL_ARP_SNAP_N;
+            const void *pc = proj_arps_has ? (const void *)proj_arps_cfg  : (const void *)ul_arp_v536;
+            const void *ps = proj_arps_has ? (const void *)proj_arps_snap : (const void *)ul_arp_snap;
+            memcpy(b + pos, MAG, 4u); pos += 4u;
+            memcpy(b + pos, &sz16, 2u); pos += 2u;
+            memcpy(b + pos, &v16, 2u); pos += 2u;
+            memcpy(b + pos, pc, sizeof(proj_arps_cfg));  pos += (uint32_t)sizeof(proj_arps_cfg);
+            memcpy(b + pos, ps, sizeof(proj_arps_snap)); pos += (uint32_t)sizeof(proj_arps_snap);
+        }
+    }
 #endif
     if (q->parts_ext_valid && pos + 8u + 4u <= cap) {
         static const uint8_t PT8_MAG[4] = {'P', 'T', '8', 'M'};
@@ -1323,6 +1406,21 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
         memset(proj_l9_h8, 0, sizeof proj_l9_h8);
         proj_l45_has = 0u;
         memset(proj_l45_lv, 0, sizeof proj_l45_lv);
+        proj_fxrt_has = 0u;
+        memset(&proj_fxrt_buf, 0, sizeof proj_fxrt_buf);
+        proj_elpr_has = 0u;
+        memset(proj_elpr_env, 0, sizeof proj_elpr_env);
+        memset(proj_elpr_lfo, 0, sizeof proj_elpr_lfo);
+        memset(proj_elpr_ef, 0, sizeof proj_elpr_ef);
+        memset(proj_elpr_msync, 0, sizeof proj_elpr_msync);
+        proj_smx_has = 0u;
+        memset(proj_smx_via, 0, sizeof proj_smx_via);
+        memset(proj_smx_klo, 0, sizeof proj_smx_klo);
+        memset(proj_smx_khi, 0, sizeof proj_smx_khi);
+        memset(proj_smx_slew, 0, sizeof proj_smx_slew);
+        proj_arps_has = 0u;
+        memset(proj_arps_cfg, 0, sizeof proj_arps_cfg);
+        memset(proj_arps_snap, 0, sizeof proj_arps_snap);
 #endif
         if (rem) {
             uint32_t ext_sz = (f_ntrk == NTRK) ? (uint32_t)sizeof q->ext
@@ -1610,6 +1708,71 @@ static int proj_unpack_v11(project_t *q, const uint8_t *b, uint32_t len)
                         proj_l45_has = 1u;
                     }
                     (void)n45;
+                }
+                if (sp + 8u <= end && b[sp] == 'F' && b[sp + 1] == 'X' && b[sp + 2] == 'R' && b[sp + 3] == 'T') {
+                    uint16_t szf = 0u, vf = 0u;
+                    memcpy(&szf, b + sp + 4u, 2u);
+                    memcpy(&vf, b + sp + 6u, 2u);
+                    sp += 8u;
+                    if (sp + szf <= end) {
+                        uint32_t cpf = szf < (uint32_t)sizeof(proj_fxrt_buf) ? szf : (uint32_t)sizeof(proj_fxrt_buf);
+                        memcpy(&proj_fxrt_buf, b + sp, cpf);
+                        sp += szf;
+                        proj_fxrt_has = 1u;
+                    }
+                    (void)vf;
+                }
+                if (sp + 8u <= end && b[sp] == 'E' && b[sp + 1] == 'L' && b[sp + 2] == 'P' && b[sp + 3] == 'R') {
+                    uint16_t sze = 0u, ve = 0u;
+                    uint32_t want = (uint32_t)(sizeof(proj_elpr_env) + sizeof(proj_elpr_lfo) + sizeof(proj_elpr_ef) + sizeof(proj_elpr_msync));
+                    memcpy(&sze, b + sp + 4u, 2u);
+                    memcpy(&ve, b + sp + 6u, 2u);
+                    sp += 8u;
+                    if (sp + sze <= end) {
+                        if (sze == want) {
+                            memcpy(proj_elpr_env, b + sp, sizeof(proj_elpr_env));
+                            memcpy(proj_elpr_lfo, b + sp + sizeof(proj_elpr_env), sizeof(proj_elpr_lfo));
+                            memcpy(proj_elpr_ef,  b + sp + sizeof(proj_elpr_env) + sizeof(proj_elpr_lfo), sizeof(proj_elpr_ef));
+                            memcpy(proj_elpr_msync, b + sp + sizeof(proj_elpr_env) + sizeof(proj_elpr_lfo) + sizeof(proj_elpr_ef), sizeof(proj_elpr_msync));
+                            proj_elpr_has = 1u;
+                        }
+                        sp += sze;
+                    }
+                    (void)ve;
+                }
+                if (sp + 8u <= end && b[sp] == 'S' && b[sp + 1] == 'M' && b[sp + 2] == 'X' && b[sp + 3] == '4') {
+                    uint16_t szx = 0u, vx = 0u;
+                    uint32_t want = (uint32_t)(sizeof(proj_smx_via) + sizeof(proj_smx_klo) + sizeof(proj_smx_khi) + sizeof(proj_smx_slew));
+                    memcpy(&szx, b + sp + 4u, 2u);
+                    memcpy(&vx, b + sp + 6u, 2u);
+                    sp += 8u;
+                    if (sp + szx <= end) {
+                        if (szx == want) {
+                            memcpy(proj_smx_via,  b + sp, sizeof(proj_smx_via));
+                            memcpy(proj_smx_klo,  b + sp + sizeof(proj_smx_via), sizeof(proj_smx_klo));
+                            memcpy(proj_smx_khi,  b + sp + sizeof(proj_smx_via) + sizeof(proj_smx_klo), sizeof(proj_smx_khi));
+                            memcpy(proj_smx_slew, b + sp + sizeof(proj_smx_via) + sizeof(proj_smx_klo) + sizeof(proj_smx_khi), sizeof(proj_smx_slew));
+                            proj_smx_has = 1u;
+                        }
+                        sp += szx;
+                    }
+                    (void)vx;
+                }
+                if (sp + 8u <= end && b[sp] == 'A' && b[sp + 1] == 'R' && b[sp + 2] == 'P' && b[sp + 3] == 'S') {
+                    uint16_t sza = 0u, va = 0u;
+                    uint32_t want = (uint32_t)(sizeof(proj_arps_cfg) + sizeof(proj_arps_snap));
+                    memcpy(&sza, b + sp + 4u, 2u);
+                    memcpy(&va, b + sp + 6u, 2u);
+                    sp += 8u;
+                    if (sp + sza <= end) {
+                        if (sza == want) {
+                            memcpy(proj_arps_cfg,  b + sp, sizeof(proj_arps_cfg));
+                            memcpy(proj_arps_snap, b + sp + sizeof(proj_arps_cfg), sizeof(proj_arps_snap));
+                            proj_arps_has = 1u;
+                        }
+                        sp += sza;
+                    }
+                    (void)va;
                 }
 #endif
                 if (sp + 8u <= end && b[sp] == 'P' && b[sp + 1] == 'T' && b[sp + 2] == '8' && b[sp + 3] == 'M') {
@@ -1928,12 +2091,21 @@ static void project_capture(project_t *p)
 #if FELUCCA_UNLEASHED && !defined(PROJ_HOST)
     proj_tess_has = 0u;
     proj_smat_has = 0u;
+    proj_fxrt_has = 0u;
+    proj_elpr_has = 0u;
+    proj_smx_has = 0u;
+    proj_arps_has = 0u;
     proj_ar_has = 0u;
     proj_l3_has = 0u;
     proj_l4_has = 0u;
     proj_l5_has = 0u;
     proj_l6_has = 0u;
     proj_l7_has = 0u;
+#endif
+#if FELUCCA_UNLEASHED
+    ul_seq_pro_reset_all();
+    memset(&cap, 0, sizeof cap);
+    cap_ensure_defaults();
 #endif
     memset(p, 0, sizeof *p);
     p->magic = PROJ_MAGIC;
@@ -2326,6 +2498,41 @@ static int project_restore_runtime(const project_t *input)
         memset(ul_lv_cfg, 0, sizeof ul_lv_cfg);
     }
     memset(ul_lv_rt, 0, sizeof ul_lv_rt);
+    if (proj_fxrt_has) {
+        ul_fx_route = proj_fxrt_buf;
+        proj_fxrt_has = 0u;
+    } else {
+        ul_fx_route_reset();
+    }
+    if (proj_elpr_has) {
+        memcpy(ul_env_pro, proj_elpr_env, sizeof ul_env_pro);
+        memcpy(ul_lfo_pro, proj_elpr_lfo, sizeof ul_lfo_pro);
+        memcpy(ul_envf_pro, proj_elpr_ef, sizeof ul_envf_pro);
+        memcpy(ul_mseg_sync, proj_elpr_msync, sizeof ul_mseg_sync);
+        proj_elpr_has = 0u;
+    } else {
+        ul_env_lfo_pro_reset();
+    }
+    if (proj_smx_has) {
+        memcpy(ul_smat_via, proj_smx_via, sizeof ul_smat_via);
+        memcpy(ul_smat_key_lo, proj_smx_klo, sizeof ul_smat_key_lo);
+        memcpy(ul_smat_key_hi, proj_smx_khi, sizeof ul_smat_key_hi);
+        memcpy(ul_smat_slew, proj_smx_slew, sizeof ul_smat_slew);
+        proj_smx_has = 0u;
+    } else {
+        memset(ul_smat_via, 0, sizeof ul_smat_via);
+        memset(ul_smat_key_lo, 0, sizeof ul_smat_key_lo);
+        memset(ul_smat_key_hi, 0, sizeof ul_smat_key_hi);
+        memset(ul_smat_slew, 0, sizeof ul_smat_slew);
+    }
+    if (proj_arps_has) {
+        memcpy(ul_arp_v536, proj_arps_cfg, sizeof ul_arp_v536);
+        memcpy(ul_arp_snap, proj_arps_snap, sizeof ul_arp_snap);
+        proj_arps_has = 0u;
+    } else {
+        ul_arp_v536_reset();
+        memset(ul_arp_snap, 0, sizeof ul_arp_snap);
+    }
     ul_ext_ins2_normalize();
     for (k = 0; k < NTRK; k++) ul_smat_refresh_flags(k);
 #endif
@@ -2417,12 +2624,26 @@ static int project_new(void)
 #if FELUCCA_UNLEASHED && !defined(PROJ_HOST)
     proj_tess_has = 0u;
     proj_smat_has = 0u;
+    proj_fxrt_has = 0u;
+    proj_elpr_has = 0u;
+    proj_smx_has = 0u;
+    proj_arps_has = 0u;
     proj_ar_has = 0u;
     proj_l3_has = 0u;
     proj_l4_has = 0u;
     proj_l5_has = 0u;
     proj_l6_has = 0u;
     proj_l7_has = 0u;
+#endif
+#if FELUCCA_UNLEASHED
+    ul_seq_pro_reset_all();
+    ul_fx_route_reset();
+    ul_env_lfo_pro_reset();
+    ul_arp_v536_reset();
+    ul_mic_bus_init();
+    memset(&cap, 0, sizeof cap);
+    cap_ensure_defaults();
+    memset(ul_arp_snap, 0, sizeof ul_arp_snap);
 #endif
     if (project_restore_runtime(q))
         return 1;
@@ -2844,6 +3065,9 @@ static void proj_f12_reset_ext_defaults(void)
 #ifdef UNLEASHED_UL_MODX_STATE_H
     ul_modx_reset_all();
 #endif
+#ifdef UNLEASHED_UL_FFB914_H
+    ul_ffb914_reset_all();
+#endif
     memset(ul_fav_slots, 0, sizeof ul_fav_slots);
     memset(ul_tape_cfg, 0, sizeof ul_tape_cfg);
 
@@ -3093,6 +3317,9 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
     ul_tlv_write_chunk(&w, "DUAL", ul_dual_cfg, sizeof ul_dual_cfg);
 #ifdef UNLEASHED_UL_MODX_STATE_H
     ul_tlv_write_chunk(&w, "MODX", ul_modx_cfg, sizeof ul_modx_cfg);
+#endif
+#ifdef UNLEASHED_UL_FFB914_H
+    ul_tlv_write_chunk(&w, "F914", ul_ffb914_cfg, sizeof ul_ffb914_cfg);
 #endif
     {
         h_sub = ul_tlv_begin(&w, "SX2C");
@@ -3598,6 +3825,10 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
 #ifdef UNLEASHED_UL_MODX_STATE_H
                 } else if (memcmp(stag, "MODX", 4u) == 0 && slen <= sizeof ul_modx_cfg) {
                     memcpy(ul_modx_cfg, sd, slen);
+#endif
+#ifdef UNLEASHED_UL_FFB914_H
+                } else if (memcmp(stag, "F914", 4u) == 0 && slen <= sizeof ul_ffb914_cfg) {
+                    memcpy(ul_ffb914_cfg, sd, slen);
 #endif
                 } else if (memcmp(stag, "SX2C", 4u) == 0 && slen >= 1u) {
                     uint8_t sn = sd[0];

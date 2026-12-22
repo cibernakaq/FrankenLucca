@@ -51,8 +51,10 @@ typedef struct {
     float               dc_xl, dc_yl;
     float               dc_xr, dc_yr;
 #if !defined(__PI32V2__)
-    dsp_hiir_2x_t       hiir_l;
-    dsp_hiir_2x_t       hiir_r;
+    dsp_hiir_2x_t       hiir_l_up;
+    dsp_hiir_2x_t       hiir_l_dn;
+    dsp_hiir_2x_t       hiir_r_up;
+    dsp_hiir_2x_t       hiir_r_dn;
     fm_adaa2_t          adaa_drv_l;
     fm_adaa2_t          adaa_drv_r;
 #else
@@ -364,8 +366,10 @@ static void pulsar_note_on(track_t *t, voice_t *v)
     vs->cur_slot = 0u;
 
 #if !defined(__PI32V2__)
-    dsp_hiir_2x_init(&vs->hiir_l);
-    dsp_hiir_2x_init(&vs->hiir_r);
+    dsp_hiir_2x_init(&vs->hiir_l_up);
+    dsp_hiir_2x_init(&vs->hiir_l_dn);
+    dsp_hiir_2x_init(&vs->hiir_r_up);
+    dsp_hiir_2x_init(&vs->hiir_r_dn);
     fm_adaa2_init(&vs->adaa_drv_l);
     fm_adaa2_init(&vs->adaa_drv_r);
 #endif
@@ -480,13 +484,17 @@ static void pulsar_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
                 } else {
                     s_idx = (vs->slot[0].u >= vs->slot[1].u) ? 0u : 1u;
                 }
+                /* Sub-sample aligned carrier phase init prevents pitched jitter on fractional wraps */
+                float frac_t = ph_next / (dt > 1e-6f ? dt : 1e-6f);
+                float f_dt_init = pulsar_clampf(dt_base * form_cur * vs->grain_j_frm, 1e-5f, 0.45f);
+                float c_ph0 = pulsar_wrap01(frac_t * f_dt_init);
                 vs->slot[s_idx].active = 1u;
                 vs->slot[s_idx].u = pulsar_clampf(ph_next / span_cur, 0.0f, 0.99f);
                 vs->slot[s_idx].span = span_cur;
-                vs->slot[s_idx].fph_l = 0.0f;
-                vs->slot[s_idx].fph_r = 0.0f;
-                vs->slot[s_idx].fph2 = 0.0f;
-                vs->slot[s_idx].fph3 = 0.0f;
+                vs->slot[s_idx].fph_l = c_ph0;
+                vs->slot[s_idx].fph_r = c_ph0;
+                vs->slot[s_idx].fph2 = c_ph0;
+                vs->slot[s_idx].fph3 = c_ph0;
                 vs->slot[s_idx].j_frm = vs->grain_j_frm;
                 vs->slot[s_idx].shim = vs->grain_shim;
                 vs->cur_slot = (uint8_t)s_idx;
@@ -538,8 +546,8 @@ static void pulsar_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
                 float s_l = fm_sin_turns(sl->fph_l * 0.5f);
                 float s_r = has_stereo ? fm_sin_turns(sl->fph_r * 0.5f) : s_l;
                 float pulse_dec = fm_expf(-(1.0f + 1.8f * shape01) * u);
-                float vos_l = (s_l * s_l * 2.0f - 0.72f) * pulse_dec;
-                float vos_r = (s_r * s_r * 2.0f - 0.72f) * pulse_dec;
+                float vos_l = (s_l * s_l * 2.0f - 1.0f) * pulse_dec;
+                float vos_r = (s_r * s_r * 2.0f - 1.0f) * pulse_dec;
                 g_l = vos_l * win * 1.12f;
                 g_r = vos_r * win * 1.12f;
                 break;
@@ -651,10 +659,10 @@ static void pulsar_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
 
 #if !defined(__PI32V2__)
         float u0, u1, d0, d1;
-        dsp_hiir_2x_up(&vs->hiir_l, in_l, &u0, &u1);
+        dsp_hiir_2x_up(&vs->hiir_l_up, in_l, &u0, &u1);
         d0 = fm_tanh_adaa2(u0 * drv_gain, &vs->adaa_drv_l) * drv_comp;
         d1 = fm_tanh_adaa2(u1 * drv_gain, &vs->adaa_drv_l) * drv_comp;
-        float drv_l = dsp_hiir_2x_down(&vs->hiir_l, d0, d1);
+        float drv_l = dsp_hiir_2x_down(&vs->hiir_l_dn, d0, d1);
         float dc_l = drv_l - dc_xl + 0.9965f * dc_yl;
         dc_xl = drv_l; dc_yl = dc_l;
         float y_l = pulsar_clampf(dc_l, -0.84f, 0.84f);
@@ -662,15 +670,16 @@ static void pulsar_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
         float y_r;
         if (has_stereo) {
             float ru0, ru1, rd0, rd1;
-            dsp_hiir_2x_up(&vs->hiir_r, in_r, &ru0, &ru1);
+            dsp_hiir_2x_up(&vs->hiir_r_up, in_r, &ru0, &ru1);
             rd0 = fm_tanh_adaa2(ru0 * drv_gain, &vs->adaa_drv_r) * drv_comp;
             rd1 = fm_tanh_adaa2(ru1 * drv_gain, &vs->adaa_drv_r) * drv_comp;
-            float drv_r = dsp_hiir_2x_down(&vs->hiir_r, rd0, rd1);
+            float drv_r = dsp_hiir_2x_down(&vs->hiir_r_dn, rd0, rd1);
             float dc_r = drv_r - dc_xr + 0.9965f * dc_yr;
             dc_xr = drv_r; dc_yr = dc_r;
             y_r = pulsar_clampf(dc_r, -0.84f, 0.84f);
         } else {
-            vs->hiir_r = vs->hiir_l;
+            vs->hiir_r_up = vs->hiir_l_up;
+            vs->hiir_r_dn = vs->hiir_l_dn;
             vs->adaa_drv_r = vs->adaa_drv_l;
             dc_xr = dc_xl; dc_yr = dc_yl;
             y_r = y_l;

@@ -329,7 +329,7 @@ static __attribute__((noinline)) void ul_tape_block_tick(track_t *t, uint32_t ti
                 }
             }
         }
-    } else if (rt->was_playing) {
+    } else if (rt->was_playing && !song.paused) {
         rt->was_playing = 0u;
         rt->step = 0u;
         rt->pos_samp = 0u;

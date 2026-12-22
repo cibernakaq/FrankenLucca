@@ -391,12 +391,12 @@ static void tzfm_lpg_render_f32(track_t *t, voice_t *v, float *out_l, float *out
             a2 = g_lpg * a1;
             a3 = g_lpg * a2;
         }
-        /* Soft nonlinearity inside resonance state for warm Buchla 292 ping bloom */
-        float s2_nl = fm_tanhf(s2 * 0.85f) * (1.0f / 0.85f);
-        float v3 = wave_1x - s2_nl;
+        /* Soft nonlinearity on damping/bandpass state (stable, never diverges!) */
+        float v3 = wave_1x - s2;
         float v1 = a1 * s1 + a2 * v3;
         float v2 = s2 + a2 * s1 + a3 * v3;
-        s1 = tzfm_clampf(2.0f * v1 - s1, -6.0f, 6.0f);
+        float v1_nl = fm_tanhf(v1 * 0.85f) * (1.0f / 0.85f);
+        s1 = tzfm_clampf(2.0f * v1_nl - s1, -6.0f, 6.0f);
         s2 = tzfm_clampf(2.0f * v2 - s2, -6.0f, 6.0f);
         float lpg_sig = v2;
 
@@ -429,8 +429,8 @@ static void tzfm_lpg_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         float amp_cur = amp0 + d_amp * (float)i;
         float g_voice = amp_cur * vfs_scale;
 
-        /* Mono-compatible stereo side shimmer */
-        float ap_in = (os_mod_last * 0.25f + (wave_1x - lpg_sig) * 0.30f) * vca_gate * 0.45f;
+        /* Mono-compatible stereo side shimmer (post-LPG only, zero raw aliased mod leak) */
+        float ap_in = ((wave_1x - lpg_sig) * 0.35f) * vca_gate * 0.45f;
         float ap_out = -0.45f * ap_in + ap_side;
         ap_side = ap_in + 0.45f * ap_out;
         float y_side = ap_out * stereo_w * pan_sgn;

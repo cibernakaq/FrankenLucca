@@ -233,7 +233,7 @@ static const char *const PRESET_CAT[] = {
                                   * STRING, HARP */
 #endif
 #if FELUCCA_UNLEASHED
-    "DDDDDDDDDDDDDDDDDDDDD",     /* 10 DRUM: 4 stock + 14 Unleashed kits + 3 Afro-Peruvian kits */
+    "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", /* 10 DRUM: 29 + 2 v5.34 kits (31 total) */
 #else
     "DDDD",                      /* 10 DRUM: DRUM KIT; 1.5.6: DEEP KIT, TIGHT KIT, PERC KIT */
 #endif
@@ -295,7 +295,7 @@ static const char *const PRESET_CAT[] = {
     "OLLLLLLLPPPPPPPPKKKUUUUKBBBBFFFP"
     "LFKFPPLLLKKLLLPPPPKKBBUF",  /* 32 P5 REV4 (32 + 6 + 18 = 56) */
     "KUUPKFKFLPKPLUBP",          /* 33 ADDTV (16) */
-    "DDDDDDDDDDDD",              /* 34 DRUM-X (12) */
+    "DDDDDDDDDDDDDDDDDDDDDDDD",  /* 34 DRUM-X (24: +1 v5.34 kit) */
     "LLPKPLBKUUKKPPPPULFFFDDDPPL"
     "LLBKKUULBPFPPLF"
     "LUUPDLPKKPBBULKLUPKPLL",    /* 35 PLAITS (42 + 22 MiniFreak/World = 64 total) */
@@ -337,13 +337,14 @@ static const char *const PRESET_CAT[] = {
     "OBLPUKBLLBPUKPLPPPUBKBFPPLPP"
     "LLLLLLLLLLLLBBBBBBBBBBBBPPPPPPPPPPPPUUUUUUUUUUUUPPPPPPPPPPPPKKKKKKKKPPPPPPPPPPPPPFFFPPPLLLDD"
     "LPLU",                       /* 53 SURGE (24 + 4 SX + 92 Surge Factory + 4 JP-8 = 124) */
-    "OPPPPOOPPPPPPPFF",              /* 54 VOX SING (10 + 6 Lote B = 16, 0=INIT) */
+    "OPPPPOOPPPPPPPFF"
+    "PPPPPPPPPPP",                   /* 54 VOX SING / LYRIC-VOX (27: +3 v5.33) */
     "OPLPKPBUKKPB"
     "KKBBBUULLUPP"
     "OBKULPKUPLLPPPLP"
     "BKLPKLUBBKULPLPF"
     "PLPPBBBBLLLLKKKKPPPPLBUFLUUUPUKL"
-    "FFP",                        /* 55 HYPER8 (91 presets, 0=INIT) */
+    "FFPF",                       /* 55 HYPER8 (92 presets: +1 v5.34 scratch) */
     "OBBBBBLLLLPPPPKKUUFBLBKB"
     "BKLPFLBPBPKU"
     "LPLBLKBLBBLLPPPLUKBLLPPKLUPB", /* 56 VA PRO (64 presets: 24 + 12 Tri-VCO + 6 Super/Trio + 22 Moog/JP-8) */
@@ -353,7 +354,8 @@ static const char *const PRESET_CAT[] = {
     "PFPUPFKPUBFKLKBLBFPPPKBLLUUKLUPK"
     "BFP",                        /* 57 SEEDS (83 presets: 48 + 32 Iridium/World + 3 Cosmic) */
     "KKKKKKKKKKKKKKKUUUUUUUUK",  /* 58 FRODHES (24 presets) */
-    "BBBBBBBBBBBBBBBBBBBBLBLB",  /* 59 BS-MONO (24 presets) */
+    "BBBBBBBBBBBBBBBBBBBBLBLB"
+    "BBBBBBBBBBBBBBBBBBBBBBBBBB",/* 59 BS-MONO (50: +2 v5.34 slap/clank) */
     "PPPPPFPPPFBPPKPFKPPBUFPPPBF", /* 60 GRIMM (27 presets) */
     "KLPLFPUBKPLUPBBFLUKLFBLP"
     "BBBBBBBBPPPPPPPPKUKKUKUKLLLLLLLLPPKKFFPP"
@@ -362,7 +364,7 @@ static const char *const PRESET_CAT[] = {
     "FLFLFUFKFBFPFBFLFLFFKFLFBFPFKFUF"
     "FPFPFFFPFFPFFKUFUFLLLLLLLPPPPPPPFUF"
     "LFFFBLFFFBFPBPFLPPP",       /* 62 FAUNA (86 presets) */
-    "KLPLBUPFKLUBPFOK",          /* 63 USER DSP (16 presets) */
+    "KLPLBUPFKLUBPFOKBLPFKFFFKFKKBKFFFF", /* 63 USER DSP (22 C/DSL + 12 Faust/PD WASM, v5.38) */
     "PFFUFFFPDPPUFFFPDPLFPDLPFFFF"
     "FFPFFFLDUFPPPFFPBDUP"
     "PFFPBFPFFPFPFPFB",           /* 64 NOISE PRO (64 presets) */
@@ -375,12 +377,12 @@ static const char *const PRESET_CAT[] = {
     "KLPUBPFKKLUPBFOKLPBFPUKB",  /* 70 SPECTRA (24 presets) */
     "UBDKLPFDBUBPKULKULDKPFKP",  /* 71 TZFM-LPG (24 presets) */
     "LLLLLBLLLLLLBBLLLLLBLLLLLBPP"
-    "LLLLFLLLBBPL",                /* 72 WIND-BOW (40 presets) */
+    "LLLLFLLLBBPLL",               /* 72 WIND-BOW (41 presets: +1 v5.34 sax) */
     "FFPFFPBPFFPLFFPUFUKPFBPFFUPPFBPK"
     "FFFFBPPFPKFF",                     /* 73 TEXTURA (44 presets) */
     "LLLLLBLBLLLBLLLLPPBLLPLLLB"
-    "LLLPLLBL",                         /* 74 BRASS-LIP (34 presets) */
-    "LOLBUFKKPBUUOBPFPLLKLUPKBO",       /* 75 SUBHARM (26 presets) */
+    "LLLPLLBLL",                        /* 74 BRASS-LIP (35 presets: +1 v5.34 stab) */
+    "BLFXKBSPBKBPDPLLBKPBLPOPLKVPOBSLBPLOVV", /* 75 SUBHARM (38 presets, v5.38) */
     "LLPBLKKLFLUFFLOBKLPKDUBLKO",       /* 76 GENDYN (26 presets) */
     "KLKLOKLKLBPBDUULOPKULLBDLK",       /* 77 CHEBYSHEV (26 presets) */
     "PPFUFKULFLOKPUPFPBLKLFPKPU",       /* 78 GLISSON (26 presets) */
@@ -393,12 +395,20 @@ static const char *const PRESET_CAT[] = {
     "KPBULBOKDLUKFPLKLBLKLPULDO",       /* 83 WAVELET (26 presets) */
     "LLKDUULOBLFKLLOPBLBULPUBKKPFFDOB", /* 84 RAVE-AI (32 presets) */
     "PLPPPLPKLUPLPLKUPPLPLPLPFPFKBLUP", /* 85 TAPE-TRON (32 presets) */
-    "DKKDDBPPFPFFPDUBUKDDLLBKBDUKLUPF", /* 86 COLLIDE-NL (32 presets) */
+    "DKKDDBPPFPFFPDUBUKDDLLBKBDUKLUPF"
+    "FFFFF",                            /* 86 COLLIDE-NL (37 presets: +5 STK-SLP) */
     "PFFOPFFFBBBBOOOOKKKKUUUULLLLPPPP"
     "FFFPFPFP",                         /* 87 SWARM-3D (40 presets) */
     "KPPKLPPLPKUBDKPKLFLPKLFO",         /* 88 MODULAR-X (24 presets) */
     "KKKKKKKKKKKKKKKKKKKKKKKK",         /* 89 PIANO-PM (24 presets) */
-    "KPUBPPPPPLPPBPPPKPKPPPPP",         /* 90 ADDITIVE-64 (24 presets) */
+    "KPUBPPPPPLPPBPPPKPKPPPPP"
+    "UUPUUUU",                          /* 90 ADDITIVE-64 (31 presets: +3 inharmonic + 4 v5.32) */
+    "OPPPOPPKUPPPPOBFPPOOPBPO",         /* 91 WASSERSTEIN (24 presets) */
+    "DDDDDFDKDDDDDDDDDDKDFDDK",         /* 92 PHISEM (24 presets) */
+    "KKDFPBPOFOKPLPBLPFPKKUPO",         /* 93 ITER-MOD (24 presets) */
+    "PFOPPBPOOPKDFPOPLBPPOOPP",         /* 94 QUANTUM (24 presets) */
+    "PPDKPDFKPUKDKDKBKPDKPPFDUU",       /* 95 PORT-HAM (26 presets) */
+    "OPPPPBKOPPPOPOPKOPKBPKPK",         /* 96 MORPHO-RD (24 presets) */
 #endif
 };
 #if FELUCCA_UNLEASHED
@@ -411,12 +421,12 @@ _Static_assert(sizeof("PKLPBFUPPKBPLKLPBFUPPLKBFB") - 1u == 26u, "ATTRACTOR cate
 _Static_assert(sizeof("KLPUBPFKKLUPBFOKLPBFPUKB") - 1u == 24u, "SPECTRA category string == 24 presets");
 _Static_assert(sizeof("UBDKLPFDBUBPKULKULDKPFKP") - 1u == 24u, "TZFM-LPG category string == 24 presets");
 _Static_assert(sizeof("LLLLLBLLLLLLBBLLLLLBLLLLLBPP"
-                      "LLLLFLLLBBPL") - 1u == 40u, "WIND-BOW category string == 40 presets");
+                      "LLLLFLLLBBPLL") - 1u == 41u, "WIND-BOW category string == 41 presets");
 _Static_assert(sizeof("FFPFFPBPFFPLFFPUFUKPFBPFFUPPFBPK"
                       "FFFFBPPFPKFF") - 1u == 44u, "TEXTURA category string == 44 presets");
 _Static_assert(sizeof("LLLLLBLBLLLBLLLLPPBLLPLLLB"
-                      "LLLPLLBL") - 1u == 34u, "BRASS-LIP category string == 34 presets");
-_Static_assert(sizeof("LOLBUFKKPBUUOBPFPLLKLUPKBO") - 1u == 26u, "SUBHARM category string == 26 presets");
+                      "LLLPLLBLL") - 1u == 35u, "BRASS-LIP category string == 35 presets");
+_Static_assert(sizeof("BLFXKBSPBKBPDPLLBKPBLPOPLKVPOBSLBPLOVV") - 1u == 38u, "SUBHARM category string == 38 presets");
 _Static_assert(sizeof("LLPBLKKLFLUFFLOBKLPKDUBLKO") - 1u == 26u, "GENDYN category string == 26 presets");
 _Static_assert(sizeof("KLKLOKLKLBPBDUULOPKULLBDLK") - 1u == 26u, "CHEBYSHEV category string == 26 presets");
 _Static_assert(sizeof("PPFUFKULFLOKPUPFPBLKLFPKPU") - 1u == 26u, "GLISSON category string == 26 presets");
@@ -429,26 +439,29 @@ _Static_assert(sizeof("FDDDKFDKKFPDDKBPKUFDPDBKDPDDDDDDDDPFDDKDDDDD") - 1u == 44
 _Static_assert(sizeof("KPBULBOKDLUKFPLKLBLKLPULDO") - 1u == 26u, "WAVELET category string == 26 presets");
 _Static_assert(sizeof("LLKDUULOBLFKLLOPBLBULPUBKKPFFDOB") - 1u == 32u, "RAVE-AI category string == 32 presets");
 _Static_assert(sizeof("PLPPPLPKLUPLPLKUPPLPLPLPFPFKBLUP") - 1u == 32u, "TAPE-TRON category string == 32 presets");
-_Static_assert(sizeof("DKKDDBPPFPFFPDUBUKDDLLBKBDUKLUPF") - 1u == 32u, "COLLIDE-NL category string == 32 presets");
+_Static_assert(sizeof("DKKDDBPPFPFFPDUBUKDDLLBKBDUKLUPF"
+                      "FFFFF") - 1u == 37u, "COLLIDE-NL category string == 37 presets");
 _Static_assert(sizeof("PFFOPFFFBBBBOOOOKKKKUUUULLLLPPPP"
                       "FFFPFPFP") - 1u == 40u, "SWARM-3D category string == 40 presets");
 _Static_assert(sizeof("PUBLKFPLUBKFPLUBKFPLUBKF") - 1u == 24u, "SEEDS base category string == 24 presets");
 _Static_assert(sizeof("KKKKKKKKKKKKKKKKKKKKBKKKKKKKKKKK") - 1u == 32u, "WHEEL B3 category string == 32 presets");
 _Static_assert(sizeof("KKKKKKKKKKKKKKKUUUUUUUUK") - 1u == 24u, "FRODHES category string == 24 presets");
-_Static_assert(sizeof("BBBBBBBBBBBBBBBBBBBBLBLB") - 1u == 24u, "BS-MONO category string == 24 presets");
+_Static_assert(sizeof("BBBBBBBBBBBBBBBBBBBBLBLB"
+                      "BBBBBBBBBBBBBBBBBBBBBBBBBB") - 1u == 50u, "BS-MONO category string == 50 presets");
 _Static_assert(sizeof("PPPPPFPPPFBPPKPFKPPBUFPPPBF") - 1u == 27u, "GRIMM category string == 27 presets");
 _Static_assert(sizeof("KLPLFPUBKPLUPBBFLUKLFBLP") - 1u == 24u, "VITALIS base category string == 24 presets");
 _Static_assert(sizeof("FLFLFUFKFBFPFBFLFLFFKFLFBFPFKFUF"
                       "FPFPFFFPFFPFFKUFUFLLLLLLLPPPPPPPFUF"
                       "LFFFBLFFFBFPBPFLPPP") - 1u == 86u, "FAUNA category string == 86 presets");
-_Static_assert(sizeof("KLPLBUPFKLUBPFOK") - 1u == 16u, "USER DSP category string == 16 presets");
+_Static_assert(sizeof("KLPLBUPFKLUBPFOKBLPFKFFFKFKKBKFFFF") - 1u == 34u, "USER DSP category string == 34 presets");
 _Static_assert(sizeof("FFFFPFFPFFFPPUFD") - 1u == 16u, "NOISE category string == 16 presets");
 _Static_assert(sizeof("PFFUFFFPDPPUFFFPDPLFPDLPFFFF"
                       "FFPFFFLDUFPPPFFPBDUP"
                       "PFFPBFPFFPFPFPFB") - 1u == 64u, "NOISE PRO category string == 64 presets");
 _Static_assert(sizeof("PLBFPPPPPPPPPPPPPPPPPPPLLLLLLLLLPPPPFF") - 1u == 38u, "VOICE category string == 38 presets");
 _Static_assert(sizeof("OPPPPKLLPLBPPKPPLPPPKPPLPPLPPPBLPPPFF") - 1u == 37u, "VOX PRO category string == 37 presets");
-_Static_assert(sizeof("OPPPPOOPPPPPPPFF") - 1u == 16u, "VOX SING category string == 16 presets");
+_Static_assert(sizeof("OPPPPOOPPPPPPPFF"
+                      "PPPPPPPPPPP") - 1u == 27u, "VOX SING category string == 27 presets");
 _Static_assert(sizeof("OBBBBBLLLLPPPPKKUUFBLBKBBKLPFLBPBPKU"
                       "LPLBLKBLBBLLPPPLUKBLLPPKLUPB") - 1u == 64u, "VA PRO category string == 64 presets");
 _Static_assert(sizeof("OLLLLLLLPPPPPPPPKKKUUUUKBBBBFFFP"

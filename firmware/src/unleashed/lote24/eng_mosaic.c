@@ -251,7 +251,7 @@ static void mosaic_analyze_slice(const int16_t *pcm, uint32_t mask, uint32_t off
             float amdf_sum = 0.0f;
             uint32_t amdf_cnt = 0u;
             if (win_n > 128u) win_n = 128u;
-            for (lag = min_lag; lag <= max_lag; lag += 2u) {
+            for (lag = min_lag; lag <= max_lag; lag += 1u) {
                 uint32_t acc = 0u;
                 uint32_t j;
                 for (j = 0u; j < win_n; j += 2u) {
@@ -273,7 +273,7 @@ static void mosaic_analyze_slice(const int16_t *pcm, uint32_t mask, uint32_t off
             /* Prefer first clear sub-harmonic dip for fundamental stability */
             if (amdf_cnt > 0u) {
                 float thr = (amdf_sum / (float)amdf_cnt) * 0.42f;
-                for (lag = min_lag; lag <= max_lag; lag += 2u) {
+                for (lag = min_lag; lag <= max_lag; lag += 1u) {
                     uint32_t acc = 0u;
                     uint32_t j;
                     for (j = 0u; j < win_n; j += 2u) {
@@ -987,7 +987,7 @@ static void mosaic_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
 
     uint32_t src_req = (uint32_t)clamp(p[P_E0], 0, (int)MOSAIC_V2_SRC_N - 1);
     float vel01 = (float)clamp(v->vel ? v->vel : 100, 1, 127) * (1.0f / 127.0f);
-    float mod_x = m ? (float)(m->cutoff - (64 << 8)) * (0.45f / 16384.0f) : 0.0f;
+    float mod_x = m ? (float)m->cutoff * (0.45f / 16384.0f) : 0.0f;
     float mod_y = m ? (float)(m->shape  - (64 << 8)) * (0.45f / 16384.0f) : 0.0f;
     float tgt_x = mosaic_clampf((float)clamp(p[P_E1], 0, 127) * (1.0f / 127.0f) + mod_x + 0.12f * (vel01 - 0.5f), 0.0f, 1.0f);
     float tgt_y = mosaic_clampf((float)clamp(p[P_E2], 0, 127) * (1.0f / 127.0f) + mod_y, 0.0f, 1.0f);
@@ -1083,7 +1083,7 @@ static void mosaic_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
 
     float amp0 = m ? ((float)m->amp0 * (1.0f / 32768.0f)) : 1.0f;
     float amp1 = m ? ((float)m->amp1 * (1.0f / 32768.0f)) : 1.0f;
-    float d_amp = (amp1 - amp0) * (1.0f / (float)CTL);
+    float d_amp = (amp1 - amp0) / (float)n;
     float g_vfs = (float)VOICE_FS * (1.0f / 32768.0f);
 
     float dc_x = vs->dc_x, dc_y = vs->dc_y;

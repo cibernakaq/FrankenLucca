@@ -23,7 +23,7 @@
 #define PPM_STRINGS   3u
 #define PPM_DL_LEN    2048u
 #define PPM_DL_MASK   (PPM_DL_LEN - 1u)
-#define PPM_N_PRESETS 24u
+#define PPM_N_PRESETS 26u
 
 static const char *const N_PPM_MODEL[] = {
     "GRAND", "UPRGHT", "FELT", "PREP", "TACK", "TINE", 0
@@ -50,9 +50,11 @@ typedef struct {
     float h_pow;
     float symp_y;
     float symp_lp;
+    float damper_env;
     float dc_x, dc_y;
     float f0;
     float vel_g;
+    uint8_t prev_gate;
     uint8_t note;
     uint8_t active;
 } ppm_voice_t;
@@ -134,19 +136,22 @@ static void ppm_note_on(track_t *t, voice_t *v)
     vs->note = (uint8_t)note;
     vs->vel_g = 0.25f + 0.75f * vel01;
 
-    /* Nonlinear felt hammer pulse duration scales with pitch & velocity */
+    /* v5.38 Chaigne & Askenfelt (JASA 1994): pitch-scaled hammer contact time T_c ~ f0^-0.65 (no spectral nulls in B5..C7) */
     float dur_ms = 4.2f - 2.6f * hammer01 - 0.9f * vel01;
-    if (model == 2u) dur_ms += 1.8f;      /* FELT softer */
+    if (model == 2u) dur_ms += 1.6f;      /* FELT softer */
     else if (model == 4u) dur_ms -= 1.2f; /* TACK harder */
-    if (dur_ms < 0.45f) dur_ms = 0.45f;
+    float p_scale = fm_powf(f0 / 130.81f, -0.65f);
+    dur_ms = fm_clampf(dur_ms * p_scale, 0.28f, 5.5f);
     vs->h_phase = 0.0f;
     vs->h_inc = 1000.0f / (dur_ms * (float)FS);
     vs->h_amp = (0.48f + 0.34f * vel01) * (model == 4u ? 1.15f : 1.0f);
     vs->h_pow = 2.4f - 1.3f * hammer01;
     vs->symp_y = 0.0f;
     vs->symp_lp = 0.0f;
+    vs->damper_env = 0.0f;
     vs->dc_x = 0.0f;
     vs->dc_y = 0.0f;
+    vs->prev_gate = 1u;
     vs->active = 1u;
 }
 
@@ -156,10 +161,11 @@ static inline float ppm_lagrange_read(const float *buf, uint16_t wp, float delay
     float frac = delay - (float)d_int;
     if (d_int < 2) { d_int = 2; frac = 0.0f; }
     if (d_int > (int32_t)(PPM_DL_LEN - 4u)) { d_int = (int32_t)(PPM_DL_LEN - 4u); frac = 0.0f; }
-    float y0 = buf[(wp + PPM_DL_LEN - (uint32_t)d_int - 1u) & PPM_DL_MASK];
+    /* Ordered in increasing delay: d_int-1, d_int, d_int+1, d_int+2 so frac interpolates d_int -> d_int+1 */
+    float y0 = buf[(wp + PPM_DL_LEN - (uint32_t)(d_int - 1)) & PPM_DL_MASK];
     float y1 = buf[(wp + PPM_DL_LEN - (uint32_t)d_int) & PPM_DL_MASK];
-    float y2 = buf[(wp + PPM_DL_LEN - (uint32_t)d_int + 1u) & PPM_DL_MASK];
-    float y3 = buf[(wp + PPM_DL_LEN - (uint32_t)d_int + 2u) & PPM_DL_MASK];
+    float y2 = buf[(wp + PPM_DL_LEN - (uint32_t)(d_int + 1)) & PPM_DL_MASK];
+    float y3 = buf[(wp + PPM_DL_LEN - (uint32_t)(d_int + 2)) & PPM_DL_MASK];
     /* 4-point cubic Lagrange */
     float fm1 = frac + 1.0f, fm2 = frac - 1.0f, fm3 = frac - 2.0f;
     return (-frac * fm2 * fm3 * (1.0f / 6.0f)) * y0 +
@@ -200,11 +206,30 @@ static void piano_pm_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         base_dl,
         base_dl * (1.0f + det * 1.13f),
     };
-    /* Stiff-string 1st-order allpass dispersion coefficient */
+    /* Stiff-string 1st-order allpass dispersion coefficient + exact phase-delay pitch compensation */
     float ap_a = fm_clampf(-0.08f - stiff01 * 0.58f * (0.35f + 0.65f * fm_clampf(f0 / 1200.0f, 0.0f, 1.0f)), -0.78f, -0.02f);
-    /* Loss filter (HF damping + singing concert-grand T60 decay of 3..8 seconds) */
-    float lp_g = fm_clampf(0.58f + (1.0f - damp01) * 0.30f - (model == 2u ? 0.12f : 0.0f), 0.30f, 0.92f);
-    float fb_g = fm_clampf(0.9996f - damp01 * 0.0018f + (f0 < 180.0f ? 0.0002f : 0.0f), 0.9945f, 0.99985f);
+    float ap_pd = (1.0f - ap_a) / (1.0f + ap_a); /* low-freq phase delay of H(z)=(a+z^-1)/(1+a*z^-1) */
+    base_dl = fm_clampf((float)FS / f0 - ap_pd - 0.5f, 4.0f, (float)(PPM_DL_LEN - 8u));
+    dls[0] = base_dl * (1.0f - det);
+    dls[1] = base_dl;
+    dls[2] = base_dl * (1.0f + det * 1.13f);
+    /* Subtle key-off felt damper thump trigger */
+    if (vs->prev_gate && !v->gate && model <= 2u) {
+        vs->damper_env = 0.055f * (0.4f + 0.6f * vs->vel_g);
+    }
+    vs->prev_gate = (uint8_t)(v->gate ? 1u : 0u);
+    /* v5.38: frequency-compensated 1-pole loop loss (prevents O(f0^3) T60 collapse above B5) */
+    float base_lp = fm_clampf(0.58f + (1.0f - damp01) * 0.30f - (model == 2u ? 0.08f : 0.0f), 0.32f, 0.92f);
+    float hi_comp = fm_clampf((f0 - 440.0f) / 3200.0f, 0.0f, 1.0f);
+    float lp_g = fm_clampf(base_lp + hi_comp * (0.94f - base_lp) * 0.85f, 0.32f, 0.95f);
+    /* Exact 1-pole LP phase delay compensation: (1 - lp_g) / lp_g */
+    float lp_pd = (1.0f - lp_g) / lp_g;
+    base_dl = fm_clampf((float)FS / f0 - ap_pd - lp_pd, 4.0f, (float)(PPM_DL_LEN - 8u));
+    dls[0] = base_dl * (1.0f - det);
+    dls[1] = base_dl;
+    dls[2] = base_dl * (1.0f + det * 1.13f);
+    float fb_hi = fm_clampf((f0 - 520.0f) / 3000.0f, 0.0f, 1.0f) * 0.00045f;
+    float fb_g = fm_clampf(0.9995f - damp01 * 0.0017f + (f0 < 180.0f ? 0.0002f : 0.0f) + fb_hi, 0.9945f, 0.99985f);
     if (!v->gate)
         fb_g *= 0.9965f; /* natural damper felt fall */
 
@@ -227,15 +252,22 @@ static void piano_pm_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     uint32_t i, s;
 
     for (i = 0u; i < n; i++) {
-        /* 1. Zero-mean biphasic felt hammer excitation pulse (no DC spike!) */
+        /* 1. Asymmetric null-free felt hammer excitation pulse using vs->h_pow (Chaigne & Askenfelt 1994) */
         float exc = 0.0f;
         if (vs->h_phase < 1.0f) {
-            float env_h = 0.5f - 0.5f * fm_cosf(vs->h_phase * 6.28318530718f);
-            float shp = fm_sin_turns(vs->h_phase);
-            exc = vs->h_amp * 1.45f * shp * (0.45f + 0.55f * env_h);
+            float s_h = fm_sin_turns(vs->h_phase * 0.5f);
+            float h_env = fm_powf(fm_clampf(s_h, 0.0f, 1.0f), vs->h_pow);
+            /* Skewed biphasic derivative avoids both DC thump and O(1/f^4) spectral nulls */
+            float h_bi = h_env * (1.0f - 2.0f * vs->h_phase);
+            exc = vs->h_amp * 1.35f * h_bi;
             if (model == 4u && vs->h_phase < 0.28f)
                 exc += 0.35f * vs->h_amp * fm_sin_turns(vs->h_phase * 3.5f); /* tack metallic transient */
             vs->h_phase += vs->h_inc;
+        }
+        /* Key-off felt damper thump (low wood-felt impulse) */
+        if (vs->damper_env > 1e-4f) {
+            exc += vs->damper_env * fm_sin_turns(vs->damper_env * 6.0f);
+            vs->damper_env *= 0.968f;
         }
 
         /* 2. 3-string unison stiff waveguide step */
@@ -259,13 +291,17 @@ static void piano_pm_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         }
         str_sum *= (1.0f / 3.0f);
 
-        /* 3. NEON 4-band soundboard modal resonator bank */
-        fl_f32x4_t vexc = fl_vsplat4(str_sum);
+        /* 3. NEON 4-band soundboard modal resonator bank + 1/7 strike-point comb nuance
+         * v5.38: attenuate raw hammer transient feeding low soundboard modes (eliminates 204 Hz woody thump) */
+        float sb_att = (vs->h_phase < 1.0f) ? 0.30f : 1.0f;
+        float strike_tap = ppm_lagrange_read(ppm_dl[p][vi][1], vs->wp[1], dls[1] * (1.0f / 7.0f));
+        float str_comb = (str_sum - 0.22f * strike_tap) * sb_att;
+        fl_f32x4_t vexc = fl_vsplat4(str_comb);
         fl_f32x4_t vnew = fl_vfma4(vc1, vy1, fl_vfma4(vc2, vy2, vexc));
         fl_f32x4_t vout = fl_vmul4(vnew, vg);
         vy2 = vy1;
         vy1 = vnew;
-        float sb = fl_vhsum4(vout) * (0.45f + 1.35f * body01);
+        float sb = fl_vhsum4(vout) * (0.45f + 1.15f * body01);
 
         /* 4. Sympathetic string bloom */
         float symp = 0.0f;
@@ -274,13 +310,14 @@ static void piano_pm_render_f32(track_t *t, voice_t *v, float *out_l, float *out
             symp = vs->symp_y;
         }
 
-        float ml = (str_l * 0.78f + sb * 0.95f + symp) * 1.18f;
-        float mr = (str_r * 0.78f + sb * 0.95f + symp * 0.85f) * 1.18f;
+        /* v5.38: balanced clean loudness after reverting v5.37 +7.6 dB clipping boost */
+        float ml = (str_l * 0.90f + sb * 0.80f + symp) * 2.05f;
+        float mr = (str_r * 0.90f + sb * 0.80f + symp * 0.85f) * 2.05f;
         /* Lid tone control + DC guard + warm safety clip */
         lid_lp += lid_c * (0.5f * (ml + mr) - lid_lp);
         float diff = 0.5f * (ml - mr);
-        float yl = fm_tanhf((lid_lp + diff) * 1.15f) * 0.85f;
-        float yr = fm_tanhf((lid_lp - diff) * 1.15f) * 0.85f;
+        float yl = fm_tanhf((lid_lp + diff) * 0.88f) * 1.05f;
+        float yr = fm_tanhf((lid_lp - diff) * 0.88f) * 1.05f;
         float dc_in = 0.5f * (yl + yr);
         float dc_o = dc_in - dcx + 0.996f * dcy; dcx = dc_in; dcy = dc_o;
         float corr = dc_o - dc_in;
@@ -337,7 +374,33 @@ static const preset_t PPM_PRESETS[PPM_N_PRESETS] = {
     { "RESONANT SOUNDING",{ 0, 48, 82, 48, 96,112, 14, 74 }, {  6, 98,  46, 88 }, 16, 0, FX(0, 26, 36, 86), PAT(5) },
     { "TOY CONCERT",      { 4,106, 94, 62, 46, 18, 58,118 }, {  0, 70,  18, 34 }, 22, 0, FX(0, 14, 20, 44), PAT(6) },
     { "METALLIC WIRE",    { 3,118,116, 78, 72, 70, 20,114 }, {  0, 96,  24, 80 }, 22, 0, FX(4, 22, 32, 74), PAT(12) },
+    /* 24..25: v5.31 Rock Piano Pack (+2) */
+    { "HONKY TONK ROCK",  { 1, 98, 68, 64, 58, 36, 30,108 }, {  0, 82,  54, 42 }, 26, 0, FX(6, 16, 14, 34), PAT(6) },
+    { "ROCK BALLAD GRAND",{ 0, 74, 46, 32, 66, 60, 22, 92 }, {  0, 94,  64, 68 }, 20, 0, FX(2, 20, 26, 66), PAT(4) },
 };
+
+static uint32_t ppm_post(track_t *t, int32_t *out, uint32_t n)
+{
+    /* Global polyphonic sympathetic resonance bus (harp-like cross-string shimmer) */
+    static float ppm_symp_bus[NPART][128];
+    static uint8_t ppm_symp_wp[NPART];
+    uint32_t p = (uint32_t)(t - trk) % NPART, i;
+    float symp01 = (float)clamp(t->p[P_E5], 0, 127) * (1.0f / 127.0f);
+    if (symp01 <= 0.02f || n == 0u || n > CTL) return 0u;
+    float g = 0.09f * symp01;
+    uint8_t wp = ppm_symp_wp[p];
+    for (i = 0u; i < n; i++) {
+        float x = (float)out[i] * (1.0f / 32768.0f);
+        float d1 = ppm_symp_bus[p][(wp - 47u) & 127u];
+        float d2 = ppm_symp_bus[p][(wp - 97u) & 127u];
+        float res = 0.5f * (d1 + d2);
+        ppm_symp_bus[p][wp] = fm_clampf(x * 0.45f + res * 0.72f, -2.0f, 2.0f);
+        wp = (uint8_t)((wp + 1u) & 127u);
+        out[i] = clamp(out[i] + (int32_t)(res * g * 32768.0f), -262144, 262144);
+    }
+    ppm_symp_wp[p] = wp;
+    return 0u;
+}
 
 static const engine_t ENG_PIANO_PM = {
     .name       = "PIANO-PM",
@@ -360,6 +423,7 @@ static const engine_t ENG_PIANO_PM = {
     .keep     = 0u,
     .note_on  = ppm_note_on,
     .render   = ppm_render,
+    .post     = ppm_post,
 };
 
 #endif /* UNLEASHED_ENG_PIANO_PM_C */

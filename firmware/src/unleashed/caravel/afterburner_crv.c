@@ -105,7 +105,8 @@ void afb_process(int32_t *wet, int32_t *side, const int32_t *pre,
     target = enabled ? clamp((int32_t)afb_cfg.amt, 0, 127) * 32 : 0;
 
     rt60 = (float)clamp((int32_t)afb_cfg.time, 10, 60);
-    damp_k = 0.06f + (float)clamp((int32_t)afb_cfg.damp, 0, 127) * (0.62f / 127.0f);
+    /* Fixed polarity: higher DAMP = lower cutoff = darker tail */
+    damp_k = 0.06f + (1.0f - (float)clamp((int32_t)afb_cfg.damp, 0, 127) * (1.0f / 127.0f)) * 0.62f;
     for (k = 0u; k < 4u; k++)
         g[k] = fm_clampf(fm_exp2f((-9.965784f * (float)LENS[k]) / (44100.0f * rt60)), 0.5f, 0.9992f);
 
@@ -146,7 +147,8 @@ void afb_process(int32_t *wet, int32_t *side, const int32_t *pre,
             win = 0.5f * (1.0f - fm_cosf(FM_TWO_PI * ph));
             d_rd = 32.0f + (1.0f - ph) * 2048.0f;
             di = (int32_t)d_rd;
-            sh_sum += afb_herm4(afb_shim_buf, (uint32_t)afb.sh_w - (uint32_t)di, d_rd - (float)di) * win;
+            /* Hermite frac aligned with older-sample delay direction */
+            sh_sum += afb_herm4(afb_shim_buf, (uint32_t)afb.sh_w - (uint32_t)di - 1u, 1.0f - (d_rd - (float)di)) * win;
         }
         afb.sh_ph += (1.0f / 2048.0f);
         if (afb.sh_ph >= 1.0f) afb.sh_ph -= 1.0f;

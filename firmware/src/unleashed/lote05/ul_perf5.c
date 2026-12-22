@@ -147,7 +147,7 @@ static void ul_vocoder_track_process(uint32_t ti, int32_t *b, int32_t *d, uint32
         if (a > car_energy) car_energy = a;
     }
     if (car_energy < 64 && (vc->flags & 2u)) {
-        uint32_t note = trk[ti].v[0].note ? trk[ti].v[0].note : 48u;
+        uint32_t note = ul_track_latest_note(ti, 48u);
         uint32_t inc = pitch_inc(note << 4);
         if (!inc) inc = 12700000u;
         for (i = 0u; i < n; i++) {

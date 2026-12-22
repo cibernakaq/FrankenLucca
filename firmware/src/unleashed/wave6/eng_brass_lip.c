@@ -41,7 +41,7 @@
 
 #define BL_DL            346u
 #define BL_HAAS          28u
-#define N_BRASS_PRESETS  34u
+#define N_BRASS_PRESETS  35u
 
 enum {
     BL_MUTE_OPEN = 0,
@@ -364,6 +364,16 @@ static void brass_lip_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     float hall_lp_g = 1.0f - fm_expf(-inv_fs * FM_TWO_PI * 2600.0f);
     int is_mono = (p[P_VOICE] == V_MONO) ? 1 : 0;
 
+    /* Hoist anti-imaging SVF coefficients outside sample loop */
+    float ai_a1 = 0.0f, ai_a2 = 0.0f, ai_a3 = 0.0f;
+    if (k_sub > 1u) {
+        float ai_fc = bl_clampf(0.42f * (float)FS / (float)k_sub, 1200.0f, (float)FS * 0.42f);
+        bl_svf_coef(ai_fc, (float)FS, 1.4142f, &ai_a1, &ai_a2, &ai_a3);
+    }
+
+    /* Hoist mute SVF coefficients (updated every 8 samples inside loop for smooth sweeps at 1/8th tanf cost) */
+    float ma1 = 0.0f, ma2 = 0.0f, ma3 = 0.0f, mb1 = 0.0f, mb2 = 0.0f, mb3 = 0.0f;
+
     uint32_t i;
     for (i = 0u; i < n; i++) {
         float press_cur = ul_tpt_smooth_step(&vs->sm_press, press_tgt, g_sm);
@@ -435,14 +445,21 @@ static void brass_lip_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
             bl_svf_coef(f_lip, fs_wg, lip_k, &la1, &la2, &la3);
 
             float p_mouth = vs->press_env + (0.015f + 0.090f * breath01) * breath_nz * (0.35f + 0.65f * vs->press_env);
-            float dp_lip = 0.24f * p_mouth + 0.88f * bore_ac;
+            /* Adachi-Sato outward-striking lip valve: pressure difference drives mass-spring */
+            float dp_lip = 0.34f * p_mouth - 0.88f * bore_ac;
             float lip_x, lip_v;
-            bl_svf_step(dp_lip, la1, la2, la3, &vs->lip_s1, &vs->lip_s2, &lip_x, &lip_v);
+            bl_svf_step(0.24f * p_mouth + 0.88f * bore_ac, la1, la2, la3, &vs->lip_s1, &vs->lip_s2, &lip_x, &lip_v);
 
-            /* Asymmetric lip-slit opening & Bernoulli nonlinear flow drive */
+            /* Asymmetric lip-slit opening & Bernoulli nonlinear flow ~ x_open * sqrt(|dP|) * sgn(dP) */
             float x_slit = lip_x * (0.14f + 0.20f * over_cur) + lip_v * (0.88f + 0.44f * press_cur);
             float x_open = x_slit > -0.18f ? (x_slit + 0.18f) : 0.0f;
-            float flow_drive = (0.64f + 0.46f * press_cur + 0.34f * over_cur) * fm_tanhf((0.95f + 0.65f * over_cur) * (x_open - 0.16f));
+            float adp = fm_fabsf(dp_lip);
+            float bern_sqrt = fm_sqrtf(adp + 0.04f) - 0.20f;
+            if (bern_sqrt < 0.0f) bern_sqrt = 0.0f;
+            float bern_sgn = (dp_lip >= 0.0f) ? 1.0f : -1.0f;
+            float bern_flow = x_open * bern_sqrt * bern_sgn * 0.55f;
+            float tanh_flow = fm_tanhf((0.95f + 0.65f * over_cur) * (x_open - 0.16f));
+            float flow_drive = (0.64f + 0.46f * press_cur + 0.34f * over_cur) * (0.65f * tanh_flow + 0.35f * bern_flow);
             float p_fwd_in = fm_tanhf((0.72f * bore_ac + 0.68f * flow_drive + 0.035f * breath01 * breath_nz) * (0.95f + 0.25f * over_cur))
                            * (0.64f + 0.32f * vs->press_env);
 
@@ -474,9 +491,7 @@ static void brass_lip_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         } else {
             float frac = (float)vs->sub_cnt / (float)k_sub;
             float y_raw = fm_hermite4(frac, vs->wg_y3, vs->wg_y2, vs->wg_y1, vs->wg_y0);
-            float ai_fc = bl_clampf(0.42f * (float)FS / (float)k_sub, 1200.0f, (float)FS * 0.42f);
-            float ai_a1, ai_a2, ai_a3, ai_lp, ai_bp;
-            bl_svf_coef(ai_fc, (float)FS, 1.4142f, &ai_a1, &ai_a2, &ai_a3);
+            float ai_lp, ai_bp;
             bl_svf_step(y_raw, ai_a1, ai_a2, ai_a3, &vs->ai_s1, &vs->ai_s2, &ai_lp, &ai_bp);
             y_wg = ai_lp;
         }
@@ -486,66 +501,82 @@ static void brass_lip_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
         if (vs->sub_cnt >= k_sub)
             vs->sub_cnt = 0u;
 
-        /* 8 Selectable Acoustic Horn & Mute Modes (dual ZDF SVF shaping) */
+        /* 8 Selectable Acoustic Horn & Mute Modes (dual ZDF SVF shaping, coeffs refreshed every 8 samples) */
         float y_mute = y_wg;
         {
-            float ma1, ma2, ma3, mb1, mb2, mb3;
             float lp1, bp1, lp2, bp2;
             float mod_sweep = bl_clampf(0.35f * vs->press_env + 0.45f * bell_cur + 0.35f * cut_mod + 0.25f * at01, 0.0f, 1.2f);
+            int upd_m = ((i & 7u) == 0u);
             switch (mute_mode) {
             case BL_MUTE_STRAIGHT:
-                bl_svf_coef(2150.0f + 700.0f * bell_cur, fs, 0.45f, &ma1, &ma2, &ma3);
-                bl_svf_coef(340.0f, fs, 1.10f, &mb1, &mb2, &mb3);
+                if (upd_m) {
+                    bl_svf_coef(2150.0f + 700.0f * bell_cur, fs, 0.45f, &ma1, &ma2, &ma3);
+                    bl_svf_coef(340.0f, fs, 1.10f, &mb1, &mb2, &mb3);
+                }
                 bl_svf_step(y_wg, ma1, ma2, ma3, &vs->m1_s1, &vs->m1_s2, &lp1, &bp1);
                 bl_svf_step(y_wg, mb1, mb2, mb3, &vs->m2_s1, &vs->m2_s2, &lp2, &bp2);
                 y_mute = (y_wg - 0.48f * lp2) * 0.98f + bp1 * 1.06f;
                 break;
             case BL_MUTE_HARMON:
-                bl_svf_coef(1150.0f + 1150.0f * mod_sweep, fs, 0.28f, &ma1, &ma2, &ma3);
-                bl_svf_coef(580.0f, fs, 0.90f, &mb1, &mb2, &mb3);
+                if (upd_m) {
+                    bl_svf_coef(1150.0f + 1150.0f * mod_sweep, fs, 0.28f, &ma1, &ma2, &ma3);
+                    bl_svf_coef(580.0f, fs, 0.90f, &mb1, &mb2, &mb3);
+                }
                 bl_svf_step(y_wg, ma1, ma2, ma3, &vs->m1_s1, &vs->m1_s2, &lp1, &bp1);
                 bl_svf_step(y_wg - lp1 * 0.25f, mb1, mb2, mb3, &vs->m2_s1, &vs->m2_s2, &lp2, &bp2);
                 y_mute = (y_wg - lp2 * 0.65f) * 0.45f + bp1 * 0.92f;
                 break;
             case BL_MUTE_CUP:
-                bl_svf_coef(1350.0f + 650.0f * bell_cur, fs, 0.75f, &ma1, &ma2, &ma3);
-                bl_svf_coef(520.0f, fs, 0.85f, &mb1, &mb2, &mb3);
+                if (upd_m) {
+                    bl_svf_coef(1350.0f + 650.0f * bell_cur, fs, 0.75f, &ma1, &ma2, &ma3);
+                    bl_svf_coef(520.0f, fs, 0.85f, &mb1, &mb2, &mb3);
+                }
                 bl_svf_step(y_wg, ma1, ma2, ma3, &vs->m1_s1, &vs->m1_s2, &lp1, &bp1);
                 bl_svf_step(lp1, mb1, mb2, mb3, &vs->m2_s1, &vs->m2_s2, &lp2, &bp2);
                 y_mute = lp1 * 0.78f + bp2 * 0.34f;
                 break;
             case BL_MUTE_BUCKET:
-                bl_svf_coef(880.0f + 420.0f * bell_cur, fs, 0.82f, &ma1, &ma2, &ma3);
-                bl_svf_coef(270.0f, fs, 0.72f, &mb1, &mb2, &mb3);
+                if (upd_m) {
+                    bl_svf_coef(880.0f + 420.0f * bell_cur, fs, 0.82f, &ma1, &ma2, &ma3);
+                    bl_svf_coef(270.0f, fs, 0.72f, &mb1, &mb2, &mb3);
+                }
                 bl_svf_step(y_wg, ma1, ma2, ma3, &vs->m1_s1, &vs->m1_s2, &lp1, &bp1);
                 bl_svf_step(lp1, mb1, mb2, mb3, &vs->m2_s1, &vs->m2_s2, &lp2, &bp2);
                 y_mute = lp1 * 0.76f + bp2 * 0.44f;
                 break;
             case BL_MUTE_PLUNGER:
-                bl_svf_coef(520.0f + 1650.0f * mod_sweep, fs, 0.34f, &ma1, &ma2, &ma3);
-                bl_svf_coef(2800.0f, fs, 0.95f, &mb1, &mb2, &mb3);
+                if (upd_m) {
+                    bl_svf_coef(520.0f + 1650.0f * mod_sweep, fs, 0.34f, &ma1, &ma2, &ma3);
+                    bl_svf_coef(2800.0f, fs, 0.95f, &mb1, &mb2, &mb3);
+                }
                 bl_svf_step(y_wg, ma1, ma2, ma3, &vs->m1_s1, &vs->m1_s2, &lp1, &bp1);
                 bl_svf_step(lp1 * 0.70f + bp1 * 0.75f, mb1, mb2, mb3, &vs->m2_s1, &vs->m2_s2, &lp2, &bp2);
                 y_mute = lp2 * 0.92f;
                 break;
             case BL_MUTE_ALPHORN:
-                bl_svf_coef(240.0f + 120.0f * (1.0f - bore01), fs, 0.65f, &ma1, &ma2, &ma3);
-                bl_svf_coef(720.0f + 500.0f * bell_cur, fs, 0.70f, &mb1, &mb2, &mb3);
+                if (upd_m) {
+                    bl_svf_coef(240.0f + 120.0f * (1.0f - bore01), fs, 0.65f, &ma1, &ma2, &ma3);
+                    bl_svf_coef(720.0f + 500.0f * bell_cur, fs, 0.70f, &mb1, &mb2, &mb3);
+                }
                 bl_svf_step(y_wg, ma1, ma2, ma3, &vs->m1_s1, &vs->m1_s2, &lp1, &bp1);
                 bl_svf_step(y_wg, mb1, mb2, mb3, &vs->m2_s1, &vs->m2_s2, &lp2, &bp2);
                 y_mute = y_wg * 0.44f + bp1 * 0.30f + lp2 * 0.28f;
                 break;
             case BL_MUTE_DIDG:
-                bl_svf_coef(420.0f + 260.0f * mod_sweep, fs, 0.32f, &ma1, &ma2, &ma3);
-                bl_svf_coef(1180.0f + 540.0f * mod_sweep, fs, 0.38f, &mb1, &mb2, &mb3);
+                if (upd_m) {
+                    bl_svf_coef(420.0f + 260.0f * mod_sweep, fs, 0.32f, &ma1, &ma2, &ma3);
+                    bl_svf_coef(1180.0f + 540.0f * mod_sweep, fs, 0.38f, &mb1, &mb2, &mb3);
+                }
                 bl_svf_step(y_wg, ma1, ma2, ma3, &vs->m1_s1, &vs->m1_s2, &lp1, &bp1);
                 bl_svf_step(y_wg, mb1, mb2, mb3, &vs->m2_s1, &vs->m2_s2, &lp2, &bp2);
                 y_mute = y_wg * 0.46f + bp1 * 0.72f + bp2 * 0.52f;
                 break;
             case BL_MUTE_OPEN:
             default:
-                bl_svf_coef(bl_clampf(1600.0f + 3600.0f * bell_cur, 800.0f, fs * 0.41f), fs, 0.78f, &ma1, &ma2, &ma3);
-                bl_svf_coef(bl_clampf(f0_hz * 2.2f + 220.0f, 180.0f, 2400.0f), fs, 0.85f, &mb1, &mb2, &mb3);
+                if (upd_m) {
+                    bl_svf_coef(bl_clampf(1600.0f + 3600.0f * bell_cur, 800.0f, fs * 0.41f), fs, 0.78f, &ma1, &ma2, &ma3);
+                    bl_svf_coef(bl_clampf(f0_hz * 2.2f + 220.0f, 180.0f, 2400.0f), fs, 0.85f, &mb1, &mb2, &mb3);
+                }
                 bl_svf_step(y_wg, ma1, ma2, ma3, &vs->m1_s1, &vs->m1_s2, &lp1, &bp1);
                 bl_svf_step(lp1, mb1, mb2, mb3, &vs->m2_s1, &vs->m2_s2, &lp2, &bp2);
                 y_mute = lp1 * 0.80f + bp2 * 0.20f;
@@ -684,7 +715,9 @@ static const preset_t BRASS_LIP_PRESETS[N_BRASS_PRESETS] = {
     /* LIVING TRADITIONAL ANDEAN (31..33) */
     { "WAQRAPUKU SPIRAL",    {  98,  10,  62,  88, BL_MUTE_HARMON,   48,  64,  94 }, {  8, 86, 116, 52 }, 26, 1, FX(2, 18, 34, 74), PAT(4) },
     { "ERKE GIANT HORN",     { 104, -26, 116,  52, BL_MUTE_BUCKET,   56,  44, 100 }, { 20, 92, 120, 64 }, 18, 1, FX(4, 14, 32, 76), PAT(8) },
-    { "CLARIN CAJAMARCA",    { 108,  20,  16, 114, BL_MUTE_OPEN,     40,  84,  96 }, {  4, 84, 116, 46 }, 30, 1, FX(2, 16, 38, 76), PAT(4) }
+    { "CLARIN CAJAMARCA",    { 108,  20,  16, 114, BL_MUTE_OPEN,     40,  84,  96 }, {  4, 84, 116, 46 }, 30, 1, FX(2, 16, 38, 76), PAT(4) },
+    /* v5.34 City Pop Brass (+1 -> 35) */
+    { "CITY POP HORN STAB",  { 112,   0,  30,  96, BL_MUTE_OPEN,     26,  76,  64 }, {  0, 48,  62, 18 }, 38, 0, FX(2, 22, 14, 34), PAT(6) }
 };
 
 static const char *const BRASS_LIP_CAT[] = {
@@ -693,7 +726,7 @@ static const char *const BRASS_LIP_CAT[] = {
     "PAD",   "PAD",   "BASS",  "LEAD",  "BRASS", "PAD",   "LEAD",  "BRASS",
     "BRASS", "BASS",
     "WIND",  "BRASS", "LEAD",  "PAD",   "BRASS",
-    "BRASS", "BASS",  "LEAD"
+    "BRASS", "BASS",  "LEAD", "BRASS"
 };
 _Static_assert(NELEM(BRASS_LIP_CAT) == NELEM(BRASS_LIP_PRESETS), "BRASS_LIP_CAT matches presets");
 

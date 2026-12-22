@@ -14,6 +14,9 @@
  * A silent track ("-", CHAIN_SILENT) plays nothing in that section: at its start the track's sequenced notes are
  * released (seq_release, as at every section) and its automation goes back to the sound's own values (motion_restore);
  * no step, automation or lock of any slot plays there. Live keys and the arp still play it (the sound stays). */
+#if FELUCCA_UNLEASHED
+#include "unleashed/seq_pro/ul_seq_pro_rt.h"
+#endif
 typedef struct {
     step_t step[NTRK][NSTEP];
     int16_t timing[NTRK][4];
@@ -194,13 +197,25 @@ static void chain_stop(void)
 }
 static void chain_tick(uint32_t n)
 {
-    const track_t *t = &trk[chain.clk % NTRK];
+    uint32_t clk = chain.clk % NTRK;
+    const track_t *t = &trk[clk];
     uint32_t length;
-    if (!chain.running || t->seq_pos >= 0x7FFFFFFFu || t->seq_idx + 1u != (uint32_t)t->p[P_SLEN])
+    if (!chain.running || !song.playing || song.paused || t->seq_pos >= 0x7FFFFFFFu)
         return;
-    length = step_samples(t, div_samples((uint32_t)t->p[P_SDIV]), t->seq_idx);
-    if (t->seq_pos + n < length)
-        return;
+    {
+        uint8_t dir = ul_ext.sk[clk].dir;
+        int at_end = 0;
+        if (dir == 0u) {
+            length = step_samples(t, div_samples((uint32_t)t->p[P_SDIV]), t->seq_idx);
+            at_end = (t->seq_idx + 1u == (uint32_t)t->p[P_SLEN]) && (t->seq_pos + n >= length);
+        } else {
+            at_end = (ul_seq_rt[clk].seq_wrapped != 0u);
+            ul_seq_rt[clk].seq_wrapped = 0u;
+            length = step_samples(t, div_samples((uint32_t)t->p[P_SDIV]), t->seq_idx);
+        }
+        if (!at_end)
+            return;
+    }
     if (chain.remaining > 1u) {
         chain.remaining--;
         return;

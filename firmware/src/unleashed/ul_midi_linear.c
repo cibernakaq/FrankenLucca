@@ -608,25 +608,39 @@ static void ul_lmid_init(void)
 
 static void ul_lmid_unload(void)
 {
-    lmid_flush_all(lmid_active_sink(NULL));
-    lmid_free(ul_lmid.events);
-    lmid_free(ul_lmid.tempo_map);
-    lmid_free(ul_lmid.ts_map);
-    lmid_free(ul_lmid.upload_buf);
+    /* v5.35 UAF fix: snapshot & detach pointers while audio ISR cannot observe them,
+     * flush sounding voices first, and free heap buffers ONLY after detachment. */
+    ul_lmid_ev_t         *old_ev  = NULL;
+    ul_lmid_tempo_pt_t   *old_tm  = NULL;
+    ul_lmid_timesig_pt_t *old_ts  = NULL;
+    uint8_t              *old_up  = NULL;
 
-    ul_lmid.events     = NULL;
-    ul_lmid.ev_count   = 0u;
-    ul_lmid.ev_cap     = 0u;
-    ul_lmid.tempo_map  = NULL;
+    lmid_flush_all(lmid_active_sink(NULL));
+    ul_lmid.state  = UL_LMID_STOPPED;
+    ul_lmid.loaded = 0u;
+    old_ev = ul_lmid.events;
+    old_tm = ul_lmid.tempo_map;
+    old_ts = ul_lmid.ts_map;
+    old_up = ul_lmid.upload_buf;
+
+    ul_lmid.events      = NULL;
+    ul_lmid.ev_count    = 0u;
+    ul_lmid.ev_cap      = 0u;
+    ul_lmid.tempo_map   = NULL;
     ul_lmid.tempo_count = 0u;
-    ul_lmid.tempo_cap  = 0u;
-    ul_lmid.ts_map     = NULL;
-    ul_lmid.ts_count   = 0u;
-    ul_lmid.ts_cap     = 0u;
-    ul_lmid.upload_buf = NULL;
-    ul_lmid.upload_len = 0u;
-    ul_lmid.upload_cap = 0u;
-    ul_lmid.upload_seq = 0u;
+    ul_lmid.tempo_cap   = 0u;
+    ul_lmid.ts_map      = NULL;
+    ul_lmid.ts_count    = 0u;
+    ul_lmid.ts_cap      = 0u;
+    ul_lmid.upload_buf  = NULL;
+    ul_lmid.upload_len  = 0u;
+    ul_lmid.upload_cap  = 0u;
+    ul_lmid.upload_seq  = 0u;
+
+    lmid_free(old_ev);
+    lmid_free(old_tm);
+    lmid_free(old_ts);
+    lmid_free(old_up);
 
     memset(ul_lmid.sources, 0, sizeof(ul_lmid.sources));
     memset(ul_lmid.src_rt, 0, sizeof(ul_lmid.src_rt));

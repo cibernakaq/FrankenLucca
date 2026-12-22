@@ -49,6 +49,7 @@ static struct {
     uint8_t loop_vary[NTRK];           /* 0..100 % probability of subtle velocity/oct variation */
     uint16_t rec_bpm[NTRK];            /* BPM at capture time for elastic display/ratio */
     uint32_t vary_rng[NTRK];           /* deterministic per-track xorshift32 */
+    uint8_t  out_note[NTRK][128];      /* v5.35: exact emitted note for loop_vary Note-Off matching */
 } cap;
 
 static void cap_ensure_defaults(void)
@@ -319,13 +320,18 @@ static void cap_fire_ev(uint32_t ti, const cap_ev_t *ev)
     uint32_t w = note >> 5, bit = 1u << (note & 31u);
     cap.replay = 1u;
     if (vel > 0u) {
+        cap.out_note[ti][ev->note & 127u] = (uint8_t)(note + 1u);
         cap.held[ti][w] |= bit;
         trk_note_on(&trk[ti], note, vel);
     } else {
+        uint8_t mapped = cap.out_note[ti][ev->note & 127u];
+        uint32_t off_n = mapped ? (uint32_t)(mapped - 1u) : (ev->note & 127u);
+        cap.out_note[ti][ev->note & 127u] = 0u;
+        cap.held[ti][off_n >> 5] &= ~(1u << (off_n & 31u));
         cap.held[ti][w] &= ~bit;
-        trk_note_off(&trk[ti], ev->note);
-        if (note != ev->note)
-            trk_note_off(&trk[ti], note);
+        trk_note_off(&trk[ti], off_n);
+        if (off_n != (ev->note & 127u))
+            trk_note_off(&trk[ti], ev->note & 127u);
     }
     cap.replay = 0u;
 }

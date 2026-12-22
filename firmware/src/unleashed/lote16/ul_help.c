@@ -184,6 +184,24 @@ static const ul_help_eng_t UL_HELP_ENG[] = {
 #ifdef ENGI_ADDITIVE64
     /* 90 ADDITIVE-64 */ {"64-PARTIAL NEON ADDITIVE SYNTH", "64 SIMD harmonic oscillators w/ tilt, stretch, comb, warp & stereo spread.", "EDIT 1..2, TWIN FLT, VOICE"},
 #endif
+#ifdef ENGI_WASSERSTEIN
+    /* 91 WASSERSTEIN */ {"64-PARTIAL OPTIMAL TRANSPORT SYNTH", "1D Wasserstein-2 CDF geodesic morphing across 64 NEON partials.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_PHISEM
+    /* 92 PHISEM */ {"STOCHASTIC PARTICLE MODELING", "Perry Cook Poisson particle collisions & 4-mode NEON biquad resonators.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_ITER_MOD
+    /* 93 ITER-MOD */ {"FIS + MODFM + WPPM (4X OS)", "Di Scipio iterative sine, Lazzarini Bessel ModFM & wavelet-packet PM.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_QUANTUM
+    /* 94 QUANTUM */ {"1D SCHRODINGER SSFM SYNTH", "Unitary 64-pt Split-Step FFT wavepackets in 6 potentials w/ J(x) stereo.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_PORT_HAM
+    /* 95 PORT-HAM */ {"PORT-HAMILTONIAN MULTIPHYSICS", "Passive energy-conserving coupled nonlinear resonators (2x OS).", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
+#ifdef ENGI_MORPHO_RD
+    /* 96 MORPHO-RD */ {"REACTION-DIFFUSION + WALSH", "Gray-Scott/FHN Turing PDEs, Wolfram CA & band-limited FWHT synthesis.", "EDIT 1..2, TWIN FLT, VOICE"},
+#endif
 };
 #if defined(ENGI_VAPRO) && defined(ENGI_SEEDS) && defined(ENGI_FRODHES) && defined(ENGI_BSMONO) && defined(ENGI_GRIMM) && defined(ENGI_VITALIS) && defined(ENGI_FAUNA) && defined(ENGI_USERDSP) && defined(ENGI_NOISEPRO) && defined(ENGI_PULSAR) && defined(ENGI_SCANNED) && defined(ENGI_NEURAL) && defined(ENGI_MOSAIC) && defined(ENGI_ATTRACTOR) && defined(ENGI_SPECTRA) && defined(ENGI_TZFM_LPG) && defined(ENGI_WIND_BOW) && defined(ENGI_TEXTURA) && defined(ENGI_RAVE_AI) && defined(ENGI_TAPETRON) && defined(ENGI_COLLIDE_NL) && defined(ENGI_SWARM_3D) && defined(ENGI_MODULARX) && defined(ENGI_PIANO_PM) && defined(ENGI_ADDITIVE64) && FELUCCA_SLICE && FELUCCA_ADPCM
 _Static_assert(NELEM(UL_HELP_ENG) == NENGINES, "UL_HELP_ENG matches NENGINES");

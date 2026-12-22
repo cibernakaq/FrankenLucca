@@ -69,7 +69,7 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #if FELUCCA_UNLEASHED && !FELUCCA_ADPCM
 #error "FELUCCA_UNLEASHED needs FELUCCA_ADPCM (Unleashed engines start at index 15, after ADPCM)"
 #endif
-#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 76 : 0)
+#define UNLEASHED_NENG (FELUCCA_UNLEASHED ? 82 : 0)
 #define NENGINES (13 + FELUCCA_SLICE + FELUCCA_ADPCM + UNLEASHED_NENG)
 #define PRESET_INIT_SLOT 0xFFFEu
 #define ENGI_WHEEL   7u
@@ -149,10 +149,16 @@ static uint32_t mc_parts_busy;             /* 1 while part workers are in flight
 #define ENGI_SWARM_3D   87u
 #define ENGI_MODULARX   88u
 #define ENGI_PIANO_PM   89u
-#define ENGI_ADDITIVE64 90u
+#define ENGI_ADDITIVE64  90u
+#define ENGI_WASSERSTEIN 91u
+#define ENGI_PHISEM      92u
+#define ENGI_ITER_MOD    93u
+#define ENGI_QUANTUM     94u
+#define ENGI_PORT_HAM    95u
+#define ENGI_MORPHO_RD   96u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
 #if FELUCCA_UNLEASHED
-#define NENG_SHOWN (67u + FELUCCA_FM4)         /* 67 active engines incl. #54 TTS-VOX, #88 MODULAR-X, #89 PIANO-PM & #90 ADDITIVE-64 (+ DIGITAL with FELUCCA_FM4) */
+#define NENG_SHOWN (73u + FELUCCA_FM4)         /* 73 active engines incl. #54 LYRIC-VOX, #88..#90, #91..#96 (+ DIGITAL with FELUCCA_FM4) */
 #else
 #define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
@@ -668,6 +674,7 @@ typedef struct {
     int8_t  dlane_decay[8];  /* DRUM / DRUM-X LANE MIX Decay (-64..+63) */
     uint8_t thr_ret;         /* THROW return: 0=SNAP, 1=1BEAT, 2=4BEAT */
     uint8_t sk_rsv;
+    uint8_t dlane_choke[8];  /* v5.33: per-lane choke group 0..4 (0=default; 1=CHH/OHH) */
 } ul_skiff_trk_t;
 
 typedef struct {
@@ -730,6 +737,8 @@ static volatile int16_t ul_master_pot_sync = -1; /* ED_CRV op 85 sub 0 -> master
 #include "unleashed/lote01/ul_smat_state.h"
 #include "unleashed/ul_rt_telem.h"
 #include "unleashed/ul_scene_morph.h"
+#include "unleashed/ul_cross_morph.h"
+#include "unleashed/ul_string_artic.h"
 #include "unleashed/lote02/ul_ar_state.h"
 #include "unleashed/lote03/ul_modseq_state.h"
 #include "unleashed/lote04/ul_dual_state.h"
@@ -816,6 +825,11 @@ static inline uint32_t swing_step_len(const track_t *t, uint32_t base, uint32_t 
 }
 
 /* ----------------------------------------------------------- system --- */
+#if FELUCCA_UNLEASHED
+#include "unleashed/ul_fx_route.h"
+#include "unleashed/ul_env_lfo_pro.h"
+#include "unleashed/ul_arp_v536.h"
+#endif
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")   /* slot store before the index update */
 static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER4-based, TIMER5 ISR in main.c) */
 /* boot-loop guard (main.c): two boots in a row that die in the first 30 s -> UBOOT */

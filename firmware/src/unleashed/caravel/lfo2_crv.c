@@ -19,6 +19,7 @@ typedef struct {
     int16_t prev;
     int16_t chao_y;
     uint16_t chao_cx;
+    uint8_t done;
 } lfo2_st_t;
 
 static lfo2_cfg_t lfo2_cfg[NTRK];
@@ -84,6 +85,7 @@ static void lfo2_retrig(uint32_t ti)
     s = &lfo2_st[ti];
     s->ph = (uint32_t)c->p[L2_PHASE] << 25;
     s->fade = c->p[L2_FADE] ? 0 : 32767;
+    s->done = 0u;
     lfo2_perlin_cyc[ti] = 0u;
 }
 
@@ -101,9 +103,13 @@ static int32_t lfo2_perlin_wave(uint32_t ti, uint32_t ph)
     return clamp(d0 + (((d1 - d0) * w) >> 15), -32767, 32767);
 }
 
-static uint32_t lfo2_sync_inc(uint32_t sync_val)
+static uint32_t lfo2_sync_inc(uint32_t ti, uint32_t sync_val)
 {
     uint32_t cyc = div_samples(LSYNC_DIV[sync_val % NELEM(LSYNC_DIV)]);
+    uint8_t dot = ul_lfo_pro[ti % NTRK][1].dotted;
+    if (dot == 1u) cyc = cyc * 3u / 2u;
+    else if (dot == 2u) cyc = cyc * 3u / 4u;
+    else if (dot == 3u) cyc = cyc * 3u / 8u;
     uint32_t q, r;
     cyc = cyc ? cyc : 1u;
     q = 0xFFFFFFFFu / cyc;
@@ -124,9 +130,16 @@ static void lfo2_tick(uint32_t ti)
     c = &lfo2_cfg[ti];
     s = &lfo2_st[ti];
     old = s->ph;
-    inc = c->p[L2_SYNC] ? lfo2_sync_inc(c->p[L2_SYNC]) : LFO_INC[c->p[L2_RATE] & 127u];
+    inc = c->p[L2_SYNC] ? lfo2_sync_inc(ti, c->p[L2_SYNC]) : LFO_INC[c->p[L2_RATE] & 127u];
+    if (ul_lfo_pro[ti][1].oneshot && s->done) {
+        return;
+    }
     s->ph += inc;
     if (s->ph < old) {
+        if (ul_lfo_pro[ti][1].oneshot) {
+            s->ph = 0xFFFFFFFFu;
+            s->done = 1u;
+        }
         uint32_t r = s->rnd ? s->rnd : 0x9E3779B9u;
         s->prev = (int16_t)lfo2_sh_of(ti);
         r ^= r << 13;

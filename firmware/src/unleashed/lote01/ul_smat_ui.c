@@ -56,7 +56,7 @@ static void sm_dst_label(uint32_t d, char *out)
     static const char *const NM[SM_DST_INS2_MIX + 1] = {
         "OFF", "PITCH", "CUT", "SHAPE", "AMP",
         "PAN", "LEVEL", "DIST", "CHOR", "DLY", "REV",
-        "L1RTE", "L1DEP", "L1VIB", "L2RTE", "L2DEP",
+        "L1RTE", "L1VIB", "L1DEP", "L2RTE", "L2DEP",
         "ATK", "DEC", "SUS", "REL",
         "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8",
         "CUT2", "RES2", "BLND2",
@@ -99,6 +99,10 @@ static void sm_dst_label(uint32_t d, char *out)
     if (d >= SM_DST_KMPX_MRP && d <= SM_DST_FLAV) {
         static const char *const KPNM[3] = {"KMPX M", "KMPX E", "FLAVR"};
         str_cpy(out, KPNM[d - SM_DST_KMPX_MRP], 7);
+        return;
+    }
+    if (d == SM_DST_SCENE_MORPH) {
+        str_cpy(out, "SCNMRP", 7);
         return;
     }
     str_cpy(out, "--", 7);

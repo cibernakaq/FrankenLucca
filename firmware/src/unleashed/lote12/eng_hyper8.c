@@ -1218,8 +1218,8 @@ static uint32_t h8_cfg_v2_sig(const ul_h8_trk_t *c)
                  ((uint32_t)c->v2_flags << 30) ^ ((uint32_t)c->active_custom << 31);
     uint32_t k;
     for (k = 0u; k < H8_NOP; k++) {
-        h = h * 16777619u ^ ((uint32_t)c->op[k].wave | ((uint32_t)c->op[k].level << 8) |
-                             ((uint32_t)c->op[k].fb_amt << 16) ^ ((uint32_t)(uint8_t)c->op[k].kbd_scale << 24));
+        h = h * 16777619u ^ (((uint32_t)c->op[k].wave | ((uint32_t)c->op[k].level << 8) |
+                              ((uint32_t)c->op[k].fb_amt << 16)) ^ ((uint32_t)(uint8_t)c->op[k].kbd_scale << 24));
     }
     return h;
 }
@@ -1475,7 +1475,9 @@ static inline int32_t h8_dahdsr_step(int32_t *e, uint8_t *st, uint16_t *tmr,
         }
         *st = 1u;
         *tmr = 0u;
-        /* fall through if delay_blk == 0 */
+#if defined(__GNUC__) || defined(__clang__)
+        __attribute__((fallthrough));
+#endif
     case 1: /* Attack */
         *e += (int32_t)ul_env_lin(adsr[0]);
         if (*e >= (1 << 24)) {
@@ -3584,6 +3586,8 @@ static const preset_t HYPER8_PRESETS[] = {
     H8PFX("COSMIC:CTHULHU FM",  88,34, 78, 16, 70,  0,  16, 24, 0, FX(4, 34, 38, 72), 5),
     H8PFX("COSMIC:AZATHOTH",    89,42, 86, 22, 74,  2,  14, 26, 0, FX(6, 36, 42, 74), 13),
     H8PFX("COSMIC:YOG-SOTHOTH", 90,48, 76, 14, 72, -2,  18, 24, 0, FX(2, 38, 40, 76), 5),
+    /* v5.34 Nu Metal Turntable Scratch (+1 -> 92) */
+    H8PFX("DJ SCRATCH CUTS",    64,62, 74, 48, 72, 16,  44, 10, 1, FX(12, 8, 12, 18), 1),
 };
 #undef H8PFX
 #undef H8P

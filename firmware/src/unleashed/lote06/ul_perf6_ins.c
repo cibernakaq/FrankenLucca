@@ -273,8 +273,8 @@ static void ul_perf6_ins_run(uint32_t si, void *u_void, int32_t *b, uint32_t n,
         st->exc_lp2 = (lp2 >= -8.0f && lp2 <= 8.0f) ? lp2 : 0.0f;
         st->exc_hp_x = (hpx >= -8.0f && hpx <= 8.0f) ? hpx : 0.0f;
         st->exc_hp_y = (hpy >= -8.0f && hpy <= 8.0f) ? hpy : 0.0f;
-    } else if (ty == 45u) { /* SCMP: Sidechain Duck/Pump Comp (A=SRC: CLK/T1..4/SUM, B=DUCK, C=REL) */
-        uint32_t src = (uint32_t)clamp(a, 0, 5);
+    } else if (ty == 45u) { /* SCMP: Sidechain Duck/Pump Comp (A=SRC: CLK/T1..8/SUM, B=DUCK, C=REL) */
+        uint32_t src = (uint32_t)clamp(a, 0, 9);
         float duck = (float)clamp(pb, 0, 127) * (1.0f / 127.0f);
         float rel_c = 0.0004f + (1.0f - (float)clamp(pc, 0, 127) * (1.0f / 127.0f)) * 0.012f;
         float trig = 0.0f;

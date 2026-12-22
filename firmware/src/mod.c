@@ -219,7 +219,7 @@ static int32_t mod_tsrc(const track_t *t, uint32_t s, int32_t lfo)
     case MS_SLEW2:
         return lfo2_slew_of((uint32_t)(t - trk));
     case MS_CYC:
-        return t->v[t->m_vi].active ? duell_cycle_value(t, (voice_t *)&t->v[t->m_vi]) : 0;
+        return t->v[t->m_vi].active ? duell_cycle_value((track_t *)(uintptr_t)t, (voice_t *)(uintptr_t)&t->v[t->m_vi]) : 0;
     case MS_ENV2:
         return sk_m_env2[(uint32_t)(t - trk) % NTRK];
 #endif

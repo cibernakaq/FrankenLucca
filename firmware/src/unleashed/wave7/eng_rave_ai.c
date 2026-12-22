@@ -37,8 +37,15 @@
 #define NTRK 8u
 #endif
 
+#if (defined(__clang__) || defined(__GNUC__)) && !defined(__PI32V2__)
+#define RAVE_FENCE_REL() __atomic_thread_fence(__ATOMIC_RELEASE)
+#define RAVE_FENCE_ACQ() __atomic_thread_fence(__ATOMIC_ACQUIRE)
+#else
 #ifndef RING_PUBLISH
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
+#endif
+#define RAVE_FENCE_REL() RING_PUBLISH()
+#define RAVE_FENCE_ACQ() RING_PUBLISH()
 #endif
 
 #define RAVE_MODELS        12u
@@ -74,11 +81,42 @@ static const char *const N_RAVE_MODEL[RAVE_MODELS] = {
  * --------------------------------------------------------------------------- */
 typedef struct {
     float             z[RAVE_LATENT_DIM];
+    float             harm64[64];
+    float             noise16[16];
+    float             disp64;
     volatile uint32_t seq;
     volatile uint8_t  active;
+    volatile uint8_t  npu_64h_active;
 } ul_rave_ext_slot_t;
 
 static ul_rave_ext_slot_t ul_rave_ext[NTRK];
+
+static void ul_rave_inject_spectral64(uint32_t track, const float *h64, const float *n16, float disp)
+{
+    uint32_t ti = track % NTRK;
+    ul_rave_ext_slot_t *slot = &ul_rave_ext[ti];
+    uint32_t s = slot->seq, k;
+    slot->seq = s + 1u;
+    RAVE_FENCE_REL();
+    if (!h64) {
+        slot->npu_64h_active = 0u;
+    } else {
+        for (k = 0u; k < 64u; k++) {
+            float v = h64[k];
+            if (!(v >= 0.0f && v <= 4.0f)) v = 0.0f;
+            slot->harm64[k] = v;
+        }
+        for (k = 0u; k < 16u; k++) {
+            float v = n16 ? n16[k] : 0.0f;
+            if (!(v >= 0.0f && v <= 2.0f)) v = 0.0f;
+            slot->noise16[k] = v;
+        }
+        slot->disp64 = (disp >= 0.0f && disp <= 1.0f) ? disp : 0.25f;
+        slot->npu_64h_active = 1u;
+    }
+    RING_PUBLISH();
+    slot->seq = s + 2u;
+}
 
 static void ul_rave_inject_latent(uint32_t track, const float *z8, uint32_t dim)
 {
@@ -88,7 +126,7 @@ static void ul_rave_inject_latent(uint32_t track, const float *z8, uint32_t dim)
     uint32_t k;
 
     slot->seq = s + 1u; /* odd: writer active */
-    RING_PUBLISH();
+    RAVE_FENCE_REL();
     if (!z8 || dim == 0u) {
         for (k = 0u; k < RAVE_LATENT_DIM; k++)
             slot->z[k] = 0.0f;
@@ -111,7 +149,7 @@ static void ul_rave_inject_latent(uint32_t track, const float *z8, uint32_t dim)
             slot->z[k] = 0.0f;
         slot->active = 1u;
     }
-    RING_PUBLISH();
+    RAVE_FENCE_REL();
     slot->seq = s + 2u; /* even: committed */
 }
 
@@ -124,10 +162,10 @@ static uint32_t ul_rave_read_latent(uint32_t track, float *out_z8)
 
     do {
         s1 = slot->seq;
-        RING_PUBLISH();
+        RAVE_FENCE_ACQ();
         for (k = 0u; k < RAVE_LATENT_DIM; k++)
             tmp[k] = slot->z[k];
-        RING_PUBLISH();
+        RAVE_FENCE_ACQ();
         s2 = slot->seq;
         tries++;
     } while (((s1 != s2) || (s1 & 1u)) && tries < 8u);
@@ -620,6 +658,39 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     /* Allpass dispersion coefficient from hidden neuron H9 + stereo width */
     float disp_c = rv_clampf(0.12f + 0.36f * (0.5f * (1.0f + h_hid[9])) + 0.14f * stereo01 + 0.12f * metal_w, 0.05f, 0.66f);
 
+    /* v5.30: Lock-free seqlock snapshot for NPU DDSP-64H + 16N + disp64 extension */
+    float npu_h64[64];
+    float npu_n16_band[RAVE_NOISE_BANDS] = { 0.0f, 0.0f, 0.0f, 0.0f };
+    float npu_disp = 0.0f;
+    uint8_t npu_64h_ok = 0u;
+    {
+        ul_rave_ext_slot_t *slot = &ul_rave_ext[ext_tr];
+        if (slot->npu_64h_active) {
+            uint32_t s1 = slot->seq;
+            if (!(s1 & 1u)) {
+                float n16_tmp[16];
+                uint32_t ks;
+                for (ks = 0u; ks < 64u; ks++) npu_h64[ks] = slot->harm64[ks];
+                for (ks = 0u; ks < 16u; ks++) n16_tmp[ks] = slot->noise16[ks];
+                float d_tmp = slot->disp64;
+                uint32_t s2 = slot->seq;
+                if (s1 == s2 && slot->npu_64h_active) {
+                    npu_64h_ok = 1u;
+                    npu_disp = rv_clampf(d_tmp, 0.0f, 1.0f);
+                    for (ks = 0u; ks < RAVE_NOISE_BANDS; ks++) {
+                        uint32_t b0 = ks * 4u;
+                        npu_n16_band[ks] = 0.25f * (n16_tmp[b0] + n16_tmp[b0 + 1u] + n16_tmp[b0 + 2u] + n16_tmp[b0 + 3u]);
+                    }
+                    disp_c = rv_clampf(disp_c * (1.0f - 0.5f * npu_disp) + 0.35f * npu_disp, 0.05f, 0.72f);
+                }
+            }
+        }
+    }
+    if (npu_64h_ok) {
+        for (k = 0u; k < RAVE_NOISE_BANDS; k++)
+            n_tgt[k] = rv_clampf(n_tgt[k] + npu_n16_band[k] * 0.28f * (0.25f + 0.75f * noise_cur), 0.0f, 0.95f);
+    }
+
     /* 4-band SVF noise resonator coefficients shifted by FORMANT & v2 archetypes */
     static const float NOISE_BASE_HZ[RAVE_NOISE_BANDS] = { 290.0f, 880.0f, 2400.0f, 5800.0f };
     float fmt_mul = fm_exp2f(fmt_cur * 1.1f + sc_fmt_shift * 0.6f);
@@ -704,6 +775,28 @@ static void rave_ai_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
                 cr = cr_next;
                 sr = sr_next;
             }
+        }
+        /* v5.30 NPU DDSP-64H extension: lock-free snapshot validated via seqlock above */
+        if (npu_64h_ok) {
+            float cr_e = cr * c1 - sr * s1;
+            float sr_e = sr * c1 + cr * s1;
+            float ext_mid = 0.0f, ext_side = 0.0f;
+            float disp_tilt = 1.0f - 0.32f * npu_disp;
+            uint32_t ke;
+            for (ke = RAVE_HARMONICS; ke < 64u; ke++) {
+                float fdt = (float)(ke + 1u) * dt_1x;
+                if (fdt >= 0.44f) break;
+                float aa_e = (fdt > 0.36f) ? ((0.44f - fdt) * (1.0f / 0.08f)) : 1.0f;
+                float hk_e = sr_e * npu_h64[ke] * 0.36f * aa_e * disp_tilt;
+                ext_mid += hk_e;
+                ext_side += ((ke & 1u) ? -hk_e : hk_e) * side_w * pan_sgn;
+                float cr_n = cr_e * c1 - sr_e * s1;
+                float sr_n = sr_e * c1 + cr_e * s1;
+                cr_e = cr_n;
+                sr_e = sr_n;
+            }
+            sum_mid += ext_mid;
+            sum_side += ext_side;
         }
 
         /* Optional inharmonic metallic mode & eldritch throat modulation for v2 models */

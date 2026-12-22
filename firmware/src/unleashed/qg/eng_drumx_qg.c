@@ -273,8 +273,19 @@ static void qdx_note_on(track_t *t, voice_t *v)
     fm_adaa2_init(&L->adaa_out);
     dsp_hiir_2x_init(&L->hiir_up);
     dsp_hiir_2x_init(&L->hiir_dn);
-    if (lane == DV_HATC)
-        qdx_choke(&K->lane[DV_HATO].x);
+    {
+        uint32_t ti_c = (uint32_t)(t - trk) % NPART;
+        uint8_t cg = ul_ext.sk[ti_c].dlane_choke[lane];
+        if (cg > 0u) {
+            for (uint32_t ol = 0u; ol < DV_NLANE; ol++) {
+                if (ol == lane) continue;
+                if (ul_ext.sk[ti_c].dlane_choke[ol] == cg)
+                    qdx_choke(&K->lane[ol].x);
+            }
+        } else if (lane == DV_HATC) {
+            qdx_choke(&K->lane[DV_HATO].x);
+        }
+    }
 }
 
 static int32_t qdx_amp(track_t *t, voice_t *v, int32_t adsr)
@@ -368,10 +379,25 @@ static const preset_t QDX_PRESETS[] = {
     {"DUB TECH X", { 36, 56, 56, 76, 62,  8,  6, 16}, {0, 100, 127, 100}, 0, 0, FX( 6,  6, 30, 32), PAT(12)},
     {"LOFI X",     { 40, 58, 54, 62, 68, 12, 14, 30}, {0, 100, 127, 100}, 0, 0, FX(16,  4, 12, 20), PAT(12)},
     {"AMBIENT X",  { 44, 64, 62, 78, 56, 10,  4,  6}, {0, 100, 127, 100}, 0, 0, FX( 0, 18, 34, 46), PAT(12)},
+    {"BOOMBAP X",  { 18, 56, 58, 70, 66,  6,  8, 24}, {0, 100, 127, 100}, 0, 0, FX(10,  4, 10, 20), PAT(12)},
+    {"BREAKBEAT X",{ 28, 66, 74, 56, 72, 14, 12, 20}, {0, 100, 127, 100}, 0, 0, FX( 8,  6, 16, 22), PAT(12)},
+    {"ELECTRO X",  { 52, 68, 76, 62, 64, 24, 22, 18}, {0, 100, 127, 100}, 0, 0, FX(10,  8, 18, 24), PAT(12)},
+    {"GABBER X",   { 68, 54, 80, 66, 70, 32, 48, 52}, {0, 100, 127, 100}, 0, 0, FX(26,  0, 14, 20), PAT(12)},
+    {"IDM MORPH X",{ 60, 70, 72, 54, 68, 34, 28, 22}, {0, 100, 127, 100}, 0, 0, FX(12, 14, 28, 30), PAT(12)},
+    {"TECHNO PUNCH",{22, 60, 68, 64, 66, 18, 16, 28}, {0, 100, 127, 100}, 0, 0, FX(14,  0, 12, 18), PAT(12)},
+    {"HEAVY ROCK X",{30, 58, 70, 72, 72, 14, 20, 32}, {0, 100, 127, 100}, 0, 0, FX(12,  0, 10, 26), PAT(12)},
+    {"IND ROCK X",  {46, 56, 76, 62, 78, 26, 34, 42}, {0, 100, 127, 100}, 0, 0, FX(18,  8, 14, 22), PAT(12)},
+    {"PROG DRUM X", {54, 66, 72, 68, 64, 22, 16, 22}, {0, 100, 127, 100}, 0, 0, FX( 8, 10, 18, 28), PAT(12)},
+    /* v5.33 Hip-Hop / Drill / Dilla Kits (+2) */
+    {"NY DRILL SLIDE KIT", {18, 58, 72, 64, 74, 12, 14, 26}, {0, 100, 127, 100}, 0, 0, FX(10, 0,  6, 14), PAT(12)},
+    {"J-DILLA DUSTY KIT",  {20, 54, 52, 66, 62,  4,  8, 22}, {0, 100, 127, 100}, 0, 0, FX(12, 6, 10, 22), PAT(12)},
+    /* v5.34 Nu Metal Kit (+1 -> 24) */
+    {"NU METAL GROOVE X",  {32, 68, 80, 60, 78, 16, 22, 34}, {0, 100, 127, 100}, 0, 0, FX(14, 0,  6, 20), PAT(12)},
 };
 
 static const engine_t ENG_DRUMX = {
     .name = "DRUM-X",
+    .mem = sizeof(qdx_part_t),
     .page_title = {"KIT", "KIT 2"},
     .edit = {
         {"MRPH", F_PCT, 0, 127,  0, 0, 0},

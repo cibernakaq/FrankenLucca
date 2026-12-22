@@ -1233,24 +1233,33 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             return 1;
         }
         if (zone == TOUCH_Z_EDIT_LAYER && !dragged && ui.layer == LAYER_EDIT) {
+            int32_t sw_l = (int32_t)(ul_lay.scr_w ? ul_lay.scr_w : 480);
+            int32_t wide = (sw_l >= 800);
             int32_t gy = (int32_t)(ul_lay.graph_y ? ul_lay.graph_y : Y_GRAPH);
             int32_t ry = y - gy;
             uint32_t f = ui.edit_fam % UL_EFAM_N;
             uint32_t fs = UL_ENG_FAM[f].start, fc = UL_ENG_FAM[f].count;
-            if (ry >= 4 && ry <= 28) {
+            int32_t tab_x0 = wide ? 8 : 6, tab_step = wide ? 98 : 59, tab_w = wide ? 94 : 56, tab_h = wide ? 34 : 28;
+            int32_t grid_x0 = wide ? 8 : 8, grid_x1 = wide ? 792 : 472;
+            int32_t cstep = wide ? 196 : 117, cw = wide ? 190 : 113;
+            int32_t r0 = wide ? 42 : 30, rstep = wide ? 56 : 33, rh = wide ? 50 : 29;
+            int32_t r_end = r0 + 4 * rstep;
+            int32_t ay = wide ? 278 : 164, ah = wide ? 38 : 24;
+            int32_t b1_x1 = wide ? 198 : 121, b2_x0 = wide ? 204 : 125, b2_x1 = wide ? 394 : 238;
+            if (ry >= 4 && ry <= tab_h) {
                 uint32_t i;
                 for (i = 0; i < UL_EFAM_N; i++) {
-                    int32_t tx = 6 + (int32_t)i * 59;
-                    if (x >= tx && x < tx + 56) {
+                    int32_t tx = tab_x0 + (int32_t)i * tab_step;
+                    if (x >= tx && x < tx + tab_w) {
                         ui.edit_fam = (uint8_t)i;
                         ui.force = 1;
                         return 1;
                     }
                 }
-            } else if (ry >= 30 && ry < 162 && x >= 8 && x < 472) {
-                int32_t col = (x - 8) / 117, row = (ry - 30) / 33;
+            } else if (ry >= r0 && ry < r_end && x >= grid_x0 && x < grid_x1) {
+                int32_t col = (x - grid_x0) / cstep, row = (ry - r0) / rstep;
                 if (col >= 0 && col < 4 && row >= 0 && row < 4 &&
-                    (x - 8) % 117 < 113 && (ry - 30) % 33 < 29) {
+                    (x - grid_x0) % cstep < cw && (ry - r0) % rstep < rh) {
                     uint32_t idx = (uint32_t)row * 4u + (uint32_t)col;
                     if (idx < fc && (fs + idx) < NENG_SHOWN) {
                         uint32_t ev = eng_vis(fs + idx);
@@ -1262,13 +1271,13 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                         return 1;
                     }
                 }
-            } else if (ry >= 164 && ry <= 188) {
-                if (x >= 8 && x < 121) {
+            } else if (ry >= ay && ry <= ay + ah) {
+                if (x >= grid_x0 && x < b1_x1) {
                     if (chain_busy()) ui_message("STOP TO EDIT");
                     else confirm_open(CF_INIT_SOUND, song.sel);
                     return 1;
                 }
-                if (x >= 125 && x < 238) {
+                if (x >= b2_x0 && x < b2_x1) {
                     if (chain_busy()) ui_message("STOP TO EDIT");
                     else confirm_open(CF_CLEAN_SOUND, song.sel);
                     return 1;

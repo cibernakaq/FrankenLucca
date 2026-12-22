@@ -432,19 +432,36 @@ static uint32_t grimm_post(track_t *t, int32_t *out, uint32_t n)
             rd[k] = gm->fdn_lp[k];
         }
 
-        /* Subtle fifth/octave ghost harmonic feedback tap from line 1 (Hermite4 interpolated) */
+        /* Dual-tap 180-degree Hann-windowed ghost harmonic feedback tap (click-free wrap!) */
         gm->shim_ph = grimm_wrap01(gm->shim_ph + 0.00085f);
-        float shim_fpos = (float)gm->fdn_w[1] + gm->shim_ph * (float)(GRIMM_L1 - 4u);
-        uint32_t sh1 = (uint32_t)shim_fpos % GRIMM_L1;
-        uint32_t sh0 = (sh1 + GRIMM_L1 - 1u) % GRIMM_L1;
-        uint32_t sh2 = (sh1 + 1u) % GRIMM_L1;
-        uint32_t sh3 = (sh1 + 2u) % GRIMM_L1;
-        float shf = shim_fpos - (float)(uint32_t)shim_fpos;
-        float shim = fm_hermite4(shf,
-                                 gm->fdn_buf[FDN_OFF[1] + sh0],
-                                 gm->fdn_buf[FDN_OFF[1] + sh1],
-                                 gm->fdn_buf[FDN_OFF[1] + sh2],
-                                 gm->fdn_buf[FDN_OFF[1] + sh3]) * 0.16f * cav01;
+        float sh_a_ph = gm->shim_ph;
+        float sh_b_ph = grimm_wrap01(gm->shim_ph + 0.5f);
+        float sh_a_w  = 0.5f - 0.5f * fm_cosf(FM_TWO_PI * sh_a_ph);
+        float sh_b_w  = 1.0f - sh_a_w;
+        float sh_span = (float)(GRIMM_L1 - 4u);
+        float pos_a = (float)gm->fdn_w[1] + sh_a_ph * sh_span;
+        float pos_b = (float)gm->fdn_w[1] + sh_b_ph * sh_span;
+        uint32_t a1 = (uint32_t)pos_a % GRIMM_L1;
+        uint32_t a0 = (a1 + GRIMM_L1 - 1u) % GRIMM_L1;
+        uint32_t a2 = (a1 + 1u) % GRIMM_L1;
+        uint32_t a3 = (a1 + 2u) % GRIMM_L1;
+        float fa = pos_a - (float)(uint32_t)pos_a;
+        uint32_t b1 = (uint32_t)pos_b % GRIMM_L1;
+        uint32_t b0 = (b1 + GRIMM_L1 - 1u) % GRIMM_L1;
+        uint32_t b2 = (b1 + 1u) % GRIMM_L1;
+        uint32_t b3 = (b1 + 2u) % GRIMM_L1;
+        float fb = pos_b - (float)(uint32_t)pos_b;
+        float sa = fm_hermite4(fa,
+                               gm->fdn_buf[FDN_OFF[1] + a0],
+                               gm->fdn_buf[FDN_OFF[1] + a1],
+                               gm->fdn_buf[FDN_OFF[1] + a2],
+                               gm->fdn_buf[FDN_OFF[1] + a3]);
+        float sb = fm_hermite4(fb,
+                               gm->fdn_buf[FDN_OFF[1] + b0],
+                               gm->fdn_buf[FDN_OFF[1] + b1],
+                               gm->fdn_buf[FDN_OFF[1] + b2],
+                               gm->fdn_buf[FDN_OFF[1] + b3]);
+        float shim = (sa * sh_a_w + sb * sh_b_w) * 0.16f * cav01;
 
         /* 4x4 Hadamard orthogonal mixing (* 0.5) */
         float h0 = 0.5f * ( rd[0] + rd[1] + rd[2] + rd[3]);

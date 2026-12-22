@@ -525,7 +525,7 @@ static void sw3d_update_kinematics(swarm_3d_part_t *pm, uint32_t motion, float s
     float sin_y = fm_sin_turns(yaw);
 
     float c_eff = 105.0f + 1.55f * scale_m;
-    float itd_max = fm_clampf(0.00065f * fs, 12.0f, 58.0f);
+    float itd_max = fm_clampf(0.00033f * fs, 8.0f, 30.0f);
 
     const fl_f32x4_t v_mx = fl_vsplat4(mx);
     const fl_f32x4_t v_my = fl_vsplat4(my);
@@ -806,8 +806,10 @@ static inline fl_f32x4_t sw3d_particle_osc4(swarm_3d_p_t *pt,
         float mp3 = sw3d_wrap01(mp2 + dt_a[3] * mr);
         pt->mod_ph = mp3;
         FL_ALIGN16 float mp_a[4] = { mp0, mp1, mp2, mp3 };
+        /* Smooth periodic bubble-chirp envelope (zero wrap discontinuity) */
+        fl_f32x4_t v_env = fl_vsin_turns4(fl_vmul4(v_ph, fl_vsplat4(0.5f)));
         fl_f32x4_t v_ch = fl_vsub4(v_1, v_ph);
-        fl_f32x4_t v_sch = fl_vsin_turns4(fl_vfma4(fl_vmul4(fl_vsplat4(0.32f), v_ch), v_ch, v_ph));
+        fl_f32x4_t v_sch = fl_vmul4(v_env, fl_vsin_turns4(fl_vfma4(fl_vmul4(fl_vsplat4(0.32f), v_ch), v_ch, v_ph)));
         fl_f32x4_t v_g2 = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.18f), v_dt), fl_vsplat4(12.0f)), v_0, v_1);
         fl_f32x4_t v_s2 = fl_vsin_turns4(fl_vfma4(fl_vsplat4(2.0f), v_ph, fl_vmul4(fl_vsplat4(0.25f), fl_vsin_turns4(fl_vload4(mp_a)))));
         return fl_vfma4(fl_vsplat4(0.72f), v_sch, fl_vmul4(fl_vmul4(fl_vsplat4(0.34f), v_g2), v_s2));
@@ -826,7 +828,8 @@ static inline fl_f32x4_t sw3d_particle_osc4(swarm_3d_p_t *pt,
         pt->mod_ph = mp3;
         FL_ALIGN16 float mp_a[4] = { mp0, mp1, mp2, mp3 };
         fl_f32x4_t v_ghi = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.14f), v_dt), fl_vsplat4(14.0f)), v_0, v_1);
-        fl_f32x4_t v_bw = fl_vselect_gt4(fl_vsplat4(0.35f), v_ph, v_1, fl_vsplat4(0.25f));
+        /* Smooth raised-cosine chitin burst window (eliminates step buzz at ph=0.35) */
+        fl_f32x4_t v_bw = fl_vclamp4(fl_vfma4(fl_vsplat4(0.375f), fl_vsin_turns4(fl_vadd4(v_ph, fl_vsplat4(0.25f))), fl_vsplat4(0.625f)), fl_vsplat4(0.25f), v_1);
         fl_f32x4_t v_bu = fl_vmul4(fl_vsin_turns4(fl_vload4(mp_a)), v_bw);
         return fl_vfma4(fl_vsplat4(0.54f), fl_vload4(pls_a),
                fl_vfma4(fl_vmul4(fl_vsplat4(0.58f), v_ghi), v_bu, fl_vmul4(fl_vsplat4(0.32f), v_s1)));

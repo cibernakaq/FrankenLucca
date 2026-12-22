@@ -50,6 +50,7 @@ enum { PF_R8, PF_R16, PF_R32, PF_REV, PF_LPF, PF_HPF, PF_TAPE, PF_FRZ, PF_OUP, P
        PF_RTHR, PF_ETHR,                      /* 1.5.1: REV THROW, ECHO THROW */
        PF_VIB, PF_DIVE, PF_STUT8, PF_STUT16, PF_HALF, PF_DSHT, PF_DLNG, PF_ATK, PF_RND,   /* Quantum GammaWave PFX */
        PF_GATE, PF_DUB,                       /* v0.16 (Skiff): GATE (trance stereo gate), DUB (dub tape smear) */
+       PF_DJFX, PF_BRAKE,                     /* v5.33 (SP-404 / Turntable): DJFX looper stutter, VINYL BRAKE */
        PF_M1, PF_N = PF_M1 + NTRK };
 #else
 enum { PF_R8, PF_R16, PF_R32, PF_REV, PF_LPF, PF_HPF, PF_TAPE, PF_FRZ, PF_OUP, PF_ODN, PF_FLG, PF_PHS,
@@ -58,12 +59,12 @@ enum { PF_R8, PF_R16, PF_R32, PF_REV, PF_LPF, PF_HPF, PF_TAPE, PF_FRZ, PF_OUP, P
 #endif
 #define PF_NFX PF_M1                          /* the effects a white key can hold */
 #define PF_KEYS 16u                           /* the white keys F3 .. G5 */
-#define PF_BIT(e) (1u << (e))
-#define PF_REPEAT 0x7u                                         /* the three REPEAT rates */
+#define PF_BIT(e) (1ULL << (e))
+#define PF_REPEAT 0x7ULL                                       /* the three REPEAT rates */
 #define PF_Q (PF_REPEAT | PF_BIT(PF_REV))                      /* start on the 1/16 */
 #define PF_HARM (PF_BIT(PF_OUP) | PF_BIT(PF_ODN))
 #define PF_BUF (PF_REPEAT | PF_BIT(PF_REV) | PF_BIT(PF_TAPE) | PF_BIT(PF_FRZ) | PF_HARM)
-#define PF_MUTE (((1u << NTRK) - 1u) << PF_M1)
+#define PF_MUTE (((1ULL << NTRK) - 1ULL) << PF_M1)
 #define PF_MOD (PF_BIT(PF_FLG) | PF_BIT(PF_PHS))   /* FLANGER, PHASER: their own stages after CRUSH */
 #define PB_FRAMES (NTRK * SL_LEN / 2u)        /* stereo frames in sl_buf: 8192, 371 ms at 22.05 kHz */
 #define PB_MAX (2u * PB_FRAMES)               /* the longest loop, 44.1 kHz samples */
@@ -109,10 +110,10 @@ static volatile uint8_t perf_kill;    /* main: every effect off (the menu, a dia
 static volatile int8_t perf_k[4];     /* main: the knob macros, 0 = untouched: FILTER -100..100 (- LPF, + HPF),
                                        * CRUSH 0..100, THROW 0..100, DEPTH cut 0..100 (the buffer effects' level) */
 static volatile uint32_t kb_layer;    /* ISR: the keys held that are the layer's, a bit per key */
-static volatile uint32_t perf_held;   /* ISR: the effects held (PF_*) */
+static volatile uint64_t perf_held;   /* ISR: the effects held (PF_*) */
 static volatile uint8_t perf_latch_on;   /* main: MENU > FX LATCH ON (#40): a key with FX toggles its effect */
-static volatile uint32_t perf_latched;   /* ISR: the effects latched (FX LATCH; main clears it: OCT-, the menu) */
-static volatile uint32_t perf_act;    /* ISR: .. running (a 1/16 one from its start on) */
+static volatile uint64_t perf_latched;   /* ISR: the effects latched (FX LATCH; main clears it: OCT-, the menu) */
+static volatile uint64_t perf_act;    /* ISR: .. running (a 1/16 one from its start on) */
 static uint32_t perf_ord[PF_N], perf_seq;   /* press order: the last pressed buffer effect plays */
 
 /* the ZDF state-variable filter at cutoff index i (30 Hz * 2^(i / 7), 0..63: up to 15.4 kHz), k = 1:
@@ -134,7 +135,7 @@ static const int16_t PF_SVF[64][3] = {
 
 static struct {
     uint32_t ph, P, split;             /* samples since play; the 1/16; this block: where a 1/16 starts */
-    uint32_t act, act0;                /* running after / before split */
+    uint64_t act, act0;                /* running after / before split */
     uint8_t busy, sync, mute;          /* sync: a 1/16 starts with the next block; mute: tracks to ramp */
     /* the buffer */
     uint8_t mode, src, next, rev;      /* BM_*, the effect it plays (PF_N none), one waiting for the fade, REVERSE */
@@ -164,10 +165,18 @@ static struct {
 #if FELUCCA_UNLEASHED
     int32_t gw, g_env;                 /* Skiff PF_GATE: smooth trance gate mix & gain (Q15) */
     int32_t dw, dw1;                   /* Skiff PF_DUB: dub smear throw share (Q15) */
+    int32_t djfx_w;                    /* v5.33 PF_DJFX looper wet mix (Q15) */
+    uint32_t djfx_wp, djfx_rp, djfx_n; /* v5.33 PF_DJFX ring write/read/capture count */
+    int32_t brk_w;                     /* v5.33 PF_BRAKE wet mix (Q15) */
+    uint32_t brk_v, brk_pos, brk_wp;   /* v5.33 PF_BRAKE speed Q16, read pos Q16, write pos */
 #endif
-} pf = {.src = PF_N, .next = PF_N, .lc = PF_TOP, .mg = {32768, 32768, 32768, 32768}
+} pf = {.src = PF_N, .next = PF_N, .lc = PF_TOP, .mg = {32768, 32768, 32768, 32768
 #if FELUCCA_UNLEASHED
-    , .g_env = 32768
+    , 32768, 32768, 32768, 32768
+#endif
+}
+#if FELUCCA_UNLEASHED
+    , .g_env = 32768, .brk_v = 65536u
 #endif
 };
 
@@ -197,9 +206,10 @@ static void perf_map_put(uint8_t *b, uint32_t p, uint32_t e)
 static const uint8_t PF_DEN[PF_REV + 1] = {2, 4, 8, 2};
 static uint32_t perf_len(uint32_t e) { return e <= PF_REV ? beat_samples() / PF_DEN[e] : 0u; }
 /* the effects that can run at the tempo: a REPEAT / REVERSE longer than the loop cannot */
-static uint32_t perf_avail(void)
+static uint64_t perf_avail(void)
 {
-    uint32_t e, m = ~0u, b = beat_samples();
+    uint32_t e, b = beat_samples();
+    uint64_t m = ~0ULL;
     for (e = PF_R8; e <= PF_REV; e++)
         if (b > PB_MAX * PF_DEN[e])
             m &= ~PF_BIT(e);
@@ -239,12 +249,12 @@ static void perf_drop_slicer(void)
 }
 
 /* the buffer effect to play: the last pressed of those running */
-static uint32_t perf_pick(uint32_t a)
+static uint32_t perf_pick(uint64_t a)
 {
     uint32_t e, best = PF_N;
     a &= PF_BUF;
     for (e = 0; e < PF_M1; e++)
-        if (((a >> e) & 1u) && (best == PF_N || perf_ord[e] - perf_ord[best] < 0x80000000u))
+        if (((a >> e) & 1ULL) && (best == PF_N || perf_ord[e] - perf_ord[best] < 0x80000000u))
             best = e;
     return best;
 }
@@ -323,8 +333,9 @@ static void perf_buf_select(uint32_t e)
  * Returns 1 when a stage has something to do */
 static __attribute__((noinline)) int perf_begin(uint32_t n)
 {
-    uint32_t held = perf_kill ? 0u : (perf_held | perf_latched | (perf_solo ? (~(uint32_t)perf_solo & 15u) << PF_M1 : 0u)) & perf_avail();
-    uint32_t q, k, ph0, bnd;
+    uint64_t held = perf_kill ? 0ULL : (perf_held | perf_latched | (perf_solo ? ((~(uint64_t)perf_solo & ((1ULL << NTRK) - 1ULL)) << PF_M1) : 0ULL)) & perf_avail();
+    uint64_t q;
+    uint32_t k, ph0, bnd;
     int32_t m;
     if (!held && !pf.busy && !(perf_k[0] | perf_k[1] | perf_k[2])) {   /* idle: the clock only */
         pf.ph += n;
@@ -393,7 +404,7 @@ static __attribute__((noinline)) int perf_begin(uint32_t n)
     }
     pf.mute = 0;
     for (k = 0; k < NTRK; k++)
-        if (((held >> (PF_M1 + k)) & 1u) || pf.mg[k] != 32768)
+        if (((held >> (PF_M1 + k)) & 1ULL) || pf.mg[k] != 32768)
             pf.mute |= (uint8_t)(1u << k);
     pf.busy = 1;
     return 1;
@@ -403,7 +414,7 @@ static __attribute__((noinline)) int perf_begin(uint32_t n)
 static __attribute__((noinline)) void perf_mute(uint32_t k, int32_t *b, uint32_t n)
 {
     uint32_t i;
-    int32_t g = pf.mg[k], t = (pf.act >> (PF_M1 + k)) & 1u ? 0 : 32768;
+    int32_t g = pf.mg[k], t = ((pf.act >> (PF_M1 + k)) & 1ULL) ? 0 : 32768;
     for (i = 0; i < n; i++) {
         g += clamp(t - g, -SL_SLOPE, SL_SLOPE);
         b[i] = mulq16(b[i], (uint32_t)g << 1);
@@ -414,7 +425,7 @@ static __attribute__((noinline)) void perf_mute(uint32_t k, int32_t *b, uint32_t
 static __attribute__((noinline)) void perf_mute_sd(uint32_t k, int32_t *b, int32_t *sd, uint32_t n)
 {
     uint32_t i;
-    int32_t g = pf.mg[k], t = (pf.act >> (PF_M1 + k)) & 1u ? 0 : 32768;
+    int32_t g = pf.mg[k], t = ((pf.act >> (PF_M1 + k)) & 1ULL) ? 0 : 32768;
     for (i = 0; i < n; i++) {
         g += clamp(t - g, -SL_SLOPE, SL_SLOPE);
         b[i] = mulq16(b[i], (uint32_t)g << 1);
@@ -857,8 +868,70 @@ static __attribute__((noinline)) void perf_block(int32_t *bl, int32_t *br, uint3
             br[gi] = mulq15(br[gi], gain);
         }
     }
+    /* v5.33 PF_DJFX: SP-404 style rhythmic stutter/repeat looper (reuses dedicated 4096-frame static buffer) */
+    if ((pf.act & PF_BIT(PF_DJFX)) || pf.djfx_w) {
+        static int16_t djfx_buf[4096][2];
+        int32_t td = (pf.act & PF_BIT(PF_DJFX)) ? 32768 : 0;
+        uint32_t dj_len = pf.P ? clamp((int32_t)(pf.P >> 1), 256, 4096) : 2048u;
+        for (uint32_t di = 0u; di < n; di++) {
+            int32_t dl, dr;
+            if (!td && !pf.djfx_w) break;
+            if (pf.djfx_n < dj_len) {
+                djfx_buf[pf.djfx_wp & 4095u][0] = (int16_t)clamp(bl[di] >> 1, -32768, 32767);
+                djfx_buf[pf.djfx_wp & 4095u][1] = (int16_t)clamp(br[di] >> 1, -32768, 32767);
+                pf.djfx_wp = (pf.djfx_wp + 1u) & 4095u;
+                pf.djfx_n++;
+                dl = bl[di];
+                dr = br[di];
+            } else {
+                uint32_t idx = pf.djfx_rp % dj_len;
+                uint32_t e = dj_len - 1u - idx;
+                if (idx < e) e = idx;
+                dl = (int32_t)djfx_buf[idx][0] << 1;
+                dr = (int32_t)djfx_buf[idx][1] << 1;
+                if (e < 64u) { dl = (dl * (int32_t)e) >> 6; dr = (dr * (int32_t)e) >> 6; }
+                pf.djfx_rp = (pf.djfx_rp + 1u) % dj_len;
+            }
+            pf.djfx_w += clamp(td - pf.djfx_w, -SL_SLOPE, SL_SLOPE);
+            bl[di] = pf_mix(bl[di], dl, pf.djfx_w);
+            br[di] = pf_mix(br[di], dr, pf.djfx_w);
+        }
+        if (!td && !pf.djfx_w) { pf.djfx_wp = pf.djfx_rp = pf.djfx_n = 0u; }
+    }
+    /* v5.33 PF_BRAKE: turntable spin-down & spin-up power brake */
+    if ((pf.act & PF_BIT(PF_BRAKE)) || pf.brk_w || pf.brk_v < 65536u) {
+        static int16_t brk_buf[8192][2];
+        int32_t on_b = (pf.act & PF_BIT(PF_BRAKE)) ? 1 : 0;
+        int32_t tb = on_b ? 32768 : 0;
+        for (uint32_t bi = 0u; bi < n; bi++) {
+            brk_buf[pf.brk_wp & 8191u][0] = (int16_t)clamp(bl[bi] >> 1, -32768, 32767);
+            brk_buf[pf.brk_wp & 8191u][1] = (int16_t)clamp(br[bi] >> 1, -32768, 32767);
+            if (on_b) {
+                pf.brk_v = pf.brk_v > 12u ? pf.brk_v - 12u : 0u; /* ~0.12 s turntable brake */
+            } else {
+                pf.brk_v = pf.brk_v + 24u < 65536u ? pf.brk_v + 24u : 65536u;
+            }
+            uint32_t f = pf.brk_pos >> 16;
+            int32_t fr = (int32_t)((pf.brk_pos >> 1) & 0x7FFFu);
+            const int16_t *p0 = brk_buf[f & 8191u];
+            const int16_t *p1 = brk_buf[(f + 1u) & 8191u];
+            int32_t yl = (p0[0] + (((p1[0] - p0[0]) * fr) >> 15)) << 1;
+            int32_t yr = (p0[1] + (((p1[1] - p0[1]) * fr) >> 15)) << 1;
+            if (pf.brk_v < 8192u) {
+                yl = (yl * (int32_t)pf.brk_v) >> 13;
+                yr = (yr * (int32_t)pf.brk_v) >> 13;
+            }
+            pf.brk_pos += pf.brk_v;
+            pf.brk_wp = (pf.brk_wp + 1u) & 8191u;
+            pf.brk_w += clamp(tb - pf.brk_w, -SL_SLOPE, SL_SLOPE);
+            if (!on_b && pf.brk_v >= 65536u && !pf.brk_w) break;
+            bl[bi] = pf_mix(bl[bi], yl, pf.brk_w);
+            br[bi] = pf_mix(br[bi], yr, pf.brk_w);
+        }
+        if (!on_b && pf.brk_v >= 65536u && !pf.brk_w) { pf.brk_wp = 0u; pf.brk_pos = 0u; }
+    }
     pf.busy = pf.act || pf.mode != BM_NONE || pf.w || pf.la || pf.ha || pf.cw || pf.td || pf.mute || pf.fw || pf.pw || pf.thr ||
-              pf.gw || pf.dw || pf.fn || perf_k[0] || perf_k[1] || perf_k[2];
+              pf.gw || pf.dw || pf.djfx_w || pf.brk_w || pf.brk_v < 65536u || pf.fn || perf_k[0] || perf_k[1] || perf_k[2];
 #else
     pf.busy = pf.act || pf.mode != BM_NONE || pf.w || pf.la || pf.ha || pf.cw || pf.td || pf.mute || pf.fw || pf.pw || pf.thr ||
               pf.fn || perf_k[0] || perf_k[1] || perf_k[2];

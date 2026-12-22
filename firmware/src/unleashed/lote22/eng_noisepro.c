@@ -321,8 +321,13 @@ static void noisepro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
                 imp = vs->velvet_sign * amp_comp;
             }
             vs->velvet_cnt += 1.0f;
-            if (vs->velvet_cnt >= vs->velvet_td)
+            if (vs->velvet_cnt >= vs->velvet_td) {
                 vs->velvet_cnt -= vs->velvet_td;
+                vs->velvet_td = td;
+                float jitter = 0.15f + 0.85f * turb01;
+                vs->velvet_pos = (0.5f * (1.0f - jitter) + noisepro_uni(&vs->rng) * jitter) * td;
+                vs->velvet_sign = (noisepro_rng(&vs->rng) & 1u) ? 1.0f : -1.0f;
+            }
 
             /* Continuous spectral tilt: brown -> white -> bright airy high-shelf */
             vs->brown_lp = vs->brown_lp * 0.96f + imp * 0.20f;

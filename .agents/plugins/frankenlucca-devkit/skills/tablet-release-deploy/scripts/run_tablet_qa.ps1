@@ -4,7 +4,7 @@
 .PARAMETER Serial
   ADB device serial (default: 1b0f0788 for OPD2514).
 .PARAMETER Tier
-  QA tier: "smoke" (8 Tier 1 classes) or "full" (16 Tier 1+2 classes).
+  QA tier: "smoke" (9 Tier 1 classes) or "full" (17 Tier 1+2 classes).
 #>
 param(
     [string]$Serial = "1b0f0788",
@@ -29,6 +29,7 @@ $Tier1 = @(
     "com.quixotic7.remotefm1.PresetBrowserUiTest",
     "com.quixotic7.remotefm1.MidiFileSheetUiTest",
     "com.quixotic7.remotefm1.WorkstationFaceplateUiTest",
+    "com.quixotic7.remotefm1.WorkstationAppUiTest",
     "com.quixotic7.remotefm1.UiControlsExhaustiveTest"
 )
 $Tier2 = @(

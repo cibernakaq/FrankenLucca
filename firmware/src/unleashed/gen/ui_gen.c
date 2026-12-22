@@ -251,6 +251,8 @@ static void sgenu_build_preview(track_t *t)
     uint32_t k, ti = trk_index(t) % NTRK;
     int16_t snap_slen[NTRK];
     if (!t) return;
+    /* v5.35 race fix: guard full snapshot/generate/restore so audio ISR never sees half-written steps */
+    fm1_irq_off();
     for (k = 0u; k < NTRK; k++) {
         memcpy(sgen_snap_tmp[k], trk[k].step, sizeof sgen_snap_tmp[k]);
         snap_slen[k] = trk[k].p[P_SLEN];
@@ -262,6 +264,7 @@ static void sgenu_build_preview(track_t *t)
         memcpy(trk[k].step, sgen_snap_tmp[k], sizeof trk[k].step);
         trk[k].p[P_SLEN] = snap_slen[k];
     }
+    fm1_irq_on();
     if (sgen.mode == SGEN_HARM && sgen.h_all) {
         for (k = 0u; k < NTRK; k++)
             sgen_prev_valid[k] = 1u;
@@ -289,12 +292,16 @@ static int sgenu_print_to_step(track_t *t)
         for (k = 0u; k < NTRK; k++) {
             if (!drum_track(&trk[k]) && sgen_prev_valid[k]) {
                 memcpy(trk[k].step, sgen_prev_steps[k], sizeof trk[k].step);
+                memset(sk_step[k], 0, sizeof sk_step[k]);
+                sgen_mark_active(&trk[k]);
                 sgen_prev_valid[k] = 0u;
                 pat_sig[k] = ~steps_sig(&trk[k]);
             }
         }
     } else {
         memcpy(t->step, sgen_prev_steps[ti], sizeof t->step);
+        memset(sk_step[ti], 0, sizeof sk_step[ti]);
+        sgen_mark_active(t);
         sgen_prev_valid[ti] = 0u;
         pat_sig[ti] = ~steps_sig(t);
     }

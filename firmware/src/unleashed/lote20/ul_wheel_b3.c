@@ -107,7 +107,7 @@ static inline void wheel_leslie_tick_h4(ul_ov_b3_leslie_t *ls, float in, uint32_
     *out_r = fm_flush(h_r + d_r);
 }
 
-#define UL_WHEEL_B3_NPRESETS 52u
+#define UL_WHEEL_B3_NPRESETS 55u
 
 static const char *const N_UL_WHEEL_B3_REG[UL_WHEEL_B3_NPRESETS] = {
     "JAZZ 888", "GREEN ON", "GOSPEL",  "FULL B3", "WHISTLE", "FLUTE 8", "ERROLL",  "BOOKER T",
@@ -117,7 +117,8 @@ static const char *const N_UL_WHEEL_B3_REG[UL_WHEEL_B3_NPRESETS] = {
     /* 32..51: OSS setBfree-inspired Jazz, Gospel, Rock, Prog, Theater & Pipe registrations */
     "MCGRIFF",  "PATTON",   "DR LONNY","CHURCH2", "AMEN B3", "PRAISE",  "JON LORD","EMERSON",
     "WAKEMAN",  "DOORSTOP", "THEATER2","KINURA",  "PRINCPL", "MIXTURE", "DIAPASN", "BOURDON",
-    "FARFISA",  "COMBO 60", "PEDAL 16","FULL SWELL"
+    "FARFISA",  "COMBO 60", "PEDAL 16","FULL SWELL",
+    "BLUES B3", "HARD ORG", "PROG B3"
 };
 
 /* 52 authentic 9-drawbar registrations: 16' 5 1/3' 8' 4' 2 2/3' 2' 1 3/5' 1 1/3' 1' */
@@ -175,6 +176,9 @@ static const char UL_WHEEL_B3_REG[UL_WHEEL_B3_NPRESETS][UL_OV_B3_NBARS + 1u] = {
     "006808088", /* 49: COMBO 60  (Vox/Combo Bright) */
     "860000000", /* 50: PEDAL 16  (Bass Pedals) */
     "868644446", /* 51: FULL SWELL(Warm Full Swell) */
+    "888400004", /* 52: BLUES B3  (Classic Rock Blues) */
+    "888864248", /* 53: HARD ORG  (Hard Rock Overdrive) */
+    "888846468", /* 54: PROG B3   (Arena Prog Rock) */
 };
 
 static inline uint32_t ul_wheel_b3_reg_digit(uint32_t reg_idx, uint32_t bar)
@@ -243,6 +247,9 @@ static const preset_t UL_WHEEL_B3_PRESETS[UL_WHEEL_B3_NPRESETS] = {
     { "COMBO ORGAN",   { 49, 0, 0, 0, 0, 60, 58, 1 }, { 0, 64, 127, 28 }, 0, 0, FX(14, 48, 10, 28), PAT(6) },
     { "B3 PEDAL BASS", { 50, 2, 0,-2, 0, 24, 28, 0 }, { 0, 64, 127, 34 }, 0, 1, FX( 6,  0,  0, 12), PAT(2) },
     { "FULL SWELL B3", { 51, 0, 0, 0, 1, 48, 42, 2 }, { 2, 64, 127, 48 }, 0, 0, FX( 6, 86, 14, 46), PAT(5) },
+    { "BLUES ROCK B3", { 52, 0, 0, 0, 1, 68, 76, 2 }, { 0, 64, 127, 40 }, 0, 0, FX(14, 62, 12, 34), PAT(6) },
+    { "HARD ROCK ORGAN", { 53, 0, 0, 0, 0, 82,114, 2 }, { 0, 64, 127, 36 }, 0, 0, FX(26, 38, 12, 28), PAT(4) },
+    { "PROG ARENA B3", { 54, 0, 0, 0, 2, 74, 88, 2 }, { 0, 64, 127, 38 }, 0, 0, FX(18, 74, 16, 40), PAT(4) },
 };
 
 static inline int32_t wheel_ul_level(const int16_t *p, uint32_t k)
@@ -428,20 +435,7 @@ static void wheel_ul_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, co
             acc[i] += (int32_t)(cy * 17500.0f);
         }
     }
-    if (T->dg) {
-        float dg_f = (float)T->dg * (1.0f / 256.0f);
-        float dcomp_f = (float)T->dcomp * (1.0f / 256.0f);
-        fm_adaa2_t *adaa = &wheel_b3_drv_adaa[p_idx][vi];
-        dsp_hiir_2x_t *hup = &wheel_b3_hiir_up[p_idx][vi];
-        dsp_hiir_2x_t *hdn = &wheel_b3_hiir_dn[p_idx][vi];
-        for (i = 0; i < n; i++) {
-            float u0, u1;
-            dsp_hiir_2x_up(hup, (float)acc[i] * (1.0f / 32768.0f) * dg_f, &u0, &u1);
-            u0 = fm_tanh_adaa2(u0, adaa);
-            u1 = fm_tanh_adaa2(u1, adaa);
-            acc[i] = (int32_t)(dsp_hiir_2x_down(hdn, u0, u1) * 32768.0f * dcomp_f);
-        }
-    }
+    /* Drive is applied post-bus in wheel_ul_post() 122 tube stage for authentic chord intermodulation. */
     for (i = 0; i < n; i++)
         out[i] += shl(voice_amp(acc[i] >> 1, m, i), 1);
 }
@@ -476,31 +470,85 @@ static uint32_t wheel_ul_post(track_t *t, int32_t *out, uint32_t n)
         return 0u;
 
     rwet_f = (float)wheel_b3_rwet[p_idx] * (1.0f / 32768.0f);
-    /* v5.28: Independent Leslie ROTOR WIND NOISE layer synced to horn rotor speed */
+    /* v5.30 Nord Electro 7-inspired: global polyphonic 122 tube overdrive pre-Leslie + horn-angle directional LPF + 3 mic distances */
     static uint32_t b3_wind_rng[NPART];
-    static float b3_wind_lp[NPART];
+    static float b3_wind_lp1[NPART], b3_wind_lp2[NPART], b3_wind_env[NPART];
+    static uint8_t b3_last_reg[NPART];
+    static fm_adaa2_t b3_122_adaa[NPART];
+    static float b3_horn_lp_l[NPART], b3_horn_lp_r[NPART];
+    static float b3_122_dcx[NPART], b3_122_dcy[NPART];
+    uint8_t cur_reg = (uint8_t)clamp(t->p[P_E0], 0, UL_WHEEL_B3_NPRESETS - 1);
+    if (b3_last_reg[p_idx] != cur_reg) {
+        b3_last_reg[p_idx] = cur_reg;
+        b3_wind_lp1[p_idx] = 0.0f;
+        b3_wind_lp2[p_idx] = 0.0f;
+        b3_wind_env[p_idx] = 0.0f;
+        b3_horn_lp_l[p_idx] = 0.0f;
+        b3_horn_lp_r[p_idx] = 0.0f;
+        b3_122_dcx[p_idx] = 0.0f;
+        b3_122_dcy[p_idx] = 0.0f;
+    }
     uint32_t wrng = b3_wind_rng[p_idx] ? b3_wind_rng[p_idx] : (0x57494E44u + p_idx * 97u);
-    float wlp = b3_wind_lp[p_idx];
-    float wind_g = (rot == 2u) ? (0.012f * rwet_f) : (rot == 1u ? (0.004f * rwet_f) : 0.0f);
+    float wlp1 = b3_wind_lp1[p_idx], wlp2 = b3_wind_lp2[p_idx], wenv = b3_wind_env[p_idx];
+    float hlp_l = b3_horn_lp_l[p_idx], hlp_r = b3_horn_lp_r[p_idx];
+    float dcx = b3_122_dcx[p_idx], dcy = b3_122_dcy[p_idx];
+    float drv122 = (float)clamp(t->p[P_E6], 0, 127) * (1.0f / 127.0f);
+    float tube_g = 1.0f + drv122 * 2.15f;
+    float tube_comp = 1.0f / (1.0f + drv122 * 0.65f);
+    /* 3 mic distance modes: CLOSE (wide swish), MID (balanced), FAR (roomy soft treble) */
+    uint32_t mic_dist = (uint32_t)(clamp(t->p[P_FTYPE], 0, 2));
+    float swish_base = (mic_dist == 0u) ? 0.78f : (mic_dist == 1u ? 0.64f : 0.46f);
+    float width_mul  = (mic_dist == 0u) ? 1.15f : (mic_dist == 1u ? 1.00f : 0.72f);
+    float wind_g = (rot == 2u) ? (0.0012f * rwet_f) : (rot == 1u ? (0.0004f * rwet_f) : 0.0f);
     for (i = 0; i < n; i++) {
         float x = (float)out[i] * (1.0f / 32768.0f);
         float cv_out = wheel_cv_tick_h4(&wheel_b3_cv[p_idx], x, cv_mode, (float)FS);
+        /* Global polyphonic Leslie 122 tube stage (intermodulation across full chord!) */
+        if (drv122 > 0.02f) {
+            float tx = cv_out * tube_g;
+            float asym = 0.08f * drv122 * tx * tx / (1.0f + tx * tx);
+            float ty = fm_tanh_adaa2(tx + asym, &b3_122_adaa[p_idx]) * tube_comp;
+            float td = ty - dcx + 0.996f * dcy; dcx = ty; dcy = td;
+            cv_out = cv_out * (1.0f - 0.55f * drv122) + td * (0.55f * drv122);
+        }
         float ls_l = cv_out, ls_r = cv_out;
         wheel_leslie_tick_h4(&wheel_b3_leslie[p_idx], cv_out, rot, (float)FS, &ls_l, &ls_r);
+        /* Horn-angle directional LPF ("swish") driven by Leslie rotor phase */
+        float h_ang = wheel_b3_leslie[p_idx].horn_ph;
+        float cl = swish_base + 0.22f * (0.5f + 0.5f * fm_sin_turns(h_ang));
+        float cr = swish_base + 0.22f * (0.5f + 0.5f * fm_sin_turns(h_ang + 0.35f));
+        if (cl > 0.98f) cl = 0.98f;
+        if (cr > 0.98f) cr = 0.98f;
+        hlp_l += cl * (ls_l - hlp_l);
+        hlp_r += cr * (ls_r - hlp_r);
+        ls_l = hlp_l;
+        ls_r = hlp_r;
+        /* v5.38: gated aerodynamic rotor whoosh (120-480 Hz BP, silent when idle, no audio-rate ring-mod) */
+        float ax = (x < 0.0f) ? -x : x;
+        wenv += (ax > wenv ? 0.02f : 0.0005f) * (ax - wenv);
         float wind_air = 0.0f;
-        if (wind_g > 1e-5f) {
+        if (wind_g > 1e-6f && wenv > 1e-4f) {
             wrng = wrng * 1664525u + 1013904223u;
             float wn = ((float)(int32_t)(wrng >> 16) - 32768.0f) * (1.0f / 32768.0f);
-            wlp += 0.08f * (wn - wlp);
-            wind_air = (wn - wlp) * wind_g * (0.65f + 0.35f * (ls_l - ls_r));
+            wlp1 += 0.068f * (wn - wlp1);   /* ~480 Hz LP */
+            wlp2 += 0.017f * (wlp1 - wlp2); /* ~120 Hz HP */
+            float eg = wenv * 6.0f;
+            if (eg > 1.0f) eg = 1.0f;
+            wind_air = (wlp1 - wlp2) * wind_g * eg;
         }
         float mid = cv_out + rwet_f * (0.5f * (ls_l + ls_r) - cv_out);
-        float side = rwet_f * (0.5f * (ls_l - ls_r)) + wind_air;
-        out[i] = (int32_t)(fm_flush(mid) * 32768.0f);
-        wheel_b3_side[p_idx][i] = (int32_t)(fm_flush(side) * 32768.0f);
+        float side = rwet_f * (0.5f * (ls_l - ls_r) * width_mul) + wind_air;
+        out[i] = (int32_t)(fm_flush(mid) * 1.12f * 32768.0f);
+        wheel_b3_side[p_idx][i] = (int32_t)(fm_flush(side) * 1.12f * 32768.0f);
     }
     b3_wind_rng[p_idx] = wrng;
-    b3_wind_lp[p_idx] = fm_flush(wlp);
+    b3_wind_lp1[p_idx] = fm_flush(wlp1);
+    b3_wind_lp2[p_idx] = fm_flush(wlp2);
+    b3_wind_env[p_idx] = fm_flush(wenv);
+    b3_horn_lp_l[p_idx] = fm_flush(hlp_l);
+    b3_horn_lp_r[p_idx] = fm_flush(hlp_r);
+    b3_122_dcx[p_idx] = fm_flush(dcx);
+    b3_122_dcy[p_idx] = fm_flush(dcy);
     if (wheel_b3_rwet[p_idx] > 0)
         wheel_b3_sd[p_idx] = 1u;
     return 0u;

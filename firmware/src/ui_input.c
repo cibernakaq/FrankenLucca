@@ -1281,6 +1281,10 @@ static void edit_param(uint32_t slot, int32_t steps)
         else if (slot == 1u) fs1_ui_set_kind((fs1_ui_kind() + (steps > 0 ? 1u : (FS1_KIND_N - 1u))) % FS1_KIND_N);
         return;
     }
+    if (pg->graph == GR_MIDI_LIB || pg->graph == GR_MIDI_MIX || pg->graph == GR_MIDI_SEQ) {
+        ul_mlib_ui_knob(pg->graph == GR_MIDI_LIB ? 0u : (pg->graph == GR_MIDI_MIX ? 1u : 2u), slot, steps);
+        return;
+    }
     if (pg->graph == GR_MORPH) {
         if (slot == 0u) {
             mph_a_step(steps);
@@ -1647,7 +1651,7 @@ static void presets_turn(int32_t s)
         preset_jump(s, env_mod() ? 10u : 1u);
     } else if (g == GR_ROLL || g == GR_USER || g == GR_SLOTS || g == GR_PATS || g == GR_SONG || g == GR_EVENTS
 #if FELUCCA_UNLEASHED
-               || g == GR_FILES
+               || g == GR_FILES || g == GR_MIDI_LIB || g == GR_MIDI_MIX || g == GR_MIDI_SEQ
 #endif
                ) {
         edit_param(0, s);                                 /* KNOB 1's (STEP: STOP TO EDIT while a song plays) */
@@ -2039,8 +2043,17 @@ static int ul_edit_row2_knob(uint32_t k, int32_t s)
         return 1;
     }
     if (!ui.home && pg->graph == GR_BB_EXPR) {
-        if (k == 3u && s != 0)
+        if (k == 0u && s != 0) {
+            ul_bytebeat_mutate((uint32_t)ul_bytebeat_get_op_count() * 2654435761u + (uint32_t)(s > 0 ? 17u : 97u) + (uint32_t)TSEL->p[P_E3] * 131u);
+        } else if (k == 1u && s != 0) {
+            TSEL->p[P_E3] = (int16_t)clamp(TSEL->p[P_E3] + s * 4, 0, 127);
+        } else if (k == 2u && s != 0) {
+            TSEL->p[P_E4] = (int16_t)clamp(TSEL->p[P_E4] + s * 4, 0, 127);
+        } else if (k == 3u && s != 0) {
             name_open(NK_BB_EXPR, song.sel % NTRK);
+        }
+        ui.hot_col = (uint8_t)(4u + k);
+        ui.hot_t = 40;
         ui.force = 1;
         return 1;
     }
@@ -2688,6 +2701,9 @@ static void ui_input(void)
             || pg->graph == GR_INS2 || (pg->graph == GR_INS2M && k == 0u)
             || pg->graph == GR_INS3 || (pg->graph == GR_INS3M && k == 0u)
             || pg->graph == GR_MORPH
+            || pg->graph == GR_MIDI_LIB || pg->graph == GR_MIDI_MIX || pg->graph == GR_MIDI_SEQ
+            || pg->graph == GR_FILES || pg->graph == GR_BFIND
+            || pg->graph == GR_FAUNA_PRO || pg->graph == GR_BB_EXPR || pg->graph == GR_ATTR_MOD
             || duell_ui_page(pg->graph)
             || duell_inline_slot(pg, k)
             || mi_pro_ui_page(pg->graph)

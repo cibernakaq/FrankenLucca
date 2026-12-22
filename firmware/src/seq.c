@@ -213,7 +213,7 @@ static uint32_t kb_map(const track_t *t, uint32_t k)
 #include "chord.c"
 
 /* ------------------------------------------------------------- arp --- */
-static void arp_add(track_t *t, uint32_t note)
+static void arp_add(track_t *t, uint32_t note, uint32_t vel)
 {
     uint32_t i, k = in_key - 1u;
     if ((t->p[P_AHOLD]
@@ -224,8 +224,12 @@ static void arp_add(track_t *t, uint32_t note)
         t->nheld = 0;                               /* new chord replaces the latched one */
     t->arp_phys++;                                  /* every key-down: arp_remove counts every key-up */
     for (i = 0; i < t->nheld; i++)
-        if (t->held[i] == note)
+        if (t->held[i] == note) {
+#if FELUCCA_UNLEASHED
+            ul_arp_held_vel[trk_index(t) % NTRK][i] = (uint8_t)clamp((int32_t)vel, 1, 127);
+#endif
             return;                                 /* repeated note-on: not a new note */
+        }
     if (t->nheld < 16u) {
         /* #191: a key the track's scale keyboard maps (not the DRUM grid, not an engine's own map) is kept as that
          * key, so TRN, ROOT, SCALE and QNT reach the notes the arp holds (arp_list); the octave stays the one it was
@@ -235,13 +239,27 @@ static void arp_add(track_t *t, uint32_t note)
                            ? (uint8_t)(in_key | (uint32_t)(song.octave + 3) << 5) : 0u;
 #if FELUCCA_UNLEASHED
         held_dt[trk_index(t)][t->nheld] = (int8_t)(hk[t->nheld] ? (int32_t)note - kb_note_m[k][trk_index(t)] : 0);
+        ul_arp_held_vel[trk_index(t) % NTRK][t->nheld] = (uint8_t)clamp((int32_t)vel, 1, 127);
 #else
         held_dt[trk_index(t)][t->nheld] = (int8_t)(hk[t->nheld] ? (int32_t)note - kb_note[k] : 0);
+        (void)vel;
 #endif
         t->held[t->nheld++] = (uint8_t)note;
     }
     if (t->nheld == 1u) {
+#if FELUCCA_UNLEASHED
+        uint8_t cs = ul_arp_v536[trk_index(t) % NTRK].clk_sync;
+        if (song.playing && (cs == UL_ASYNC_BEAT || cs == UL_ASYNC_BAR)) {
+            uint32_t step_b = (cs == UL_ASYNC_BAR) ? (beat_samples() * 4u) : beat_samples();
+            uint32_t cur = (t->seq_pos >> 8) + ((cs == UL_ASYNC_BAR) ? ((uint32_t)(t->seq_idx & 3u) * beat_samples()) : 0u);
+            uint32_t rem = step_b ? (cur % step_b) : 0u;
+            t->arp_pos = rem;
+        } else {
+            t->arp_pos = 0xFFFFFFF;                 /* fire on this block */
+        }
+#else
         t->arp_pos = 0xFFFFFFF;                     /* fire on this block */
+#endif
         t->arp_idx = 0xFFFFFFFFu;
 #if FELUCCA_UNLEASHED
         fumi_oro_reset(trk_index(t));
@@ -266,6 +284,9 @@ static void arp_remove(track_t *t, uint32_t note)
         if (t->held[i] != note) {
             hk[k] = hk[i];
             dt[k] = dt[i];
+#if FELUCCA_UNLEASHED
+            ul_arp_held_vel[trk_index(t) % NTRK][k] = ul_arp_held_vel[trk_index(t) % NTRK][i];
+#endif
             t->held[k++] = t->held[i];
         }
     t->nheld = (uint8_t)k;
@@ -329,6 +350,13 @@ static __attribute__((noinline)) uint32_t midi_seq_preview(const track_t *t, uin
 static void arp_forget(track_t *t)               /* (its notes ended otherwise: trk_all_off) */
 {
     t->arp_note = t->arp_ch[0] = t->arp_ch[1] = t->arp_ch[2] = 0;
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ti = trk_index(t) % NTRK;
+        ul_arp_rt[ti].rat_left = 0u;
+        t->slide_glide = 0u;
+    }
+#endif
 }
 
 /* CHORD's notes. Not inlined: they run once an arp step, and kept out of the audio ISR's loop over the tracks
@@ -348,8 +376,22 @@ static __attribute__((noinline)) void arp_chord_off(track_t *t, int rec)   /* th
 static __attribute__((noinline)) void arp_chord(track_t *t, const uint32_t *list, uint32_t n)
 {
     uint32_t i, nt, top = 0, o = t->arp_idx % (uint32_t)(t->p[P_AOCT] > 0 ? t->p[P_AOCT] : 1);
+#if FELUCCA_UNLEASHED
+    uint32_t ti = trk_index(t) % NTRK;
+#endif
     if (n > 4u)
         n = 4u;
+    if (t->p[P_AMODE] == AM_CHORD) {
+        uint8_t pw = ul_arp_poly_w[ti];
+        ul_arp_poly_meta[ti][pw] = 0u;
+        for (uint32_t ci = 0; ci < 4u; ci++) ul_arp_poly_notes[ti][pw][ci] = 0u;
+        for (uint32_t ci = 0; ci < n; ci++) {
+            uint32_t c_nt = (uint32_t)clamp((int32_t)list[ci] + 12 * (int32_t)o, 0, 127);
+            ul_arp_poly_notes[ti][pw][ci] = (uint8_t)c_nt;
+        }
+        ul_arp_poly_w[ti] = (uint8_t)((pw + 1u) & 31u);
+        if (ul_arp_poly_cnt[ti] < 32u) ul_arp_poly_cnt[ti]++;
+    }
     for (i = 0; i < n; i++) {                       /* the held notes (sorted or as played), o octaves up */
         nt = (uint32_t)clamp((int32_t)list[i] + 12 * (int32_t)o, 0, 127);
         if (nt == 127u && top++)
@@ -358,9 +400,14 @@ static __attribute__((noinline)) void arp_chord(track_t *t, const uint32_t *list
             t->arp_note = (uint8_t)nt;
         else
             t->arp_ch[i - 1u] = (uint8_t)nt;
+#if FELUCCA_UNLEASHED
+        uint32_t cvel = ul_arp_calc_vel(ti, t->arp_idx, ul_arp_held_vel[ti][i & 15u], rng());
+#else
+        uint32_t cvel = 100u;
+#endif
         if (rec_on(t))
-            rec_note(t, nt, 100);
-        trk_note_on(t, nt, 100);
+            rec_note(t, nt, cvel);
+        trk_note_on(t, nt, cvel);
     }
 }
 
@@ -428,6 +475,10 @@ static __attribute__((noinline)) uint32_t arp_pick(track_t *t, uint32_t *list, u
         arp_turing[tk] = r;
         return r % len;
     }
+    case AM_TRILL:
+        return (len < 2u) ? 0u : ((i & 1u) ? 1u : 0u);
+    case AM_OROSHI:
+        return len - 1u - (i % len);
     case AM_INCL: {
         uint32_t m2 = i % (2u * len);
         return m2 < len ? m2 : 2u * len - 1u - m2;
@@ -509,9 +560,33 @@ static uint32_t arp_list(const track_t *t, uint32_t *list, uint32_t *cnt)
                 list[j] = list[j - 1];
                 list[j - 1] = x;
             }
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ao = (uint32_t)(t->p[P_AOCT] > 0 ? t->p[P_AOCT] : 1);
+        uint8_t ost = ul_arp_v536[trk_index(t) % NTRK].oct_style;
+        if (ost == 1u && ao > 1u) { /* DN: descending octaves */
+            for (o = ao; o > 0u; o--)
+                for (i = 0; i < n && len < 64u; i++)
+                    list[len++] = clamp((int32_t)list[i] + 12 * (int32_t)(o - 1u), 0, 127);
+        } else if ((ost == 2u || ost == 3u) && ao > 1u) { /* BI / BOUNCE: up then down */
+            for (o = 0; o < ao; o++)
+                for (i = 0; i < n && len < 64u; i++)
+                    list[len++] = clamp((int32_t)list[i] + 12 * (int32_t)o, 0, 127);
+            uint32_t top_o = (ost == 3u && ao > 2u) ? (ao - 1u) : ao;
+            for (o = top_o; o > 1u; o--)
+                for (i = 0; i < n && len < 64u; i++)
+                    list[len++] = clamp((int32_t)list[i] + 12 * (int32_t)(o - 2u), 0, 127);
+        } else {
+            for (o = 0; o < ao; o++)
+                for (i = 0; i < n && len < 64u; i++)
+                    list[len++] = clamp((int32_t)list[i] + 12 * (int32_t)o, 0, 127);
+        }
+    }
+#else
     for (o = 0; o < (uint32_t)t->p[P_AOCT]; o++)
         for (i = 0; i < n && len < 64u; i++)
             list[len++] = clamp((int32_t)list[i] + 12 * (int32_t)o, 0, 127);
+#endif
     if (n && t->p[P_AMODE] == AM_REPEAT) { list[0] = last; len = 1; } /* REPEAT: last played note, no octave traversal */
     return len;
 }
@@ -541,19 +616,58 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
 #endif
     j = t->p[P_AMODE] == AM_CHORD ? 0u : arp_pick(t, list, len);
 #if FELUCCA_UNLEASHED
-    if (t->p[P_AMODE] != AM_CHORD && ul_arp_cfg[trk_index(t)].entropy > 0u && len > 1u &&
-        (rng() % 100u) < ul_arp_cfg[trk_index(t)].entropy) {
-        j = (j + 1u + (rng() % (len > 3u ? 3u : len - 1u))) % len;
+    if (t->p[P_AMODE] != AM_CHORD && len > 1u) {
+        int32_t ent_eff = clamp((int32_t)ul_arp_cfg[trk_index(t)].entropy + (int32_t)ul_sm_arp_ent_d[trk_index(t) % NTRK], 0, 100);
+        if (ent_eff > 0 && (int32_t)(rng() % 100u) < ent_eff)
+            j = (j + 1u + (rng() % (len > 3u ? 3u : len - 1u))) % len;
     }
 #endif
     if (t->arp_note)
         arp_off(t);
 #if FELUCCA_UNLEASHED
-    if (ul_arp_rt[trk_index(t)].skip_step)
-        return;
+    {
+        uint32_t ti_r = trk_index(t) % NTRK;
+        const ul_arp_v536_cfg_t *ap = &ul_arp_v536[ti_r];
+        uint32_t l_step = ap->lane_len ? (t->arp_idx % ap->lane_len) : 0u;
+        uint32_t e_n = ap->euclid_n ? ap->euclid_n : 16u;
+        int e_ok = (ul_arp_cfg[ti_r].euclid_k == 0u) || ul_arp_euclid_hit_rot(t->arp_idx, ul_arp_cfg[ti_r].euclid_k, e_n, ap->euclid_rot);
+        if (ul_arp_rt[ti_r].skip_step || !e_ok || (ap->lane_en && ap->lane[l_step].gate_pct == 0u)) {
+            uint8_t pw = ul_arp_poly_w[ti_r];
+            ul_arp_poly_notes[ti_r][pw][0] = 0u;
+            ul_arp_poly_notes[ti_r][pw][1] = 0u;
+            ul_arp_poly_notes[ti_r][pw][2] = 0u;
+            ul_arp_poly_notes[ti_r][pw][3] = 0u;
+            ul_arp_poly_meta[ti_r][pw] = 1u; /* bit0 = REST */
+            ul_arp_poly_w[ti_r] = (uint8_t)((pw + 1u) & 31u);
+            if (ul_arp_poly_cnt[ti_r] < 32u) ul_arp_poly_cnt[ti_r]++;
+            return;
+        }
+    }
 #endif
-    if ((uint32_t)(rng() & 127u) <= (uint32_t)t->p[P_APROB]) {
+    if (t->p[P_AMODE] == AM_CHORD) {
+#if FELUCCA_UNLEASHED
+        if (ul_arp_rt[trk_index(t)].skip_step) {
+            if (t->arp_note) arp_off(t);
+            return;
+        }
+#endif
+    }
+    if ((uint32_t)(t->p[P_APROB]) > 0u && (uint32_t)(rng() & 127u) < (uint32_t)t->p[P_APROB]) {
+#if FELUCCA_UNLEASHED
+        uint32_t ti_a = trk_index(t) % NTRK;
+        const ul_arp_v536_cfg_t *ap = &ul_arp_v536[ti_a];
+        uint32_t l_step = ap->lane_len ? (t->arp_idx % ap->lane_len) : 0u;
+        uint32_t eff_gate = (uint32_t)t->p[P_AGATE];
+        if (ap->lane_en) {
+            uint8_t lg = ap->lane[l_step].gate_pct;
+            eff_gate = (lg >= 128u) ? 140u : (uint32_t)lg;
+        } else if (ap->legato_gate && eff_gate >= 127u) {
+            eff_gate = 140u; /* >100% overlap for mono glide/legato */
+        }
+        t->arp_off = period * eff_gate / 128u;
+#else
         t->arp_off = period * (uint32_t)t->p[P_AGATE] / 128u;
+#endif
         if (t->p[P_AMODE] == AM_CHORD) {            /* CHORD: the first 4 notes, an octave up each step */
             arp_chord(t, list, cnt);
             return;
@@ -561,9 +675,31 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
         t->arp_note = (uint8_t)list[j];
         {
 #if FELUCCA_UNLEASHED
+            int32_t note_adj = (int32_t)t->arp_note + (int32_t)ul_sm_arp_off_d[ti_a];
+            if (ap->lane_en) note_adj += (int32_t)ap->lane[l_step].oct_off * 12;
+            t->arp_note = (uint8_t)clamp(note_adj, 0, 127);
+            uint8_t pvel = ul_arp_held_vel[ti_a][j % (cnt ? cnt : 1u)];
             uint32_t vel = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI) ? fumi_arp_vel(t)
-                         : (t->p[P_AMODE] == AM_STRUM) ? ul_arp_strum_vel(t) : 100u;
+                         : (t->p[P_AMODE] == AM_STRUM) ? ul_arp_strum_vel(t)
+                         : (uint32_t)ul_arp_calc_vel(ti_a, t->arp_idx, pvel, rng());
             t->arp_note = ul_arp_process_note(t, t->arp_note, vel, period);
+            if (ap->lane_en && ap->lane[l_step].ratch > 1u && period > 256u) {
+                ul_arp_rt[ti_a].rat_left = (uint8_t)(ap->lane[l_step].ratch - 1u);
+                ul_arp_rt[ti_a].rat_dur = period / ap->lane[l_step].ratch;
+                if (ul_arp_rt[ti_a].rat_dur < 64u) ul_arp_rt[ti_a].rat_dur = 64u;
+                ul_arp_rt[ti_a].rat_rem = ul_arp_rt[ti_a].rat_dur;
+            }
+            {
+                uint8_t pw = ul_arp_poly_w[ti_a];
+                ul_arp_poly_notes[ti_a][pw][0] = t->arp_note;
+                ul_arp_poly_notes[ti_a][pw][1] = 0u;
+                ul_arp_poly_notes[ti_a][pw][2] = 0u;
+                ul_arp_poly_notes[ti_a][pw][3] = 0u;
+                ul_arp_poly_meta[ti_a][pw] = (uint8_t)((ap->lane_en && ap->lane[l_step].gate_pct >= 128u ? 2u : 0u)
+                                                      | (ap->lane_en && ap->lane[l_step].accent ? 8u : 0u));
+                ul_arp_poly_w[ti_a] = (uint8_t)((pw + 1u) & 31u);
+                if (ul_arp_poly_cnt[ti_a] < 32u) ul_arp_poly_cnt[ti_a]++;
+            }
 #else
             uint32_t vel = 100u;
 #endif
@@ -576,12 +712,13 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
 
 static __attribute__((noinline)) void arp_external_due(track_t *t, uint32_t period, int32_t sw)
 {
+    /* v5.36: Fixed swing polarity (even +sw, odd -sw, matching core.h swing_step_len) */
     uint32_t is_ft = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI);
-    uint32_t duration = is_ft ? fumi_arp_dur(t, period, sw, 0) : period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
+    uint32_t duration = is_ft ? fumi_arp_dur(t, period, sw, 0) : period + (uint32_t)((t->arp_idx & 1u) ? -sw : sw);
     while (t->arp_pos >= duration) {
         t->arp_pos -= duration;
         arp_fire(t, duration);
-        duration = is_ft ? fumi_arp_dur(t, period, sw, 1) : period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
+        duration = is_ft ? fumi_arp_dur(t, period, sw, 1) : period + (uint32_t)((t->arp_idx & 1u) ? -sw : sw);
     }
     if (t->arp_note) {
         if (t->arp_off <= t->arp_pos) arp_off(t);
@@ -597,6 +734,11 @@ static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
     if (part_off(trk_index(t)))
         return;
 #endif
+#if FELUCCA_UNLEASHED
+    /* v5.36: Run micro-ratchet BEFORE gate-off so ratchets fire even at P_AGATE < 50% */
+    if (t->p[P_AMODE] && t->nheld)
+        ul_arp_ratchet_tick(t, gate_n);
+#endif
     if (t->arp_note) {
         if (t->arp_off <= gate_n)
             arp_off(t);
@@ -608,38 +750,48 @@ static void arp_step(track_t *t, uint32_t n, uint32_t gate_n)
             arp_off(t);
         return;
     }
-#if FELUCCA_UNLEASHED
-    ul_arp_ratchet_tick(t, gate_n);
-#endif
     period = div_samples((uint32_t)t->p[P_ARATE]);
-    sw = t->p[P_ASWING] * (int32_t)period / 250;
+#if FELUCCA_UNLEASHED
+    {
+        uint8_t er = ul_arp_v536[trk_index(t) % NTRK].ext_rate;
+        if (er == 1u) period = div_samples(1u) * 3u / 2u;      /* 1/4D */
+        else if (er == 2u) period = div_samples(3u) * 3u / 2u; /* 1/8D */
+        else if (er == 3u) period = div_samples(6u) * 3u / 2u; /* 1/16D */
+        else if (er == 4u) period = (div_samples(6u) >> 2) | 1u; /* 1/64 */
+    }
+#endif
+    sw = clamp(t->p[P_ASWING] + song.g[G_SWING], 0, 100) * (int32_t)period / 250;
 #if FELUCCA_UNLEASHED
     dur = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI)
               ? fumi_arp_dur(t, period, sw, 0)
-              : period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
+              : period + (uint32_t)((t->arp_idx & 1u) ? -sw : sw);
     if (ul_arp_rt[trk_index(t) % NTRK].drift_q8) {
         int32_t dj = ((int32_t)ul_arp_rt[trk_index(t) % NTRK].drift_q8 * (int32_t)period) >> 10;
         dur = (uint32_t)clamp((int32_t)dur + dj, (int32_t)(period >> 2) + 1, (int32_t)(period << 1));
     }
 #else
-    dur = period + (uint32_t)((t->arp_idx & 1u) ? sw : -sw);
+    dur = period + (uint32_t)((t->arp_idx & 1u) ? -sw : sw);
 #endif
     t->arp_pos += n;
-    if (t->arp_pos < dur && t->arp_pos != 0xFFFFFFF + n)
+    if (t->arp_pos < dur && t->arp_pos != 0xFFFFFFFu + n)
         return;
     if (song.g[G_CLOCK] && t->arp_pos != 0xFFFFFFFu + n) {
         arp_external_due(t, period, sw);
         return;
     }
     if (song.g[G_CLOCK]) midi_arp_grid[trk_index(t)].remainder = 0;
-    t->arp_pos = 0;
+    /* v5.36: Zero cumulative clock drift (subtract dur instead of resetting to 0) */
+    if (t->arp_pos == 0xFFFFFFFu + n)
+        t->arp_pos = 0;
+    else
+        t->arp_pos = (t->arp_pos >= dur) ? (t->arp_pos - dur) : 0;
 #if FELUCCA_UNLEASHED
     if (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI) {
         arp_fire(t, dur ? dur : period);
         (void)fumi_arp_dur(t, period, sw, 1);
     } else
 #endif
-    arp_fire(t, period);
+    arp_fire(t, dur ? dur : period);
 }
 
 static void arp_tick(track_t *t, uint32_t n) { arp_step(t, n, n); }
@@ -862,7 +1014,7 @@ static void input_on(track_t *t, uint32_t note, uint32_t vel)
     if (rec_on(t) && !t->p[P_AMODE])               /* (ARP on: arp_tick records its notes) */
         rec_note(t, note, vel);
     if (t->p[P_AMODE])
-        arp_add(t, note);
+        arp_add(t, note, vel);
     else {
 #if FELUCCA_UNLEASHED
         if (crv_latch_on(t, note))
@@ -1245,6 +1397,7 @@ static __attribute__((noinline)) void kt_block(void)
 }
 
 /* -------------------------------------------------------- sequencer --- */
+static uint32_t ts_bar_cnt;
 static void seq_start(void)
 {
     uint32_t i;
@@ -1274,7 +1427,10 @@ static void seq_start(void)
     song.tick = 0;
     beat_pos = 0; beat_n = 0;                      /* the ARP LED's beat from the top too */
     clk_pos = CLK_START;                           /* the metronome's first beat with step 0 */
+    song.paused = 0u;
     song.playing = 1;
+    ts_bar_cnt = 0u;
+    ul_seq_rt_reset_all();
     slicer_start();                                /* slicer.c: its step 0 with the sequencer's */
     perf_start();                                  /* perform.c: its 1/16 grid too */
 #if FELUCCA_UNLEASHED
@@ -1335,6 +1491,8 @@ static void seq_stop(void)
 {
     uint32_t i;
     song.playing = 0;
+    song.paused = 0u;
+    ul_seq_rt_reset_all();
     cin_left = 0;                                  /* (a count-in: cancelled, nothing recorded) */
     cin_flush = 0;
     memset(cin_n, 0, sizeof cin_n);
@@ -1563,6 +1721,11 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
                 t->seq_notes[t->seq_n++] = nn[i];
             }
         t->seq_off = gate;
+        if (ts_cfg.trk[ti].nl_mode && ts_run[ti].nl_last_dur > 0u) {
+            uint32_t nl_gate = (period * (uint32_t)ts_run[ti].nl_last_dur) >> 1; /* 32nds -> 16th period * 0.5 */
+            if (nl_gate < 64u) nl_gate = 64u;
+            t->seq_off = nl_gate;
+        }
         t->seq_hold = hits == 1u && !flam && ((s->flags & SF_SLIDE) != 0 || next_tie);
         keep = (t->seq_hold || ul_ext.sk[ti].dir == DIR_RAND) ? 0u : sk_seq_ties_of(t, nx, ns, qseq, qtrn);
         if (hits != 1u || flam) keep &= tm;
@@ -1697,8 +1860,18 @@ static __attribute__((noinline)) void seq_ratchet(track_t *t, uint32_t period)
         t->rat_left = 0;
         return;
     }
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t step_len = step_samples(t, period, t->seq_idx);
+        uint32_t org = ul_seq_rt[trk_index(t)].rat_origin;
+        uint32_t rel = (t->seq_pos >= org) ? (t->seq_pos - org) : 0u;
+        if (rel < (hits - t->rat_left) * (step_len / hits))
+            return;
+    }
+#else
     if (t->seq_pos < (hits - t->rat_left) * (step_samples(t, period, t->seq_idx) / hits))
         return;
+#endif
     t->rat_left--;
     seq_step(t, s, t->seq_idx, period, SEQ_REP);
 }
@@ -1706,9 +1879,16 @@ static __attribute__((noinline)) void seq_ratchet(track_t *t, uint32_t period)
 #if FELUCCA_UNLEASHED
 static int32_t seq_nudge(const track_t *t, uint32_t idx, const step_t *s)
 {
-    if (t->p[P_SQNT] || s->time != ST_NOTE || (!s->n && !s->hit) || step_ratchet(s) != 1u)
+    /* v5.33: allow Dilla micro-timing nudge on ratcheted Trap hi-hat rolls too */
+    if (t->p[P_SQNT] || s->time != ST_NOTE || (!s->n && !s->hit))
         return 0;
-    return sk_step_nudge64(trk_index(t), idx, s);
+    {
+        int32_t base_nd = sk_step_nudge64(trk_index(t), idx, s);
+        int32_t g_nd = 0;
+        if (ul_groove_tensor.intensity > 0u)
+            ul_groove_feel_read_step(idx, &g_nd, 0);
+        return clamp(base_nd + g_nd, -28, 28);
+    }
 }
 #else
 static int32_t seq_nudge(const track_t *t, const step_t *s)
@@ -1735,7 +1915,7 @@ static __attribute__((noinline)) uint32_t seq_time(track_t *t, uint32_t idx, uin
 static const motion_store_t *chain_motion(const track_t *t)
 {
     uint32_t s = chain.lane[trk_index(t)];
-    return !chain.running ? &motion : s < 4u ? &chain.source[s].motion : 0;
+    return !chain.running ? &motion : s < PROJ_SLOTS ? &chain.source[s].motion : 0;
 }
 
 /* step idx plays: its chance (the one roll, as seq_step made it: a step that does not play applies no lock), the
@@ -1748,14 +1928,58 @@ static __attribute__((noinline)) void seq_play(track_t *t, uint32_t idx, uint32_
     uint32_t skip = SEQ_ROLLED, i, k;
 #if FELUCCA_UNLEASHED
     uint32_t ti = trk_index(t);
+    ul_seq_rt[ti].rat_origin = (t->seq_pos < 0x7FFFFFFFu) ? t->seq_pos : 0u;
     step_t ts_tmp;
+    int32_t sm_note = 0, sm_vel = 0, sm_prob = 100;
+    uint32_t sm_jump = 0u;
+    if (!chain.running && ul_smod.mod[ti][idx % NSTEP] != 0u) {
+        if (s != &ts_tmp) ts_tmp = *s;
+        if (ts_tmp.n) sm_note = ts_tmp.note[0];
+        sm_vel = step_vel(&ts_tmp) ? (int32_t)step_vel(&ts_tmp) : 96;
+        sm_prob = (int32_t)step_chance_v(&ts_tmp);
+        if (sm_prob > 100) sm_prob = 100;
+        int sm_rc = ul_smod_eval(ti, idx % NSTEP, (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP),
+                                 &sm_note, &sm_vel, &sm_prob, &sm_jump);
+        if (sm_rc == 1) skip = SEQ_MISS;
+        else if (sm_rc == 2) { t->seq_idx = (uint16_t)(sm_jump % (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP)); }
+        else {
+            if (ts_tmp.n) ts_tmp.note[0] = (uint8_t)clamp(sm_note, 0, 127);
+            step_set_vel(&ts_tmp, (uint8_t)clamp(sm_vel, 1, 127));
+            s = &ts_tmp;
+        }
+    }
+    if (skip != SEQ_MISS && ul_ccond.enabled && ((ul_ccond.follow_mask >> ti) & 1u) && s->time == ST_NOTE && s->n) {
+        if (s != &ts_tmp) ts_tmp = *s;
+        for (i = 0; i < ts_tmp.n && i < 4u; i++)
+            ts_tmp.note[i] = (uint8_t)clamp(ul_ccond_apply(ti, ts_tmp.note[i]), 0, 127);
+        s = &ts_tmp;
+    }
+    if (skip != SEQ_MISS && ul_groove_tensor.intensity > 0u && s->time == ST_NOTE) {
+        int32_t g_nd = 0, g_vo = 0;
+        ul_groove_feel_read_step(idx, &g_nd, &g_vo);
+        if (g_vo != 0) {
+            if (s != &ts_tmp) ts_tmp = *s;
+            int32_t gv = (int32_t)(step_vel(&ts_tmp) ? step_vel(&ts_tmp) : 96u) + g_vo;
+            step_set_vel(&ts_tmp, (uint8_t)clamp(gv, 1, 127));
+            s = &ts_tmp;
+        }
+    }
+    if (skip != SEQ_MISS && ((ul_smpe.enabled_mask >> ti) & 1u)) {
+        const ul_smpe_rec_t *mpe = ul_smpe_get(ti, idx);
+        if (mpe) {
+            mod_midi(t, 0xB0u, 74u, mpe->timbre_cc74);
+            t->at = mpe->pressure;
+            mod_midi(t, 0xD0u, mpe->pressure, 0u);
+        }
+    }
     if ((ts_cfg.trk[ti].mode != TS_ENG_OFF || ts_cfg.trk[ti].lyr_mode != TS_LYR_OVR) && !chain.running) {
         int ts_skip = 0;
         ts_hybrid_step(t, ti, idx, s, &ts_tmp, &ts_skip);
         s = &ts_tmp;
         if (ts_skip) skip = SEQ_MISS;
     } else if (ts_step_acc[ti][idx % NSTEP] || ts_cfg.trk[ti].se_amount || ts_cfg.trk[ti].tw_drop ||
-               ts_cfg.trk[ti].tw_shift || ts_cfg.trk[ti].tw_fol || ts_cfg.trk[ti].tw_logic) {
+               ts_cfg.trk[ti].tw_shift || ts_cfg.trk[ti].tw_fol || ts_cfg.trk[ti].tw_logic ||
+               ts_cfg.tw_cond[ti] || ts_cfg.trk[ti].flourish || ts_cfg.trk[ti].nl_mode || ts_cfg.sub_div[ti] || ts_cfg.sub_human[ti]) {
         ts_tmp = *s;
         ts_step_post_process(t, ti, idx, &ts_tmp);
         s = &ts_tmp;
@@ -1787,6 +2011,10 @@ static __attribute__((noinline)) void seq_play(track_t *t, uint32_t idx, uint32_
         t->rskip_n = 0;
     }
     seq_step(t, s, idx, period, skip);
+#if FELUCCA_UNLEASHED
+    if (skip != SEQ_MISS)
+        ul_smod_notify_fired(trk_index(t), idx);
+#endif
 }
 
 /* QUANTIZE ON: step seq_idx plays on its start, or (1.5.6, #213) late by the matrix's TIME (not inlined, as seq_play) */
@@ -1897,11 +2125,15 @@ static void seq_tick(track_t *t, uint32_t n)
     if (song.g[G_CLOCK])
         n = midi_grid_advance(&midi_seq_grid[trk_index(t)], n, (uint32_t)t->p[P_SDIV]);
 #if FELUCCA_UNLEASHED
+    n = ul_poly_scale_samples(ti, n);
     if (!song.g[G_CLOCK] && ts_rt.cord_tempo_q12 != 4096)
         n = (n * (uint32_t)ts_rt.cord_tempo_q12) >> 12;
-    if (qgp.half_on)
-        n >>= 1;
-    if (t->seq_n && !t->seq_hold) {
+    if (qgp.half_on) {
+        uint32_t tot = n + ul_seq_rt[ti].half_acc;
+        ul_seq_rt[ti].half_acc = (uint8_t)(tot & 1u);
+        n = tot >> 1;
+    }
+    if (!song.paused && t->seq_n && !t->seq_hold) {
         if (t->seq_off <= n) {
             if (sk_seq_k[ti] || sk_seq_h2[ti])
                 sk_seq_gate_end(t);
@@ -1932,6 +2164,8 @@ static void seq_tick(track_t *t, uint32_t n)
         seq_enter(t, 0u, len);
         ul_mlane_seq_step(ti, len, 0);
         seq_play(t, t->seq_idx, period);
+        if (t->nd_late | t->nd_early)
+            seq_nd_due(t, period, len, step_samples(t, period, t->seq_idx), n);
         return;
     }
 #endif
@@ -1947,6 +2181,30 @@ static void seq_tick(track_t *t, uint32_t n)
 #if FELUCCA_UNLEASHED
         t->seq_idx = (uint16_t)(ts_cfg.trk[ti].seq_dir ? ts_seq_next_idx(ti, t->seq_idx % len, len)
                                                         : sk_seq_after(ul_ext.sk[ti].dir, t->seq_idx % len, &sk_seq_rev[ti], len));
+        if (!top && (t->seq_idx == 0u || (ul_ext.sk[ti].dir == DIR_REV && t->seq_idx + 1u == len))) {
+            ul_seq_rt[ti].seq_wrapped = 1u;
+            ul_smod_notify_wrap(ti);
+        }
+        if (ul_canon[ti].master_on) {
+            uint32_t ch;
+            for (ch = 0u; ch < UL_CANON_HEADS; ch++) {
+                uint16_t cst = 0u;
+                if (ul_canon_advance_head(ti, ch, len, &cst)) {
+                    const step_t *cs = &seq_eff_steps(t)[cst];
+                    if (ul_canon[ti].head[ch].last_note) {
+                        trk_note_off(t, ul_canon[ti].head[ch].last_note);
+                        ul_canon[ti].head[ch].last_note = 0u;
+                    }
+                    if (cs->time == ST_NOTE && cs->n) {
+                        int32_t cn = (int32_t)cs->note[0] + (int32_t)ul_canon[ti].head[ch].transpose;
+                        cn = ul_ccond_apply(ti, clamp(cn, 12, 115));
+                        uint32_t cv = (uint32_t)clamp(((int32_t)(step_vel(cs) ? step_vel(cs) : 96u) * ul_canon[ti].head[ch].vel_scale) / 100, 12, 127);
+                        trk_note_on(t, (uint32_t)cn, cv);
+                        ul_canon[ti].head[ch].last_note = (uint8_t)cn;
+                    }
+                }
+            }
+        }
         seq_enter(t, top, len);
         ul_mlane_seq_step(ti, len, (int)top);
         if (t->p[P_SQNT] && sk_nd_fired[ti] == 0xFFFFu)
@@ -2171,14 +2429,22 @@ static void events_block(uint32_t n)
             seq_start();
         }
         transport_req = 0;
-    } else if (transport_req == 4u) {                 /* v5.24: PAUSE preserving exact playhead */
+    } else if (transport_req == 4u) {                 /* v5.24/v5.35: PAUSE preserving exact playhead & ARP latch */
         if (song.playing) {
             song.playing = 0u;
             song.paused = 1u;
-            panic_req = (uint8_t)((1u << NTRK) - 1u);
+            for (i = 0; i < NTRK; i++) {
+                track_t *pt = &trk[i];
+                seq_release(pt);
+                if (pt->arp_note || pt->arp_ch[0] || pt->arp_ch[1] || pt->arp_ch[2])
+                    arp_off(pt);
+                trk_all_off(pt);
+                cap_release_held(i);
+                crv_latch_release_all(pt);
+            }
         }
         transport_req = 0;
-    } else if (transport_req == 5u) {                 /* v5.24: RESUME from exact paused playhead */
+    } else if (transport_req == 5u) {                 /* v5.24/v5.35: RESUME from exact paused playhead */
         if (song.paused) {
             song.paused = 0u;
             song.playing = 1u;
@@ -2293,32 +2559,39 @@ static void events_block(uint32_t n)
     for (i = 0; i < NTRK; i++)
         seq_tick(&trk[i], seq_n);
 #if FELUCCA_UNLEASHED
-    cap_tick(seq_n);
-    sk_strum_tick(n);
-    if (!song.playing)
+    if (!song.paused) {
+        cap_tick(seq_n);
+        sk_strum_tick(n);
+    }
+    if (!song.playing && !song.paused)
         sk_take_samp_acc += n;
 #endif
     if (cin_flush)
         cin_record();
     if (song.playing)
         click_tick(seq_n);
-    for (i = 0; i < NPART; i++) {
-        uint32_t arp_n = clock_mode ? midi_grid_advance(&midi_arp_grid[i], seq_n, (uint32_t)trk[i].p[P_ARATE]) : n;
-        arp_step(&trk[i], arp_n, clock_mode && song.playing ? arp_n : n);
+    if (!song.paused) {
+        for (i = 0; i < NPART; i++) {
+            uint32_t arp_n = clock_mode ? midi_grid_advance(&midi_arp_grid[i], seq_n, (uint32_t)trk[i].p[P_ARATE]) : n;
+            arp_step(&trk[i], arp_n, clock_mode && song.playing ? arp_n : n);
+        }
     }
     for (i = 0; i < NTRK; i++)
         kwasub_voice_guard(&trk[i], i);
-    beat_pos += clock_mode ? midi_grid_advance(&midi_beat_grid, seq_n, 0u) : n; /* ARP LED beat */
-    if (beat_pos >= beat_samples()) {
-        beat_pos -= beat_samples();
-        beat_pos = beat_pos < beat_samples() ? beat_pos : 0u;
-        beat_n = (beat_n + 1u) & 3u;
+    if (!song.paused) {
+        beat_pos += clock_mode ? midi_grid_advance(&midi_beat_grid, seq_n, 0u) : n; /* ARP LED beat */
+        if (beat_pos >= beat_samples()) {
+            beat_pos -= beat_samples();
+            beat_pos = beat_pos < beat_samples() ? beat_pos : 0u;
+            beat_n = (beat_n + 1u) & 3u;
 #if FELUCCA_UNLEASHED
-        if (beat_n == 0u && song.playing) {
-            static uint32_t ts_bar_cnt;
-            ts_longform_bar(++ts_bar_cnt);
-        }
+            if (beat_n == 0u && song.playing) {
+                ts_bar_cnt++;
+                ul_ccond_eval_bar(ts_bar_cnt);
+                ts_longform_bar(ts_bar_cnt);
+            }
 #endif
+        }
     }
     if (song.playing)
         song.tick++;

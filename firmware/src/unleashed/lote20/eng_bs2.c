@@ -322,9 +322,8 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     uint32_t i;
     uint32_t os_n = 1u;
 #if !defined(__PI32V2__)
-    /* v5.25: Enable 2x OS on resonant OTA, hard-sync & drive (kills 1x resonance/sync whine) */
-    if (is_diode || flt_fm01 > 0.01f || res01 > 0.50f || sync_on || drv01 > 0.40f)
-        os_n = 2u;
+    /* v5.37: Always run steady 2x OS on desktop/ARM64 to eliminate 1x<->2x mid-note switch clicks */
+    os_n = 2u;
 #endif
     float os_inv = (os_n == 2u) ? 0.5f : 1.0f;
     float dt1_s = dt1 * os_inv, dt2_s = dt2 * os_inv, dt_sub_s = dt_sub * os_inv, lfo_dt_s = lfo_dt * os_inv;
@@ -436,7 +435,7 @@ static void bs2_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
 
             /* Optional P_FTYPE HP/BP blend support if user flips filter type */
             if (p[P_FTYPE] == 1)
-                fout = (s0 - fout) * 1.25f;
+                fout = (fout - s1) * 1.35f;
             else if (p[P_FTYPE] == 2)
                 fout = xin - fout;
 
@@ -541,7 +540,34 @@ static const preset_t BSMONO_PRESETS[] = {
     { "P12 HACK LEAD",  { 88,  14, BS2_SUB_OFF,    46, 86, 62,  84, BS2_GRID_OFF  }, { 0,  76, 108, 28 }, 46, 1, FX(16, 18, 28, 36), PAT(4) },
     { "P12 TFB PAD",    { 54,  18, BS2_SUB_M1_PLS, 20, 68, 54,  42, BS2_GRID_OFF  }, {28,  94, 120, 74 }, 24, 0, FX( 4, 34, 36, 68), PAT(5) },
     { "P12 GIRTH BASS", { 48,  -8, BS2_SUB_M1_SAW, 28, 50, 64,  96, BS2_GRID_OFF  }, { 0,  72, 104, 22 }, 54, 1, FX(14, 12, 14, 20), PAT(2) },
+    /* v5.31 Rock Bass Pack (+4) */
+    { "ROCK P-BASS PICK", { 68,   0, BS2_SUB_M1_PLS, 18, 46, 52,  68, BS2_GRID_OFF  }, { 0,  64,  78, 18 }, 54, 1, FX( 8,  6,  8, 16), PAT(2) },
+    { "ROCK FUZZ BASS",   { 74,  -6, BS2_SUB_M1_SAW, 36, 54, 96, 116, BS2_GRID_OFF  }, { 0,  72,  96, 22 }, 58, 1, FX(16, 10, 12, 20), PAT(1) },
+    { "ROCK SUB FINGER",  { 44, -12, BS2_SUB_M1_SIN, 10, 38, 36,  42, BS2_GRID_OFF  }, { 0,  76, 104, 24 }, 46, 1, FX( 4,  8,  6, 14), PAT(2) },
+    { "PROG RICK BASS",   { 82,   4, BS2_SUB_M1_SAW, 26, 56, 78,  92, BS2_GRID_OFF  }, { 0,  68,  86, 20 }, 56, 1, FX(12, 18, 14, 24), PAT(1) },
+    /* v5.33 Hip-Hop / Trap / Drill / Phonk / West Coast 808 Pack (+6) */
+    { "DRILL 808 SLIDE",  {  6,   0, BS2_SUB_M1_SIN,  6, 44, 22,  68, BS2_GRID_OFF  }, { 0,  86, 108, 38 }, 36, 1, FX( 8,  0,  0,  8), PAT(2) },
+    { "TRAP ZAY 808",     { 10,   0, BS2_SUB_M1_SIN,  4, 48, 20,  54, BS2_GRID_OFF  }, { 0,  82,  98, 34 }, 34, 1, FX( 6,  0,  0,  6), PAT(2) },
+    { "SPINZ 808 PUNCH",  {  8,   2, BS2_SUB_M1_TRI,  8, 52, 26,  62, BS2_GRID_OFF  }, { 0,  80,  94, 30 }, 40, 1, FX( 8,  0,  0,  6), PAT(2) },
+    { "METRO REESE 808",  { 28,  18, BS2_SUB_M1_SAW, 14, 46, 36,  74, BS2_GRID_OFF  }, { 0,  86, 112, 36 }, 38, 1, FX(10, 10,  4, 12), PAT(2) },
+    { "PHONK DIST 808",   { 20,   4, BS2_SUB_M1_TRI, 18, 56, 44, 112, BS2_GRID_OFF  }, { 0,  82, 104, 32 }, 44, 1, FX(16,  0,  0, 10), PAT(2) },
+    { "WEST COAST G-WHINE",{ 2,   0, BS2_SUB_OFF,     0,104, 18,  16, BS2_GRID_OFF  }, { 4,  90, 120, 38 }, 12, 1, FX( 2, 14, 24, 28), PAT(4) },
+    /* v5.34 City Pop & Nu Metal Basses (+2 -> 50) */
+    { "TOKYO FUNK SLAP",   {18,   6, BS2_SUB_M1_TRI,  8, 76, 46,  42, BS2_GRID_OFF  }, { 0,  58,  28, 22 }, 52, 1, FX( 4, 14,  6, 14), PAT(2) },
+    { "FIELDY CLANK 5STR", {22,   4, BS2_SUB_M1_SIN, 16, 98, 56, 108, BS2_GRID_OFF  }, { 0,  52,  24, 18 }, 56, 1, FX(14,  0,  0, 10), PAT(2) },
 };
+
+/* v5.33: auto-arm V_LEGATO + glide time for Drill/Trap/West-Coast slide presets (indices 38..43) */
+static void bs2_apply_preset(uint32_t ti, uint32_t pi)
+{
+    static const uint8_t GLIDE_TBL[6] = { 54u, 36u, 22u, 46u, 32u, 52u };
+    if (ti >= NTRK) return;
+    if (pi >= 38u && pi < 44u) {
+        trk[ti].p[P_VOICE] = V_LEGATO;
+        trk[ti].p[P_GLIDE] = GLIDE_TBL[pi - 38u];
+        trk[ti].p[P_GLMODE] = 1; /* TIME mode for consistent octave slides */
+    }
+}
 
 static const engine_t ENG_BSMONO = {
     .name       = "BS-MONO",

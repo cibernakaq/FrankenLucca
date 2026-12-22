@@ -265,7 +265,7 @@ static void render_preset_1s(uint32_t e, uint32_t pi,
             trk_note_on(&trk[0], 36u, 110u);
         if (eff_e == 13u && (b == 344u || b == 689u || b == 1033u))
             trk_note_on(&trk[0], (uint32_t)(60u + (b / 344u)), 110u);
-        if (eff_e == ENGI_PLATE_2D && (b == 344u || b == 689u || b == 1033u))
+        if ((eff_e == ENGI_PLATE_2D || eff_e == ENGI_PHISEM) && (b == 344u || b == 689u || b == 1033u))
             trk_note_on(&trk[0], 60u, 110u);
 
         /* Keep live audio-in topped up for GRNSM LIVEIN preset */

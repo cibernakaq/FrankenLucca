@@ -133,13 +133,19 @@ static uint32_t em_exp2(int32_t x)
     return i >= -14 ? (uint32_t)(p >> (14 - i)) : (uint32_t)(p >> 28) >> (-14 - i);
 }
 
-/* DaisySP's fasttan of ResonatorSvf: tan(pi f) ~ f (pi + f^2 (a + b f^2)); f Q32 (< 0.5), Q28 */
+/* Exact tan(pi * f) on float hosts (safe clamp near Nyquist); DaisySP polynomial on PI32V2 */
 static int32_t em_fasttan(uint32_t f)
 {
+#if !defined(__PI32V2__)
+    double fd = (double)f * (1.0 / 4294967296.0);
+    if (fd > 0.425) fd = 0.425;
+    return (int32_t)(tan(3.14159265358979323846 * fd) * 268435456.0);
+#else
     int64_t x = f >> 1, x2 = (x * x) >> 31;              /* Q31 */
     int64_t p = 169584874 + ((935957068 * x2) >> 31);    /* a + b f^2, Q24 */
     p = 52707179 + ((x2 * p) >> 31);                     /* pi + ..., Q24 */
     return (int32_t)((x * p) >> 27);
+#endif
 }
 
 /* atan(x), 0 <= x <= 1, Q30 in and out (odd polynomial, error ~1e-5) */
@@ -182,8 +188,9 @@ static void em_svf_coef(em_svf_t *c, uint32_t f, uint32_t q8)
     uint64_t den = ((uint64_t)1 << 28) + (((uint64_t)r * (uint32_t)g) >> 28) + (((uint64_t)g * (uint32_t)g) >> 28);
     uint32_t d24 = (uint32_t)((den + 15u) >> 4);         /* Q24, rounded up */
     uint32_t h = (uint32_t)(((uint64_t)1 << 54) / d24);  /* Q30, rounded down */
+    int64_t rpg = (int64_t)r + (int64_t)g;
     c->g = g;
-    c->rpg = (int32_t)(r + (uint32_t)g);
+    c->rpg = (rpg > (int64_t)INT32_MAX) ? INT32_MAX : (int32_t)rpg;
     c->gh = (int32_t)(((uint64_t)h * (uint32_t)g) >> 28);
 }
 
@@ -399,7 +406,7 @@ static __attribute__((noinline)) void em_modal_block(em_modal_blk_t *B, em_modal
     for (i = 0; i < EM_NMODE; i++) {
         uint64_t mf = (harm * (uint32_t)stretch) >> 16;
         int32_t att, amp;
-        if (mf >= (hr ? EM_HR_TOP : 2143260078u))
+        if (mf >= EM_HR_TOP)
             break;
         if (i < EL_BOW_N)
             B->mf[i] = (uint32_t)mf;
@@ -478,7 +485,7 @@ static __attribute__((noinline)) void em_memb_block(em_modal_blk_t *B, em_modal_
         uint32_t r = EM_MEMB_IDEAL[i] + (uint32_t)em_m((int32_t)(EM_MEMB_LOADED[i] - EM_MEMB_IDEAL[i]), harm, 16);
         uint64_t mf = (f * r) >> 16;
         em_svf_t c;
-        if (mf >= 2143260078u)
+        if (mf >= EM_HR_TOP)
             break;
         em_svf_coef(&c, (uint32_t)mf, (uint32_t)(256u + ((mf * q8) >> 32)));
         B->m[i].g = c.g;

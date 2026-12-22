@@ -2,7 +2,7 @@
 
 Prev: [14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA`](14_mosaic_attractor_spectra_engines_guide.md) | [Manual Hub](../MANUAL.md) | Next: [16 — West Coast, Physical, Biome & LPC](16_west_coast_physical_biomes_engines_guide.md)
 
-> **Zero On-Device Compiler:** **FrankenLucca Unleashed (`v5.01`)** and **FrankenLucca Studio (`5.0.1`)** embed a unified **`UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime** across Core (`#63 USER DSP`), native DAW plugins (`VST3`/`CLAP`/`LV2` w/ Deck telemetry), and Android. Rather than compiling `.pd`, `.dsp`, or C++ patches on your tablet, you compile patches once on your PC/Web to optimized **WebAssembly (`.wasm`)**, import or SAF-scan them inside **`DECK` › `6 · SEQ` › `DSP / AI`**, and play them live inside the real-time `wasm3` sandbox with full MIDI, MPE, Velocity, Pitch Bend, Ribbon, direct `LRN`/`CC` learning, and Macro support.
+> **Zero On-Device Compiler:** **FrankenLucca Unleashed (`v5.39`)** and **FrankenLucca Studio (`5.3.9`)** embed a unified **`UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime** across Core (`#63 USER DSP`), native DAW plugins (`VST3`/`CLAP`/`LV2` w/ Deck telemetry), and Android. Rather than compiling `.pd`, `.dsp`, or C++ patches on your tablet, you compile patches once on your PC/Web to optimized **WebAssembly (`.wasm`)**, import or SAF-scan them inside **`DECK` › `6 · SEQ` › `DSP / AI`**, and play them live inside the real-time `wasm3` sandbox with full MIDI, MPE, Velocity, Pitch Bend, Ribbon, direct `LRN`/`CC` learning, and Macro support.
 
 ---
 
@@ -29,21 +29,21 @@ python tools/dsp2felucca.py my_door_knock.pd -o wood_knock.wasm --verify
 python tools/dsp2felucca.py my_leaf_wind.dsp -o leaf_wind.wasm --verify
 ```
 
-### Option B: Native Plugdata / Faust Exports
-- **Faust IDE:** Export as **Web / WASM** (`.wasm` + companion `.json`) or build with `faust -lang wasm` — Studio provides fast-math `env.*` imports (`sinf`, `cosf`, `powf`, `tanhf`, etc.) directly inside `wasm3`.
-- **Plugdata (`hvcc`):** Standard Heavy objects (`[osc~]`, `[noise~]`, `[bp~]`, `[vcf~]`, `[biquad~]`, `[delwrite~]`/`[delread~]`, `[metro]`, `[random]`) plus MIDI objects (`[notein]`, `[ctlin]`, `[bendin]`, `[touchin]`, `[polytouchin]`) map automatically when compiled to `.wasm`. Avoid Pd externals or disk-streaming `[readsf~]`.
+### Option B: Native Plugdata / Faust Exports (`12` bundled `#63 USER DSP` presets `22..33`)
+- **Faust IDE (`8` bundled):** Export as **Web / WASM** (`.wasm` + companion `.json`) or build with `faust -lang wasm-i` — Studio provides fast-math `env.*` / `env._*` imports directly inside `wasm3` and auto-loads `.json` sidecars.
+- **Plugdata (`hvcc`, `4` bundled):** Clean-room examples ship in `RemoteFM1Android/app/src/main/assets/dsp/` (`pd_fm_bell_hvcc`, `pd_sub_acid_hvcc`, `pd_karplus_pluck_hvcc`, `pd_wind_chime_hvcc`, `.pd` + `.c` sources in `examples/plugdata/`). Avoid Pd externals or disk-streaming `[readsf~]`.
 
 ---
 
 ## 3. Importing & Playing on Your Android Tablet
 
-1. **Direct Import & Recursive SAF Scan (`Sound Lab › DSP/AI`):** Copy compiled `.wasm` (+ optional Faust `.json`) files anywhere on your tablet and pick with **`IMPORT .WASM`**, or tap **`MOUNT SAF`** / **`RESCAN SAF`** (`UserDspSafScanner`, recursive depth-2 scan) + **`ALL | CUR | SAF | LOC`** filter chips.
+1. **Direct Import & Recursive SAF Scan (`Sound Lab › DSP/AI`):** Copy compiled `.wasm` (+ optional `.json`) files anywhere on your tablet and pick with **`IMPORT .WASM`**, or tap **`MOUNT SAF`** / **`RESCAN SAF`** (`UserDspSafScanner`, recursive depth-2 scan) + **`ALL | FAUST | PLUGDATA | C-DSP | USER`** filter chips.
 2. **Shared Folder Auto-Scan:** You can also drop `.wasm` files into `/sdcard/Documents/felucca_unleashed/dsp/` so they appear automatically in the User DSP picker.
 3. **Choose Mode, MIDI Routing, Polyphony & Direct `LRN` / `CC`:**
    - **`SYNTH`** runs the `.wasm` as an expressive MIDI synthesizer/foley generator alongside internal tracks.
    - **`INSERT`** routes the active workstation audio bus through your `.wasm` effect (`Dry/Wet` adjustable `0..100%`).
    - **Channel Filter (`ALL` / `ACTIVE` / `CH 1` / `MPE`)**, **Polyphony (`1V | 2V | 4V | 8V | 16V`)**, and **MPE Bend (`±2 | ±12 | ±24 | ±48`)** adapt voice allocation and pitch-bend scaling in real time; tap **`CC <n>`** or **`LRN`** right beside **`P1..P8`** to bind hardware knobs immediately.
-4. **Included Procedural Starter Bank (`12` Examples + `RESET TRAP`):** Explore `Wood Knock`, `Leaf Wind`, `Glass Shatter`, `Exhausted Panting`, `Dog Whimper`, `Chalkboard Nails`, `Creaking Door`, `Thunder & Lightning`, `Rooster Crow`, `Child Giggle`, `Tin Roof Rain`, and `Bubbling Stream` right out of the box using your MIDI keyboard, `4×4 Pads`, `RibbonStrip`, or the `TRIG` audition button.
+4. **Included Procedural Starter Bank (`12` Embedded Faust/PlugData WASM Instruments (`#63 USER DSP` presets `22..33`) + `RESET TRAP`):** Explore `Wood Knock`, `Leaf Wind`, `Glass Shatter`, `Exhausted Panting`, `Dog Whimper`, `Chalkboard Nails`, `Creaking Door`, `Thunder & Lightning`, `Rooster Crow`, `Child Giggle`, `Tin Roof Rain`, and `Bubbling Stream` right out of the box using your MIDI keyboard, `4×4 Pads`, `RibbonStrip`, or the `TRIG` audition button.
 
 ---
 

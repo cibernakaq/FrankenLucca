@@ -288,26 +288,27 @@ static void glisson_spawn_grain(glisson_vst_t *vs, float base_dt, float grain_ms
 
     /* Pitch scatter around played note */
     if (dir_mode == GL_DIR_CHORD) {
+        /* v5.38: preserve exact harmonic chord intervals (do not crush into microtonal clusters by spread01) */
         uint32_t ci = (gl_rng(&vs->rng) >> 24) & 7u;
-        float det = gl_bipo(&vs->rng) * (0.35f * spread01);
-        scatter_semi = GL_CHORD_SEMI[ci] * spread01 + det;
+        float max_span = (spread01 < 0.25f) ? 2.0f : (spread01 < 0.60f ? 5.0f : 8.0f);
+        uint32_t c_idx = (uint32_t)((float)ci * max_span * (1.0f / 8.0f));
+        float det = gl_bipo(&vs->rng) * (0.08f * spread01);
+        scatter_semi = GL_CHORD_SEMI[c_idx & 7u] + det;
     } else if (dir_mode == GL_DIR_UP || dir_mode == GL_DIR_DOWN) {
-        /* Shepard-style octave spread when spread > 0.35 */
-        float oct_span = (spread01 > 0.20f) ? fm_floorf((gl_uni(&vs->rng) * 3.0f - 1.0f)) * 12.0f * spread01 : 0.0f;
-        scatter_semi = oct_span + gl_bipo(&vs->rng) * (spread01 * 7.0f);
+        /* v5.38: exact Shepard octave intervals (-1, 0, +1 oct) without non-octave microtonal skew */
+        float oct_k = (spread01 > 0.20f) ? fm_floorf(gl_uni(&vs->rng) * 3.0f - 1.0f) : 0.0f;
+        scatter_semi = oct_k * 12.0f + gl_bipo(&vs->rng) * (0.06f * spread01);
     } else {
         scatter_semi = gl_bipo(&vs->rng) * (spread01 * 18.0f);
     }
 
-    /* Per-grain glissando direction & trajectory */
+    /* Per-grain glissando direction & trajectory (v5.38: fix double-negative bug in GL_DIR_DOWN) */
     if (dir_mode == GL_DIR_UP) {
         g_semi = fm_fabsf(glide_semi);
-        if (glide_semi < 0.0f) g_semi = -g_semi;
         traj = GL_TRAJ_EXP;
         win = 0u;
     } else if (dir_mode == GL_DIR_DOWN) {
         g_semi = -fm_fabsf(glide_semi);
-        if (glide_semi < 0.0f) g_semi = -g_semi;
         traj = GL_TRAJ_EXP;
         win = 0u;
     } else if (dir_mode == GL_DIR_BIPOL) {
@@ -429,7 +430,9 @@ static void glisson_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     float dens_tgt   = gl_clampf((float)clamp(p[P_E0], 0, 127) * (1.0f / 127.0f) + shape_mod * 0.35f, 0.0f, 1.0f);
     float gm_norm    = (float)clamp(p[P_E1], 0, 127) * (1.0f / 127.0f);
     float grain_ms   = 14.0f + 220.0f * gm_norm * fm_sqrtf(gm_norm + 0.001f);
-    float glide_tgt  = gl_clampf((float)clamp(p[P_E2], -64, 63) * (24.0f / 63.0f) + cut_mod * 12.0f, -24.0f, 24.0f);
+    float glide_tgt  = gl_clampf((float)clamp(p[P_E2], -64, 63) * (24.0f / 63.0f), -24.0f, 24.0f);
+    /* v5.38: decouple fenv (cut_mod) from pitch glide direction; use it for grain spectral brightness/level */
+    float brt_mod    = gl_clampf(0.85f + cut_mod * 0.45f, 0.50f, 1.35f);
     float spread_tgt = gl_clampf((float)clamp(p[P_E3], 0, 127) * (1.0f / 127.0f), 0.0f, 1.0f);
     uint32_t timbre  = (uint32_t)clamp(p[P_E4], 0, (int)GLISSON_TIMBRE_N - 1);
     uint32_t dir_mode = (uint32_t)clamp(p[P_E5], 0, (int)GLISSON_DIR_N - 1);
@@ -536,7 +539,7 @@ static void glisson_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         float sq_cur = 0.5f * (raw_l * raw_l + raw_r * raw_r);
         rms_env += 0.00085f * (sq_cur - rms_env);
         float rms_cur = fm_sqrtf(rms_env > 1e-6f ? rms_env : 1e-6f);
-        float agc_g = gl_clampf(0.66f / (0.06f + rms_cur), 0.80f, 3.60f);
+        float agc_g = gl_clampf(0.58f / (0.08f + rms_cur), 0.75f, 2.25f) * brt_mod;
 
         float in_l = raw_l * agc_g;
         float in_r = raw_r * agc_g;
@@ -548,8 +551,8 @@ static void glisson_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         dc_xr = in_r;
         dc_yr = dcr;
 
-        float sat_l = fm_tanh_adaa1(dcl * 2.55f, &vs->adaa_l_x1, &vs->adaa_l_F1);
-        float sat_r = fm_tanh_adaa1(dcr * 2.55f, &vs->adaa_r_x1, &vs->adaa_r_F1);
+        float sat_l = fm_tanh_adaa1(dcl * 1.45f, &vs->adaa_l_x1, &vs->adaa_l_F1);
+        float sat_r = fm_tanh_adaa1(dcr * 1.45f, &vs->adaa_r_x1, &vs->adaa_r_F1);
 
         float amp_cur = amp0 + d_amp * (float)i;
         float g_voice = amp_cur * vfs_scale;
@@ -596,18 +599,18 @@ static void glisson_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
 static const preset_t GLISSON_PRESETS[N_GLISSON_PRESETS] = {
     { "CURTIS CLOUDS", {  84,  68,  26,  42, GL_TMB_FORMNT, GL_DIR_BIPOL,  0,  96 }, { 28, 94, 118, 82 }, 18, 0, FX(0, 34, 38, 80), PAT(5)  },
     { "SWARM SHIMMER", { 112,  52,  34,  58, GL_TMB_SINE,   GL_DIR_UP,     0, 108 }, { 32, 96, 120, 86 }, 14, 0, FX(0, 42, 40, 86), PAT(5)  },
-    { "RISER SHEPARD", {  96,  86,  48,  72, GL_TMB_BRASS,  GL_DIR_UP,     0,  88 }, { 24, 94, 118, 74 }, 22, 0, FX(2, 30, 34, 76), PAT(6)  },
-    { "RAINDROPS",   {  48,  28, -22,  64, GL_TMB_SINE,   GL_DIR_FALL,   0, 112 }, {  0, 92, 108, 68 }, 16, 0, FX(0, 24, 44, 78), PAT(7)  },
+    { "RISER SHEPARD", {  96, 118,  20,  84, GL_TMB_SINE,   GL_DIR_UP,     0,  96 }, { 24, 94, 118, 74 }, 22, 0, FX(2, 30, 34, 76), PAT(6)  },
+    { "RAINDROPS",   {  48,  28, -22,  64, GL_TMB_SINE,   GL_DIR_FALL,   0, 112 }, {  0, 68,   0, 44 }, 16, 0, FX(0, 24, 44, 78), PAT(7)  },
     { "LASER INSECTS", {  92,  22, -52,  52, GL_TMB_PULSAR, GL_DIR_RAND,   0, 104 }, {  2, 88, 112, 48 }, 28, 0, FX(4, 22, 36, 60), PAT(13) },
-    { "CRYSTAL CHIME", {  62,  64,  18,  48, GL_TMB_BELL,   GL_DIR_CHORD,  0, 100 }, {  0, 94, 106, 78 }, 20, 0, FX(0, 28, 38, 84), PAT(7)  },
-    { "HARP GLISS",  {  78,  46,  28,  56, GL_TMB_BRASS,  GL_DIR_CHORD,  0,  92 }, {  0, 92,  96, 66 }, 24, 0, FX(0, 24, 34, 72), PAT(3)  },
+    { "CRYSTAL CHIME", {  62,  64,  10,  58, GL_TMB_BELL,   GL_DIR_CHORD,  0, 100 }, {  0, 82,   0, 72 }, 20, 0, FX(0, 28, 38, 84), PAT(7)  },
+    { "HARP GLISS",  {  78,  46,  14,  68, GL_TMB_BELL,   GL_DIR_CHORD,  0,  92 }, {  0, 78,   0, 56 }, 24, 0, FX(0, 24, 34, 72), PAT(3)  },
     { "VIOLIN ARC",  {  88,  92,  12,  22, GL_TMB_FORMNT, GL_DIR_BIPOL,  0,  74 }, { 24, 92, 118, 64 }, 16, 0, FX(0, 28, 24, 68), PAT(5)  },
     { "WATERFALL",   { 118,  42, -38,  84, GL_TMB_FORMNT, GL_DIR_FALL,   0, 116 }, { 14, 94, 118, 76 }, 18, 0, FX(0, 32, 36, 82), PAT(5)  },
     { "PULSAR GLISS", {  76,  38,  40,  28, GL_TMB_PULSAR, GL_DIR_UP,     0,  84 }, {  4, 88, 114, 46 }, 26, 1, FX(4, 22, 30, 54), PAT(4)  },
     { "MARTIAN CHOIR", {  86,  84,  16,  34, GL_TMB_FORMNT, GL_DIR_CHORD,  0,  96 }, { 26, 94, 118, 76 }, 18, 0, FX(0, 36, 36, 80), PAT(5)  },
     { "ICE SHARDS",  {  68,  32,  44,  76, GL_TMB_BELL,   GL_DIR_RAND,   0, 118 }, {  0, 90, 102, 72 }, 22, 0, FX(0, 26, 42, 82), PAT(7)  },
     { "MONSOON BREEZE", { 104, 102, -16,  62, GL_TMB_SINE,   GL_DIR_BIPOL,  0, 112 }, { 34, 96, 120, 86 }, 12, 0, FX(0, 38, 34, 84), PAT(5)  },
-    { "GLASS PLUCK", {  56,  30, -24,  32, GL_TMB_BELL,   GL_DIR_DOWN,   0,  88 }, {  0, 90,  84, 58 }, 24, 0, FX(0, 20, 34, 68), PAT(3)  },
+    { "GLASS PLUCK", {  56,  30, -24,  32, GL_TMB_BELL,   GL_DIR_DOWN,   0,  88 }, {  0, 62,   0, 42 }, 24, 0, FX(0, 20, 34, 68), PAT(3)  },
 
     { "COSMIC DRIFT", {  74, 114,  20,  68, GL_TMB_SINE,   GL_DIR_BIPOL,  0, 108 }, { 40, 98, 122, 92 }, 14, 0, FX(0, 44, 42, 88), PAT(5)  },
     { "BUBBLE SWARM", {  98,  26,  38,  54, GL_TMB_SINE,   GL_DIR_UP,     0, 102 }, {  4, 90, 114, 54 }, 20, 0, FX(0, 26, 36, 70), PAT(4)  },
@@ -618,9 +621,9 @@ static const preset_t GLISSON_PRESETS[N_GLISSON_PRESETS] = {
     { "SILK BOWS",   {  94, 108,   8,  28, GL_TMB_FORMNT, GL_DIR_UP,     0,  82 }, { 32, 96, 120, 78 }, 14, 0, FX(0, 34, 28, 74), PAT(5)  },
     { "CYBER BIRDS", {  66,  24,  54,  88, GL_TMB_PULSAR, GL_DIR_RAND,   0, 120 }, {  2, 90, 110, 56 }, 24, 0, FX(2, 24, 42, 74), PAT(13) },
     { "STARDUST",    { 108,  48,  24,  92, GL_TMB_BELL,   GL_DIR_CHORD,  0, 118 }, { 24, 96, 118, 84 }, 16, 0, FX(0, 40, 44, 88), PAT(5)  },
-    { "WIND HARP",   {  72,  80,  22,  60, GL_TMB_BRASS,  GL_DIR_RAND,   0,  98 }, { 20, 94, 116, 76 }, 18, 0, FX(0, 32, 36, 78), PAT(6)  },
+    { "WIND HARP",   {  72,  80,  16,  60, GL_TMB_FORMNT, GL_DIR_CHORD,  0,  98 }, { 20, 94, 116, 76 }, 18, 0, FX(0, 32, 36, 78), PAT(6)  },
     { "FREEZE MIST", {  90,  88,  18,  52, GL_TMB_FORMNT, GL_DIR_BIPOL, 96, 108 }, { 26, 96, 120, 86 }, 14, 0, FX(0, 40, 38, 86), PAT(5)  },
-    { "TEARDROP",    {  52,  40, -32,  26, GL_TMB_SINE,   GL_DIR_FALL,   0,  90 }, {  0, 92, 104, 66 }, 20, 0, FX(0, 24, 38, 76), PAT(3)  }
+    { "TEARDROP",    {  52,  40, -32,  26, GL_TMB_SINE,   GL_DIR_FALL,   0,  90 }, {  0, 66,   0, 46 }, 20, 0, FX(0, 24, 38, 76), PAT(3)  }
 };
 
 static const char *const GLISSON_CAT[N_GLISSON_PRESETS] = {

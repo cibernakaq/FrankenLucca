@@ -344,13 +344,32 @@ static uint32_t sk_take_commit(uint32_t ti, uint32_t bpm, int32_t off_samp, uint
     t->p[P_SDIV] = 2; /* 1/16 */
     for (i = 0; i < sk_take_cnt; i++) {
         const sk_take_ev_t *on_e = &sk_take_buf[(sk_take_head + i) % SK_TAKE_EV];
-        if (!on_e->on) continue;
+        if (!on_e->on || on_e->trk != (uint8_t)ti) continue;
         int32_t rel = (int32_t)on_e->samp - off_samp;
         if (rel < -(int32_t)(step_samp / 2u)) continue;
         int32_t st_raw = (rel + (int32_t)(step_samp / 2u)) / (int32_t)step_samp;
         if (st_raw < 0 || (uint32_t)st_raw >= len) continue;
         uint32_t st = (uint32_t)st_raw;
         step_t *s = &t->step[st];
+        if (drum_track(t)) {
+            uint32_t ln = (uint32_t)(on_e->note % NLANE);
+            s->hit |= (uint8_t)(1u << ln);
+            if (on_e->vel > 110u) s->acc |= (uint8_t)(1u << ln);
+            s->time = ST_NOTE;
+            step_set_vel(s, on_e->vel);
+            if (keep_feel && step_samp > 0u) {
+                int32_t err = rel - (int32_t)(st * step_samp);
+                sk_step_set_nudge64(ti, st, s, err * 64 / (int32_t)step_samp);
+            }
+            written++;
+            continue;
+        }
+        {
+            uint32_t dk, dup = 0u;
+            for (dk = 0u; dk < s->n && dk < 4u; dk++)
+                if (s->note[dk] == on_e->note) { dup = 1u; break; }
+            if (dup) continue;
+        }
         if (s->n < 4u) {
             uint32_t slot = s->n;
             s->note[s->n++] = on_e->note;

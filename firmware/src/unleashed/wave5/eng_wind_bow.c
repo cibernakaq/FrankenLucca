@@ -40,7 +40,7 @@
 #define WB_DL_A            288u
 #define WB_DL_B            144u
 #define WB_BODY_MODES      3u
-#define N_WIND_BOW_PRESETS 40u
+#define N_WIND_BOW_PRESETS 41u
 
 enum {
     WB_MOD_JET = 0,
@@ -404,6 +404,11 @@ static void wind_bow_render_f32(track_t *t, voice_t *v, float *out_l, float *out
 
     /* Stereo early-reflection decorrelator SVF */
     float st_a1, st_a2, st_a3;
+    float ai_a1 = 0.0f, ai_a2 = 0.0f, ai_a3 = 0.0f;
+    if (vs->k_sub > 1u) {
+        float ai_fc = wb_clampf(0.42f * (float)FS / (float)vs->k_sub, 1200.0f, (float)FS * 0.42f);
+        wb_svf_coef(ai_fc, (float)FS, 1.4142f, &ai_a1, &ai_a2, &ai_a3);
+    }
     wb_svf_coef(1150.0f + 900.0f * tone_tgt, (float)FS, 0.75f, &st_a1, &st_a2, &st_a3);
 
     for (i = 0u; i < n; i++) {
@@ -429,8 +434,8 @@ static void wind_bow_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         if (vs->sub_cnt == 0u) {
             float y_wg_step = 0.0f;
 
-            /* 1st-order stiffness dispersion allpass coefficient + phase delay */
-            float c_disp = 0.42f * disp01;
+            /* 1st-order stiffness dispersion allpass coefficient (negative = stiff HF speedup) + phase delay */
+            float c_disp = -0.42f * disp01;
             float tau_disp = wb_atan_pos((1.0f - c_disp * c_disp) * sin_w0,
                                          2.0f * c_disp + (1.0f + c_disp * c_disp) * cos_w0) / w0_wg;
 
@@ -603,11 +608,14 @@ static void wind_bow_render_f32(track_t *t, voice_t *v, float *out_l, float *out
                 } else if (model == WB_MOD_REED) {
                     /* REED: Negative-resistance reed flow + Cylindrical Clarinet (-D/2) <-> Conical Sax/Oboe (+D) */
                     float y_half = wb_ring_read_lin(vs->dl_a, WB_DL_A, vs->wp_a, wb_clampf(d_bore * 0.5f, 1.5f, (float)(WB_DL_A - 3u)));
+                    /* v5.38 Valimaki & Karjalainen (ICMC 1994) / Smith (2010):
+                     * Truncated-cone bell reflection R(s) = -(s + beta)/(s + alpha), alpha > beta > 0:
+                     * HF gain = -0.94 (full reed bounce on DUDUK/OBOE/SHENAI/SAX), DC gain = -0.52 < 0 (zero DC latch cliff!). */
                     float cyl_mix = wb_clampf(1.0f - bore * 2.0f, 0.0f, 1.0f);
-                    /* Open-bell AC-coupled conical wave avoids DC latch while preserving all harmonics */
-                    vs->jet_lp += 0.0040f * (bore_lp - vs->jet_lp);
-                    float bore_ac = bore_lp - vs->jet_lp;
-                    float bore_refl = cyl_mix * (-y_half * 0.964f) + (1.0f - cyl_mix) * (bore_ac * 0.970f);
+                    float a_cone = fm_expf(-6.2831853f * wb_clampf(f0_hz * 0.65f, 80.0f, 4000.0f) / (float)FS);
+                    vs->jet_lp = (1.0f - a_cone) * bore_lp + a_cone * vs->jet_lp;
+                    float cone_refl = -0.82f * (bore_lp - 0.45f * vs->jet_lp);
+                    float bore_refl = cyl_mix * (-y_half * 0.964f) + (1.0f - cyl_mix) * cone_refl;
 
                     float p_mouth = vs->press_env * (0.56f + 0.44f * press) + 0.045f * turb01 * vs->breath_nz;
                     float dp = p_mouth - bore_refl;
@@ -670,9 +678,7 @@ static void wind_bow_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         } else {
             float frac = (float)vs->sub_cnt / (float)vs->k_sub;
             float y_raw = fm_hermite4(frac, vs->wg_y3, vs->wg_y2, vs->wg_y1, vs->wg_y0);
-            float ai_fc = wb_clampf(0.42f * (float)FS / (float)vs->k_sub, 1200.0f, (float)FS * 0.42f);
-            float ai_a1, ai_a2, ai_a3, ai_lp, ai_bp;
-            wb_svf_coef(ai_fc, (float)FS, 1.4142f, &ai_a1, &ai_a2, &ai_a3);
+            float ai_lp, ai_bp;
             wb_svf_step(y_raw, ai_a1, ai_a2, ai_a3, &vs->ai_s1, &vs->ai_s2, &ai_lp, &ai_bp);
             y_wg = ai_lp;
         }
@@ -826,7 +832,9 @@ static const preset_t WIND_BOW_PRESETS[N_WIND_BOW_PRESETS] = {
     { "MOHOCENO BASS FLUTE", { WB_MOD_JET,  86,  48,  78,  22,  48, 104,  64 }, { 24, 90, 118, 56 }, 14, 1, FX(2, 10, 18, 54), PAT(8) },
     { "TOYO GIANT SIKU",     { WB_MOD_JET,  92,  82,  68,  28,  52, 112,  82 }, { 18, 88, 116, 60 }, 18, 1, FX(2, 16, 28, 66), PAT(8) },
     { "RONDADOR CHORD PIPE", { WB_MOD_JET,  76,  62,  42,  16,  96,  78,  48 }, { 14, 86, 116, 54 }, 18, 0, FX(0, 32, 34, 68), PAT(5) },
-    { "ERKENCHO REED HORN",  { WB_MOD_REED,102, 104,  22,  36, 102,  92,  46 }, {  4, 82, 114, 38 }, 28, 1, FX(4, 10, 26, 58), PAT(4) }
+    { "ERKENCHO REED HORN",  { WB_MOD_REED,102, 104,  22,  36, 102,  92,  46 }, {  4, 82, 114, 38 }, 28, 1, FX(4, 10, 26, 58), PAT(4) },
+    /* v5.34 City Pop Sax (+1 -> 41) */
+    { "TOKYO ALTO SAX",      { WB_MOD_REED, 88,  42,  48,  24,  78,  84,  54 }, {  8, 84, 114, 40 }, 24, 1, FX(0, 18, 24, 46), PAT(4) }
 };
 
 static const char *const WIND_BOW_CAT[] = {
@@ -835,7 +843,7 @@ static const char *const WIND_BOW_CAT[] = {
     "BRASS", "BRASS", "BRASS", "BRASS", "BRASS", "BASS",
     "STRING", "STRING", "STRING", "STRING", "STRING", "BASS", "PAD", "PAD",
     "WIND", "WIND", "LEAD", "WIND", "FX", "WIND",
-    "WIND", "LEAD", "BASS", "BASS", "PAD", "LEAD"
+    "WIND", "LEAD", "BASS", "BASS", "PAD", "LEAD", "WIND"
 };
 _Static_assert(NELEM(WIND_BOW_CAT) == NELEM(WIND_BOW_PRESETS), "WIND_BOW_CAT matches presets");
 

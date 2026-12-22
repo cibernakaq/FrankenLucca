@@ -1410,7 +1410,7 @@ EXPORT uint32_t web_ws_action(uint32_t op, uint32_t a0, uint32_t a1)
     case 10u: { /* STEP_TOGGLE(bank16*16+idx) */
         uint32_t idx = a0 % NSTEP;
         step_t *st = &trk[ti].step[idx];
-        web_step_bank = (uint8_t)((idx >> 4) & 3u);
+        web_step_bank = (uint8_t)((idx >> 4) & 63u);
         if (a1 == 1u) {
             if (step_on(st))
                 st->flags ^= SF_ACCENT;
@@ -1425,7 +1425,7 @@ EXPORT uint32_t web_ws_action(uint32_t op, uint32_t a0, uint32_t a1)
             st->note[0] = last_note ? last_note : 60u;
             st->vel = 100;
         }
-        ui.cursor = (uint8_t)(idx & 63u);
+        ui.cursor = (uint16_t)(idx & 1023u);
         break;
     }
     case 11u: { /* PART_TOGGLE */
@@ -1435,7 +1435,7 @@ EXPORT uint32_t web_ws_action(uint32_t op, uint32_t a0, uint32_t a1)
         break;
     }
     case 12u: /* STEP_BANK_SET */
-        web_step_bank = (uint8_t)(a0 & 3u);
+        web_step_bank = (uint8_t)(a0 & 63u);
         ui.bank = web_step_bank;
         break;
     case 13u: /* XYZ_SET: a0=255 release spring, else x=a0(0..127), y=a1(0..127) */

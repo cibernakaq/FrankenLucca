@@ -12,7 +12,7 @@ static void ul_spice_apply(uint32_t ti, uint32_t step_idx, uint32_t note_idx,
     int32_t eff = clamp((int32_t)sp->spice + (int32_t)ul_spice_mod_off[ti], 0, 100);
     if (eff <= 0) return;
     uint32_t s = (uint32_t)eff;
-    uint32_t h = ul_hash32(sp->dice_seed, step_idx, (note_idx << 4) | (ti & 3u));
+    uint32_t h = ul_hash32(sp->dice_seed, step_idx, (note_idx << 4) | (ti & 7u));
     int32_t n = (int32_t)(*note_io);
 
     if ((h & 127u) < (s * 96u) / 100u) {

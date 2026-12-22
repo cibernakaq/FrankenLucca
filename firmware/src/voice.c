@@ -192,6 +192,12 @@ UL_DEF_F32_BRIDGE(drone_render_f32,     drone_render)
     [ENGI_MODULARX]  = modularx_render_f32, \
     [ENGI_PIANO_PM]  = piano_pm_render_f32, \
     [ENGI_ADDITIVE64]= additive64_render_f32, \
+    [ENGI_WASSERSTEIN]= wasserstein_render_f32, \
+    [ENGI_PHISEM]    = phisem_render_f32, \
+    [ENGI_ITER_MOD]  = iter_mod_render_f32, \
+    [ENGI_QUANTUM]   = quantum_render_f32, \
+    [ENGI_PORT_HAM]  = port_ham_render_f32, \
+    [ENGI_MORPHO_RD] = morpho_rd_render_f32, \
     [ENGI_HYPER8]    = hyper8_render_f32, \
     [ENGI_SURGE]     = surge_render_f32, \
     [ENGI_VITALIS]   = vitalis_render_f32, \
@@ -281,9 +287,19 @@ static const uint8_t UL_FLT_SLOT_ENC[NENGINES] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x45,
     0x32, 0x23, 0x67, 0x25, 0x25, 0x24,
     0x80, 0x67, 0x56,
+    0x45, 0x35, 0x76, 0x35,                           /* 74..77: BRASS-LIP, SUBHARM, GENDYN, CHEBYSHEV */
+    0x34, 0x43, 0x67, 0x45,                           /* 78..81: GLISSON, LPC-BEND, BYTEBEAT, PHASE-VOC */
+    0x23, 0x25, 0x23,                                 /* 82..84: PLATE-2D, WAVELET, RAVE-AI */
+    0x45, 0x00, 0x00,                                 /* 85..87: TAPE-TRON, COLLIDE-NL, SWARM-3D */
     [ENGI_MODULARX] = 0x56,
     [ENGI_PIANO_PM] = 0x76,
     [ENGI_ADDITIVE64] = 0x16,
+    [ENGI_WASSERSTEIN] = 0x57,
+    [ENGI_PHISEM]      = 0x54,
+    [ENGI_ITER_MOD]    = 0x62,
+    [ENGI_QUANTUM]     = 0x72,
+    [ENGI_PORT_HAM]    = 0x60,
+    [ENGI_MORPHO_RD]   = 0x70,
 #endif
 };
 
@@ -374,6 +390,15 @@ static __attribute__((noinline)) uint32_t lfo_sync_inc(const track_t *t)   /* (n
 {
     uint32_t cyc, q, r;
     cyc = div_samples(LSYNC_DIV[(uint32_t)t->p[P_LSYNC] % NELEM(LSYNC_DIV)]);
+#if FELUCCA_UNLEASHED
+    {
+        uint32_t ti = (uint32_t)(t - trk) % NTRK;
+        uint8_t dot = ul_lfo_pro[ti][0].dotted;
+        if (dot == 1u) cyc = cyc * 3u / 2u;          /* dotted 1/4D (1.5x) */
+        else if (dot == 2u) cyc = cyc * 3u / 4u;     /* dotted 1/8D (0.75x) */
+        else if (dot == 3u) cyc = cyc * 3u / 8u;     /* dotted 1/16D (0.375x) */
+    }
+#endif
     cyc = cyc ? cyc : 1u;
     q = 0xFFFFFFFFu / cyc;
     r = 0xFFFFFFFFu % cyc;
@@ -438,7 +463,13 @@ static void track_lfo_end(track_t *t)
             lfo_fade_q24[ti] = 1 << 24;
         }
     }
-    lfo2_tick((uint32_t)(t - trk));
+    {
+        uint8_t l2_orig = lfo2_cfg[ti].p[L2_RATE];
+        int8_t l2_d = ul_sm_lfo2_rate_d[ti];
+        if (l2_d) lfo2_cfg[ti].p[L2_RATE] = (uint8_t)clamp((int32_t)l2_orig + l2_d, 0, 127);
+        lfo2_tick((uint32_t)(t - trk));
+        lfo2_cfg[ti].p[L2_RATE] = l2_orig;
+    }
     ul_lfo_v100_tick(ti, 1u, lfo2_cfg[ti].p[L2_RATE], lfo2_st[ti].ph, lfo2_cfg[ti].p[L2_WAVE]);
 #else
     if (t->lfo_fade < 32767) {
@@ -498,7 +529,13 @@ static void track_lfo_tick(track_t *t)                  /* (one core: the whole 
             }
         }
     }
-    lfo2_tick((uint32_t)(t - trk));
+    {
+        uint8_t l2_orig = lfo2_cfg[ti].p[L2_RATE];
+        int8_t l2_d = ul_sm_lfo2_rate_d[ti];
+        if (l2_d) lfo2_cfg[ti].p[L2_RATE] = (uint8_t)clamp((int32_t)l2_orig + l2_d, 0, 127);
+        lfo2_tick((uint32_t)(t - trk));
+        lfo2_cfg[ti].p[L2_RATE] = l2_orig;
+    }
     ul_lfo_v100_tick((uint32_t)(t - trk) % NTRK, 1u, lfo2_cfg[(uint32_t)(t - trk) % NTRK].p[L2_RATE],
                      lfo2_st[(uint32_t)(t - trk) % NTRK].ph, lfo2_cfg[(uint32_t)(t - trk) % NTRK].p[L2_WAVE]);
 #else
@@ -814,6 +851,11 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         v_dc[ti_s][vi_s] = 0;
         v_dce[ti_s][vi_s] = 0;
         do_snap = (ul_lv_cfg[ti_s].snap_mode && t->p[P_ATK] <= 24);
+        /* v5.36: Per-voice ENV Delay/Hold (ms -> CTL blocks) & Poly LFO phase reset */
+        ul_env_dly_rem[ti_s][vi_s] = (uint16_t)(((uint32_t)ul_env_pro[ti_s][0].delay_ms * 10u * (FS / 100u)) / (100u * CTL));
+        ul_env_hld_rem[ti_s][vi_s] = (uint16_t)(((uint32_t)ul_env_pro[ti_s][0].hold_ms * 10u * (FS / 100u)) / (100u * CTL));
+        ul_lfo_vph[ti_s][vi_s][0] = (uint32_t)t->p[P_LPHASE] << 25;
+        ul_lfo_vdone[ti_s][vi_s][0] = 0u;
 #endif
         v->env = 0;
         v->env_out = 0;
@@ -865,7 +907,7 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         ul_mseg_voice_start(ti, vi, fresh_note);
         ul_dual_voice_start(ti, vi, note, fresh_note);
         ul_lv_rt[ti].v_pan[vi] = ul_l4_pan_for(ti, vi, note);
-        ul_lv_rt[ti].sost_mask &= (uint16_t)~(1u << vi);
+        ul_lv_rt[ti].sost_mask &= ~(1u << vi);
         if (fresh_note) {
             ul_smat_note_on(ti, vi);
             ul_l5_step_on_note(ti);
@@ -971,7 +1013,13 @@ static void voice_lfo_trig_reset(track_t *t)
     }
     t->lfo_fade = 0;
     lfo_fade_q24[ti] = 0;
-    lfo_delay_cnt[ti] = (uint16_t)(((uint32_t)lfo_delay_ms[ti] * (FS / 100u)) / (10u * CTL));
+    uint32_t dly_eff = lfo_delay_ms[ti] ? (uint32_t)lfo_delay_ms[ti]
+#if FELUCCA_UNLEASHED
+                     : (uint32_t)ul_lfo_pro[ti][0].delay_ms * 10u;
+#else
+                     : 0u;
+#endif
+    lfo_delay_cnt[ti] = (uint16_t)((dly_eff * (FS / 100u)) / (10u * CTL));
 #if FELUCCA_UNLEASHED
     lfo2_retrig((uint32_t)(t - trk));
 #endif
@@ -1105,6 +1153,9 @@ static void trk_all_off(track_t *t)
     for (i = 0; i < NVOICE; i++) {
         t->v[i].gate = 0;
         t->v[i].stage = t->v[i].active ? 3 : 0;
+#if FELUCCA_UNLEASHED
+        sk_v_stage2[(uint32_t)(t - trk) % NTRK][i] = t->v[i].active ? 3u : 0u;
+#endif
     }
     t->nmono = 0;
     t->mono_note = 0;
@@ -1118,6 +1169,17 @@ static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
 {
 #if FELUCCA_UNLEASHED
     uint32_t src_ti = (uint32_t)(t - trk);
+    if (src_ti < NTRK && ul_sartic_try_keyswitch(src_ti, (uint32_t)(t->eng_req % NENGINES), note))
+        return;
+    if (src_ti < NTRK && ul_xmorph.enabled && ul_xmorph.midi_mirror && !ul_xmorph.in_mirror &&
+        ul_xmorph.trk_a == src_ti && ul_xmorph.trk_b != src_ti) {
+        ul_xmorph_note_on_trigger(src_ti);
+        ul_xmorph.in_mirror = 1u;
+        trk_note_on_direct(&trk[ul_xmorph.trk_b % NTRK], note, vel);
+        ul_xmorph.in_mirror = 0u;
+    } else if (src_ti < NTRK && ul_xmorph.enabled && ul_xmorph.trk_a == src_ti) {
+        ul_xmorph_note_on_trigger(src_ti);
+    }
     int32_t pm = parts_mode();
     if ((pm == PT_RR || pm == PT_RND) && src_ti < NTRK) {
         uint32_t pool = parts_rr_pool();
@@ -1136,6 +1198,12 @@ static void trk_note_off(track_t *t, uint32_t note)
 {
 #if FELUCCA_UNLEASHED
     uint32_t src_ti = (uint32_t)(t - trk);
+    if (src_ti < NTRK && ul_xmorph.enabled && ul_xmorph.midi_mirror && !ul_xmorph.in_mirror &&
+        ul_xmorph.trk_a == src_ti && ul_xmorph.trk_b != src_ti) {
+        ul_xmorph.in_mirror = 1u;
+        trk_note_off_direct(&trk[ul_xmorph.trk_b % NTRK], note);
+        ul_xmorph.in_mirror = 0u;
+    }
     if (src_ti < NTRK) {
         uint32_t pm = parts_note_mask[src_ti][note & 127u];
         if (pm) {
@@ -1316,9 +1384,26 @@ static int32_t env_tick(track_t *t, voice_t *v, int32_t ef)
         float sus_f = ul_vp_clampf(ul_pf_get(t, P_SUS) * (1.0f / 128.0f), 0.0f, 1.0f);
         switch (v->stage) {
         case 1: {
+#if FELUCCA_UNLEASHED
+            if (ul_env_dly_rem[ti_f][vi_f]) {
+                ul_env_dly_rem[ti_f][vi_f]--;
+                e_f = 0.0f;
+                break;
+            }
+#endif
             /* Authentic Analog RC charge curve targeting 1.25 asymptote (reaches 1.0 in exact attack time) */
             uint32_t atk_step = (ef == 4096) ? T_ESYNC(t)[0] : drift_scale_step(T_ESYNC(t)[0], (uint32_t)(8192 - ef));
             float step_f = (float)atk_step * (1.0f / 16777216.0f);
+#if FELUCCA_UNLEASHED
+            {
+                int8_t v2a = ul_env_pro[ti_f][0].vel_to_atk;
+                if (v2a) {
+                    float vn = ((float)v->vel - 64.0f) * (1.0f / 64.0f);
+                    float sc = 1.0f + vn * ((float)v2a * (1.0f / 64.0f));
+                    step_f *= ul_vp_clampf(sc, 0.25f, 4.0f);
+                }
+            }
+#endif
             if (step_f >= 0.999f) {
                 e_f = 1.0f;
                 v->stage = 2;
@@ -1335,9 +1420,26 @@ static int32_t env_tick(track_t *t, voice_t *v, int32_t ef)
             break;
         }
         case 2: {
+#if FELUCCA_UNLEASHED
+            if (ul_env_hld_rem[ti_f][vi_f]) {
+                ul_env_hld_rem[ti_f][vi_f]--;
+                e_f = 1.0f;
+                break;
+            }
+#endif
             /* Classic RC exponential decay toward sustain (or 0 when env_loop is active) */
             uint32_t dec_k = (ef == 4096) ? T_ESYNC(t)[1] : drift_scale_step(T_ESYNC(t)[1], (uint32_t)(8192 - ef));
             float k_f = ul_vp_clampf((float)dec_k * (1.0f / 65536.0f), 0.0f, 1.0f);
+#if FELUCCA_UNLEASHED
+            {
+                int8_t k2d = ul_env_pro[ti_f][0].key_to_dec;
+                if (k2d) {
+                    float kn = ((float)v->note - 60.0f) * (1.0f / 36.0f);
+                    float sc = 1.0f + kn * ((float)k2d * (1.0f / 64.0f));
+                    k_f = ul_vp_clampf(k_f * ul_vp_clampf(sc, 0.25f, 4.0f), 0.0f, 1.0f);
+                }
+            }
+#endif
 #if FELUCCA_UNLEASHED
             float tgt_f = ul_lv_cfg[ti_f].env_loop ? 0.0f : sus_f;
             e_f += k_f * (tgt_f - e_f);
@@ -1381,6 +1483,9 @@ static int32_t env_tick(track_t *t, voice_t *v, int32_t ef)
 #if FELUCCA_UNLEASHED
         {
             int32_t q = v->env >> 9;
+            uint8_t crv = ul_env_pro[ti_f][0].curve;
+            if (crv != UL_ENV_CRV_LIN && v->stage != 4u)
+                q = ul_env_shape_q15(q, crv);
             uint8_t eq = ul_lv_cfg[ti_f].env_quant;
             if (eq > 0u) {
                 int32_t levels = 66 - clamp((int32_t)eq, 1, 64);
@@ -1872,9 +1977,29 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
     if (!v->active)
         return 0u;
 #if FELUCCA_UNLEASHED
-    if (ul_lv_cfg[ti % NTRK].lfo_stagger > 0u) {
+    if (ul_lfo_pro[ti % NTRK][0].poly_mode && i < UL_ELP_NVOICE) {
+        uint32_t t_i = ti % NTRK;
+        uint32_t pinc = p[P_LSYNC] ? lfo_sync_inc(t) : LFO_INC[p[P_LRATE] & 127];
+        if (!ul_lfo_vdone[t_i][i][0]) {
+            uint32_t oldp = ul_lfo_vph[t_i][i][0];
+            uint32_t newp = oldp + pinc;
+            if (ul_lfo_pro[t_i][0].oneshot && newp < oldp) {
+                ul_lfo_vph[t_i][i][0] = 0xFFFFFFFFu;
+                ul_lfo_vdone[t_i][i][0] = 1u;
+            } else {
+                ul_lfo_vph[t_i][i][0] = newp;
+            }
+        }
+        int32_t lw = lfo_wave(t, ul_lfo_vph[t_i][i][0]);
+        if (p[P_LPOL]) lw = (lw + 32768) >> 1;
+        lfo_v = mulq15(lw, t->lfo_fade);
+        if (MOD(t).on && MOD(t).ldep < 32767) lfo_v = mulq15(lfo_v, MOD(t).ldep);
+        if ((ul_smat_has[t_i] & 4u) && ul_smat_ldep1[t_i] < 32767) lfo_v = mulq15(lfo_v, ul_smat_ldep1[t_i]);
+    } else if (ul_lv_cfg[ti % NTRK].lfo_stagger > 0u) {
         uint32_t stag = (uint32_t)(((uint64_t)ul_lv_cfg[ti % NTRK].lfo_stagger * 0x10000000ull * i) / 100u);
-        lfo_v = mulq15(lfo_wave(t, t->lfo_ph + stag), t->lfo_fade);
+        int32_t lw = lfo_wave(t, t->lfo_ph + stag);
+        if (p[P_LPOL]) lw = (lw + 32768) >> 1;
+        lfo_v = mulq15(lw, t->lfo_fade);
         if (MOD(t).on && MOD(t).ldep < 32767) lfo_v = mulq15(lfo_v, MOD(t).ldep);
         if ((ul_smat_has[ti % NTRK] & 4u) && ul_smat_ldep1[ti % NTRK] < 32767) lfo_v = mulq15(lfo_v, ul_smat_ldep1[ti % NTRK]);
     }
@@ -1922,8 +2047,10 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
         if (yo_m < 0.9999f)
             m.amp1 = (int32_t)((float)m.amp1 * yo_m);
 #endif
-        if (p[P_LD_AMP])
-            m.amp1 = mulq15(m.amp1, 32767 - mulq15(p[P_LPOL] ? lfo_v : (lfo_v + 32768) >> 1, p[P_LD_AMP] * 258));
+        if (p[P_LD_AMP]) {
+            int32_t la = p[P_LPOL] ? clamp(lfo_v, 0, 32767) : clamp((lfo_v + 32768) >> 1, 0, 32767);
+            m.amp1 = mulq15(m.amp1, 32767 - mulq15(la, p[P_LD_AMP] * 258));
+        }
         if (fade)                                   /* linear to 0 over the fade */
             m.amp1 = m.amp1 * (int32_t)(t->xf - 1u) / (int32_t)XF_BLOCKS;
         m.amp0 = v->env_out;
@@ -2460,7 +2587,8 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         for (i = 0; i < NVOICE; i++)
             if (t->v[i].active)
                 act_idx[n_act++] = (uint8_t)i;
-        if (n_act >= 2u) {
+        /* v5.33 MC threshold: avoid OS worker wake-up jitter on light 2-3v 32-smp blocks */
+        if (n_act >= 4u || (n_act >= 2u && n >= 64u)) {
             uint32_t n_slices = nw + 1u;
             uint32_t base, rem, pos = 0u, s, ci;
             uint8_t fallback[VPAR_MAX_SLICES];

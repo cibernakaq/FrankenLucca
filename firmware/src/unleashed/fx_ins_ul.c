@@ -19,6 +19,15 @@
 
 #include "ul_wave3_bridge.h"
 #include "dsp_float.h"
+#include "ul_ffb914.h"
+#include "ul_fx_v530.h"
+#include "ul_fx_spfrz.h"
+#include "ul_fx_htune.h"
+#include "ul_vocal_mc.h"
+#include "ul_note_repeat.h"
+#include "ul_groove_tpl.h"
+
+static ul_htune_state_t ul_ins_htune[NTRK * 3u];
 
 #define JUNO_CHO_WIDE 1
 #include "juno_cho.h"
@@ -49,6 +58,21 @@ static const int16_t IUL_FMT[33][9] = {
     {8132, 220, 5, 8075, 392, 19, 7531, 1480, 290}, {8134, 210, 5, 8079, 382, 18, 7536, 1473, 288},
     {8136, 202, 5, 8083, 372, 17, 7540, 1467, 285},
 };
+
+/* Pick most-recently-triggered active voice note (preferring held gates) for pitch-tracked FX */
+static inline uint8_t ul_track_latest_note(uint32_t ti, uint8_t fallback)
+{
+    uint32_t vi, best_age = 0u, best_g_age = 0u;
+    uint8_t best_n = 0u, best_g_n = 0u;
+    if (ti >= NTRK) return fallback;
+    for (vi = 0u; vi < NVOICE; vi++) {
+        const voice_t *v = &trk[ti].v[vi];
+        if (!v->active || !v->note) continue;
+        if (v->gate && v->age >= best_g_age) { best_g_age = v->age; best_g_n = v->note; }
+        if (v->age >= best_age) { best_age = v->age; best_n = v->note; }
+    }
+    return best_g_n ? best_g_n : (best_n ? best_n : fallback);
+}
 
 /* EQ3 gain curve: knob 0..127 -> Q15 gain (0=KILL, 64=1.0 (32768), 127=+6 dB (65380)) */
 static inline uint32_t iul_eq_gain(int32_t v)
@@ -110,6 +134,7 @@ typedef struct {
     float ott_rms[3], ott_pk[3];
     float cnv_ap[4];
     float scrm_ic1, scrm_ic2;
+    ul_ffb914_st_t ffb914;   /* v5.30: Moog 914 Fixed Filter Bank (14 sections, NEON SIMD) */
     uint8_t init;            /* nonzero once initialised for current type */
 } ins_ul_t;
 
@@ -210,6 +235,9 @@ static void ins_ul_reset(uint32_t slot, uint32_t ti)
     mi_wrp_reset(si);
     ul_perf6_ins_reset(slot, ti);
     ul_orbit360_reset(si);
+    ul_fx_v530_reset(si);
+    ul_spfrz_reset(si);
+    memset(&ul_ins_htune[si % (NTRK * 3u)], 0, sizeof(ul_ins_htune[0]));
     if (!slot && ti < NPART)
         ins_ul_sd[ti] = 0;
 }
@@ -786,6 +814,12 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
                : u->r;
             pan = mulq15(lv, dep);
             sd = mulq16(mulq15(x, pan), (uint32_t)s->w << 1);
+            /* Constant-sum mid attenuation prevents +6 dB peak clip at hard L/R pan */
+            {
+                int32_t ap = pan < 0 ? -pan : pan;
+                int32_t mg = 32767 - mulq15(ap >> 1, s->w);
+                b[i] = mulq15(x, mg);
+            }
             if (ti < NPART) {
                 if (ins_ul_sd[ti]) ins_ul_side[ti][i] += sd;
                 else ins_ul_side[ti][i] = sd;
@@ -1123,10 +1157,12 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
                 u->ott_pk[band] += (av - u->ott_pk[band]) * pk_c;
                 e = 0.65f * fm_sqrtf(u->ott_rms[band] > 1.0e-8f ? u->ott_rms[band] : 1.0e-8f)
                   + 0.35f * u->ott_pk[band] + 0.0005f;
+                /* Continuous piecewise-smooth OTT band gain (zero threshold jumps) */
                 if (e < 0.15f) {
-                    g = 1.0f + depth * 2.6f * ((0.15f - e) / 0.15f);
+                    g = 1.0f + depth * (0.45f + 2.15f * ((0.15f - e) / 0.15f));
                 } else if (e > 0.24f) {
-                    g = 0.24f / (0.24f + (e - 0.24f) * (1.0f + depth * 2.8f)) * 1.45f;
+                    float knee = 1.0f + depth * 0.45f;
+                    g = knee * (0.24f / (0.24f + (e - 0.24f) * (1.0f + depth * 2.8f)));
                 } else {
                     g = 1.0f + depth * 0.45f;
                 }
@@ -1342,14 +1378,21 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         float stretch = (float)a * (1.0f / 127.0f);
         float decay01 = (float)pb * (1.0f / 127.0f);
         float damp01  = (float)pc * (1.0f / 127.0f);
-        /* Gentle pitch tracking from active track voice (fallback C3 ~130.8 Hz) */
+        /* Track the most-recently-triggered active voice (preferring held gates) */
         float f0 = 130.81f;
-        if (ti < NTRK && trk[ti].v[0].note > 0u) {
-            f0 = 440.0f * fm_exp2f(((float)trk[ti].v[0].note - 69.0f) * (1.0f / 12.0f));
+        if (ti < NTRK) {
+            uint8_t ln = ul_track_latest_note(ti, 0u);
+            if (ln > 0u)
+                f0 = 440.0f * fm_exp2f(((float)ln - 69.0f) * (1.0f / 12.0f));
         }
-        float dly_samps = fm_clampf((float)FS / (f0 > 40.0f ? f0 : 40.0f), 16.0f, (float)(IL_LEN - 4u));
-        uint32_t d_i = (uint32_t)dly_samps;
+        float dly_samps = (float)FS / (f0 > 40.0f ? f0 : 40.0f);
+        while (dly_samps > (float)(IL_LEN - 4u)) dly_samps *= 0.5f;
         float ap_c = fm_clampf(0.10f + 0.72f * stretch, 0.08f, 0.84f);
+        /* v5.33: subtract exact 4-stage cascaded allpass DC phase delay so STRETCH stays dead-on in tune */
+        float ap_pd = 4.0f * (1.0f + ap_c) / (1.0f - ap_c);
+        dly_samps = fm_clampf(dly_samps - ap_pd, 2.0f, (float)(IL_LEN - 4u));
+        uint32_t d_i = (uint32_t)dly_samps;
+        float d_f = dly_samps - (float)d_i;
         float fb_g = fm_clampf(0.32f + 0.62f * decay01, 0.20f, 0.94f);
         float lp_a = fm_clampf(0.88f - 0.72f * damp01, 0.10f, 0.92f);
         float lp = u->nn_dc_x;
@@ -1357,8 +1400,11 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         for (i = 0u; i < n; i++) {
             int32_t x = b[i];
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-            uint32_t rp = (s->wp + IL_LEN - d_i) & (IL_LEN - 1u);
-            float rd = (float)s->line[rp] * (1.0f / 16384.0f);
+            uint32_t rp0 = (s->wp + IL_LEN - d_i) & (IL_LEN - 1u);
+            uint32_t rp1 = (rp0 + IL_LEN - 1u) & (IL_LEN - 1u);
+            float rd0 = (float)s->line[rp0] * (1.0f / 16384.0f);
+            float rd1 = (float)s->line[rp1] * (1.0f / 16384.0f);
+            float rd = rd0 + (rd1 - rd0) * d_f; /* fractional linear interpolation */
             float ap_in = rd;
             uint32_t stg;
             /* 4-stage cascaded dispersion allpass creates authentic stiff/bell inharmonicity */
@@ -1398,12 +1444,16 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         uint32_t hold_n = 1u + (uint32_t)(hack01 * 7.0f);
         float quant = 32.0f + (1.0f - hack01) * 4064.0f;
         float inv_q = 1.0f / quant;
-        /* Tuned Feedback pitch-tracked comb delay */
+        /* Tuned Feedback pitch-tracked comb delay (tracks latest active voice) */
         float f0 = 130.81f;
-        if (ti < NTRK && trk[ti].v[0].note > 0u) {
-            f0 = 440.0f * fm_exp2f(((float)trk[ti].v[0].note - 69.0f) * (1.0f / 12.0f));
+        if (ti < NTRK) {
+            uint8_t ln = ul_track_latest_note(ti, 0u);
+            if (ln > 0u)
+                f0 = 440.0f * fm_exp2f(((float)ln - 69.0f) * (1.0f / 12.0f));
         }
-        uint32_t d_i = (uint32_t)fm_clampf((float)FS / (f0 > 45.0f ? f0 : 45.0f), 16.0f, (float)(IL_LEN - 4u));
+        float dly_samps = (float)FS / (f0 > 45.0f ? f0 : 45.0f);
+        while (dly_samps > (float)(IL_LEN - 4u)) dly_samps *= 0.5f;
+        uint32_t d_i = (uint32_t)fm_clampf(dly_samps, 16.0f, (float)(IL_LEN - 4u));
         float tfb_g = 0.68f * tfb01;
         float lp_g = u->nn_dc_x;
         float prev_air = u->nn_prev_x;
@@ -1495,6 +1545,59 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         u->nn_dc_y   = fm_flush(el);
         u->env = (int32_t)(((uint32_t)clamp((int32_t)(em * 32768.0f), 0, 65535)) |
                            (((uint32_t)clamp((int32_t)(eh * 32768.0f), 0, 65535)) << 16));
+        break;
+    }
+    case 54: { /* IT_FFB914: Moog 914 Extended Range Fixed Filter Bank (A=CRV, B=TILT, C=RESO) */
+        float in_f[CTL], out_f[CTL], gains[UL_FFB914_N_BANDS];
+        const float ffb_ref = 2.2f;
+        const float ffb_inv = 1.0f / ffb_ref;
+        float reso01 = (float)pc * (1.0f / 127.0f);
+        ul_ffb914_eval_gains(ti, (uint8_t)a, (uint8_t)pb, gains);
+        for (i = 0u; i < n; i++)
+            in_f[i] = fm_clampf((float)b[i] * (1.0f / 32768.0f), -4.0f, 4.0f) * ffb_inv;
+        ul_ffb914_process_f32(&u->ffb914, in_f, out_f, n, gains, reso01, (float)FS);
+        for (i = 0u; i < n; i++) {
+            int32_t x = b[i];
+            float y = fm_tanhf(out_f[i] * 0.96f) * (ffb_ref * 1.02f);
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            b[i] = ul_ins_mix(x, clamp((int32_t)(y * 32768.0f), -262144, 262144), s->w);
+        }
+        break;
+    }
+    case 55: { /* IT_SPRNG: Physical 6-stage allpass dispersive spring reverb */
+        ul_sprng_process(si, b, n, a, pb, pc, &s->w, tw, SL_SLOPE);
+        break;
+    }
+    case 56: { /* IT_NWDF: Lipschitz-bounded Neural Wave Digital Circuit & Amp Modeler */
+        ul_nwdf_process(si, ti, b, n, a, pb, pc, &s->w, tw, SL_SLOPE);
+        break;
+    }
+    case 57: { /* IT_SHFDN: Nonlinear Lossless Shimmer & Scattering FDN (DAFx 2025-2026) */
+        ul_shfdn_process(si, b, n, a, pb, pc, &s->w, tw, SL_SLOPE);
+        break;
+    }
+    case 58: { /* IT_SPFRZ: 16-Band Spectral Freeze & Blur (v5.32) */
+        ul_spfrz_process(si, b, n, a, pb, pc, &s->w, tw, SL_SLOPE);
+        break;
+    }
+    case 59: { /* IT_HTUNE: Real-time scale-locked Auto-Tune / Hard-Tune (v5.33) */
+        float fl[CTL], fr[CTL];
+        float ret01 = (float)a * (1.0f / 127.0f);
+        float hum01 = (float)pb * (1.0f / 127.0f);
+        float mix01 = (float)pc * (1.0f / 127.0f);
+        int sc_i = (ti < NTRK) ? (int)clamp(trk[ti].p[P_SCALE], 0, 22) : 0;
+        int root_pc = (ti < NTRK) ? (int)(trk[ti].p[P_ROOT] % 12) : 0;
+        uint16_t smask = ul_scale_mask_12(sc_i);
+        for (i = 0u; i < n; i++) {
+            float x = fm_clampf((float)b[i] * (1.0f / 32768.0f), -4.0f, 4.0f);
+            fl[i] = x; fr[i] = x;
+        }
+        ul_htune_process(&ul_ins_htune[si % (NTRK * 3u)], fl, fr, n, (float)FS, ret01, hum01, mix01, root_pc, smask);
+        for (i = 0u; i < n; i++) {
+            int32_t x = b[i];
+            s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
+            b[i] = ul_ins_mix(x, clamp((int32_t)(fl[i] * 32768.0f), -262144, 262144), s->w);
+        }
         break;
     }
     default:
