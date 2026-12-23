@@ -74,6 +74,7 @@
 #### A. Immediate Maintenance
 - **README Internal Reference Sync:** Update remaining internal sections of `README.md` (`v5.43`, `Studio 5.4.3`, `versionCode = 64`, `50 FX`) to match the header (`v5.44`, `Studio 5.4.5`, `versionCode = 66`, `59` active / `60` slots).
 - **CI Maintenance:** Resolve pre-existing Linux GCC `test_p5_noclick_release` failure on untouched `#32 P5` (`P22`/`P28`/`RETRIG P20`).
+- **Workspace Folder & Visible Naming Alignment (Tier 1 + Tier 2):** Make build/QA/packaging scripts (`CMakeLists.txt`, `tools/*.py`, `.agents/`) resilient to `FrankenLucca` / `FrankenLucca-Studio` folder names (with legacy fallback), migrate visible pack filenames (`felucca_unleashed-*.zip` → `frankenlucca-*.zip`) with backward-compatible read aliases, and rename local workspace folders cleanly. *(Keep Tier 3 internal JNI `com.quixotic7.remotefm1`, C/submodule symbols, and `GPL-3.0-only` upstream attributions untouched.)*
 
 #### B. Core Sequencer UX (`MIDI>SEQ` — Option 2 Selected)
 - **Long MIDI Import Without Inflating `NSTEP` (`1,024` steps / track):**
