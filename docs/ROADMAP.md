@@ -77,7 +77,7 @@
 - **Workspace Folder & Visible Naming Alignment (Tier 1 + Tier 2):** Make build/QA/packaging scripts (`CMakeLists.txt`, `tools/*.py`, `.agents/`) resilient to `FrankenLucca` / `FrankenLucca-Studio` folder names (with legacy fallback), migrate visible pack filenames (`felucca_unleashed-*.zip` → `frankenlucca-*.zip`) with backward-compatible read aliases, and rename local workspace folders cleanly. *(Keep Tier 3 internal JNI `com.quixotic7.remotefm1`, C/submodule symbols, and `GPL-3.0-only` upstream attributions untouched.)*
 - **Automated Documentation Screenshot & Diagram Pipeline:** Expand headless C framebuffer capture (`tools/render_manual_screens.py`) to batch-render pixel-perfect `800×600` Core UI PNGs in seconds, add host-rendered Jetpack Compose `@Preview` (`compose-preview` / JVM snapshots) for `FrankenLucca Studio` (`WS`, `DECK`, drawers, Light/Dark themes), and use Mermaid/SVG for conceptual signal-flow & sequencer diagrams. **Policy:** Reserve physical tablet (`OPD2514`) screenshots strictly for hero/marketing visuals or cases where a live hardware capture is clearly the best and most informative option.
 
-#### B. Core Sequencer UX (`MIDI>SEQ` — Option 2 Selected)
+#### B. Core Sequencer & Workstation UX (`MIDI>SEQ` — Option 2 Selected)
 - **Long MIDI Import Without Inflating `NSTEP` (`1,024` steps / track):**
   1. Show an explicit truncation warning when a `.mid` file exceeds `NSTEP = 1,024` at the selected quantization (e.g. `"142 BARS > MAX 64 @1/16 — TRY 1/8 OR LINEAR"`).
   2. Add an automatic **`SPLIT → SONG CHAIN`** mode that splits long `.mid` files into contiguous `64`-bar sections (at `1/16`) chained across `SONG CHAIN` (`127` sections = `> 8,000` bars) without inflating static RAM (`trk[8].step[NSTEP]`) or `.f12`/`.fpt` project sizes.
@@ -86,6 +86,7 @@
   - **Part 2 — `G2:TESSERA`:** `13` algorithmic engines, `CORDS`, `LONGFORM`, and live modulation.
   - **Part 3 — `G3:GEN LAB` & `AI SEQ`:** Practical musical recipes across all `18` generators (`PREVIEW` → `PRINT TO STEP`) + `GROOVE2G`/`INPAINT`.
   - **Part 4 — `G4:MIDI LIB / MIDI MIX / MIDI>SEQ` & `DECK › LINEAR MIDI`:** Flat `Documents/FrankenLuccaWorkspace/data/midi/`, `+ .MID`, `LOAD & PLAY`, `SOLO: EXCL/MULTI`, ACK-paced upload, and `IMPORT -> STEP` (incl. `1/8` & `BAR A..B` workflows for long `.mid` files).
+- **`WS` (Stage/Live) vs. `DECK` (Deep Sound Design & Composition) Flagship UX Audit:** Benchmark our `WS` / `DECK` separation, role boundaries, control organization, visual hierarchy, touch ergonomics, and task workflows against professional flagship workstations (Waldorf Iridium MK2, ASM Leviasynth/Hydrasynth, Arturia MiniFreak/PolyBrute, Yamaha Montage M, Roland Fantom, Korg Nautilus/Kronos, Elektron) to evaluate whether each mode fulfills its purpose cleanly or warrants targeted UX/layout redesigns (within legal/open-source boundaries).
 
 #### C. Core C11 + NEON DSP Backlog *(Mandatory Academic Verification Gate — IEEE/DAFx/JASA/CMJ/AES + `docs/ENGINE_ACADEMIC_REFERENCES.md`)*
 - **`P0` — WaveScan (`#55 HYPER8` & `#61 VITALIS`):** 8-wave morphable chaining/scanning (Hydrasynth-style) with continuous LFO/ENV/Ribbon/SMAT modulation, band-limited wavetable mipmapping, phase-coherent/spectral vs time-domain morphing math, and alias suppression under fast scan modulation (no freestyle/ad-hoc DSP).
