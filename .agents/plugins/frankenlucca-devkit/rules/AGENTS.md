@@ -5,6 +5,7 @@ This plugin connects both repositories around one boundary:
 - **Core (`Felucca Unleashed`):** Portable C11/C++17 synthesizer brain (`67` consolidated engines / `91` total, `53` FX incl. `IT_OTT3B`, `1024`-step SEQ/Tessera/GEN LAB, presets, state). Optimized via `firmware/src/fl_simd.h` (ARM64 NEON + x86 SSE2 + scalar fallback) and `platform/fl_hal.h`.
 - **Host (`RemoteFM1Android`):** Thin Kotlin/Jetpack Compose Android interface inspired by flagship hardware synths (Iridium MK2, Leviasynth, MiniFreak). Zero DSP/sequencer duplication in Kotlin.
 - **Plan Completeness Gate:** Always audit and verify that every item in an approved plan is implemented completely end-to-end (Core C + JNI + UI + QA + docs) before concluding; never leave silent stubs or unwired plumbing, and explicitly report any real technical blocker.
+- **Documentation & Tutorials Gate (Ask on Significant Changes):** Whenever significant changes are implemented (new engines, FX, sequencers, workflows, UI surfaces, storage/MIDI architecture, or major refactors), **always explicitly ask the user** whether to (1) run a deep documentation update and (2) author new tutorials and/or zero-to-expert guides as needed.
 
 ## Unified QA Runner
 Prefer `python tools/run_qa.py --profile <profile>` from `Felucca Unleashed/` (always start with **`audit`** — Zero-Token Bug-Hunting Gate):

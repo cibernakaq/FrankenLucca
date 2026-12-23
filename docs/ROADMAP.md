@@ -79,6 +79,11 @@
 - **Long MIDI Import Without Inflating `NSTEP` (`1,024` steps / track):**
   1. Show an explicit truncation warning when a `.mid` file exceeds `NSTEP = 1,024` at the selected quantization (e.g. `"142 BARS > MAX 64 @1/16 — TRY 1/8 OR LINEAR"`).
   2. Add an automatic **`SPLIT → SONG CHAIN`** mode that splits long `.mid` files into contiguous `64`-bar sections (at `1/16`) chained across `SONG CHAIN` (`127` sections = `> 8,000` bars) without inflating static RAM (`trk[8].step[NSTEP]`) or `.f12`/`.fpt` project sizes.
+- **Zero-to-Expert Sequencer Mastery Guide (Ordered Multi-Part Tutorial):** Author a friendly, complete, step-by-step guide covering all `4` `FAM_SEQ` groups (`28` pages) updated for `v5.44+`:
+  - **Part 1 — `G1:STEP`:** `1,024`-step editing, `HOLD SEQ` quick actions, clean `LAYER_REC`, `PAUSE→PLAY` resume, `GR_PATS` 50/50 `PREVIEW` (`72` phrases), P-Locks, Ratchets & Conditions.
+  - **Part 2 — `G2:TESSERA`:** `13` algorithmic engines, `CORDS`, `LONGFORM`, and live modulation.
+  - **Part 3 — `G3:GEN LAB` & `AI SEQ`:** Practical musical recipes across all `18` generators (`PREVIEW` → `PRINT TO STEP`) + `GROOVE2G`/`INPAINT`.
+  - **Part 4 — `G4:MIDI LIB / MIDI MIX / MIDI>SEQ` & `DECK › LINEAR MIDI`:** Flat `Documents/FrankenLuccaWorkspace/data/midi/`, `+ .MID`, `LOAD & PLAY`, `SOLO: EXCL/MULTI`, ACK-paced upload, and `IMPORT -> STEP` (incl. `1/8` & `BAR A..B` workflows for long `.mid` files).
 
 #### C. Core C11 + NEON DSP Backlog *(Mandatory Academic Verification Gate — IEEE/DAFx/JASA/CMJ/AES + `docs/ENGINE_ACADEMIC_REFERENCES.md`)*
 - **`P0` — WaveScan (`#55 HYPER8` & `#61 VITALIS`):** 8-wave morphable chaining/scanning (Hydrasynth-style) with continuous LFO/ENV/Ribbon/SMAT modulation, band-limited wavetable mipmapping, phase-coherent/spectral vs time-domain morphing math, and alias suppression under fast scan modulation (no freestyle/ad-hoc DSP).
