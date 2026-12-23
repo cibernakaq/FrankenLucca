@@ -51,7 +51,11 @@ enum {
 #define FS1_MAX_BANK  512u
 #define FS1_MAX_LIB   4096u
 #define FS1_LIB_BLOB_CAP (1024u * 1024u)
+#if !defined(__PI32V2__)
+#define FS1_NAME_LEN  64u
+#else
 #define FS1_NAME_LEN  24u
+#endif
 #if !defined(__PI32V2__)
 #define FS1_BUF_CAP   (2048u * 1024u)
 #else
@@ -207,7 +211,7 @@ static struct {
     uint32_t list_off;
     uint32_t job_len;
     uint32_t job_off;
-    char job_path[64];
+    char job_path[96];
     fs1_done_fn cb;
     uint8_t buf[FS1_BUF_CAP];
     uint8_t list_buf[2048];
@@ -728,6 +732,8 @@ static void fs1_sfz_pump_tick(void)
 }
 #endif
 
+static void ul_mlib_sync_from_fs1(void);
+
 static void fs1_poll_tick(void)
 {
     int32_t chg = rfm1_fs_changed();
@@ -825,12 +831,22 @@ static void fs1_poll_tick(void)
             fs1.job = FS1_JOB_NONE;
             if (fs1.cursor[fs1.job_kind] >= fs1.count[fs1.job_kind] && fs1.count[fs1.job_kind] > 0)
                 fs1.cursor[fs1.job_kind] = (uint16_t)(fs1.count[fs1.job_kind] - 1u);
+            if (fs1.job_kind == FS1_KIND_MIDI) {
+                ul_mlib_sync_from_fs1();
+                fs1.ui_ver++;
+                ui.force = 1;
+            }
         } else {
             fs1_parse_list_chunk(fs1.job_kind, (uint32_t)r);
             fs1.list_off += (uint32_t)r;
             if (fs1.count[fs1.job_kind] >= FS1_MAX_FILES) {
                 fs1.scanned[fs1.job_kind] = 1;
                 fs1.job = FS1_JOB_NONE;
+                if (fs1.job_kind == FS1_KIND_MIDI) {
+                    ul_mlib_sync_from_fs1();
+                    fs1.ui_ver++;
+                    ui.force = 1;
+                }
             } else {
                 const char *dir = (fs1.job_kind == FS1_KIND_SMP && fs1.smp_list_sf2)
                                 ? FS1_SOUNDFONTS_DIR : FS1_DIRS[fs1.job_kind];
@@ -839,6 +855,11 @@ static void fs1_poll_tick(void)
                 if (fs1.req_id <= 0) {
                     fs1.scanned[fs1.job_kind] = 1;
                     fs1.job = FS1_JOB_NONE;
+                    if (fs1.job_kind == FS1_KIND_MIDI) {
+                        ul_mlib_sync_from_fs1();
+                        fs1.ui_ver++;
+                        ui.force = 1;
+                    }
                 }
             }
         }
@@ -2204,6 +2225,15 @@ static void fs1_sync_tick(void)
                     return;
             }
         }
+        fs1.sync_phase = 7u;
+        fs1.sync_idx = 0u;
+    }
+    if (fs1.sync_phase == 7u) {
+        if (!fs1.scanned[FS1_KIND_MIDI]) {
+            if (fs1_start_list(FS1_KIND_MIDI) > 0)
+                return;
+        }
+        ul_mlib_sync_from_fs1();
         fs1.sync_active = 0u;
         fs1.sync_phase = 0u;
         fs1.ui_ver++;
@@ -2458,11 +2488,15 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
             }
         } else if (fs1.job_kind == FS1_KIND_MIDI) {
             /* v5.32: non-destructive load into Linear MIDI Library (use SEQ > MIDI>SEQ to export to steps) */
+            ul_lmid_host_ensure_bound();
             if (ul_lmid_load(fs1.buf, bytes) == 0) {
                 char msg[24];
                 ul_lmid_status_t lst;
+                const char *base = fs1.job_path;
+                const char *q = fs1.job_path;
                 ul_lmid_get_status(&lst);
-                int si = ul_mlib_add_song(fs1.job_path);
+                while (*q) { if (*q == '/') base = q + 1; q++; }
+                int si = ul_mlib_add_song(base);
                 if (si >= 0) ul_mlib.loaded_song = (uint8_t)si;
                 /* v5.41: mirror loaded source defaults into ul_mlib.map[] */
                 for (uint32_t ms = 0u; ms < UL_LMID_MAX_SOURCES && ms < ul_lmid.num_sources; ms++) {

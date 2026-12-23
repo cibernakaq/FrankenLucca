@@ -20,7 +20,7 @@
 #define UL_MLIB_MAX_LISTS   8u
 #define UL_MLIB_LIST_CAP    32u
 #define UL_MLIB_MAX_SRC     16u
-#define UL_MLIB_NAME_LEN    28u
+#define UL_MLIB_NAME_LEN    64u
 #define UL_MLIB_LNAME_LEN   16u
 
 typedef struct {

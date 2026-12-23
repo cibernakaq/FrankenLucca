@@ -395,14 +395,30 @@ static uint32_t ul_mlib_export_to_seq(uint32_t start_bar, uint32_t end_bar, uint
     return ul_mlib_export_to_seq_ex(start_bar, end_bar, qdiv, ul_mlib.exp_mode);
 }
 
+static int ul_mlib_is_midi_name(const char *nm)
+{
+    uint32_t nl;
+    if (!nm || !nm[0]) return 0;
+    nl = fs1_str_len(nm);
+    if (fs1_is_ext_ci(nm, ".mid")) return 1;
+    if (nl >= 5u && nm[nl - 5u] == '.' && fs1_is_ext_ci(nm, "midi")) return 1;
+    return 0;
+}
+
 /* Scan currently loaded fs1 MIDI files into ul_mlib.songs[] */
 static void ul_mlib_sync_from_fs1(void)
 {
+    uint32_t i, cnt;
     ul_mlib_init();
-    uint32_t i, cnt = fs1.count[FS1_KIND_MIDI];
-    for (i = 0u; i < cnt && i < UL_MLIB_MAX_SONGS; i++) {
+    if (fs1.ready && fs1.available && !fs1.scanned[FS1_KIND_MIDI] && !fs1_busy()) {
+        (void)fs1_start_list(FS1_KIND_MIDI);
+        return;
+    }
+    cnt = fs1.count[FS1_KIND_MIDI];
+    for (i = 0u; i < cnt && i < FS1_MAX_FILES; i++) {
         const char *nm = fs1.names[FS1_KIND_MIDI][i];
-        if (nm && nm[0]) ul_mlib_add_song(nm);
+        if (ul_mlib_is_midi_name(nm))
+            (void)ul_mlib_add_song(nm);
     }
 }
 
@@ -612,17 +628,20 @@ static int ul_mlib_load_selected(int auto_play)
         ui_message("DISK BUSY");
         return -1;
     }
+    ul_lmid_host_ensure_bound();
     ul_mlib.play_on_load = auto_play ? 1u : 0u;
     int rc = fs1_start_read(FS1_KIND_MIDI, ul_mlib.songs[si], fs1_on_read_done);
-    if (rc == 0) {
+    if (rc > 0) {
         ul_mlib.loaded_song = (uint8_t)si;
         ui_message(auto_play ? "LOADING MIDI..." : "MIDI LOADED");
+        ui.force = 1;
+        return 0;
     } else {
         ul_mlib.play_on_load = 0u;
         ui_message("MIDI LOAD ERR");
+        ui.force = 1;
+        return rc;
     }
-    ui.force = 1;
-    return rc;
 #else
     (void)auto_play;
     return -1;
@@ -935,7 +954,10 @@ static void ul_mlib_ui_draw(uint32_t pg_idx)
             int32_t first = clamp((int32_t)ul_mlib.cur_pos - nrows / 2, 0, (int32_t)len > nrows ? (int32_t)len - nrows : 0);
             cv_rrect(12, 88, 492, gh - 100, 4, T_BG, T_SURF);
             if (len == 0u) {
-                cv_text_on(24, 108, &AF_S, "NO .MID FILES IN /data/midi/", T_DIM, T_BG);
+                cv_text_on(24, 108, &AF_S,
+                           (fs1.job == FS1_JOB_LIST && fs1.job_kind == FS1_KIND_MIDI)
+                               ? "SCANNING /data/midi/..." : "NO .MID FILES IN /data/midi/",
+                           T_DIM, T_BG);
             }
             for (int32_t r = 0; r < nrows && (uint32_t)(first + r) < len; r++) {
                 uint32_t pos = (uint32_t)(first + r);

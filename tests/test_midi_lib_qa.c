@@ -224,6 +224,28 @@ int main(void)
         printf("  [%s] L4_FAM_SEQ_PAGES found=%d/3\n", ok ? "PASS" : "FAIL", found);
     }
 
+    /* L5: v5.44 regression - long .mid filenames, extension filter, and host tick binding on fs1 MIDI load */
+    {
+        const char *long_mid = "Johann Pachelbel - Canon in D___WWW.MIDISFREE.COM.mid";
+        int s_long = ul_mlib_add_song(long_mid);
+        int name_ok = (UL_MLIB_NAME_LEN >= 64u && FS1_NAME_LEN >= 64u &&
+                       s_long >= 0 && strcmp(ul_mlib.songs[s_long], long_mid) == 0);
+        int flt_ok = (ul_mlib_is_midi_name(long_mid) &&
+                      ul_mlib_is_midi_name("demo.MIDI") &&
+                      !ul_mlib_is_midi_name("_lists.flm") &&
+                      !ul_mlib_is_midi_name("song.fmr"));
+        fx_lmid_tick_fn = NULL;
+        fs1.job_kind = FS1_KIND_MIDI;
+        snprintf(fs1.job_path, sizeof fs1.job_path, "/data/midi/%s", long_mid);
+        memcpy(fs1.buf, TINY_MID, sizeof TINY_MID);
+        fs1_on_read_done(FS1_OK, (uint32_t)sizeof TINY_MID);
+        int bind_ok = (fx_lmid_tick_fn != NULL && ul_lmid.loaded);
+        int ok = (name_ok && flt_ok && bind_ok);
+        if (!ok) fails++;
+        printf("  [%s] L5_LONG_NAME_FILTER_AND_BIND name_ok=%d flt_ok=%d bind_ok=%d\n",
+               ok ? "PASS" : "FAIL", name_ok, flt_ok, bind_ok);
+    }
+
     printf("MIDI_LIB_QA: total_failures=%d\n", fails);
     return fails ? 1 : 0;
 }
