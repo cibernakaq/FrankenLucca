@@ -6,7 +6,7 @@
   "remote_fm1_android": {
     "min_expected_name": "5.2.0",
     "min_expected_code": 41,
-    "current_name": "5.4.3",
-    "current_code": 64
+    "current_name": "5.4.4",
+    "current_code": 65
   }
 }

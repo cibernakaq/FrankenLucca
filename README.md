@@ -4,7 +4,7 @@
 
 [![Version: v5.43](https://img.shields.io/badge/version-v5.43-brightgreen.svg)](#development-status)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
-[![Target: FrankenLucca Studio 5.4.3+ (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%205.4.3%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
+[![Target: FrankenLucca Studio 5.4.4+ (Android)](https://img.shields.io/badge/target-FrankenLucca%20Studio%205.4.4%2B%20(Android)-brightgreen.svg)](#target-platform--requirements)
 
 **FrankenLucca Unleashed** (`v5.43`) is an **Open Source multi-engine workstation synthesizer** forked from [Felucca 1.8.4](https://github.com/hugelton/Felucca) by Leo Kuroshita (Hügelton Instruments). Built around a native **`800×600` HD Widescreen UI**, **ARM64 NEON `fl_simd.h`**, **end-to-end `float32` DSP**, **`73` consolidated Flagship-First engines (`97` total across `8` families)**, **`60` Insert FX** (incl. true shimmer **`#57 SHFDN`**, **`#58 SPFRZ`**, **`#59 IT_HTUNE`**), **FX Routing** (`SERIAL/PARALLEL/M-S/SPLIT`, `CHO→DLY→REV`, Master Width & 3-Band EQ), **DAHDSR + `BOUNCE` & Polyphonic LFO**, **`SMAT 40` Slew/Key Range**, **Flagship ARP Pro** (8 Snapshots via `op 94 sub 42`, Poly Capture, Euclidean N/Rot), **`72` Pattern Phrases across `8` genres** w/ native Core 50/50 **`PREVIEW`**, **Full Linear MIDI Player** w/ direct **`IMPORT -> STEP`**, **clean `LAYER_REC`**, **`#58 FRODHES` anti-click & clean drive**, **`#48 POLY-600` & `#72 WIND-BOW` HF clarity polish**, **`--profile clarity` QA gate**, **`3,473` calibrated ALL-CAPS EN factory presets** + **`420` Showcase rigs**, **`77` microtonal scales**, and **FrankenLucca Studio `5.4.3`** (`versionCode = 64`).
 
