@@ -380,4 +380,79 @@ static int ul_v536_sysex_handle(const uint8_t *a, uint32_t n)
     return 0;
 }
 
+/* v5.45 FL-AUTO SysEx handler: ED_CRV op 94 sub 45
+ *   mode 0: STATUS -> [94, 45, 0, enabled, use_script, fired_lo, fired_hi, err_line, fuel_trips, bad_ops]
+ *   mode 1: SET_ENABLED [94, 45, 1, en]
+ *   mode 2: SET_RULE [94, 45, 2, ri(0..7), en, trk, trig_mode, iv_lo, iv_hi, act, param_id, param_val]
+ *   mode 3: SET_RULE_LIST [94, 45, 3, ri, len(0..8), eng0, prst0, ...]
+ *   mode 4: COMPILE_SCRIPT [94, 45, 4, ascii_bytes...] -> [94, 45, 4, ok, insn_cnt, err_line]
+ *   mode 5: SET_USE_SCRIPT [94, 45, 5, flag]
+ *   mode 6: GET_RULE [94, 45, 6, ri] -> [94, 45, 6, ri, en, trk, trig_mode, iv_lo, iv_hi, act, list_len]
+ */
+static int ul_auto_sysex_handle(const uint8_t *a, uint32_t n)
+{
+    uint32_t mode = (n >= 3u) ? (uint32_t)(a[2] & 0x7Fu) : 0u;
+    if (mode == 1u && n >= 4u) {
+        ul_auto_vm.enabled = a[3] ? 1u : 0u;
+        if (ul_auto_vm.enabled) ul_auto_reset_clock();
+    } else if (mode == 2u && n >= 12u) {
+        uint32_t ri = (uint32_t)(a[3] & 7u);
+        ul_auto_rule_t *r = &ul_auto_vm.rules[ri];
+        r->enabled   = a[4] ? 1u : 0u;
+        r->trk       = (uint8_t)(a[5] & 7u);
+        r->trig_mode = a[6] ? UL_AUTO_TRIG_SECS : UL_AUTO_TRIG_BARS;
+        r->interval  = (uint16_t)clamp((int32_t)((a[7] & 127u) | ((a[8] & 1u) << 7)), 1, 256);
+        r->action    = (uint8_t)((a[9] < UL_AUTO_ACT_N) ? a[9] : 0u);
+        r->param_id  = (uint8_t)(a[10] & 127u);
+        r->param_val = (int16_t)(a[11] & 127u);
+        r->cursor    = 0u;
+    } else if (mode == 3u && n >= 5u) {
+        uint32_t ri = (uint32_t)(a[3] & 7u);
+        uint32_t ll = (uint32_t)(a[4] <= UL_AUTO_LIST_MAX ? a[4] : UL_AUTO_LIST_MAX);
+        ul_auto_rule_t *r = &ul_auto_vm.rules[ri];
+        r->list_len = (uint8_t)ll;
+        r->cursor = 0u;
+        for (uint32_t k = 0u; k < ll && 5u + k * 2u + 1u < n; k++) {
+            uint8_t e = a[5u + k * 2u];
+            r->list_eng[k]  = (e == 127u) ? 0xFFu : (uint8_t)(e & 127u);
+            r->list_prst[k] = (uint8_t)(a[5u + k * 2u + 1u] & 127u);
+        }
+    } else if (mode == 4u) {
+        char scr[UL_AUTO_SCRIPT_MAX];
+        uint32_t sl = (n > 3u) ? (n - 3u) : 0u;
+        if (sl >= UL_AUTO_SCRIPT_MAX) sl = UL_AUTO_SCRIPT_MAX - 1u;
+        for (uint32_t k = 0u; k < sl; k++) scr[k] = (char)(a[3u + k] & 0x7Fu);
+        scr[sl] = 0;
+        int rc = ul_auto_compile_script(scr, sl);
+        ed_b(94u); ed_b(45u); ed_b(4u);
+        ed_b(rc > 0 ? 1u : 0u);
+        ed_b(rc > 0 ? (uint8_t)(rc & 127u) : 0u);
+        ed_b((uint8_t)(ul_auto_vm.last_err_line & 127u));
+        return 1;
+    } else if (mode == 5u && n >= 4u) {
+        ul_auto_vm.use_script = a[3] ? 1u : 0u;
+    } else if (mode == 6u && n >= 4u) {
+        uint32_t ri = (uint32_t)(a[3] & 7u);
+        const ul_auto_rule_t *r = &ul_auto_vm.rules[ri];
+        ed_b(94u); ed_b(45u); ed_b(6u); ed_b((uint8_t)ri);
+        ed_b(r->enabled ? 1u : 0u);
+        ed_b(r->trk & 7u);
+        ed_b(r->trig_mode & 1u);
+        ed_b((uint8_t)(r->interval & 127u));
+        ed_b((uint8_t)((r->interval >> 7) & 1u));
+        ed_b(r->action & 7u);
+        ed_b(r->list_len & 15u);
+        return 1;
+    }
+    ed_b(94u); ed_b(45u); ed_b(0u);
+    ed_b(ul_auto_vm.enabled ? 1u : 0u);
+    ed_b(ul_auto_vm.use_script ? 1u : 0u);
+    ed_b((uint8_t)(ul_auto_vm.fired_count & 127u));
+    ed_b((uint8_t)((ul_auto_vm.fired_count >> 7) & 127u));
+    ed_b((uint8_t)(ul_auto_vm.last_err_line & 127u));
+    ed_b((uint8_t)(ul_auto_vm.fuel_trips & 127u));
+    ed_b((uint8_t)(ul_auto_vm.bad_ops & 127u));
+    return 1;
+}
+
 #endif /* UNLEASHED_UL_V536_SYSEX_C */

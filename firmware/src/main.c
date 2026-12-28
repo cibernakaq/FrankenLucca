@@ -61,6 +61,7 @@ static void felucca_init(void)
     ul_fx_route_reset();
     ul_env_lfo_pro_reset();
     ul_arp_v536_reset();
+    ul_auto_init();
 #endif
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;

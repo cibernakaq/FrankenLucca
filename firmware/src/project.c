@@ -3229,6 +3229,12 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
     }
     ul_tlv_write_chunk(&w, "SPIC", ul_spice_cfg, sizeof ul_spice_cfg);
     {
+        uint8_t auto_buf[768];
+        uint32_t auto_len = ul_auto_serialize(auto_buf, (uint32_t)sizeof auto_buf);
+        if (auto_len > 0u)
+            ul_tlv_write_chunk(&w, "AUTO", auto_buf, auto_len);
+    }
+    {
         uint16_t n_ss = 0u;
         uint32_t r;
         h_sub = ul_tlv_begin(&w, "SKSS");
@@ -3684,6 +3690,8 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
                     }
                 } else if (memcmp(stag, "SPIC", 4u) == 0 && slen <= sizeof ul_spice_cfg) {
                     memcpy(ul_spice_cfg, sd, slen);
+                } else if (memcmp(stag, "AUTO", 4u) == 0) {
+                    (void)ul_auto_deserialize(sd, slen);
                 } else if (memcmp(stag, "SKSS", 4u) == 0 && slen >= 2u) {
                     uint16_t n_ss = ul_f12_rd16(sd);
                     uint32_t off = 2u;

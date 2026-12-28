@@ -2259,8 +2259,78 @@ static int ul_edit_row2_knob(uint32_t k, int32_t s)
 }
 #endif
 
+#if FELUCCA_UNLEASHED
+static void ul_auto_cb_step_preset(uint32_t ti, int delta)
+{
+    track_t *t = &trk[ti % NTRK];
+    uint32_t e = t->eng_req % NENGINES;
+    uint32_t np = ENGINES[e]->npresets ? ENGINES[e]->npresets : 1u;
+    int32_t cur = (int32_t)(t->preset % np) + delta;
+    while (cur < 0) cur += (int32_t)np;
+    apply_preset_to(t, (uint32_t)cur % np);
+    ui.force = 1;
+}
+static void ul_auto_cb_rand_preset(uint32_t ti, uint32_t seed)
+{
+    track_t *t = &trk[ti % NTRK];
+    uint32_t e = t->eng_req % NENGINES;
+    uint32_t np = ENGINES[e]->npresets ? ENGINES[e]->npresets : 1u;
+    apply_preset_to(t, seed % np);
+    ui.force = 1;
+}
+static void ul_auto_cb_step_engine(uint32_t ti, int delta)
+{
+    track_t *t = &trk[ti % NTRK];
+    int32_t ne = (int32_t)(t->eng_req % NENGINES) + delta;
+    while (ne < 0) ne += (int32_t)NENGINES;
+    set_engine_of(t, (uint32_t)ne % NENGINES);
+    apply_preset_to(t, 0u);
+    ui.force = 1;
+}
+static void ul_auto_cb_rand_engine(uint32_t ti, uint32_t seed)
+{
+    track_t *t = &trk[ti % NTRK];
+    uint32_t e = seed % NENGINES;
+    uint32_t np = ENGINES[e]->npresets ? ENGINES[e]->npresets : 1u;
+    set_engine_of(t, e);
+    apply_preset_to(t, (seed >> 8) % np);
+    ui.force = 1;
+}
+static void ul_auto_cb_set_eng_prst(uint32_t ti, uint32_t eng, uint32_t prst)
+{
+    track_t *t = &trk[ti % NTRK];
+    if (eng != 0xFFu && eng < NENGINES)
+        set_engine_of(t, eng);
+    uint32_t e = t->eng_req % NENGINES;
+    uint32_t np = ENGINES[e]->npresets ? ENGINES[e]->npresets : 1u;
+    apply_preset_to(t, prst % np);
+    ui.force = 1;
+}
+static void ul_auto_cb_set_param(uint32_t ti, uint32_t pid, int16_t val)
+{
+    if (pid < P_COUNT) {
+        track_t *t = &trk[ti % NTRK];
+        t->p[pid] = val;
+        ui.force = 1;
+    }
+}
+static const ul_auto_host_t ul_auto_host_cb = {
+    ul_auto_cb_step_preset,
+    ul_auto_cb_rand_preset,
+    ul_auto_cb_step_engine,
+    ul_auto_cb_rand_engine,
+    ul_auto_cb_set_eng_prst,
+    ul_auto_cb_set_param,
+};
+#endif
+
 static void ui_input(void)
 {
+#if FELUCCA_UNLEASHED
+    if (song.playing)
+        ul_auto_tick_audio(ts_bar_cnt, fm1_ms);
+    (void)ul_auto_drain_actions(&ul_auto_host_cb);
+#endif
     uint32_t pressed = fm1_input_edges(0), notes = fm1_input_note_edges(), now = fm1_ticks(), id, b, k;
     uint32_t home, rec, save;
     uint32_t oct;

@@ -4023,6 +4023,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             return ed_crv_seq_pro(sub, n >= 2u ? a + 2u : a, n >= 2u ? n - 2u : 0u);
         if (sub >= 36u && sub <= 44u)
             return ul_v536_sysex_handle(a, n);
+        if (sub == 45u)
+            return ul_auto_sysex_handle(a, n);
         if (sub == 0u) {
             uint8_t ep = 0u, ez = 0u;
             int mlib_ctx = ul_mlib_is_playing() || ul_mlib_is_paused() ||

@@ -38,6 +38,8 @@ static uint8_t ul_seq_link_lmid = 1u; /* 1: global Pause/Stop also pauses/stops 
 #include "ul_step_mpe.h"
 #include "ul_flpat.h"
 #include "ul_ai_seq.h"
+#include "../ul_auto_vm.h"
+#include "../ul_auto_vm.c"
 
 static inline void ul_seq_rt_reset_all(void)
 {

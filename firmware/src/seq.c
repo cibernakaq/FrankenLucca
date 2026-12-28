@@ -2671,6 +2671,7 @@ static void events_block(uint32_t n)
                 ts_bar_cnt++;
                 ul_ccond_eval_bar(ts_bar_cnt);
                 ts_longform_bar(ts_bar_cnt);
+                ul_auto_tick_audio(ts_bar_cnt, fm1_ms);
             }
 #endif
         }
