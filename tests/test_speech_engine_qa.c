@@ -164,6 +164,7 @@ static void reset_all(void)
     ul_f32_out_valid = 0u;
     ul_modx_reset_all();
     ul_ffb914_reset_all();
+    ul_sss_reset_all();
     for (i = 0u; i < G_COUNT; i++) song.g[i] = GP[i].def;
     for (i = 0u; i < NTRK; i++) {
         track_defaults(&trk[i]);

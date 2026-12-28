@@ -14,9 +14,9 @@
 
 ---
 
-## 2. 10-Pillar Flagship Workstation Scorecard (`v5.48` / `Studio 5.4.9`, `code = 70`)
+## 2. 10-Pillar Flagship Workstation Scorecard (`v5.50` / `Studio 5.5.1`, `code = 72`)
 
-| # | Pillar | Verified State (`v5.48` / `Studio 5.4.9`) |
+| # | Pillar | Verified State (`v5.50` / `Studio 5.5.1`) |
 |---|---|---|
 | 1 | **Engine Breadth & Taxonomy** | **`73` consolidated Flagship-First engines** (`97` total w/ alias compatibility) across **`8` families**, **`3,473` ALL-CAPS EN calibrated factory presets** + **`420` Showcase rigs** + **`641` Surge Base** (`4,114` in-app), **Surge XT-style Taxonomy v2** (`12×54×24`, `KEEP OPEN`). |
 | 2 | **Analog & Circuit Modeling** | `VA PRO` Tri-VCO (`8` WDF/TPT models), `P5` (`57/57` noclick), `POLY-600` (clean names, `16v`), `J-106`, `CS-POLY`, `BS-MONO`, `SVF-ANALOG`, `BASS-DRIVE`, `DUELL VA` (`k=4.02` self-osc + ADAA1 wavefold). |
@@ -27,7 +27,7 @@
 | 7 | **Modulation & Expressive Surfaces** | **`SMAT 40` (`117` destinations `0..116`, incl. `WSCAN`, `TUBE`, `FEM`, `XMORPH`, `SPATAZ`)**, **`ENV2/LFO2 Pro`**, `MSEG`, `KOMPLEX`, `STEP8`, **engine-aware `XYZ 3D` Matrix** (`op 62 act=2/3` + interactive right-side **`Z:BAR`** default slider), **`RibbonStrip` (`PITCH / MOD / MORPH / SPICE+DICE`)** wired to `SEQ + ARP + live drift`, non-return Mod Wheel, `4×4 RGB Pads`, `77` microtonal scales + `Isomorphic` grid. |
 | 8 | **Sequencing & Sandboxed Automation** | `4` `FAM_SEQ` groups (`28` pages): **`1024`-step `SEQ`** (`CLEAN ALL`, `SEQ > UTIL`, `PAUSE→PLAY` resume), **`72` + Custom `USR` Phrases** (`50/50 PREVIEW`), **`GEN LAB` (`18` modes) + `TESSERA` + `FL-PAT` + `AI SEQ`**, **Full Linear MIDI (`256` songs, rescan, `SPLIT -> SONG CHAIN`)**, **`FL-AUTO` sandboxed VM** (`op 94 sub 45`, `"AUTO"` TLV). |
 | 9 | **Workstation Ergonomics & Extensibility** | **`WS` + `DECK` (`4:3` `800×600` HD, `185` pages / `157` `GR_*` incl. `15` parity pages)**, **curated customizable OLED side rails** (`PAGE-/+`, `PRST-/+`, `FAV ★`, `XYZ`, `MUTE`, `CLICK`, `CMP`, `VOC`), **`NPU Studio Forge v2`** (`DECK > DSP/AI`, SAF `data/ai_models/`, `P4`/`P5`/`P6` official downloadable `.tflite` packs, `op 94 sub 52/54`), **Bluetooth A2DP/BLE auto-routing**, `UserDspWasm` (`wasm3` v0.5.0, 3-ABI), `GENO-DNA`, `FL-SCRIPT`/`SYNTH-DSL`, unified `Documents/FrankenLuccaWorkspace/data/`. |
-| 10 | **Cross-Platform Parity & Persistence** | Android **`FrankenLucca Studio 5.5.0`** (`code=71`, standalone native build w/ zero external `FM-1 CFW` dependency, dual pack naming), native **`VST3`/`CLAP`/`LV2`** (`FOA` 4ch + `HOA2` 9ch ACN/SN3D, `CTest 4/4`), browser **`800×600` Wasm `/demo/`**, complete `.f12` TLV persistence (`FXRT`, `XMRP`, `ELPR 200B`, `SMX4`, `TUBR`, `DLVA`, `SPAT`, `FEM3`, sparse `SEQP`, `ARPS`, `ARPP`, `SART`, `WSH8`, `WSVT`, `ADD5`, `WSEQ`, `SLCF`, `SEED`, `VEC4`, `B3CW`, `SHDV`, `IRCV`, `FLVK`), `linux-arm64-sbc` green, `#32 P5` CI deterministic (`57/57`). |
+| 10 | **Cross-Platform Parity & Persistence** | Android **`FrankenLucca Studio 5.5.1`** (`code=72`, standalone native build w/ zero external `FM-1 CFW` dependency, LiteRT `litert-gpu` + NPU lib dirs, dual pack naming), native **`VST3`/`CLAP`/`LV2`** (`FOA` 4ch + `HOA2` 9ch ACN/SN3D, `CTest 4/4`), browser **`800×600` Wasm `/demo/`**, complete `.f12` TLV persistence (`FXRT`, `XMRP`, `ELPR 200B`, `SMX4`, `TUBR`, `DLVA`, `SPAT`, `FEM3`, sparse `SEQP`, `ARPS`, `ARPP`, `SART`, `WSH8`, `WSVT`, `ADD5`, `WSEQ`, `SLCF`, `SEED`, `VEC4`, `B3CW`, `SHDV`, `IRCV`, `FLVK`), `linux-arm64-sbc` green, `#32 P5` CI deterministic (`57/57`), `--profile dsp` **`28/28 PASS`**. |
 
 ---
 
@@ -50,6 +50,10 @@
 - **Shipped:** Flagship `HOME` `8 ENG | 4+4 | MIX` + `SCOPE | FFT | 3D` + `OSC CORE` 4×2 + universal `CORE PAGES` (`op 112 sub 8..11`).
 - **Shipped:** 14 new native `800×600` LCD parity pages (`184` total / `156` `GR_*`), `#7 TONEWHEEL` 9 drawbars + C/V + Leslie, `#75 SUBHARM` 4 dividers, unlocked `#17 WSEQ`/`#13 SLICE`/`#57 SEEDS`/`#22 VECTOR`, `ADDITIVE-512` 32v (`GR_ADD_PRO`), and 7 new `.f12` chunks (`ADD5`/`WSEQ`/`SLCF`/`SEED`/`VEC4`/`B3CW`/`SHDV`).
 - **Shipped:** Stereo-isolated `FEM 3D`/`TUBE RACK`, 9-ch `HOA2` ACN/SN3D DAW auxiliary buses (`VST3`/`CLAP`/`LV2`, `CTest 4/4`), aligned 16D `MOSAIC` top-k cosine indexer, and `NPU Studio Forge v2` (Rectified Flow + EN/ES G2P).
+
+### Horizon 2c — Flagship Gap Closure, Official AI Packs & DSP `28/28` Polish *(Shipped in `v5.49`–`v5.50` / `Studio 5.5.0`–`5.5.1`)*
+- **Shipped (`v5.49` / `5.5.0`):** Seamless Sound Switching (`SSS`, isolated `.pool` ring/snap `250 ms` $\cos^2$ tails), upgraded `UPOLS` NEON `IT_CONVL` (`8` factory IRs incl. `CHARCAB` + `USR1..USR4` `.wav` IRs, `.f12` `IRCV`), Global Voice `FLAVOUR` + `Per-Note Parameter Locks` (`GR_FLAV_LOCK`, `.f12` `FLVK`), live Modulation Rings (`ED_CRV op 112 sub 12`), 2-tap `Tap-to-Map` `SMAT 40`, interactive 8-node Touch `MSEG`, and 3 official GitHub-hosted open-source `.tflite` AI packs (`P4`/`P5`/`P6`) with 1-tap downloader verified live on `OPD2514` (`LiteRT 2.4.1` XNNPACK CPU).
+- **Shipped (`v5.50` / `5.5.1`):** Fixed the `v5.49` Seamless Sound Switching (`SSS`) ghost-tail bug (`ui.c:2353` live-voice gate + `ul_sss_reset_all()` in QA harnesses), which was the single root cause behind all 3 pre-existing `--profile dsp` failures (`IT_FFB914_914FB`, `S3_FRICATIVES`, `G4_MRD_IMPACT_PP` → **`28/28 PASS`** with `0/73` loudness regressions), fixed `4 · MOD` tab bar ellipsis in `DECK` (`SignalChainRibbon`), and wired explicit LiteRT `Environment.Option.DispatchLibraryDir`/`CompilerPluginLibraryDir` + `com.google.ai.edge.litert:litert-gpu:2.4.1` (silicon NPU/GPU check queued for when `OPD2514` returns from Antigravity Mobile).
 
 ### Horizon 3 — Physical ARM64 SBC & Open-Hardware Stage Synth *(2027+)*
 - Native Linux ARM64 **Raspberry Pi 5 / CM5** real-time audio image with rotary-encoder/LCD carrier PCB (`docs/SBC-ARM64-PORT-2027.md`), reusing the Geometry A `4:3` cockpit and `fl_hal.h` core unchanged.

@@ -2350,7 +2350,13 @@ static void apply_preset_to(track_t *t, uint32_t pi)
         return;                                       /* (core.h drum_from_perc) */
     }
 #if FELUCCA_UNLEASHED
-    if (t->preset != pi) ul_sss_capture_switch(trk_index(t));
+    if (t->preset != pi) {
+        int sss_live = 0;
+        for (uint32_t vi = 0u; vi < NVOICE; vi++) {
+            if (t->v[vi].active) { sss_live = 1; break; }
+        }
+        if (sss_live) ul_sss_capture_switch(trk_index(t));
+    }
 #endif
     load_begin(t, UNDO_SOUND);
     panic_req |= (uint8_t)(1u << trk_index(t));       /* MONO/POLY may change: release what sounds */

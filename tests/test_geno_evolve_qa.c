@@ -252,6 +252,7 @@ int main(void)
             uint32_t pi = MRD_CHECK[ci];
             memset(trk, 0, sizeof trk);
             memset(eng_mem_owner, 0, sizeof eng_mem_owner);
+            ul_sss_reset_all();
             track_t *t = &trk[0];
             track_defaults(t);
             set_engine_of(t, ENGI_MORPHO_RD);
@@ -311,6 +312,7 @@ int main(void)
             uint8_t imp = (ii == 0) ? 20u : 127u;
             memset(trk, 0, sizeof trk);
             memset(eng_mem_owner, 0, sizeof eng_mem_owner);
+            ul_sss_reset_all();
             track_t *t = &trk[0];
             track_defaults(t);
             set_engine_of(t, ENGI_MORPHO_RD);
