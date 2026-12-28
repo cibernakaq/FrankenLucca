@@ -405,9 +405,9 @@ static void test_all_19_fx_pages_480(void)
         if (sig0 != sig1 && memcmp(fb_prev, host_screen, sizeof fb_prev) != 0)
             anim_diff++;
     }
-    check("Exactly 19 FAM_FX pages verified", n_fx == 19u);
+    check("Exactly 21 FAM_FX pages verified", n_fx == 21u);
     printf("  Animated FX pages producing distinct frame pixels: %u/%u\n", anim_diff, n_fx);
-    check("At least 16/19 FX pages animate visually across ui.frame", anim_diff >= 16u);
+    check("At least 18/21 FX pages animate visually across ui.frame", anim_diff >= 18u);
 }
 
 static void test_all_6_arp_pages_480(void)

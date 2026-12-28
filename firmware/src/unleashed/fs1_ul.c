@@ -672,6 +672,108 @@ static int fs1_voc_start_read(const char *name)
     return 1;
 }
 
+/* v5.47 NPU Studio Forge: atomic WAV auto-load from /data/samples/<name>.wav */
+static uint8_t fs1_forge_target, fs1_forge_slot;
+static char    fs1_forge_name[48];
+
+static int ul_forge_load_wav_mem(uint8_t target, uint8_t slot, const uint8_t *buf, uint32_t bytes, const char *name)
+{
+    uint32_t s = (uint32_t)(slot % UL_USR_SMP_SLOTS);
+    if (!buf || bytes < 44u || bytes > FS1_BUF_CAP)
+        return 0;
+    if (target == 0u) {
+#ifdef UNLEASHED_UL_MULTISAMPLE_H
+        if (ul_sfz_load_single_wav_mem((uint8_t)s, buf, bytes)) {
+            if ((TSEL->eng_req % NENGINES) != ENGI_SAMPLE)
+                set_engine(ENGI_SAMPLE);
+            ui_message("FORGE -> SAMPLE");
+            return 1;
+        }
+#endif
+        return 0;
+    }
+    if (!ul_usr_import_wav(s, buf, bytes, (name && name[0]) ? name : "forge.wav"))
+        return 0;
+    if (target == 1u) {
+        if ((TSEL->eng_req % NENGINES) != ENGI_GRNSM)
+            set_engine(ENGI_GRNSM);
+        TSEL->p[P_E1] = (int16_t)(8u + s);
+        ui_message("FORGE -> GRNSM");
+        return 1;
+    }
+    if (target == 2u) {
+        slc_scan_pcm(s);
+        if ((TSEL->eng_req % NENGINES) != 13u /* SLICE */)
+            set_engine(13u);
+        TSEL->p[P_E0] = (int16_t)(SLC_SRC_RAM0 + s);
+        ui_message("FORGE -> SLICE");
+        return 1;
+    }
+    if (target == 3u) {
+#ifdef ENGI_MOSAIC
+        if ((TSEL->eng_req % NENGINES) != ENGI_MOSAIC)
+            set_engine(ENGI_MOSAIC);
+#endif
+        TSEL->p[P_E0] = (int16_t)(MOSAIC_USR1 + s);
+        ui_message("FORGE -> MOSAIC");
+        return 1;
+    }
+    return 0;
+}
+
+static void fs1_on_forge_done(int rc, uint32_t bytes)
+{
+    int ok = 0;
+    if (rc == FS1_OK && bytes > 0u)
+        ok = ul_forge_load_wav_mem(fs1_forge_target, fs1_forge_slot, fs1.buf, bytes, fs1_forge_name);
+    if (!ok)
+        ui_message(rc == FS1_ENOENT ? "FORGE WAV MISSING" : "FORGE LOAD ERR");
+    fs1.ui_ver++;
+    ui.force = 1;
+}
+
+static int fs1_forge_start_read(uint8_t target, uint8_t slot, const char *rel_name)
+{
+    uint32_t i = 0u, j = 0u, chunk;
+    const char *dir = "/data/samples";
+    if (target > 3u || !rel_name || !rel_name[0])
+        return FS1_ENOENT;
+    for (j = 0u; rel_name[j]; j++) {
+        char c = rel_name[j];
+        if (c == '/' || c == '\\') return FS1_ENOENT;
+        if (c == '.' && rel_name[j + 1u] == '.') return FS1_ENOENT;
+    }
+    if (fs1_busy())
+        return FS1_EBUSY;
+    fs1_forge_target = target;
+    fs1_forge_slot = (uint8_t)(slot % UL_USR_SMP_SLOTS);
+    for (j = 0u; rel_name[j] && j + 1u < sizeof(fs1_forge_name); j++)
+        fs1_forge_name[j] = rel_name[j];
+    fs1_forge_name[j] = 0;
+    for (j = 0u; dir[j] && i + 2u < sizeof(fs1.job_path); j++)
+        fs1.job_path[i++] = dir[j];
+    fs1.job_path[i++] = '/';
+    for (j = 0u; fs1_forge_name[j] && i + 1u < sizeof(fs1.job_path); j++)
+        fs1.job_path[i++] = fs1_forge_name[j];
+    fs1.job_path[i] = 0;
+    fs1.job = FS1_JOB_READ;
+    fs1.job_kind = FS1_KIND_SMP;
+    fs1.job_len = 0u;
+    fs1.job_off = 0u;
+    fs1.cb = fs1_on_forge_done;
+    chunk = FS1_BUF_CAP > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : FS1_BUF_CAP;
+    fs1.req_id = rfm1_fs_request(FS1_OP_READ, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
+                                 0, fs1.buf, (int32_t)chunk);
+    if (fs1.req_id <= 0) {
+        int32_t rc = fs1.req_id;
+        if (rc == FS1_ENOFOLDER) fs1.available = 0;
+        fs1.job = FS1_JOB_NONE;
+        fs1.cb = 0;
+        return rc;
+    }
+    return 1;
+}
+
 static void fs1_sync_tick(void);
 static void fs1_gm_sf2_pump_tick(void);
 

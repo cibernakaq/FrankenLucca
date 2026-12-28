@@ -60,4 +60,37 @@ static inline int ul_mosaic_embed_nearest(const float *query16)
     return best;
 }
 
+/* Returns top-k (up to 6) corpus indices sorted descending by cosine similarity. */
+static inline int ul_mosaic_embed_topk(const float *query16, uint32_t k_max, int *out_idx)
+{
+    if (!ul_mosaic_embed.npu_ready || ul_mosaic_embed.count == 0u || !query16 || !out_idx || k_max == 0u)
+        return 0;
+    if (k_max > 6u) k_max = 6u;
+    float qn = 0.0f;
+    for (uint32_t d = 0u; d < UL_MOSAIC_EMBED_DIM; d++) qn += query16[d] * query16[d];
+    if (qn < 1e-8f) return 0;
+    float inv_q = 1.0f / sqrtf(qn);
+    float best_dot[6] = { -2.0f, -2.0f, -2.0f, -2.0f, -2.0f, -2.0f };
+    int   best_id[6]  = { -1, -1, -1, -1, -1, -1 };
+    int found = 0;
+    for (uint32_t i = 0u; i < ul_mosaic_embed.count; i++) {
+        float dot = 0.0f;
+        for (uint32_t d = 0u; d < UL_MOSAIC_EMBED_DIM; d++)
+            dot += ul_mosaic_embed.vec[i][d] * query16[d] * inv_q;
+        if (dot > best_dot[k_max - 1u]) {
+            uint32_t ins = k_max - 1u;
+            while (ins > 0u && dot > best_dot[ins - 1u]) {
+                best_dot[ins] = best_dot[ins - 1u];
+                best_id[ins] = best_id[ins - 1u];
+                ins--;
+            }
+            best_dot[ins] = dot;
+            best_id[ins] = (int)i;
+            if ((uint32_t)found < k_max) found++;
+        }
+    }
+    for (int k = 0; k < found; k++) out_idx[k] = best_id[k];
+    return found;
+}
+
 #endif /* UNLEASHED_UL_MOSAIC_EMBED_H */

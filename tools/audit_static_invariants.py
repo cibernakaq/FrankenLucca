@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STUDIO = ROOT.parent / "RemoteFM1Android"
+STUDIO = next((p for p in (ROOT.parent / "FrankenLucca-Studio", ROOT.parent / "RemoteFM1Android") if p.is_dir()), ROOT.parent / "RemoteFM1Android")
 FAILS = []
 
 

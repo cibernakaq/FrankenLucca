@@ -2227,9 +2227,8 @@ static int ul_edit_row2_knob(uint32_t k, int32_t s)
     ul_lay_sync();
         if (ul_view_dense_active() && ul_lay.card2_h) {   /* DETAIL: ARP + K1..K4 edits Row 2 */
         if (ui.home) {
-            int edit_lv = !home_levels();
-            track_t *ht = edit_lv ? &trk[ui_bank_trk(k)] : TSEL;
-            uint32_t pid = edit_lv ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[k & 3u];
+            track_t *ht = TSEL;
+            uint32_t pid = ul_home_slot_param(4u + (k & 3u), &ht, 0);
             int16_t *vp = &ht->p[pid];
             const param_desc_t *d = track_desc(ht, pid);
             if (part_off((uint32_t)(ht - trk))) {

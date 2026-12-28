@@ -3088,6 +3088,83 @@ static void proj_f12_reset_ext_defaults(void)
     memset(ul_user_dsp_cfg, 0, sizeof ul_user_dsp_cfg);
     memset(ul_osc_view_mode, 0, sizeof ul_osc_view_mode);
     ul_v100_ensure_defaults();
+#ifdef UNLEASHED_UL_ENV_LFO_PRO_H
+    ul_env_lfo_pro_reset();
+#endif
+    memset(ul_smat_via, 0, sizeof ul_smat_via);
+    memset(ul_smat_key_lo, 0, sizeof ul_smat_key_lo);
+    memset(ul_smat_key_hi, 0, sizeof ul_smat_key_hi);
+#ifdef UL_STEP_MOD_H
+    ul_smod_reset();
+#endif
+#ifdef UL_CHORD_COND_H
+    ul_ccond_reset();
+#endif
+#ifdef UL_CANON_H
+    ul_canon_reset();
+#endif
+#ifdef UL_POLYRHYTHM_H
+    memset(ul_poly_clk, 0, sizeof ul_poly_clk);
+#endif
+#ifdef UL_STEP_MPE_H
+    ul_smpe_reset();
+#endif
+#ifdef UL_AI_SEQ_H
+    memset(&ul_groove_tensor, 0, sizeof ul_groove_tensor);
+#endif
+#ifdef UL_SEQ_PRO_RT_H
+    ul_seq_arb_mask = UL_SEQ_ARB_DEFAULT;
+    ul_seq_link_lmid = 1u;
+#endif
+#ifdef UNLEASHED_UL_TUBE_RACK_H
+    ul_tube_rack_init();
+#endif
+#ifdef UNLEASHED_UL_DUELL_VA_H
+    ul_duell_va_init();
+#endif
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+    ul_spatial_init();
+#endif
+#ifdef UNLEASHED_UL_FEM_CAVITY3D_H
+    ul_fem_trk_init();
+#endif
+#ifdef UNLEASHED_UL_ADD512_NEON_H
+    for (uint32_t ti_a = 0u; ti_a < 8u; ti_a++) {
+        ul_add64_density[ti_a] = 0u;
+        ul_add64_sethares[ti_a] = 0u;
+    }
+#endif
+#ifdef UNLEASHED_UL_WAVESCAN_H
+    ul_ws_init();
+#endif
+#ifdef WSEQ_USR_NSEQ
+    wseq_usr_inited = 0u;
+    wseq_ensure_usr_defaults();
+    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) wseq_trk_cfg[ti_p].sync_div = 0u;
+#endif
+#if FELUCCA_SLICE
+    slc_scfg_inited = 0u;
+    slc_scfg_ensure();
+    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) slc_timelock[ti_p] = 0u;
+#endif
+#ifdef UNLEASHED_ENG_SEEDS_C
+    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) {
+        memset(&seeds_trk_cfg[ti_p], 0, sizeof(seeds_trk_cfg[ti_p]));
+        seeds_ensure_cfg(ti_p);
+    }
+#endif
+#ifdef VEC_NW
+    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) {
+        memset(&vec_trk_cfg[ti_p], 0, sizeof(vec_trk_cfg[ti_p]));
+        vec_ensure_cfg(ti_p);
+    }
+#endif
+#ifdef UNLEASHED_UL_WHEEL_B3_C
+    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) ul_wheel_b3_reset(ti_p);
+#endif
+#ifdef UNLEASHED_ENG_SUBHARM_C
+    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) ul_subharm_reset(ti_p);
+#endif
 }
 
 static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
@@ -3231,8 +3308,280 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
     ul_tlv_write_chunk(&w, "FXRT", &ul_fx_route, sizeof ul_fx_route);
     ul_tlv_write_chunk(&w, "XMRP", &ul_xmorph, sizeof ul_xmorph);
 #ifdef UNLEASHED_UL_ENV_LFO_PRO_H
-    ul_tlv_write_chunk(&w, "ELPR", ul_env_pro, sizeof ul_env_pro);
+    {
+        uint8_t elpr_buf[sizeof ul_env_pro + sizeof ul_lfo_pro + sizeof ul_envf_pro + sizeof ul_mseg_sync];
+        uint32_t eoff = 0u;
+        memcpy(elpr_buf + eoff, ul_env_pro, sizeof ul_env_pro); eoff += (uint32_t)sizeof ul_env_pro;
+        memcpy(elpr_buf + eoff, ul_lfo_pro, sizeof ul_lfo_pro); eoff += (uint32_t)sizeof ul_lfo_pro;
+        memcpy(elpr_buf + eoff, ul_envf_pro, sizeof ul_envf_pro); eoff += (uint32_t)sizeof ul_envf_pro;
+        memcpy(elpr_buf + eoff, ul_mseg_sync, sizeof ul_mseg_sync); eoff += (uint32_t)sizeof ul_mseg_sync;
+        ul_tlv_write_chunk(&w, "ELPR", elpr_buf, eoff);
+    }
+    {
+        uint8_t smx4_buf[sizeof ul_smat_via + sizeof ul_smat_key_lo + sizeof ul_smat_key_hi + sizeof ul_smat_slew];
+        uint32_t soff = 0u;
+        memcpy(smx4_buf + soff, ul_smat_via, sizeof ul_smat_via); soff += (uint32_t)sizeof ul_smat_via;
+        memcpy(smx4_buf + soff, ul_smat_key_lo, sizeof ul_smat_key_lo); soff += (uint32_t)sizeof ul_smat_key_lo;
+        memcpy(smx4_buf + soff, ul_smat_key_hi, sizeof ul_smat_key_hi); soff += (uint32_t)sizeof ul_smat_key_hi;
+        memcpy(smx4_buf + soff, ul_smat_slew, sizeof ul_smat_slew); soff += (uint32_t)sizeof ul_smat_slew;
+        ul_tlv_write_chunk(&w, "SMX4", smx4_buf, soff);
+    }
 #endif
+#ifdef UNLEASHED_UL_TUBE_RACK_H
+    {
+        uint8_t tb[8u * 6u];
+        for (t = 0u; t < 8u; t++) {
+            tb[t * 6u + 0u] = ul_tube_rack[t].model;
+            tb[t * 6u + 1u] = ul_tube_rack[t].adaa2;
+            tb[t * 6u + 2u] = ul_tube_rack[t].drive;
+            tb[t * 6u + 3u] = ul_tube_rack[t].bias;
+            tb[t * 6u + 4u] = ul_tube_rack[t].sag;
+            tb[t * 6u + 5u] = ul_tube_rack[t].mix;
+        }
+        ul_tlv_write_chunk(&w, "TUBR", tb, (uint32_t)sizeof tb);
+    }
+#endif
+#ifdef UNLEASHED_UL_DUELL_VA_H
+    {
+        uint8_t db[8u * 6u];
+        for (t = 0u; t < 8u; t++) {
+            db[t * 6u + 0u] = ul_duell_va[t].enabled;
+            db[t * 6u + 1u] = ul_duell_va[t].self_osc;
+            db[t * 6u + 2u] = ul_duell_va[t].wavefold;
+            db[t * 6u + 3u] = ul_duell_va[t].bass_guard;
+            db[t * 6u + 4u] = ul_duell_va[t].unison_n;
+            db[t * 6u + 5u] = ul_duell_va[t].unison_detune;
+        }
+        ul_tlv_write_chunk(&w, "DLVA", db, (uint32_t)sizeof db);
+    }
+#endif
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+    {
+        uint8_t sb[8u * 4u];
+        for (t = 0u; t < 8u; t++) {
+            sb[t * 4u + 0u] = ul_spatial_cfg[t].mode;
+            sb[t * 4u + 1u] = ul_spatial_cfg[t].az_q7;
+            sb[t * 4u + 2u] = ul_spatial_cfg[t].el_q7;
+            sb[t * 4u + 3u] = ul_spatial_cfg[t].rsv;
+        }
+        ul_tlv_write_chunk(&w, "SPAT", sb, (uint32_t)sizeof sb);
+    }
+#endif
+#ifdef UNLEASHED_UL_FEM_CAVITY3D_H
+    {
+        uint8_t fb[8u * 5u];
+        for (t = 0u; t < 8u; t++) {
+            fb[t * 5u + 0u] = ul_fem_trk[t].enabled;
+            fb[t * 5u + 1u] = ul_fem_trk[t].cav_id;
+            fb[t * 5u + 2u] = ul_fem_trk[t].scale_q7;
+            fb[t * 5u + 3u] = ul_fem_trk[t].damp_q7;
+            fb[t * 5u + 4u] = ul_fem_trk[t].mix;
+        }
+        ul_tlv_write_chunk(&w, "FEM3", fb, (uint32_t)sizeof fb);
+    }
+#endif
+#ifdef UNLEASHED_UL_ADD512_NEON_H
+    {
+        uint8_t ab[16];
+        for (t = 0u; t < 8u; t++) {
+            ab[t] = ul_add64_density[t];
+            ab[8u + t] = ul_add64_sethares[t];
+        }
+        ul_tlv_write_chunk(&w, "ADD5", ab, (uint32_t)sizeof ab);
+    }
+#endif
+#ifdef WSEQ_USR_NSEQ
+    {
+        uint8_t wb[4u * (1u + 16u * 5u) + NTRK];
+        uint32_t o = 0u;
+        wseq_ensure_usr_defaults();
+        for (uint32_t u = 0u; u < 4u; u++) {
+            wb[o++] = wseq_usr_seq[u].n;
+            for (k = 0u; k < 16u; k++) {
+                wb[o++] = wseq_usr_seq[u].st[k].wave;
+                wb[o++] = (uint8_t)((int32_t)wseq_usr_seq[u].st[k].semi + 24);
+                wb[o++] = wseq_usr_seq[u].st[k].lvl;
+                wb[o++] = wseq_usr_seq[u].st[k].xfade_shape;
+                wb[o++] = wseq_usr_seq[u].st[k].dur_q4;
+            }
+        }
+        for (t = 0u; t < NTRK; t++) wb[o++] = wseq_trk_cfg[t].sync_div;
+        ul_tlv_write_chunk(&w, "WSEQ", wb, o);
+    }
+#endif
+#if FELUCCA_SLICE
+    {
+        uint8_t sb[NTRK * (SLC_AUTO * 4u + 1u)];
+        uint32_t o = 0u;
+        slc_scfg_ensure();
+        for (t = 0u; t < NTRK; t++) {
+            sb[o++] = slc_timelock[t] ? 1u : 0u;
+            for (k = 0u; k < SLC_AUTO; k++) {
+                sb[o++] = (uint8_t)((int32_t)slc_scfg[t][k].pitch_st + 24);
+                sb[o++] = slc_scfg[t][k].gain;
+                sb[o++] = slc_scfg[t][k].rev;
+                sb[o++] = slc_scfg[t][k].choke_grp;
+            }
+        }
+        ul_tlv_write_chunk(&w, "SLCF", sb, o);
+    }
+#endif
+#ifdef UNLEASHED_ENG_SEEDS_C
+    {
+        /* Per track: 6 flags + 4*2 ms + 4*(4 ratio + 4 amp + mod + color) = 54 B */
+        uint8_t sdb[NTRK * 54u];
+        uint32_t o = 0u;
+        for (t = 0u; t < NTRK; t++) {
+            seeds_ensure_cfg(t);
+            const seeds_trk_cfg_t *sc = &seeds_trk_cfg[t];
+            sdb[o++] = sc->custom_wp_en ? 1u : 0u;
+            sdb[o++] = sc->wp_auto_traj ? 1u : 0u;
+            sdb[o++] = sc->wp_loop;
+            sdb[o++] = sc->seed_env_mode;
+            sdb[o++] = sc->seed_decay;
+            sdb[o++] = sc->stereo_spread;
+            for (k = 0u; k < 4u; k++) {
+                sdb[o++] = (uint8_t)(sc->wp_ms[k] & 0xFFu);
+                sdb[o++] = (uint8_t)((sc->wp_ms[k] >> 8) & 0xFFu);
+            }
+            for (uint32_t wi = 0u; wi < 4u; wi++) {
+                const seeds_wp_t *wp = &sc->wp[wi];
+                for (k = 0u; k < 4u; k++)
+                    sdb[o++] = (uint8_t)clamp((int32_t)((wp->ratio[k] - 0.125f) * (255.0f / 15.875f) + 0.5f), 0, 255);
+                for (k = 0u; k < 4u; k++)
+                    sdb[o++] = (uint8_t)clamp((int32_t)(wp->amp[k] * 255.0f + 0.5f), 0, 255);
+                sdb[o++] = (uint8_t)clamp((int32_t)(wp->mod_depth * (255.0f / 1.5f) + 0.5f), 0, 255);
+                sdb[o++] = (uint8_t)clamp((int32_t)(wp->color * 255.0f + 0.5f), 0, 255);
+            }
+        }
+        ul_tlv_write_chunk(&w, "SEED", sdb, o);
+    }
+#endif
+#ifdef VEC_NW
+    {
+        /* Per track: 2 flags + 4x + 4y + 4*2 ms = 18 B */
+        uint8_t vb[NTRK * 18u];
+        uint32_t o = 0u;
+        for (t = 0u; t < NTRK; t++) {
+            vec_ensure_cfg(t);
+            const vec_trk_cfg_t *vc = &vec_trk_cfg[t];
+            vb[o++] = vc->env4_en ? 1u : 0u;
+            vb[o++] = vc->env4_loop;
+            for (k = 0u; k < 4u; k++) vb[o++] = (uint8_t)((int32_t)vc->env4_x[k] + 64);
+            for (k = 0u; k < 4u; k++) vb[o++] = (uint8_t)((int32_t)vc->env4_y[k] + 64);
+            for (k = 0u; k < 4u; k++) {
+                vb[o++] = (uint8_t)(vc->env4_ms[k] & 0xFFu);
+                vb[o++] = (uint8_t)((vc->env4_ms[k] >> 8) & 0xFFu);
+            }
+        }
+        ul_tlv_write_chunk(&w, "VEC4", vb, o);
+    }
+#endif
+#ifdef UNLEASHED_UL_WHEEL_B3_C
+    {
+        uint8_t b3[NTRK * 12u];
+        uint32_t o = 0u;
+        for (t = 0u; t < NTRK; t++) {
+            wheel_b3_custom_t wc;
+            ul_wheel_b3_get(t, &wc);
+            b3[o++] = wc.custom_en ? 1u : 0u;
+            for (k = 0u; k < 9u; k++) b3[o++] = wc.bars[k];
+            b3[o++] = wc.cv_override;
+            b3[o++] = wc.leslie_mic;
+        }
+        ul_tlv_write_chunk(&w, "B3CW", b3, o);
+    }
+#endif
+#ifdef UNLEASHED_ENG_SUBHARM_C
+    {
+        uint8_t sh[NTRK * 9u];
+        uint32_t o = 0u;
+        for (t = 0u; t < NTRK; t++) {
+            sh[o++] = subharm_trk_cfg[t].custom_en ? 1u : 0u;
+            for (k = 0u; k < 4u; k++) sh[o++] = subharm_trk_cfg[t].div[k];
+            for (k = 0u; k < 4u; k++) sh[o++] = subharm_trk_cfg[t].lvl[k];
+        }
+        ul_tlv_write_chunk(&w, "SHDV", sh, o);
+    }
+#endif
+    {
+        uint32_t h_sq = ul_tlv_begin(&w, "SEQP");
+        uint8_t seq_ver = 1u;
+        ul_tlv_put_u8(&w, seq_ver);
+#ifdef UL_SEQ_PRO_RT_H
+        ul_tlv_put_u8(&w, ul_seq_arb_mask);
+        ul_tlv_put_u8(&w, ul_seq_link_lmid);
+#else
+        ul_tlv_put_u8(&w, 0u);
+        ul_tlv_put_u8(&w, 1u);
+#endif
+#ifdef UL_AI_SEQ_H
+        ul_tlv_put_u8(&w, ul_groove_tensor.feel_idx);
+        ul_tlv_put_u8(&w, ul_groove_tensor.intensity);
+#else
+        ul_tlv_put_u8(&w, 0u);
+        ul_tlv_put_u8(&w, 0u);
+#endif
+#ifdef UL_CHORD_COND_H
+        ul_tlv_put_u16(&w, (uint16_t)sizeof ul_ccond);
+        ul_tlv_put_bytes(&w, &ul_ccond, (uint32_t)sizeof ul_ccond);
+#else
+        ul_tlv_put_u16(&w, 0u);
+#endif
+#ifdef UL_CANON_H
+        ul_tlv_put_u16(&w, (uint16_t)sizeof ul_canon);
+        ul_tlv_put_bytes(&w, ul_canon, (uint32_t)sizeof ul_canon);
+#else
+        ul_tlv_put_u16(&w, 0u);
+#endif
+#ifdef UL_POLYRHYTHM_H
+        ul_tlv_put_u16(&w, (uint16_t)sizeof ul_poly_clk);
+        ul_tlv_put_bytes(&w, ul_poly_clk, (uint32_t)sizeof ul_poly_clk);
+#else
+        ul_tlv_put_u16(&w, 0u);
+#endif
+#ifdef UL_STEP_MOD_H
+        {
+            uint16_t n_sm = 0u;
+            uint32_t st, ch;
+            for (t = 0u; t < 8u; t++)
+                for (st = 0u; st < 1024u; st++)
+                    if (ul_smod.mod[t][st]) n_sm++;
+            ul_tlv_put_u16(&w, n_sm);
+            for (t = 0u; t < 8u; t++)
+                for (st = 0u; st < 1024u; st++)
+                    if (ul_smod.mod[t][st]) {
+                        ul_tlv_put_u8(&w, (uint8_t)t);
+                        ul_tlv_put_u16(&w, (uint16_t)st);
+                        ul_tlv_put_u16(&w, ul_smod.mod[t][st]);
+                    }
+            uint16_t n_ch = 0u;
+            for (t = 0u; t < 8u; t++)
+                for (ch = 0u; ch < UL_SCHAIN_MAX; ch++)
+                    if (ul_smod.chains[t][ch].active) n_ch++;
+            ul_tlv_put_u16(&w, n_ch);
+            for (t = 0u; t < 8u; t++)
+                for (ch = 0u; ch < UL_SCHAIN_MAX; ch++)
+                    if (ul_smod.chains[t][ch].active) {
+                        ul_tlv_put_u8(&w, (uint8_t)t);
+                        ul_tlv_put_bytes(&w, &ul_smod.chains[t][ch], (uint32_t)sizeof(ul_stoch_chain_t));
+                    }
+        }
+#else
+        ul_tlv_put_u16(&w, 0u);
+        ul_tlv_put_u16(&w, 0u);
+#endif
+#ifdef UL_STEP_MPE_H
+        ul_tlv_put_u8(&w, ul_smpe.enabled_mask);
+        ul_tlv_put_u16(&w, ul_smpe.count);
+        for (i = 0u; i < ul_smpe.count && i < UL_SMPE_MAX; i++)
+            ul_tlv_put_bytes(&w, &ul_smpe.rec[i], (uint32_t)sizeof(ul_smpe_rec_t));
+#else
+        ul_tlv_put_u8(&w, 0u);
+        ul_tlv_put_u16(&w, 0u);
+#endif
+        ul_tlv_end(&w, h_sq);
+    }
     ul_tlv_write_chunk(&w, "ARPS", ul_arp_v536, sizeof ul_arp_v536);
     ul_tlv_write_chunk(&w, "ARPP", ul_arp_snap, sizeof ul_arp_snap);
 #ifdef UNLEASHED_UL_STRING_ARTIC_H
@@ -3709,9 +4058,258 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
                 } else if (memcmp(stag, "XMRP", 4u) == 0 && slen == sizeof ul_xmorph) {
                     memcpy(&ul_xmorph, sd, sizeof ul_xmorph);
 #ifdef UNLEASHED_UL_ENV_LFO_PRO_H
-                } else if (memcmp(stag, "ELPR", 4u) == 0 && slen == sizeof ul_env_pro) {
-                    memcpy(ul_env_pro, sd, sizeof ul_env_pro);
+                } else if (memcmp(stag, "ELPR", 4u) == 0) {
+                    const uint32_t full_sz = (uint32_t)(sizeof ul_env_pro + sizeof ul_lfo_pro + sizeof ul_envf_pro + sizeof ul_mseg_sync);
+                    if (slen == full_sz) {
+                        uint32_t eoff = 0u;
+                        memcpy(ul_env_pro, sd + eoff, sizeof ul_env_pro); eoff += (uint32_t)sizeof ul_env_pro;
+                        memcpy(ul_lfo_pro, sd + eoff, sizeof ul_lfo_pro); eoff += (uint32_t)sizeof ul_lfo_pro;
+                        memcpy(ul_envf_pro, sd + eoff, sizeof ul_envf_pro); eoff += (uint32_t)sizeof ul_envf_pro;
+                        memcpy(ul_mseg_sync, sd + eoff, sizeof ul_mseg_sync);
+                    } else if (slen == sizeof ul_env_pro) {
+                        memcpy(ul_env_pro, sd, sizeof ul_env_pro);
+                        memset(ul_lfo_pro, 0, sizeof ul_lfo_pro);
+                        memset(ul_mseg_sync, 0, sizeof ul_mseg_sync);
+                    }
+                } else if (memcmp(stag, "SMX4", 4u) == 0 &&
+                           slen == sizeof ul_smat_via + sizeof ul_smat_key_lo + sizeof ul_smat_key_hi + sizeof ul_smat_slew) {
+                    uint32_t soff = 0u;
+                    memcpy(ul_smat_via, sd + soff, sizeof ul_smat_via); soff += (uint32_t)sizeof ul_smat_via;
+                    memcpy(ul_smat_key_lo, sd + soff, sizeof ul_smat_key_lo); soff += (uint32_t)sizeof ul_smat_key_lo;
+                    memcpy(ul_smat_key_hi, sd + soff, sizeof ul_smat_key_hi); soff += (uint32_t)sizeof ul_smat_key_hi;
+                    memcpy(ul_smat_slew, sd + soff, sizeof ul_smat_slew);
 #endif
+#ifdef UNLEASHED_UL_TUBE_RACK_H
+                } else if (memcmp(stag, "TUBR", 4u) == 0 && slen == 8u * 6u) {
+                    ul_tube_rack_init();
+                    for (uint32_t ti_r = 0u; ti_r < 8u; ti_r++) {
+                        ul_tube_rack[ti_r].model = sd[ti_r * 6u + 0u];
+                        ul_tube_rack[ti_r].adaa2 = sd[ti_r * 6u + 1u];
+                        ul_tube_rack[ti_r].drive = sd[ti_r * 6u + 2u];
+                        ul_tube_rack[ti_r].bias  = sd[ti_r * 6u + 3u];
+                        ul_tube_rack[ti_r].sag   = sd[ti_r * 6u + 4u];
+                        ul_tube_rack[ti_r].mix   = sd[ti_r * 6u + 5u];
+                    }
+#endif
+#ifdef UNLEASHED_UL_DUELL_VA_H
+                } else if (memcmp(stag, "DLVA", 4u) == 0 && slen == 8u * 6u) {
+                    ul_duell_va_init();
+                    for (uint32_t ti_d = 0u; ti_d < 8u; ti_d++) {
+                        ul_duell_va[ti_d].enabled       = sd[ti_d * 6u + 0u];
+                        ul_duell_va[ti_d].self_osc      = sd[ti_d * 6u + 1u];
+                        ul_duell_va[ti_d].wavefold      = sd[ti_d * 6u + 2u];
+                        ul_duell_va[ti_d].bass_guard    = sd[ti_d * 6u + 3u];
+                        ul_duell_va[ti_d].unison_n      = sd[ti_d * 6u + 4u];
+                        ul_duell_va[ti_d].unison_detune = sd[ti_d * 6u + 5u];
+                    }
+#endif
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+                } else if (memcmp(stag, "SPAT", 4u) == 0 && slen == 8u * 4u) {
+                    ul_spatial_init();
+                    for (uint32_t ti_s = 0u; ti_s < 8u; ti_s++) {
+                        ul_spatial_cfg[ti_s].mode  = sd[ti_s * 4u + 0u];
+                        ul_spatial_cfg[ti_s].az_q7 = sd[ti_s * 4u + 1u];
+                        ul_spatial_cfg[ti_s].el_q7 = sd[ti_s * 4u + 2u];
+                        ul_spatial_cfg[ti_s].rsv   = sd[ti_s * 4u + 3u];
+                    }
+#endif
+#ifdef UNLEASHED_UL_FEM_CAVITY3D_H
+                } else if (memcmp(stag, "FEM3", 4u) == 0 && slen == 8u * 5u) {
+                    ul_fem_trk_init();
+                    for (uint32_t ti_f = 0u; ti_f < 8u; ti_f++) {
+                        ul_fem_trk[ti_f].enabled  = sd[ti_f * 5u + 0u];
+                        ul_fem_trk[ti_f].cav_id   = sd[ti_f * 5u + 1u];
+                        ul_fem_trk[ti_f].scale_q7 = sd[ti_f * 5u + 2u];
+                        ul_fem_trk[ti_f].damp_q7  = sd[ti_f * 5u + 3u];
+                        ul_fem_trk[ti_f].mix      = sd[ti_f * 5u + 4u];
+                        ul_fem_trk[ti_f].dirty    = 1u;
+                    }
+#endif
+#ifdef UNLEASHED_UL_ADD512_NEON_H
+                } else if (memcmp(stag, "ADD5", 4u) == 0 && slen == 16u) {
+                    for (uint32_t ti_a = 0u; ti_a < 8u; ti_a++) {
+                        ul_add64_density[ti_a] = sd[ti_a] > 2u ? 2u : sd[ti_a];
+                        ul_add64_sethares[ti_a] = sd[8u + ti_a] ? 1u : 0u;
+                    }
+#endif
+#ifdef WSEQ_USR_NSEQ
+                } else if (memcmp(stag, "WSEQ", 4u) == 0 && slen == (4u * (1u + 16u * 5u) + NTRK)) {
+                    uint32_t o = 0u;
+                    wseq_ensure_usr_defaults();
+                    for (uint32_t u = 0u; u < 4u; u++) {
+                        ul_wseq_set_seq_len(u, sd[o++]);
+                        for (uint32_t st = 0u; st < 16u; st++) {
+                            uint8_t wv = sd[o++];
+                            int8_t sm = (int8_t)((int32_t)sd[o++] - 24);
+                            uint8_t lv = sd[o++];
+                            uint8_t xf = sd[o++];
+                            uint8_t dq = sd[o++];
+                            ul_wseq_set_step(u, st, wv, sm, lv, xf, dq);
+                        }
+                    }
+                    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++)
+                        ul_wseq_set_sync_div(ti_p, sd[o++]);
+#endif
+#if FELUCCA_SLICE
+                } else if (memcmp(stag, "SLCF", 4u) == 0 && slen == NTRK * (SLC_AUTO * 4u + 1u)) {
+                    uint32_t o = 0u;
+                    slc_scfg_ensure();
+                    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) {
+                        slc_set_timelock(ti_p, sd[o++]);
+                        for (uint32_t j = 0u; j < SLC_AUTO; j++) {
+                            int8_t ps = (int8_t)((int32_t)sd[o++] - 24);
+                            uint8_t gn = sd[o++];
+                            uint8_t rv = sd[o++];
+                            uint8_t ch = sd[o++];
+                            slc_set_slice_cfg(ti_p, j, ps, gn, rv, ch);
+                        }
+                    }
+#endif
+#ifdef UNLEASHED_ENG_SEEDS_C
+                } else if (memcmp(stag, "SEED", 4u) == 0 && slen == NTRK * 54u) {
+                    uint32_t o = 0u;
+                    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) {
+                        seeds_ensure_cfg(ti_p);
+                        uint8_t cen = sd[o++] ? 1u : 0u;
+                        uint8_t atj = sd[o++];
+                        uint8_t lp  = sd[o++];
+                        uint8_t em  = sd[o++];
+                        uint8_t dc  = sd[o++];
+                        uint8_t sp  = sd[o++];
+                        uint16_t ms4[4];
+                        for (uint32_t j = 0u; j < 4u; j++) {
+                            ms4[j] = (uint16_t)(sd[o] | ((uint16_t)sd[o + 1u] << 8));
+                            o += 2u;
+                        }
+                        ul_seeds_set_wp_traj(ti_p, atj, lp, ms4);
+                        ul_seeds_set_seed_env(ti_p, em, dc, sp);
+                        for (uint32_t wi = 0u; wi < 4u; wi++) {
+                            float r4[4], a4[4];
+                            for (uint32_t j = 0u; j < 4u; j++) r4[j] = 0.125f + ((float)sd[o++] / 255.0f) * 15.875f;
+                            for (uint32_t j = 0u; j < 4u; j++) a4[j] = (float)sd[o++] / 255.0f;
+                            float md = ((float)sd[o++] / 255.0f) * 1.5f;
+                            float cl = (float)sd[o++] / 255.0f;
+                            ul_seeds_set_waypoint(ti_p, wi, r4, a4, md, cl);
+                        }
+                        seeds_trk_cfg[ti_p].custom_wp_en = cen;
+                    }
+#endif
+#ifdef VEC_NW
+                } else if (memcmp(stag, "VEC4", 4u) == 0 && slen == NTRK * 18u) {
+                    uint32_t o = 0u;
+                    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) {
+                        uint8_t en = sd[o++];
+                        uint8_t lp = sd[o++];
+                        int8_t x4[4], y4[4];
+                        uint16_t ms4[4];
+                        for (uint32_t j = 0u; j < 4u; j++) x4[j] = (int8_t)((int32_t)sd[o++] - 64);
+                        for (uint32_t j = 0u; j < 4u; j++) y4[j] = (int8_t)((int32_t)sd[o++] - 64);
+                        for (uint32_t j = 0u; j < 4u; j++) {
+                            ms4[j] = (uint16_t)(sd[o] | ((uint16_t)sd[o + 1u] << 8));
+                            o += 2u;
+                        }
+                        ul_vec_set_env4(ti_p, en, lp, x4, y4, ms4);
+                    }
+#endif
+#ifdef UNLEASHED_UL_WHEEL_B3_C
+                } else if (memcmp(stag, "B3CW", 4u) == 0 && slen == NTRK * 12u) {
+                    uint32_t o = 0u;
+                    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) {
+                        uint8_t en = sd[o++];
+                        uint8_t b9[9];
+                        for (uint32_t j = 0u; j < 9u; j++) b9[j] = sd[o++];
+                        uint8_t cv = sd[o++];
+                        uint8_t mc = sd[o++];
+                        ul_wheel_b3_set_custom(ti_p, en, b9, cv, mc);
+                    }
+#endif
+#ifdef UNLEASHED_ENG_SUBHARM_C
+                } else if (memcmp(stag, "SHDV", 4u) == 0 && slen == NTRK * 9u) {
+                    uint32_t o = 0u;
+                    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) {
+                        uint8_t en = sd[o++];
+                        uint8_t d4[4], l4[4];
+                        for (uint32_t j = 0u; j < 4u; j++) d4[j] = sd[o++];
+                        for (uint32_t j = 0u; j < 4u; j++) l4[j] = sd[o++];
+                        ul_subharm_set_cfg(ti_p, en, d4, l4);
+                    }
+#endif
+                } else if (memcmp(stag, "SEQP", 4u) == 0 && slen >= 11u) {
+                    uint32_t off = 1u; /* skip version byte */
+#ifdef UL_SEQ_PRO_RT_H
+                    ul_seq_arb_mask = sd[off];
+                    ul_seq_link_lmid = sd[off + 1u];
+#endif
+                    off += 2u;
+#ifdef UL_AI_SEQ_H
+                    ul_groove_tensor.feel_idx = sd[off];
+                    ul_groove_tensor.intensity = sd[off + 1u];
+#endif
+                    off += 2u;
+                    if (off + 2u <= slen) {
+                        uint16_t sz = ul_f12_rd16(sd + off); off += 2u;
+#ifdef UL_CHORD_COND_H
+                        if (sz == sizeof ul_ccond && off + sz <= slen) memcpy(&ul_ccond, sd + off, sz);
+#endif
+                        off += sz;
+                    }
+                    if (off + 2u <= slen) {
+                        uint16_t sz = ul_f12_rd16(sd + off); off += 2u;
+#ifdef UL_CANON_H
+                        if (sz == sizeof ul_canon && off + sz <= slen) memcpy(ul_canon, sd + off, sz);
+#endif
+                        off += sz;
+                    }
+                    if (off + 2u <= slen) {
+                        uint16_t sz = ul_f12_rd16(sd + off); off += 2u;
+#ifdef UL_POLYRHYTHM_H
+                        if (sz == sizeof ul_poly_clk && off + sz <= slen) memcpy(ul_poly_clk, sd + off, sz);
+#endif
+                        off += sz;
+                    }
+                    if (off + 2u <= slen) {
+                        uint16_t n_sm = ul_f12_rd16(sd + off); off += 2u;
+                        for (uint32_t mi = 0u; mi < n_sm && off + 5u <= slen; mi++) {
+                            uint8_t ti_m = sd[off];
+                            uint16_t si_m = ul_f12_rd16(sd + off + 1u);
+                            uint16_t val_m = ul_f12_rd16(sd + off + 3u);
+                            off += 5u;
+#ifdef UL_STEP_MOD_H
+                            if (ti_m < 8u && si_m < 1024u) ul_smod.mod[ti_m][si_m] = val_m;
+#else
+                            (void)ti_m; (void)si_m; (void)val_m;
+#endif
+                        }
+                    }
+                    if (off + 2u <= slen) {
+                        uint16_t n_ch = ul_f12_rd16(sd + off); off += 2u;
+#ifdef UL_STEP_MOD_H
+                        uint8_t ch_cnt[8] = {0};
+                        for (uint32_t ci = 0u; ci < n_ch && off + 1u + sizeof(ul_stoch_chain_t) <= slen; ci++) {
+                            uint8_t ti_c = sd[off++];
+                            if (ti_c < 8u && ch_cnt[ti_c] < UL_SCHAIN_MAX) {
+                                memcpy(&ul_smod.chains[ti_c][ch_cnt[ti_c]++], sd + off, sizeof(ul_stoch_chain_t));
+                            }
+                            off += (uint32_t)sizeof(ul_stoch_chain_t);
+                        }
+#else
+                        (void)n_ch;
+#endif
+                    }
+                    if (off + 3u <= slen) {
+                        uint8_t emask = sd[off++];
+                        uint16_t n_mp = ul_f12_rd16(sd + off); off += 2u;
+#ifdef UL_STEP_MPE_H
+                        ul_smpe.enabled_mask = emask;
+                        ul_smpe.count = 0u;
+                        for (uint32_t pi = 0u; pi < n_mp && pi < UL_SMPE_MAX && off + sizeof(ul_smpe_rec_t) <= slen; pi++) {
+                            memcpy(&ul_smpe.rec[ul_smpe.count++], sd + off, sizeof(ul_smpe_rec_t));
+                            off += (uint32_t)sizeof(ul_smpe_rec_t);
+                        }
+#else
+                        (void)emask; (void)n_mp;
+#endif
+                    }
                 } else if (memcmp(stag, "ARPS", 4u) == 0 && slen == sizeof ul_arp_v536) {
                     memcpy(ul_arp_v536, sd, sizeof ul_arp_v536);
                 } else if (memcmp(stag, "ARPP", 4u) == 0 && slen == sizeof ul_arp_snap) {

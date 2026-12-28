@@ -218,11 +218,23 @@ static void add64_note_on(track_t *t, voice_t *v)
         vs->dec_env[k] = 1.0f;
     }
     add64_build_partials(vs, t, f0);
-    if (ul_add64_density[p % NTRK] > 0u && vi < UL_ADD512_VOICES) {
+    if (ul_add64_density[p % NTRK] > 0u) {
+        uint32_t slot512 = (p % NTRK) * 4u + (vi & 3u);
         uint32_t np = (ul_add64_density[p % NTRK] >= 2u) ? 512u : 256u;
+        uint32_t sh = (uint32_t)clamp(t->p[P_E0], 0, 7);
         float tilt01 = (float)clamp(t->p[P_E1], 0, 127) * (1.0f / 127.0f);
-        float st01 = (float)clamp(t->p[P_E3], 0, 127) * (1.0f / 127.0f);
-        ul_add512_note_on(vi, f0, (float)FS, np, tilt01, st01 * st01 * 0.025f);
+        float odd01  = (float)clamp(t->p[P_E2], 0, 127) * (1.0f / 127.0f);
+        float st01   = (float)clamp(t->p[P_E3], 0, 127) * (1.0f / 127.0f);
+        float comb01 = (float)clamp(t->p[P_E4], 0, 127) * (1.0f / 127.0f);
+        float warp01 = (float)clamp(t->p[P_E5], 0, 127) * (1.0f / 127.0f);
+        float dec01  = (float)clamp(t->p[P_E6], 0, 127) * (1.0f / 127.0f);
+        uint8_t seth = ul_add64_sethares[p % NTRK];
+#ifdef UNLEASHED_TS_SCALES_H
+        float pexp = seth ? (ul_micro_period_cents(p % NTRK) * (1.0f / 1200.0f)) : 1.0f;
+#else
+        float pexp = 1.0f;
+#endif
+        ul_add512_build_full(slot512, f0, (float)FS, np, sh, tilt01, odd01, st01, comb01, warp01, dec01, seth, pexp, 1);
     }
     vs->param_hash = (((uint32_t)(t->p[P_E0] & 0x7F)) | ((uint32_t)(t->p[P_E1] & 0x7F) << 7) |
                       ((uint32_t)(t->p[P_E2] & 0x7F) << 14) | ((uint32_t)(t->p[P_E4] & 0x7F) << 21)) ^
@@ -248,23 +260,60 @@ static void additive64_render_f32(track_t *t, voice_t *v, float *out_l, float *o
     float gain_step = da * vs->vel_g;
     if (a0 <= 1e-6f && a1 <= 1e-6f && !v->gate) return;
 
-    if (ul_add64_density[p % NTRK] > 0u && vi < UL_ADD512_VOICES && ul_add512_pool[vi].active) {
-        float bl[CTL], br[CTL];
-        memset(bl, 0, n * sizeof(float));
-        memset(br, 0, n * sizeof(float));
-        ul_add512_render_block_spread(vi, bl, br, n, spread);
-        for (uint32_t i = 0u; i < n; i++) {
-            out_l[i] += bl[i] * gain_cur;
-            out_r[i] += br[i] * gain_cur;
-            gain_cur += gain_step;
-        }
-        return;
-    }
-
     float pitch_mul = 1.0f;
     if (vs->f0 > 1.0f && m && m->inc > 0u) {
         float tgt_hz = (float)m->inc * ((float)FS / 4294967296.0f);
         pitch_mul = fm_clampf(tgt_hz / vs->f0, 0.25f, 4.0f);
+    }
+
+    uint32_t phash = (((uint32_t)(t->p[P_E0] & 0x7F)) | ((uint32_t)(t->p[P_E1] & 0x7F) << 7) |
+                      ((uint32_t)(t->p[P_E2] & 0x7F) << 14) | ((uint32_t)(t->p[P_E4] & 0x7F) << 21)) ^
+                     ((uint32_t)(t->p[P_E3] & 0x7F) * 2654435761u) ^ ((uint32_t)(t->p[P_E5] & 0x7F) * 40503u) ^
+                     ((uint32_t)(t->p[P_E6] & 0x7F) * 12289u) ^
+                     ((uint32_t)ul_add64_sethares[p % NTRK] * 0x9E3779B9u) ^
+                     ((uint32_t)ts_cfg.trk[p % NTRK].micro_scl * 65537u);
+
+    if (ul_add64_density[p % NTRK] > 0u) {
+        uint32_t slot512 = (p % NTRK) * 4u + (vi & 3u);
+        if (ul_add512_pool[slot512].active) {
+            if (phash != vs->param_hash && vs->f0 > 1.0f) {
+                uint32_t np = (ul_add64_density[p % NTRK] >= 2u) ? 512u : 256u;
+                uint32_t sh = (uint32_t)clamp(t->p[P_E0], 0, 7);
+                float tilt01 = (float)clamp(t->p[P_E1], 0, 127) * (1.0f / 127.0f);
+                float odd01  = (float)clamp(t->p[P_E2], 0, 127) * (1.0f / 127.0f);
+                float st01   = (float)clamp(t->p[P_E3], 0, 127) * (1.0f / 127.0f);
+                float comb01 = (float)clamp(t->p[P_E4], 0, 127) * (1.0f / 127.0f);
+                float warp01 = (float)clamp(t->p[P_E5], 0, 127) * (1.0f / 127.0f);
+                float dec01  = (float)clamp(t->p[P_E6], 0, 127) * (1.0f / 127.0f);
+                uint8_t seth = ul_add64_sethares[p % NTRK];
+#ifdef UNLEASHED_TS_SCALES_H
+                float pexp = seth ? (ul_micro_period_cents(p % NTRK) * (1.0f / 1200.0f)) : 1.0f;
+#else
+                float pexp = 1.0f;
+#endif
+                ul_add512_build_full(slot512, vs->f0, (float)FS, np, sh, tilt01, odd01, st01, comb01, warp01, dec01, seth, pexp, 0);
+                vs->param_hash = phash;
+            }
+            float bl[CTL], br[CTL];
+            float dclx = vs->dc_lx, dcly = vs->dc_ly, dcrx = vs->dc_rx, dcry = vs->dc_ry;
+            memset(bl, 0, n * sizeof(float));
+            memset(br, 0, n * sizeof(float));
+            ul_add512_render_block_spread_mod(slot512, bl, br, n, spread, pitch_mul);
+            for (uint32_t i = 0u; i < n; i++) {
+                float sl = fm_tanhf(bl[i] * 1.25f) * 0.85f;
+                float sr = fm_tanhf(br[i] * 1.25f) * 0.85f;
+                float yl = sl - dclx + 0.996f * dcly; dclx = sl; dcly = yl;
+                float yr = sr - dcrx + 0.996f * dcry; dcrx = sr; dcry = yr;
+                out_l[i] += yl * gain_cur;
+                out_r[i] += yr * gain_cur;
+                gain_cur += gain_step;
+            }
+            vs->dc_lx = fm_flush(dclx);
+            vs->dc_ly = fm_flush(dcly);
+            vs->dc_rx = fm_flush(dcrx);
+            vs->dc_ry = fm_flush(dcry);
+            return;
+        }
     }
 
     fl_f32x4_t vpm = fl_vsplat4(pitch_mul);
@@ -272,12 +321,6 @@ static void additive64_render_f32(track_t *t, voice_t *v, float *out_l, float *o
     fl_f32x4_t vpan_r = fl_vloadu4((const float[4]){0.5f - 0.45f * spread, 0.5f + 0.45f * spread, 0.5f - 0.35f * spread, 0.5f + 0.35f * spread});
 
     /* Block-rate live parameter update (TILT/ODD-EVN/COMB/SHAPE/STRETCH/WARP/DECAY) with smooth slew */
-    uint32_t phash = (((uint32_t)(t->p[P_E0] & 0x7F)) | ((uint32_t)(t->p[P_E1] & 0x7F) << 7) |
-                      ((uint32_t)(t->p[P_E2] & 0x7F) << 14) | ((uint32_t)(t->p[P_E4] & 0x7F) << 21)) ^
-                     ((uint32_t)(t->p[P_E3] & 0x7F) * 2654435761u) ^ ((uint32_t)(t->p[P_E5] & 0x7F) * 40503u) ^
-                     ((uint32_t)(t->p[P_E6] & 0x7F) * 12289u) ^
-                     ((uint32_t)ul_add64_sethares[p % NTRK] * 0x9E3779B9u) ^
-                     ((uint32_t)ts_cfg.trk[p % NTRK].micro_scl * 65537u);
     if (phash != vs->param_hash && vs->f0 > 1.0f) {
         float prev_amp[ADD64_PARTIALS];
         uint32_t kk;

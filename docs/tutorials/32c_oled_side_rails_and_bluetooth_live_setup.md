@@ -1,6 +1,6 @@
 # Customizable OLED Side Rails & Bluetooth Live Setup
 
-> **Prev:** [32b — `MORPH`, `SPICE`/`DICE` & Smart `MUTATE`](32b_ribbon_morph_spice_dice_and_mutate.md) | **Hub:** [MANUAL.md](../MANUAL.md) | **Next →** [00a — Workstation Fundamentals](../tutorials/00a_workstation_fundamentals_signal_flow.md)
+> **Prev:** [32b — `MORPH`, `SPICE`/`DICE` & Smart `MUTATE`](32b_ribbon_morph_spice_dice_and_mutate.md) | **Hub:** [MANUAL.md](../MANUAL.md) | **Next →** [33a — Native `800×600` LCD Pages & `SMAT 40` Bridges](33a_core_800x600_lcd_pages_and_smat_bridges.md)
 
 The vertical **OLED Side Rails** flanking the centered `800×600` display put your 10 most-used live actions right under both thumbs — and every single slot can be rebound to match your personal workflow.
 
@@ -45,4 +45,4 @@ Connecting a Bluetooth speaker or headphones while Studio is open now routes aud
 4. Set **Presets › `PRESET FX`** to **`AUTHENTIC`** for faithful, clip-free level balance across songs.
 5. Save your finished multi-track rig as a `.f12` project so `FXRT`, `XMRP`, `ARPS`, `SART`, and `WaveScan` states recall together identically.
 
-> **Prev:** [32b — `MORPH`, `SPICE`/`DICE` & Smart `MUTATE`](32b_ribbon_morph_spice_dice_and_mutate.md) | **Hub:** [MANUAL.md](../MANUAL.md) | **Next:** [00a — Workstation Fundamentals](../tutorials/00a_workstation_fundamentals_signal_flow.md)
+> **Prev:** [32b — `MORPH`, `SPICE`/`DICE` & Smart `MUTATE`](32b_ribbon_morph_spice_dice_and_mutate.md) | **Hub:** [MANUAL.md](../MANUAL.md) | **Next:** [33a — Native `800×600` LCD Pages & `SMAT 40` Bridges](33a_core_800x600_lcd_pages_and_smat_bridges.md)

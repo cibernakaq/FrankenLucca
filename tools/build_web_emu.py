@@ -114,8 +114,13 @@ def candidate_emsdk_dirs(root: Path) -> List[Path]:
     seen = set()
     out: List[Path] = []
     for p in cands:
-        rp = p.resolve() if p.exists() else p
-        if str(rp) not in seen and p.is_dir():
+        try:
+            exists = p.exists()
+            is_d = p.is_dir() if exists else False
+            rp = p.resolve() if exists else p
+        except OSError:
+            continue
+        if str(rp) not in seen and is_d:
             seen.add(str(rp))
             out.append(p)
     return out

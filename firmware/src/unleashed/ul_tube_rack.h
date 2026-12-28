@@ -39,10 +39,10 @@ typedef struct {
     uint8_t bias;     /* 0..127 -> -0.6..+0.6 (64 = 0.0 symmetric) */
     uint8_t sag;      /* 0..127 -> PSU rail sag strength */
     uint8_t mix;      /* 0..127 dry/wet */
-    /* Runtime state */
-    double  x1, x2;
-    double  F1_1, F2_1, F2_2;
-    float   v_sag;
+    /* Runtime state (independent Mid/Left + Side/Right channels — zero stereo crosstalk) */
+    double  x1[2], x2[2];
+    double  F1_1[2], F2_1[2], F2_2[2];
+    float   v_sag[2];
 } ul_tube_rack_t;
 
 static ul_tube_rack_t ul_tube_rack[8];
@@ -114,9 +114,12 @@ static inline void ul_tube_rack_init(void)
         ul_tube_rack[i].bias = 64u;
         ul_tube_rack[i].sag = 32u;
         ul_tube_rack[i].mix = 127u;
-        ul_tube_rack[i].x1 = ul_tube_rack[i].x2 = 0.0;
-        ul_tube_rack[i].F1_1 = ul_tube_rack[i].F2_1 = ul_tube_rack[i].F2_2 = 0.0;
-        ul_tube_rack[i].v_sag = 0.0f;
+        ul_tube_rack[i].x1[0] = ul_tube_rack[i].x1[1] = 0.0;
+        ul_tube_rack[i].x2[0] = ul_tube_rack[i].x2[1] = 0.0;
+        ul_tube_rack[i].F1_1[0] = ul_tube_rack[i].F1_1[1] = 0.0;
+        ul_tube_rack[i].F2_1[0] = ul_tube_rack[i].F2_1[1] = 0.0;
+        ul_tube_rack[i].F2_2[0] = ul_tube_rack[i].F2_2[1] = 0.0;
+        ul_tube_rack[i].v_sag[0] = ul_tube_rack[i].v_sag[1] = 0.0f;
     }
 }
 
@@ -154,12 +157,16 @@ static inline void ul_tube_apply_macro(uint32_t ti, uint32_t macro, uint8_t amt)
     }
 }
 
-static inline void ul_tube_rack_process_f32(uint32_t ti, float *buf, uint32_t n)
+static inline void ul_tube_rack_process_f32_ch_mod(uint32_t ti, uint32_t ch, float *buf, uint32_t n, float drv_mod)
 {
     ul_tube_rack_t *tr = &ul_tube_rack[ti & 7u];
+    uint32_t c = ch & 1u;
     if (tr->model == UL_TUBE_OFF || !buf || n == 0u) return;
 
-    double drv = 1.0 + ((double)tr->drive / 127.0) * 9.0;
+    double drv01 = ((double)tr->drive / 127.0) + (double)drv_mod;
+    if (drv01 < 0.0) drv01 = 0.0;
+    if (drv01 > 1.0) drv01 = 1.0;
+    double drv = 1.0 + drv01 * 9.0;
     double bias = (((double)tr->bias - 64.0) / 64.0) * 0.6;
     double g = ul_tube_model_gain(tr->model);
     float beta = ((float)tr->sag / 127.0f) * 1.4f;
@@ -167,8 +174,8 @@ static inline void ul_tube_rack_process_f32(uint32_t ti, float *buf, uint32_t n)
     float dry = 1.0f - wet;
     double out_norm = 1.0 / (drv > 2.5 ? 1.45 : (1.0 + 0.18 * drv));
 
-    double x1 = tr->x1, x2 = tr->x2, F1_1 = tr->F1_1, F2_1 = tr->F2_1, F2_2 = tr->F2_2;
-    float vs = tr->v_sag;
+    double x1 = tr->x1[c], x2 = tr->x2[c], F1_1 = tr->F1_1[c], F2_1 = tr->F2_1[c], F2_2 = tr->F2_2[c];
+    float vs = tr->v_sag[c];
 
     for (uint32_t i = 0u; i < n; i++) {
         float dry_s = buf[i];
@@ -208,8 +215,18 @@ static inline void ul_tube_rack_process_f32(uint32_t ti, float *buf, uint32_t n)
         }
         buf[i] = dry * dry_s + wet * (float)(y * out_norm * (double)g_rail);
     }
-    tr->x1 = x1; tr->x2 = x2; tr->F1_1 = F1_1; tr->F2_1 = F2_1; tr->F2_2 = F2_2;
-    tr->v_sag = vs;
+    tr->x1[c] = x1; tr->x2[c] = x2; tr->F1_1[c] = F1_1; tr->F2_1[c] = F2_1; tr->F2_2[c] = F2_2;
+    tr->v_sag[c] = vs;
+}
+
+static inline void ul_tube_rack_process_f32_mod(uint32_t ti, float *buf, uint32_t n, float drv_mod)
+{
+    ul_tube_rack_process_f32_ch_mod(ti, 0u, buf, n, drv_mod);
+}
+
+static inline void ul_tube_rack_process_f32(uint32_t ti, float *buf, uint32_t n)
+{
+    ul_tube_rack_process_f32_mod(ti, buf, n, 0.0f);
 }
 
 #endif /* UNLEASHED_UL_TUBE_RACK_H */

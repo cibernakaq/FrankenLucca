@@ -245,7 +245,8 @@ def main() -> int:
     """Run paired release validation, tagging, and publishing."""
     args = parse_args()
     fw_dir = pathlib.Path(__file__).resolve().parent.parent
-    host_dir = (args.android_dir or (fw_dir.parent / "RemoteFM1Android")).resolve()
+    default_host = next((p for p in (fw_dir.parent / "FrankenLucca-Studio", fw_dir.parent / "RemoteFM1Android") if p.is_dir()), fw_dir.parent / "RemoteFM1Android")
+    host_dir = (args.android_dir or default_host).resolve()
 
     lock = json.loads((fw_dir / "versions.lock.json").read_text(encoding="utf-8"))
     fw_ver = lock["felucca_unleashed"]["current"]

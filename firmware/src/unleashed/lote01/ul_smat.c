@@ -73,10 +73,23 @@ static int32_t sm_read_block_src(const track_t *t, uint32_t ti, uint32_t s)
     case SM_SRC_SH:      return mod_sh(t);
     case SM_SRC_SLEW:    return t->lfo_prev + (((mod_sh(t) - t->lfo_prev) * (int32_t)(t->lfo_ph >> 17)) >> 15);
     case SM_SRC_LFO2: {
-        const lfo2_st_t *ls2 = &lfo2_st[ti % NTRK];
-        int32_t v2 = lfo2_is_uni(ti) ? clamp(ls2->val * 2 - 32768, -32767, 32767) : ls2->val;
+        uint32_t t_i = ti % NTRK;
+        const lfo2_st_t *ls2 = &lfo2_st[t_i];
+        int32_t v2;
+        if (ul_lfo_pro[t_i][1].poly_mode && t->m_vi < UL_ELP_NVOICE) {
+            uint32_t vph = ul_lfo_vph[t_i][t->m_vi][1];
+            uint8_t wv = lfo2_cfg[t_i].p[L2_WAVE];
+            if (ul_lfo_vdly_rem[t_i][t->m_vi][1] > 0u) {
+                v2 = 0;
+            } else if (wv == 1u) v2 = ul_osc_tri_blamp(vph, 0u);
+            else if (wv == 2u) v2 = (int32_t)(vph >> 16) - 32768;
+            else if (wv == 3u) v2 = vph < 0x80000000u ? 32767 : -32767;
+            else v2 = osc_sine(vph);
+        } else {
+            v2 = lfo2_is_uni(ti) ? clamp(ls2->val * 2 - 32768, -32767, 32767) : ls2->val;
+        }
         v2 = mulq15(v2, ls2->fade);
-        return (ul_smat_has[ti % NTRK] & 4u) && ul_smat_ldep2[ti % NTRK] < 32767 ? mulq15(v2, ul_smat_ldep2[ti % NTRK]) : v2;
+        return (ul_smat_has[t_i] & 4u) && ul_smat_ldep2[t_i] < 32767 ? mulq15(v2, ul_smat_ldep2[t_i]) : v2;
     }
     case SM_SRC_SH2:     return lfo2_sh_of(ti);
     case SM_SRC_SLEW2:   return lfo2_slew_of(ti);
@@ -390,6 +403,26 @@ static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t po
         ul_scene_morph.smat_bias_trk[ti] += (float)o * (1.0f / 32768.0f);
         return;
     }
+    if (dst == SM_DST_WSCAN) {
+        ul_smat_wscan_off[ti] += (float)o * (1.0f / 32768.0f);
+        return;
+    }
+    if (dst == SM_DST_TUBE) {
+        ul_smat_tube_off[ti] += (float)o * (1.0f / 32768.0f);
+        return;
+    }
+    if (dst == SM_DST_FEM) {
+        ul_smat_fem_off[ti] += (float)o * (1.0f / 32768.0f);
+        return;
+    }
+    if (dst == SM_DST_XMORPH) {
+        ul_smat_xmorph_off[ti] += (float)o * (1.0f / 32768.0f);
+        return;
+    }
+    if (dst == SM_DST_SPAT_AZ) {
+        ul_smat_spataz_off[ti] += (float)o * (1.0f / 32768.0f);
+        return;
+    }
     if (dst == SM_DST_SCMP) {
         if (t->p[P_ITYPE] == IT_SCMP) {
             pid = P_IB;
@@ -443,6 +476,11 @@ static void ul_smat_block_begin(track_t *t, uint32_t ti)
     ul_kmpx_ent_off[ti] = 0;
     ul_flav_mod_off[ti] = 0;
     ul_scene_morph.smat_bias_trk[ti] = 0.0f;
+    ul_smat_wscan_off[ti] = 0.0f;
+    ul_smat_tube_off[ti] = 0.0f;
+    ul_smat_fem_off[ti] = 0.0f;
+    ul_smat_xmorph_off[ti] = 0.0f;
+    ul_smat_spataz_off[ti] = 0.0f;
     sm_bak_n[ti] = 0u;
     sm_extra_bak[ti] = 0u;
     ul_smat_ldep1[ti] = 32767;

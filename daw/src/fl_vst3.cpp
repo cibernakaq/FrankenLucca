@@ -298,8 +298,10 @@ public:
 
     int32 VST3_API getBusCount(int32 type, int32 dir) override
     {
-        if (type == kAudio && (dir == kInput || dir == kOutput))
+        if (type == kAudio && dir == kInput)
             return 1;
+        if (type == kAudio && dir == kOutput)
+            return 3; /* 0: Main Stereo, 1: FOA 4ch, 2: HOA2 9ch */
         if (type == kEvent && (dir == kInput || dir == kOutput))
             return 1;
         return 0;
@@ -307,10 +309,8 @@ public:
 
     tresult VST3_API getBusInfo(int32 type, int32 dir, int32 index, BusInfo &bus) override
     {
-        if (index != 0)
-            return kInvalidArgument;
         std::memset(&bus, 0, sizeof(bus));
-        if (type == kAudio && dir == kInput) {
+        if (type == kAudio && dir == kInput && index == 0) {
             bus.mediaType = kAudio;
             bus.direction = kInput;
             bus.channelCount = 2;
@@ -322,12 +322,31 @@ public:
         if (type == kAudio && dir == kOutput) {
             bus.mediaType = kAudio;
             bus.direction = kOutput;
-            bus.channelCount = 2;
-            copyAsciiTo16(bus.name, 128, "Main Stereo Out");
-            bus.busType = kMain;
-            bus.flags = BusInfo::kDefaultActive;
-            return kResultOk;
+            if (index == 0) {
+                bus.channelCount = 2;
+                copyAsciiTo16(bus.name, 128, "Main Stereo Out");
+                bus.busType = kMain;
+                bus.flags = BusInfo::kDefaultActive;
+                return kResultOk;
+            }
+            if (index == 1) {
+                bus.channelCount = 4;
+                copyAsciiTo16(bus.name, 128, "Ambisonics FOA Out (ACN/SN3D)");
+                bus.busType = kAux;
+                bus.flags = 0;
+                return kResultOk;
+            }
+            if (index == 2) {
+                bus.channelCount = 9;
+                copyAsciiTo16(bus.name, 128, "Ambisonics HOA2 Out (ACN/SN3D)");
+                bus.busType = kAux;
+                bus.flags = 0;
+                return kResultOk;
+            }
+            return kInvalidArgument;
         }
+        if (index != 0)
+            return kInvalidArgument;
         if (type == kEvent && dir == kInput) {
             bus.mediaType = kEvent;
             bus.direction = kInput;
@@ -430,7 +449,11 @@ public:
     tresult VST3_API setBusArrangements(SpeakerArrangement *inputs, int32 numIns,
                                         SpeakerArrangement *outputs, int32 numOuts) override
     {
-        if (numOuts == 1 && outputs && outputs[0] == kStereo) {
+        if (numOuts >= 1 && numOuts <= 3 && outputs && outputs[0] == kStereo) {
+            if (numOuts >= 2 && outputs[1] != kAmbiFOA && outputs[1] != 0)
+                return kResultFalse;
+            if (numOuts >= 3 && outputs[2] != kAmbiHOA2 && outputs[2] != 0)
+                return kResultFalse;
             if (numIns == 0) {
                 inChannels_ = 0;
                 return kResultOk;
@@ -447,6 +470,14 @@ public:
     {
         if (dir == kOutput && index == 0) {
             arr = kStereo;
+            return kResultOk;
+        }
+        if (dir == kOutput && index == 1) {
+            arr = kAmbiFOA;
+            return kResultOk;
+        }
+        if (dir == kOutput && index == 2) {
+            arr = kAmbiHOA2;
             return kResultOk;
         }
         if (dir == kInput && index == 0) {
@@ -602,6 +633,24 @@ public:
                 }
                 std::free(tmpL);
                 std::free(tmpR);
+            }
+            /* Optional Aux Bus 1: 4-channel FOA (ACN/SN3D) */
+            if (data.numOutputs > 1 && data.outputs[1].numChannels >= 4 &&
+                data.symbolicSampleSize == kSample32 && data.outputs[1].channelBuffers32) {
+                fl_daw_get_foa_block(core_,
+                                     data.outputs[1].channelBuffers32[0],
+                                     data.outputs[1].channelBuffers32[1],
+                                     data.outputs[1].channelBuffers32[2],
+                                     data.outputs[1].channelBuffers32[3],
+                                     ns);
+            }
+            /* Optional Aux Bus 2: 9-channel HOA2 (ACN/SN3D) */
+            if (data.numOutputs > 2 && data.outputs[2].numChannels >= 9 &&
+                data.symbolicSampleSize == kSample32 && data.outputs[2].channelBuffers32) {
+                float *ch9[9];
+                for (int c9 = 0; c9 < 9; ++c9)
+                    ch9[c9] = data.outputs[2].channelBuffers32[c9];
+                fl_daw_get_hoa2_block(core_, ch9, ns);
             }
         }
 

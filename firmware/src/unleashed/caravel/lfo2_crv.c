@@ -87,6 +87,7 @@ static void lfo2_retrig(uint32_t ti)
     s->fade = c->p[L2_FADE] ? 0 : 32767;
     s->done = 0u;
     lfo2_perlin_cyc[ti] = 0u;
+    ul_lfo2_dly_rem[ti] = (uint16_t)(((uint32_t)ul_lfo_pro[ti][1].delay_ms * 10u * (FS / 100u)) / (100u * CTL));
 }
 
 static int32_t lfo2_perlin_wave(uint32_t ti, uint32_t ph)
@@ -131,6 +132,11 @@ static void lfo2_tick(uint32_t ti)
     s = &lfo2_st[ti];
     old = s->ph;
     inc = c->p[L2_SYNC] ? lfo2_sync_inc(ti, c->p[L2_SYNC]) : LFO_INC[c->p[L2_RATE] & 127u];
+    if (ul_lfo2_dly_rem[ti] > 0u) {
+        ul_lfo2_dly_rem[ti]--;
+        s->val = c->p[L2_POL] ? 16384 : 0;
+        return;
+    }
     if (ul_lfo_pro[ti][1].oneshot && s->done) {
         return;
     }

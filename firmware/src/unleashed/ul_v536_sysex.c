@@ -465,8 +465,9 @@ static int ul_ola4_sysex_handle(const uint8_t *a, uint32_t n)
     uint32_t sub = n >= 2u ? a[1] : 0u;
     uint32_t ti = (n >= 3u ? a[2] : song.sel) & 7u;
     if (sub == 46u) {
-        ul_wavescan_t *ws = (n >= 4u && a[3]) ? &ul_vtl_ws[ti] : &ul_h8_ws[ti];
-        uint32_t mode = n >= 5u ? a[4] : 0u;
+        uint32_t tgt = (n >= 4u && a[3]) ? 1u : 0u;
+        ul_wavescan_t *ws = tgt ? &ul_vtl_ws[ti] : &ul_h8_ws[ti];
+        uint32_t mode = n >= 5u ? a[4] : 2u;
         if (mode == 0u && n >= 8u) {
             ws->enabled = a[5] ? 1u : 0u;
             ws->pos = a[6] & 127u;
@@ -474,7 +475,12 @@ static int ul_ola4_sysex_handle(const uint8_t *a, uint32_t n)
         } else if (mode == 1u && n >= 13u) {
             for (uint32_t s = 0u; s < 8u; s++) ws->slots[s] = a[5u + s] & 127u;
         }
-        ed_b(94u); ed_b(46u); ed_b((uint8_t)ti); ed_b(ws->enabled); ed_b(ws->pos);
+        /* Extended 15-byte reply (bytes 0..4 backwards-compatible):
+         * [94, 46, ti, enabled, pos, mod_amt+64, target, slots[0..7]] */
+        ed_b(94u); ed_b(46u); ed_b((uint8_t)ti); ed_b(ws->enabled & 1u); ed_b(ws->pos & 127u);
+        ed_b((uint8_t)(((int32_t)ws->mod_amt + 64) & 127));
+        ed_b((uint8_t)tgt);
+        for (uint32_t s = 0u; s < 8u; s++) ed_b(ws->slots[s] & 127u);
         return 1;
     }
     if (sub == 47u) {
@@ -526,7 +532,7 @@ static int ul_ola5_sysex_handle(const uint8_t *a, uint32_t n)
 #ifdef UNLEASHED_UL_AMBI_VBAP_H
         ul_spatial_cfg_t *sc = &ul_spatial_cfg[ti];
         if (n >= 6u) {
-            sc->mode = (uint8_t)(a[3] > 2u ? 2u : a[3]);
+            sc->mode = (uint8_t)(a[3] > 3u ? 3u : a[3]);
             sc->az_q7 = a[4] & 127u;
             sc->el_q7 = a[5] & 127u;
         }
@@ -544,7 +550,10 @@ static int ul_ola5_sysex_handle(const uint8_t *a, uint32_t n)
             fc->damp_q7 = a[6] & 127u;
             fc->mix = a[7] & 127u;
             fc->dirty = 1u;
-            if (!fc->enabled) ul_fem_cavity_reset(&fc->st);
+            if (!fc->enabled) {
+                ul_fem_cavity_reset(&fc->st[0]);
+                ul_fem_cavity_reset(&fc->st[1]);
+            }
         }
         ed_b(94u); ed_b(51u); ed_b((uint8_t)ti); ed_b(fc->enabled); ed_b(fc->cav_id); ed_b(fc->mix);
         return 1;
@@ -564,6 +573,22 @@ static int ul_ola5_sysex_handle(const uint8_t *a, uint32_t n)
 #endif
         }
         ed_b(94u); ed_b(53u); ed_b(pos); ed_b(ul_xmorph.enabled & 1u);
+        return 1;
+    }
+    if (sub == 54u) {
+        /* v5.47 NPU Studio Forge WAV auto-load: [94, 54, target(0..3), slot(0..3), name_ascii...] */
+        uint8_t tgt = n >= 3u ? a[2] : 0u;
+        uint8_t slt = n >= 4u ? (a[3] & 3u) : 0u;
+        char fname[48];
+        uint32_t fl = 0u, j;
+        for (j = 4u; j < n && fl + 1u < sizeof(fname); j++) {
+            uint8_t ch = a[j] & 127u;
+            if (ch < 0x20u || ch > 0x7Eu) break;
+            fname[fl++] = (char)ch;
+        }
+        fname[fl] = 0;
+        int rc = fs1_forge_start_read(tgt, slt, fname);
+        ed_b(94u); ed_b(54u); ed_b(tgt); ed_b(slt); ed_b(rc > 0 ? 1u : 0u);
         return 1;
     }
     if (sub == 52u) {

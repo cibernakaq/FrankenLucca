@@ -18,7 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CORE_CATALOG = ROOT / "data_pack" / "factory_catalog.json"
-ANDROID_CATALOG = ROOT.parent / "RemoteFM1Android" / "app" / "src" / "main" / "assets" / "packs" / "factory_catalog.json"
+STUDIO_ROOT = next((p for p in (ROOT.parent / "FrankenLucca-Studio", ROOT.parent / "RemoteFM1Android") if p.is_dir()), ROOT.parent / "RemoteFM1Android")
+ANDROID_CATALOG = STUDIO_ROOT / "app" / "src" / "main" / "assets" / "packs" / "factory_catalog.json"
 OUT_LUT = ROOT / "firmware" / "src" / "generated" / "preset_taxonomy_lut.h"
 QC_CSV = ROOT / "build" / "qc_master_latest.csv"
 TRIM_LUT = ROOT / "firmware" / "src" / "generated" / "preset_trim_lut.h"

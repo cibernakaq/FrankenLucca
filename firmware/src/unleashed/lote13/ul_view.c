@@ -11,6 +11,18 @@ static int ul_is_hd(void)
     return w >= 640u && h >= 480u;
 }
 
+static void ul_home_knob_mode_set(uint8_t m)
+{
+    ul_home_knob_mode = (uint8_t)(m % 3u);
+    ul_lay_sync();
+    ui.force = 1;
+}
+
+static void ul_home_knob_mode_cycle(void)
+{
+    ul_home_knob_mode_set((uint8_t)((ul_home_knob_mode + 1u) % 3u));
+}
+
 static uint16_t ul_head_h(void)
 {
     return ul_lay.head_h ? ul_lay.head_h : (ul_is_hd() ? 38u : (uint16_t)H_HEAD);
@@ -101,7 +113,7 @@ static int ul_seq_group(uint32_t g)
         (g >= GR_TS_FORM && g <= GR_TS_PERF))
         return 2;
     if (g == GR_ROLL || g == GR_NONE || g == GR_PATS || g == GR_SK_NOTES || g == GR_SK_FEEL || g == GR_SK_TAKE ||
-        g == GR_EVENTS || g == GR_MLANES || g == GR_SPICE || g == GR_CAP || g == GR_OPQ)
+        g == GR_EVENTS || g == GR_MLANES || g == GR_SPICE || g == GR_CAP || g == GR_OPQ || g == GR_FL_AUTO)
         return 1;
     return 0;
 }
@@ -148,6 +160,9 @@ static int ul_is_full_480_graph(uint32_t g)
            g == GR_VAPRO_PRO || g == GR_WAVE_PRO || g == GR_WAYPNTS || g == GR_H8_TMPL || g == GR_TAPE_MOT ||
            g == GR_VITALIS || g == GR_FAUNA_PRO || g == GR_BB_EXPR || g == GR_ATTR_MOD ||
            g == GR_MIDI_LIB || g == GR_MIDI_MIX || g == GR_MIDI_SEQ ||
+           g == GR_WAVESCAN || g == GR_DUELL_VA || g == GR_FEM3D ||
+           g == GR_TUBE_RACK || g == GR_SPATIAL || g == GR_XMORPH || g == GR_FL_AUTO || g == GR_ADD_PRO ||
+           (g >= GR_WSEQ_USR && g <= GR_GTR_ARTIC) ||
            g == GR_BROWSE || g == GR_BFIND || g == GR_USER || g == GR_SLOTS ||
            g == GR_PATS || g == GR_SONG || g == GR_FILES || g == GR_SLICES ||
            g == GR_PARTS || g == GR_PARTS2;
@@ -247,21 +262,32 @@ static void ul_lay_sync(void)
         ul_lay.card_x = 0u;
         ul_lay.card_y = card_y;
         ul_lay.card_h = card_h;
-        if (comp) {
+        if (comp && hd && ui.home) {
+            /* v5.48: stack K5..K8 directly below K1..K4 on the left pane (2x4 engine strip) */
+            ul_lay.card2_x = 0u;
+            ul_lay.card2_y = (uint16_t)(card_y + card_h + 4u);
+            ul_lay.card2_h = card_h;
+            ul_lay.rows_shown = 2u;
+            ul_lay.comp_page = 0xFFu;
+            ul_lay.graph_x = 0u;
+            ul_lay.graph_y = (uint16_t)(ul_lay.card2_y + card_h + 4u);
+        } else if (comp) {
             ul_lay.card2_x = half_w;
             ul_lay.card2_y = card_y;
             ul_lay.card2_h = card_h;
             ul_lay.rows_shown = 2u;
             ul_lay.comp_page = ui.home ? 0xFFu : (uint8_t)ul_companion_page(ui.page);
+            ul_lay.graph_x = 0u;
+            ul_lay.graph_y = (uint16_t)(card_y + card_h + gap_y);
         } else {
             ul_lay.card2_x = 0u;
             ul_lay.card2_y = 0u;
             ul_lay.card2_h = 0u;
             ul_lay.rows_shown = 1u;
             ul_lay.comp_page = 0xFFu;
+            ul_lay.graph_x = 0u;
+            ul_lay.graph_y = (uint16_t)(card_y + card_h + gap_y);
         }
-        ul_lay.graph_x = 0u;
-        ul_lay.graph_y = (uint16_t)(card_y + card_h + gap_y);
         ul_lay.graph_h = (uint16_t)(ul_lay.foot_y > ul_lay.graph_y + bot_pad ? ul_lay.foot_y - ul_lay.graph_y - bot_pad : H_GRAPH);
         ul_lay.graph_w = ul_view_full_panel_graph() ? ul_lay.scr_w : half_w;
     }

@@ -24,18 +24,18 @@ typedef struct {
 static uint32_t CLAP_ABI fl_clap_audio_ports_count(const clap_plugin_t *plugin, bool is_input)
 {
     (void)plugin;
-    (void)is_input;
-    return 1u;
+    return is_input ? 1u : 3u; /* Outputs: 0=Stereo, 1=FOA 4ch, 2=HOA2 9ch */
 }
 
 static bool CLAP_ABI fl_clap_audio_ports_get(const clap_plugin_t *plugin, uint32_t index,
                                              bool is_input, clap_audio_port_info_t *info)
 {
     (void)plugin;
-    if (index != 0u || !info)
+    if (!info)
         return false;
     memset(info, 0, sizeof *info);
     if (is_input) {
+        if (index != 0u) return false;
         info->id = 1;
         snprintf(info->name, sizeof info->name, "%s", "Sidechain / Audio In");
         info->flags = 0;
@@ -44,13 +44,34 @@ static bool CLAP_ABI fl_clap_audio_ports_get(const clap_plugin_t *plugin, uint32
         info->in_place_pair = CLAP_INVALID_ID;
         return true;
     }
-    info->id = 0;
-    snprintf(info->name, sizeof info->name, "%s", "Main Stereo Out");
-    info->flags = CLAP_AUDIO_PORT_IS_MAIN;
-    info->channel_count = 2;
-    info->port_type = CLAP_PORT_STEREO;
-    info->in_place_pair = CLAP_INVALID_ID;
-    return true;
+    if (index == 0u) {
+        info->id = 0;
+        snprintf(info->name, sizeof info->name, "%s", "Main Stereo Out");
+        info->flags = CLAP_AUDIO_PORT_IS_MAIN;
+        info->channel_count = 2;
+        info->port_type = CLAP_PORT_STEREO;
+        info->in_place_pair = CLAP_INVALID_ID;
+        return true;
+    }
+    if (index == 1u) {
+        info->id = 2;
+        snprintf(info->name, sizeof info->name, "%s", "Ambisonics FOA Out (ACN/SN3D)");
+        info->flags = 0;
+        info->channel_count = 4;
+        info->port_type = "ambisonic";
+        info->in_place_pair = CLAP_INVALID_ID;
+        return true;
+    }
+    if (index == 2u) {
+        info->id = 3;
+        snprintf(info->name, sizeof info->name, "%s", "Ambisonics HOA2 Out (ACN/SN3D)");
+        info->flags = 0;
+        info->channel_count = 9;
+        info->port_type = "ambisonic";
+        info->in_place_pair = CLAP_INVALID_ID;
+        return true;
+    }
+    return false;
 }
 
 static const clap_plugin_audio_ports_t g_clap_audio_ports = {
@@ -525,6 +546,22 @@ static clap_process_status CLAP_ABI fl_clap_process(const clap_plugin_t *plugin,
                        proc->audio_outputs[0].data32[0],
                        proc->audio_outputs[0].data32[1],
                        proc->frames_count);
+    }
+    if (proc->audio_outputs_count > 1u && proc->audio_outputs &&
+        proc->audio_outputs[1].channel_count >= 4u && proc->audio_outputs[1].data32) {
+        fl_daw_get_foa_block(inst->core,
+                             proc->audio_outputs[1].data32[0],
+                             proc->audio_outputs[1].data32[1],
+                             proc->audio_outputs[1].data32[2],
+                             proc->audio_outputs[1].data32[3],
+                             proc->frames_count);
+    }
+    if (proc->audio_outputs_count > 2u && proc->audio_outputs &&
+        proc->audio_outputs[2].channel_count >= 9u && proc->audio_outputs[2].data32) {
+        float *ch9[9];
+        uint32_t c9;
+        for (c9 = 0u; c9 < 9u; c9++) ch9[c9] = proc->audio_outputs[2].data32[c9];
+        fl_daw_get_hoa2_block(inst->core, ch9, proc->frames_count);
     }
     if (proc->out_events && proc->out_events->try_push) {
         uint32_t sx_len;

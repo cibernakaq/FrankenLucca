@@ -412,18 +412,35 @@ static __attribute__((noinline)) uint32_t lfo_sync_inc(const track_t *t)   /* (n
 /* the LFO's block, in two: its phase on the part's own core, in track_render (at the RATE the matrix may have moved,
  * mod.c), and the rest after the parts (fx.c mix_block, part by part as before: lfo_rand's shared generator is drawn
  * in the same order on one core or two). Nothing reads the LFO between the two */
+#if FELUCCA_UNLEASHED
+static uint8_t ul_lfo1_done[NTRK];
+static void track_lfo_adv(track_t *t)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    uint32_t old = t->lfo_ph;
+    if (ul_lfo_pro[ti][0].oneshot && ul_lfo1_done[ti]) {
+        t->lfo_wrap = 0;
+        return;
+    }
+    t->lfo_ph += t->p[P_LSYNC] ? lfo_sync_inc(t) : LFO_INC[t->p[P_LRATE] & 127];
+    t->lfo_wrap = t->lfo_ph < old;
+    if (t->lfo_wrap && ul_lfo_pro[ti][0].oneshot) {
+        t->lfo_ph = 0xFFFFFFFFu;
+        ul_lfo1_done[ti] = 1u;
+    }
+    if (t->lfo_wrap)
+        lfo_perlin_cyc[ti]++;
+    if (t->p[P_LWAVE] == 5 && ((t->lfo_ph ^ old) >> 31))
+        lfo_chao_half[ti] = 1u;
+}
+#else
 static void track_lfo_adv(track_t *t)
 {
     uint32_t old = t->lfo_ph;
     t->lfo_ph += t->p[P_LSYNC] ? lfo_sync_inc(t) : LFO_INC[t->p[P_LRATE] & 127];
     t->lfo_wrap = t->lfo_ph < old;
-#if FELUCCA_UNLEASHED
-    if (t->lfo_wrap)
-        lfo_perlin_cyc[(uint32_t)(t - trk) % NTRK]++;
-    if (t->p[P_LWAVE] == 5 && ((t->lfo_ph ^ old) >> 31))
-        lfo_chao_half[(uint32_t)(t - trk) % NTRK] = 1u;
-#endif
 }
+#endif
 static void track_lfo_end(track_t *t)
 {
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
@@ -854,8 +871,15 @@ static void voice_start(track_t *t, voice_t *v, uint32_t note, uint32_t vel, int
         /* v5.36: Per-voice ENV Delay/Hold (ms -> CTL blocks) & Poly LFO phase reset */
         ul_env_dly_rem[ti_s][vi_s] = (uint16_t)(((uint32_t)ul_env_pro[ti_s][0].delay_ms * 10u * (FS / 100u)) / (100u * CTL));
         ul_env_hld_rem[ti_s][vi_s] = (uint16_t)(((uint32_t)ul_env_pro[ti_s][0].hold_ms * 10u * (FS / 100u)) / (100u * CTL));
+        ul_env2_dly_rem[ti_s][vi_s] = (uint16_t)(((uint32_t)ul_env_pro[ti_s][1].delay_ms * 10u * (FS / 100u)) / (100u * CTL));
+        ul_env2_hld_rem[ti_s][vi_s] = (uint16_t)(((uint32_t)ul_env_pro[ti_s][1].hold_ms * 10u * (FS / 100u)) / (100u * CTL));
         ul_lfo_vph[ti_s][vi_s][0] = (uint32_t)t->p[P_LPHASE] << 25;
+        ul_lfo_vph[ti_s][vi_s][1] = (uint32_t)lfo2_cfg[ti_s].p[L2_PHASE] << 25;
         ul_lfo_vdone[ti_s][vi_s][0] = 0u;
+        ul_lfo_vdone[ti_s][vi_s][1] = 0u;
+        ul_lfo_vdly_rem[ti_s][vi_s][0] = (uint16_t)(((uint32_t)ul_lfo_pro[ti_s][0].delay_ms * 10u * (FS / 100u)) / (100u * CTL));
+        ul_lfo_vdly_rem[ti_s][vi_s][1] = (uint16_t)(((uint32_t)ul_lfo_pro[ti_s][1].delay_ms * 10u * (FS / 100u)) / (100u * CTL));
+        ul_lfo1_done[ti_s] = 0u;
 #endif
         v->env = 0;
         v->env_out = 0;
@@ -1139,7 +1163,19 @@ static void trk_note_off_direct(track_t *t, uint32_t note)
                         t->v[i].gate = 0;
                         t->v[i].stage = 3;
 #if FELUCCA_UNLEASHED
-                        sk_v_stage2[(uint32_t)(t - trk) % NTRK][i] = 3u;
+                        {
+                            uint32_t ti_r = (uint32_t)(t - trk) % NTRK;
+                            if (ul_env_pro[ti_r][0].rel_trig) {
+                                t->v[i].stage = 1;
+                                t->v[i].env = 0;
+                            }
+                            if (ul_env_pro[ti_r][1].rel_trig) {
+                                sk_v_stage2[ti_r][i] = 1u;
+                                sk_v_env2[ti_r][i] = 0;
+                            } else {
+                                sk_v_stage2[ti_r][i] = 3u;
+                            }
+                        }
 #endif
                     }
                 t->mono_note = 0;
@@ -1156,7 +1192,19 @@ static void trk_note_off_direct(track_t *t, uint32_t note)
             t->v[i].gate = 0;
             t->v[i].stage = 3;
 #if FELUCCA_UNLEASHED
-            sk_v_stage2[(uint32_t)(t - trk) % NTRK][i] = 3u;
+            {
+                uint32_t ti_r = (uint32_t)(t - trk) % NTRK;
+                if (ul_env_pro[ti_r][0].rel_trig) {
+                    t->v[i].stage = 1;
+                    t->v[i].env = 0;
+                }
+                if (ul_env_pro[ti_r][1].rel_trig) {
+                    sk_v_stage2[ti_r][i] = 1u;
+                    sk_v_env2[ti_r][i] = 0;
+                } else {
+                    sk_v_stage2[ti_r][i] = 3u;
+                }
+            }
 #endif
         }
 }
@@ -1364,13 +1412,36 @@ static int sk_env2_active(const track_t *t)
 static int32_t env2_tick(uint32_t ti, uint32_t vi, const ul_skiff_trk_t *sk)
 {
     int32_t e = sk_v_env2[ti][vi], sus = (int32_t)sk->eg2_sus << 17;
-    switch (sk_v_stage2[ti][vi]) {
-    case 1:
-        e += (int32_t)ul_env_lin(sk->eg2_atk);
+    const ul_env_pro_cfg_t *ep = &ul_env_pro[ti % UL_ELP_NTRK][1];
+    uint8_t stg = sk_v_stage2[ti][vi];
+    if (stg == 1u && ep->delay_ms && vi < UL_ELP_NVOICE && ul_env2_dly_rem[ti][vi] > 0u) {
+        ul_env2_dly_rem[ti][vi]--;
+        return 0;
+    }
+    switch (stg) {
+    case 1: {
+        int32_t atk = (int32_t)sk->eg2_atk;
+        if (ep->vel_to_atk) {
+            int32_t vel = (int32_t)trk[ti % NTRK].v[vi % NVOICE].vel;
+            atk = clamp(atk - ((vel - 64) * ep->vel_to_atk) / 64, 0, 127);
+        }
+        e += (int32_t)ul_env_lin((uint8_t)atk);
         if (e >= (1 << 24)) { e = 1 << 24; sk_v_stage2[ti][vi] = 2u; }
         break;
+    }
     case 2:
-        e += mulq16(sus - e, ul_env_exp(sk->eg2_dec));
+        if (ep->hold_ms && vi < UL_ELP_NVOICE && ul_env2_hld_rem[ti][vi] > 0u) {
+            ul_env2_hld_rem[ti][vi]--;
+            break;
+        }
+        {
+            int32_t dec = (int32_t)sk->eg2_dec;
+            if (ep->key_to_dec) {
+                int32_t nt = (int32_t)trk[ti % NTRK].v[vi % NVOICE].note;
+                dec = clamp(dec - ((nt - 60) * ep->key_to_dec) / 36, 0, 127);
+            }
+            e += mulq16(sus - e, ul_env_exp((uint8_t)dec));
+        }
         break;
     case 3:
         e -= mulq16(e, ul_env_exp(sk->eg2_rel));
@@ -1381,7 +1452,8 @@ static int32_t env2_tick(uint32_t ti, uint32_t vi, const ul_skiff_trk_t *sk)
         break;
     }
     sk_v_env2[ti][vi] = e;
-    return e >> 9;
+    int32_t q15 = e >> 9;
+    return ep->curve ? ul_env_shape_q15(q15, ep->curve) : q15;
 }
 #endif
 
@@ -1993,22 +2065,27 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
 #if FELUCCA_UNLEASHED
     if (ul_lfo_pro[ti % NTRK][0].poly_mode && i < UL_ELP_NVOICE) {
         uint32_t t_i = ti % NTRK;
-        uint32_t pinc = p[P_LSYNC] ? lfo_sync_inc(t) : LFO_INC[p[P_LRATE] & 127];
-        if (!ul_lfo_vdone[t_i][i][0]) {
-            uint32_t oldp = ul_lfo_vph[t_i][i][0];
-            uint32_t newp = oldp + pinc;
-            if (ul_lfo_pro[t_i][0].oneshot && newp < oldp) {
-                ul_lfo_vph[t_i][i][0] = 0xFFFFFFFFu;
-                ul_lfo_vdone[t_i][i][0] = 1u;
-            } else {
-                ul_lfo_vph[t_i][i][0] = newp;
+        if (ul_lfo_vdly_rem[t_i][i][0] > 0u) {
+            ul_lfo_vdly_rem[t_i][i][0]--;
+            lfo_v = p[P_LPOL] ? 16384 : 0;
+        } else {
+            uint32_t pinc = p[P_LSYNC] ? lfo_sync_inc(t) : LFO_INC[p[P_LRATE] & 127];
+            if (!ul_lfo_vdone[t_i][i][0]) {
+                uint32_t oldp = ul_lfo_vph[t_i][i][0];
+                uint32_t newp = oldp + pinc;
+                if (ul_lfo_pro[t_i][0].oneshot && newp < oldp) {
+                    ul_lfo_vph[t_i][i][0] = 0xFFFFFFFFu;
+                    ul_lfo_vdone[t_i][i][0] = 1u;
+                } else {
+                    ul_lfo_vph[t_i][i][0] = newp;
+                }
             }
+            int32_t lw = lfo_wave(t, ul_lfo_vph[t_i][i][0]);
+            if (p[P_LPOL]) lw = (lw + 32768) >> 1;
+            lfo_v = mulq15(lw, t->lfo_fade);
+            if (MOD(t).on && MOD(t).ldep < 32767) lfo_v = mulq15(lfo_v, MOD(t).ldep);
+            if ((ul_smat_has[t_i] & 4u) && ul_smat_ldep1[t_i] < 32767) lfo_v = mulq15(lfo_v, ul_smat_ldep1[t_i]);
         }
-        int32_t lw = lfo_wave(t, ul_lfo_vph[t_i][i][0]);
-        if (p[P_LPOL]) lw = (lw + 32768) >> 1;
-        lfo_v = mulq15(lw, t->lfo_fade);
-        if (MOD(t).on && MOD(t).ldep < 32767) lfo_v = mulq15(lfo_v, MOD(t).ldep);
-        if ((ul_smat_has[t_i] & 4u) && ul_smat_ldep1[t_i] < 32767) lfo_v = mulq15(lfo_v, ul_smat_ldep1[t_i]);
     } else if (ul_lv_cfg[ti % NTRK].lfo_stagger > 0u) {
         uint32_t stag = (uint32_t)(((uint64_t)ul_lv_cfg[ti % NTRK].lfo_stagger * 0x10000000ull * i) / 100u);
         int32_t lw = lfo_wave(t, t->lfo_ph + stag);
@@ -2016,6 +2093,23 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
         lfo_v = mulq15(lw, t->lfo_fade);
         if (MOD(t).on && MOD(t).ldep < 32767) lfo_v = mulq15(lfo_v, MOD(t).ldep);
         if ((ul_smat_has[ti % NTRK] & 4u) && ul_smat_ldep1[ti % NTRK] < 32767) lfo_v = mulq15(lfo_v, ul_smat_ldep1[ti % NTRK]);
+    }
+    if (ul_lfo_pro[ti % NTRK][1].poly_mode && i < UL_ELP_NVOICE) {
+        uint32_t t_i = ti % NTRK;
+        if (ul_lfo_vdly_rem[t_i][i][1] > 0u) {
+            ul_lfo_vdly_rem[t_i][i][1]--;
+        } else if (!ul_lfo_vdone[t_i][i][1]) {
+            const lfo2_cfg_t *c2 = &lfo2_cfg[t_i];
+            uint32_t pinc2 = c2->p[L2_SYNC] ? lfo2_sync_inc(t_i, c2->p[L2_SYNC]) : LFO_INC[c2->p[L2_RATE] & 127u];
+            uint32_t oldp2 = ul_lfo_vph[t_i][i][1];
+            uint32_t newp2 = oldp2 + pinc2;
+            if (ul_lfo_pro[t_i][1].oneshot && newp2 < oldp2) {
+                ul_lfo_vph[t_i][i][1] = 0xFFFFFFFFu;
+                ul_lfo_vdone[t_i][i][1] = 1u;
+            } else {
+                ul_lfo_vph[t_i][i][1] = newp2;
+            }
+        }
     }
     {
         const ul_duell_trk_t *d = &ul_ext.duell[ti % NTRK];

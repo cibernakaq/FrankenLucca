@@ -107,6 +107,42 @@
 		lv2:index 16 ;
 		lv2:symbol "in_r" ;
 		lv2:name "In R" ;
+	] , [
+		a lv2:AudioPort , lv2:OutputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 17 ; lv2:symbol "out_foa_w" ; lv2:name "FOA W (ACN0)" ;
+	] , [
+		a lv2:AudioPort , lv2:OutputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 18 ; lv2:symbol "out_foa_y" ; lv2:name "FOA Y (ACN1)" ;
+	] , [
+		a lv2:AudioPort , lv2:OutputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 19 ; lv2:symbol "out_foa_z" ; lv2:name "FOA Z (ACN2)" ;
+	] , [
+		a lv2:AudioPort , lv2:OutputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 20 ; lv2:symbol "out_foa_x" ; lv2:name "FOA X (ACN3)" ;
+	] , [
+		a lv2:AudioPort , lv2:OutputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 21 ; lv2:symbol "out_hoa_v" ; lv2:name "HOA2 V (ACN4)" ;
+	] , [
+		a lv2:AudioPort , lv2:OutputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 22 ; lv2:symbol "out_hoa_t" ; lv2:name "HOA2 T (ACN5)" ;
+	] , [
+		a lv2:AudioPort , lv2:OutputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 23 ; lv2:symbol "out_hoa_r" ; lv2:name "HOA2 R (ACN6)" ;
+	] , [
+		a lv2:AudioPort , lv2:OutputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 24 ; lv2:symbol "out_hoa_s" ; lv2:name "HOA2 S (ACN7)" ;
+	] , [
+		a lv2:AudioPort , lv2:OutputPort ;
+		lv2:portProperty lv2:connectionOptional ;
+		lv2:index 25 ; lv2:symbol "out_hoa_u" ; lv2:name "HOA2 U (ACN8)" ;
 	] .
 
 <https://hugelton.org/plugins/frankenlucca#ui>

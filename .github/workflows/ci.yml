@@ -32,7 +32,7 @@ jobs:
 
       - name: Run strict Master Audio QC
         run: |
-          clang -O2 -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 -Iplatform -I. \
+          clang -O2 -ffp-contract=off -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 -Iplatform -I. \
             -Wno-unused-function -Wno-comment tests/test_audio_quality_master_qc.c build/host/mi_obj/libmi_dsp.a \
             -lstdc++ -lm -lpthread -o build/host/test_audio_quality_master_qc
           ./build/host/test_audio_quality_master_qc --strict

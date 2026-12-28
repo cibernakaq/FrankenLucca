@@ -228,6 +228,28 @@ static int test_daw_core_direct(void)
         double rms96 = sqrt(sum_l / (12.0 * 512.0));
         printf("  Direct 96kHz Lagrange4: rms=%.5f peak=%.5f nans=%d\n", rms96, pk, nans);
         fails += check_cond("Direct 96kHz Lagrange4 non-zero clean output", rms96 > 1e-4 && pk < 1.0f && nans == 0);
+
+        /* v5.48: Verify 4-ch FOA and 9-ch HOA2 discrete aux buses at 48 kHz (n = 256 > 32) */
+        fl_daw_activate(ctx, 48000.0);
+        uint8_t sx_hoa[16] = { 0xF0, 0x7D, 0x46, 0x4C, 0x63, 94, 50, 0, 3, 96, 80, 0xF7 };
+        fl_daw_sysex_in(ctx, sx_hoa, 12);
+        fl_daw_midi_msg(ctx, 0x90, 60, 112);
+        float a_buf[9][256];
+        float *ptrs[9];
+        for (int ch = 0; ch < 9; ch++) { memset(a_buf[ch], 0, sizeof a_buf[ch]); ptrs[ch] = a_buf[ch]; }
+        float energy[9] = {0};
+        for (int blk = 0; blk < 6; blk++) {
+            fl_daw_process(ctx, out_l, out_r, 256);
+            fl_daw_get_hoa2_block(ctx, ptrs, 256);
+            for (int ch = 0; ch < 9; ch++)
+                for (i = 0; i < 256; i++)
+                    energy[ch] += a_buf[ch][i] * a_buf[ch][i];
+        }
+        int all_nz = 1;
+        for (int ch = 0; ch < 9; ch++) if (!(energy[ch] > 1e-6f)) all_nz = 0;
+        printf("  HOA2 48kHz aux bus (n=256): W=%.4f Y=%.4f Z=%.4f X=%.4f U=%.4f\n",
+               energy[0], energy[1], energy[2], energy[3], energy[8]);
+        fails += check_cond("HOA2 9-ch aux bus non-zero energy at 48kHz (n=256)", all_nz);
         fl_daw_deactivate(ctx);
         fl_daw_destroy(ctx);
     }

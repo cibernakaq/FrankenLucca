@@ -738,6 +738,39 @@ static float ul_bus_f32_l[CTL], ul_bus_f32_r[CTL];
 static uint8_t ul_bus_f32_wet_on;
 static float ul_re201_f32[CTL];
 
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+static void ul_fx_proj_rev_hoa2(const float *rm_f, const float *rs_f, uint32_t n, uint32_t ch_slot)
+{
+    static float ap_z1[3], ap_z2[3];
+    uint32_t s_i = ch_slot < 3u ? ch_slot : 0u;
+    uint32_t i;
+    for (i = 0u; i < n && i < UL_FOA_BUS_MAX; i++) {
+        float m = rm_f[i], s = rs_f[i];
+        float qm = -0.55f * m + ap_z1[s_i];
+        ap_z1[s_i] = m + 0.55f * qm;
+        float qs = 0.55f * s + ap_z2[s_i];
+        ap_z2[s_i] = s - 0.55f * qs;
+        float fw = (m + s + qm + qs) * 0.35355339f * 0.25f;
+        float fy = (m - s + qm - qs) * 0.35355339f * 0.25f;
+        float fz = (m + s - qm - qs) * 0.35355339f * 0.25f;
+        float fx = (m - s - qm + qs) * 0.35355339f * 0.25f;
+        ul_foa_bus[0][i] += fw;
+        ul_foa_bus[1][i] += fy;
+        ul_foa_bus[2][i] += fz;
+        ul_foa_bus[3][i] += fx;
+        ul_hoa2_bus[0][i] += fw;
+        ul_hoa2_bus[1][i] += fy;
+        ul_hoa2_bus[2][i] += fz;
+        ul_hoa2_bus[3][i] += fx;
+        ul_hoa2_bus[4][i] += (qm - qs) * 0.125f;
+        ul_hoa2_bus[5][i] += (m - qm) * 0.125f;
+        ul_hoa2_bus[6][i] += (s - qs) * 0.125f;
+        ul_hoa2_bus[7][i] += (m + qm) * 0.125f;
+        ul_hoa2_bus[8][i] += (s + qs) * 0.125f;
+    }
+}
+#endif
+
 static int ul_fx_run_hook_rev(int32_t rt, const int32_t *rev_in, float *rm_f, float *rs_f, uint32_t n)
 {
     float in_f[CTL];
@@ -756,6 +789,9 @@ static int ul_fx_run_hook_rev(int32_t rt, const int32_t *rev_in, float *rm_f, fl
             rs_f[i] = 0.0f;
         }
         ul_w3_hooks.fdn_rev_f32(fdn_mode, in_f, rm_f, rs_f, n, sz01, dp01, mod, sz01, pre_ms);
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+        ul_fx_proj_rev_hoa2(rm_f, rs_f, n, 0u);
+#endif
         return 1;
     }
     if (rt >= 9 && rt <= 12 && ul_w3_hooks.cld_f32) {
@@ -778,6 +814,9 @@ static int ul_fx_run_hook_rev(int32_t rt, const int32_t *rev_in, float *rm_f, fl
             rs_f[i] = 0.0f;
         }
         ul_w3_hooks.cld_f32(mode, in_f, rm_f, rs_f, n, pos, size, fpitch, fdens, texture, fb, rv, (int32_t)mifx.freeze);
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+        ul_fx_proj_rev_hoa2(rm_f, rs_f, n, 1u);
+#endif
         return 1;
     }
     if (rt >= 13 && rt <= 16 && ul_w3_hooks.bds_f32) {
@@ -804,6 +843,9 @@ static int ul_fx_run_hook_rev(int32_t rt, const int32_t *rev_in, float *rm_f, fl
             rs_f[i] = 0.0f;
         }
         ul_w3_hooks.bds_f32(media, in_f, rm_f, rs_f, n, tpos, size, shape, fpitch, bdens, fb, rv, spread, (int32_t)mifx.freeze);
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+        ul_fx_proj_rev_hoa2(rm_f, rs_f, n, 2u);
+#endif
         return 1;
     }
     return 0;
@@ -1547,12 +1589,12 @@ static void ul_track_color_f32(track_t *t, float *bf, float *sf, uint32_t n)
         ul_duell_va_track_f32(ti, bf, n, cut_hz, (float)FS);
     }
     if (ul_tube_rack[ti].model != UL_TUBE_OFF) {
-        ul_tube_rack_process_f32(ti, bf, n);
-        if (sf) ul_tube_rack_process_f32(ti, sf, n);
+        ul_tube_rack_process_f32_ch_mod(ti, 0u, bf, n, ul_smat_tube_off[ti]);
+        if (sf) ul_tube_rack_process_f32_ch_mod(ti, 1u, sf, n, ul_smat_tube_off[ti]);
     }
     if (ul_fem_trk[ti].enabled) {
-        ul_fem_cavity_track_f32(ti, bf, n, (float)FS);
-        if (sf) ul_fem_cavity_track_f32(ti, sf, n, (float)FS);
+        ul_fem_cavity_track_f32_ch_mod(ti, 0u, bf, n, (float)FS, ul_smat_fem_off[ti]);
+        if (sf) ul_fem_cavity_track_f32_ch_mod(ti, 1u, sf, n, (float)FS, ul_smat_fem_off[ti]);
     }
 }
 #endif
@@ -2995,6 +3037,17 @@ static void mix_block(int32_t *out, uint32_t n)
         ul_mix_f_l[i] = ul_mix_f_r[i] = ul_send_f_c[i] = ul_send_f_d[i] = ul_send_f_v[i] = 0.0f;
 #endif
 #endif
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+        if (i < UL_FOA_BUS_MAX) {
+            ul_foa_bus[0][i] = ul_foa_bus[1][i] = ul_foa_bus[2][i] = ul_foa_bus[3][i] = 0.0f;
+            {
+                uint32_t hc;
+                for (hc = 0u; hc < UL_HOA2_CH; hc++) ul_hoa2_bus[hc][i] = 0.0f;
+            }
+        }
+#endif
+#endif
     }
     events_block(n);
     if (fx_lmid_tick_fn)
@@ -3156,19 +3209,82 @@ static void mix_block(int32_t *out, uint32_t n)
             br[i] = ul_trk_f32_on[tb] ? ul_trk_f32_r[tb][i] : 0.0f;
         }
         ul_xmorph_process_block(al, ar, bl, br, ml, mr, n);
-        for (i = 0u; i < n; i++) {
-            float dl = ml[i] - (al[i] + bl[i]);
-            float dr = mr[i] - (ar[i] + br[i]);
-            ul_mix_f_l[i] += dl;
-            ul_mix_f_r[i] += dr;
-            mix_l[i] += (int32_t)(dl * 32768.0f);
-            mix_r[i] += (int32_t)(dr * 32768.0f);
-            ul_trk_f32_l[ta][i] = ml[i];
-            ul_trk_f32_r[ta][i] = mr[i];
-            ul_trk_f32_l[tb][i] = 0.0f;
-            ul_trk_f32_r[tb][i] = 0.0f;
+        {
+            float xp = ul_xmorph.cur_pos;
+            float ga = fm_cosf(xp * (FM_PI * 0.5f));
+            float gb = fm_sinf(xp * (FM_PI * 0.5f));
+            float sc_a = (float)clamp(trk[ta].p[P_CHOR], 0, 127) * (1.0f / 127.0f);
+            float sc_b = (float)clamp(trk[tb].p[P_CHOR], 0, 127) * (1.0f / 127.0f);
+            float sd_a = (float)clamp(trk[ta].p[P_DLY],  0, 127) * (1.0f / 127.0f);
+            float sd_b = (float)clamp(trk[tb].p[P_DLY],  0, 127) * (1.0f / 127.0f);
+            float sv_a = (float)clamp(trk[ta].p[P_REV],  0, 127) * (1.0f / 127.0f);
+            float sv_b = (float)clamp(trk[tb].p[P_REV],  0, 127) * (1.0f / 127.0f);
+            for (i = 0u; i < n; i++) {
+                float dl = ml[i] - (al[i] + bl[i]);
+                float dr = mr[i] - (ar[i] + br[i]);
+                float ma = 0.5f * (al[i] + ar[i]);
+                float mb = 0.5f * (bl[i] + br[i]);
+                float dc = (ga - 1.0f) * ma * sc_a + (gb - 1.0f) * mb * sc_b;
+                float dd = (ga - 1.0f) * ma * sd_a + (gb - 1.0f) * mb * sd_b;
+                float dv = (ga - 1.0f) * ma * sv_a + (gb - 1.0f) * mb * sv_b;
+                ul_mix_f_l[i] += dl;
+                ul_mix_f_r[i] += dr;
+                mix_l[i] += (int32_t)(dl * 32768.0f);
+                mix_r[i] += (int32_t)(dr * 32768.0f);
+                ul_send_f_c[i] += dc;
+                ul_send_f_d[i] += dd;
+                ul_send_f_v[i] += dv;
+                send_c[i] += (int32_t)(dc * 32768.0f);
+                send_d[i] += (int32_t)(dd * 32768.0f);
+                send_r[i] += (int32_t)(dv * 32768.0f);
+                ul_trk_f32_l[ta][i] = ml[i];
+                ul_trk_f32_r[ta][i] = mr[i];
+                ul_trk_f32_l[tb][i] = 0.0f;
+                ul_trk_f32_r[tb][i] = 0.0f;
+            }
         }
     }
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+    /* v5.48 Live FOA/HOA2 (ACN/SN3D) & VBAP 2D Spatial Bus (mode==0 preserves bit-identical stereo) */
+    {
+        uint32_t ti_s, ch_s;
+        for (ti_s = 0u; ti_s < NTRK && ti_s < 8u; ti_s++) {
+            ul_spatial_cfg_t *sc = &ul_spatial_cfg[ti_s];
+            if (!ul_trk_f32_on[ti_s]) continue;
+            float az = (((float)sc->az_q7 - 64.0f) * (3.14159265f / 64.0f)) + ul_smat_spataz_off[ti_s] * 3.14159265f;
+            float el = ((float)sc->el_q7 - 64.0f) * (1.5707963f / 64.0f);
+            for (i = 0u; i < n && i < UL_FOA_BUS_MAX; i++) {
+                float sl = ul_trk_f32_l[ti_s][i];
+                float sr = ul_trk_f32_r[ti_s][i];
+                float mono = 0.5f * (sl + sr);
+                if (sc->mode == 0u)
+                    continue;
+                ul_hoa2_t h = ul_hoa2_encode(mono, az, el);
+                ul_foa_t f = { h.ch[0], h.ch[1], h.ch[2], h.ch[3] };
+                ul_foa_bus[0][i] += f.w;
+                ul_foa_bus[1][i] += f.y;
+                ul_foa_bus[2][i] += f.z;
+                ul_foa_bus[3][i] += f.x;
+                for (ch_s = 0u; ch_s < UL_HOA2_CH; ch_s++)
+                    ul_hoa2_bus[ch_s][i] += h.ch[ch_s];
+                float nl = sl, nr = sr;
+                if (sc->mode == 1u || sc->mode == 3u) {
+                    ul_foa_decode_magls_stereo_sr(&f, &sc->magls, (float)FS, &nl, &nr);
+                } else if (sc->mode == 2u) {
+                    float g1 = 0.7071068f, g2 = 0.7071068f;
+                    ul_vbap_2d(sinf(az), cosf(az), -0.7071068f, 0.7071068f, 0.7071068f, 0.7071068f, &g1, &g2);
+                    nl = mono * g1 * 1.4142135f;
+                    nr = mono * g2 * 1.4142135f;
+                }
+                float dl = nl - sl, dr = nr - sr;
+                ul_mix_f_l[i] += dl;
+                ul_mix_f_r[i] += dr;
+                mix_l[i] += (int32_t)(dl * 32768.0f);
+                mix_r[i] += (int32_t)(dr * 32768.0f);
+            }
+        }
+    }
+#endif
     /* v5.33 Live MC Vocal Bus (zero cost when disabled) */
     if (ul_mic_bus.enabled) {
         int16_t mic_in[CTL];

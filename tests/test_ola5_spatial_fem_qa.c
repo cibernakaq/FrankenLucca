@@ -13,6 +13,7 @@
 
 #include "../firmware/src/unleashed/ul_ambi_vbap.h"
 #include "../firmware/src/unleashed/ul_fem_cavity3d.h"
+#include "../firmware/src/unleashed/ul_tube_rack.h"
 #include "../firmware/src/unleashed/ul_mosaic_embed.h"
 
 int main(void)
@@ -128,6 +129,66 @@ int main(void)
         if (!ok) fails++;
         printf("  [%s] S6_FX_TAIL_HEADROOM u16=%u u8_trunc=%u\n",
                ok ? "PASS" : "FAIL", (unsigned)tail_u16, (unsigned)tail_u8);
+    }
+
+    /* S7: HOA2 9-channel ACN/SN3D exact energy identity sum(ch[4..8]^2) == W^2 */
+    {
+        int ok = 1;
+        float max_err = 0.0f;
+        for (int a = 0; a < 12; a++) {
+            float az = (float)a * 0.5235988f;
+            for (int e = -2; e <= 2; e++) {
+                float el = (float)e * 0.35f;
+                ul_hoa2_t h = ul_hoa2_encode(0.75f, az, el);
+                float e1 = h.ch[1]*h.ch[1] + h.ch[2]*h.ch[2] + h.ch[3]*h.ch[3];
+                float e2 = h.ch[4]*h.ch[4] + h.ch[5]*h.ch[5] + h.ch[6]*h.ch[6] + h.ch[7]*h.ch[7] + h.ch[8]*h.ch[8];
+                float w2 = h.ch[0]*h.ch[0];
+                float err = fabsf(e1 - w2) + fabsf(e2 - w2);
+                if (err > max_err) max_err = err;
+                if (err > 1e-4f) ok = 0;
+            }
+        }
+        if (!ok) fails++;
+        printf("  [%s] S7_HOA2_ACN_SN3D_IDENTITY max_err=%.6f\n", ok ? "PASS" : "FAIL", max_err);
+    }
+
+    /* S8: FEM 3D stereo Mid/Side state isolation (st[0] vs st[1]) */
+    {
+        ul_fem_trk_init();
+        ul_fem_trk[0].enabled = 1u;
+        ul_fem_trk[0].cav_id = UL_CAV_BELL;
+        ul_fem_trk[0].mix = 127u;
+        ul_fem_trk[0].dirty = 1u;
+        float mid[64], side[64], ref_zero[64];
+        memset(mid, 0, sizeof mid); memset(side, 0, sizeof side); memset(ref_zero, 0, sizeof ref_zero);
+        mid[0] = 1.0f;
+        ul_fem_cavity_track_f32_ch_mod(0u, 0u, mid, 64u, 44100.0f, 0.0f);
+        ul_fem_cavity_track_f32_ch_mod(0u, 1u, side, 64u, 44100.0f, 0.0f);
+        float side_e = 0.0f, mid_e = 0.0f;
+        for (int i = 0; i < 64; i++) { mid_e += mid[i]*mid[i]; side_e += side[i]*side[i]; }
+        int ok = (mid_e > 1e-4f && side_e == 0.0f);
+        if (!ok) fails++;
+        printf("  [%s] S8_FEM3D_STEREO_MS_ISOLATION mid_e=%.4f side_e=%.6f\n", ok ? "PASS" : "FAIL", mid_e, side_e);
+    }
+
+    /* S9: TUBE RACK stereo state isolation ([0] vs [1]) */
+    {
+        ul_tube_rack_init();
+        ul_tube_rack[0].model = UL_TUBE_12AX7_WARM;
+        ul_tube_rack[0].drive = 90u;
+        ul_tube_rack[0].mix = 127u;
+        ul_tube_rack[0].adaa2 = 1u;
+        float ch0[32], ch1[32];
+        memset(ch0, 0, sizeof ch0); memset(ch1, 0, sizeof ch1);
+        for (int i = 0; i < 32; i++) ch0[i] = 0.8f * sinf((float)i * 0.3f);
+        ul_tube_rack_process_f32_ch_mod(0u, 0u, ch0, 32u, 0.0f);
+        ul_tube_rack_process_f32_ch_mod(0u, 1u, ch1, 32u, 0.0f);
+        float e1 = 0.0f;
+        for (int i = 0; i < 32; i++) e1 += ch1[i]*ch1[i];
+        int ok = (e1 == 0.0f && ul_tube_rack[0].v_sag[0] > 0.0f && ul_tube_rack[0].v_sag[1] == 0.0f);
+        if (!ok) fails++;
+        printf("  [%s] S9_TUBE_RACK_STEREO_ISOLATION e1=%.6f sag0=%.4f sag1=%.4f\n",
+               ok ? "PASS" : "FAIL", e1, ul_tube_rack[0].v_sag[0], ul_tube_rack[0].v_sag[1]);
     }
 
     printf("OLA5_SPATIAL_FEM_QA: total_failures=%d\n", fails);

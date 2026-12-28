@@ -110,7 +110,8 @@ static float ul_xmorph_step_pos(uint32_t n)
         break;
     }
 
-    float tgt = fm_clampf(raw * d01, 0.0f, 1.0f);
+    float xm_smat = ul_smat_xmorph_off[ul_xmorph.trk_a % NTRK];
+    float tgt = fm_clampf(raw * d01 + xm_smat, 0.0f, 1.0f);
     /* Smooth ~15 ms block slew */
     ul_xmorph.cur_pos += (tgt - ul_xmorph.cur_pos) * 0.22f;
     ul_xmorph.cur_pos = fm_clampf(ul_xmorph.cur_pos, 0.0f, 1.0f);

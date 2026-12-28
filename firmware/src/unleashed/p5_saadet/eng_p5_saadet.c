@@ -304,8 +304,8 @@ static void p5s_note_on(track_t *t, voice_t *v)
 #endif
         /* Thermal excitation seeds filter self-oscillation when mixer is shut */
         if (p[P5S_RESONANCE] >= 110u && !p[P5S_LEVEL_A] && !p[P5S_LEVEL_B] && !p[P5S_NOISE]) {
-            s->z[0] = 0.08f;
-            s->z[2] = -0.08f;
+            s->z[0] = 0.05f;
+            s->z[2] = -0.05f;
         }
         s->poly_gain_prev = 1.0f;
         s->onset_gain = 0.0f;
@@ -730,9 +730,11 @@ static void p5s_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
         }
         if (n_notes > 1u)
             poly_target = fm_rsqrtf(0.45f + 0.55f * (float)n_notes);
-        c.poly0 = s->poly_gain_prev > 0.0f ? s->poly_gain_prev : poly_target;
-        c.poly1 = poly_target;
-        s->poly_gain_prev = poly_target;
+        float poly_cur = s->poly_gain_prev > 0.0f ? s->poly_gain_prev : poly_target;
+        float poly_next = poly_cur + (poly_target - poly_cur) * 0.15f;
+        c.poly0 = poly_cur;
+        c.poly1 = poly_next;
+        s->poly_gain_prev = poly_next;
     }
     c.env_amount = base->env_amount;
     c.pa_env = base->pa_env;

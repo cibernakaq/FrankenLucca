@@ -25,7 +25,16 @@ enum {
     PORT_MASTER = 14,
     PORT_IN_L = 15,
     PORT_IN_R = 16,
-    PORT_COUNT = 17
+    PORT_FOA_W = 17,
+    PORT_FOA_Y = 18,
+    PORT_FOA_Z = 19,
+    PORT_FOA_X = 20,
+    PORT_HOA_V = 21,
+    PORT_HOA_T = 22,
+    PORT_HOA_R = 23,
+    PORT_HOA_S = 24,
+    PORT_HOA_U = 25,
+    PORT_COUNT = 26
 };
 
 typedef struct {
@@ -33,6 +42,7 @@ typedef struct {
     double                  sample_rate;
     float                  *out_l;
     float                  *out_r;
+    float                  *out_ambi[9];
     const float            *in_l;
     const float            *in_r;
     const LV2_Atom_Sequence *midi_in;
@@ -90,7 +100,9 @@ static void fl_lv2_connect_port(LV2_Handle handle, uint32_t port, void *data)
     case PORT_MIDI_IN:  inst->midi_in = (const LV2_Atom_Sequence *)data; break;
     case PORT_MIDI_OUT: inst->midi_out = (LV2_Atom_Sequence *)data; break;
     default:
-        if (port >= PORT_MACRO_0 && port <= PORT_MASTER)
+        if (port >= PORT_FOA_W && port <= PORT_HOA_U)
+            inst->out_ambi[port - PORT_FOA_W] = (float *)data;
+        else if (port >= PORT_MACRO_0 && port <= PORT_MASTER)
             inst->ctrl[port - PORT_MACRO_0] = (const float *)data;
         break;
     }
@@ -155,6 +167,12 @@ static void fl_lv2_run(LV2_Handle handle, uint32_t sample_count)
 
     if (inst->out_l && inst->out_r && sample_count > 0u)
         fl_daw_process(inst->core, inst->out_l, inst->out_r, sample_count);
+    if (sample_count > 0u) {
+        int any_ambi = 0;
+        for (i = 0; i < 9u; i++) if (inst->out_ambi[i]) { any_ambi = 1; break; }
+        if (any_ambi)
+            fl_daw_get_hoa2_block(inst->core, inst->out_ambi, sample_count);
+    }
 
     /* Emit outgoing SysEx replies to midi_out Atom sequence if host provided buffer */
     if (inst->midi_out && inst->urid_atom_seq && inst->urid_midi_event) {

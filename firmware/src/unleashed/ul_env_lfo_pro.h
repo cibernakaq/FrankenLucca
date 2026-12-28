@@ -62,6 +62,10 @@ static uint32_t          ul_lfo_vph[UL_ELP_NTRK][UL_ELP_NVOICE][2];
 static uint8_t           ul_lfo_vdone[UL_ELP_NTRK][UL_ELP_NVOICE][2];
 static uint16_t          ul_env_dly_rem[UL_ELP_NTRK][UL_ELP_NVOICE];
 static uint16_t          ul_env_hld_rem[UL_ELP_NTRK][UL_ELP_NVOICE];
+static uint16_t          ul_env2_dly_rem[UL_ELP_NTRK][UL_ELP_NVOICE];
+static uint16_t          ul_env2_hld_rem[UL_ELP_NTRK][UL_ELP_NVOICE];
+static uint16_t          ul_lfo_vdly_rem[UL_ELP_NTRK][UL_ELP_NVOICE][2];
+static uint16_t          ul_lfo2_dly_rem[UL_ELP_NTRK];
 static uint8_t           ul_smat_slew[UL_ELP_NTRK][UL_ELP_SMAT];
 static int32_t           ul_smat_sm[UL_ELP_NTRK][UL_ELP_SMAT];
 static uint8_t           ul_mseg_sync[UL_ELP_NTRK];       /* 0=FREE, 1..8=tempo sync div */
@@ -94,7 +98,11 @@ static inline void ul_env_lfo_pro_reset(void)
             ul_lfo_vdone[t][v][0] = ul_lfo_vdone[t][v][1] = 0u;
             ul_env_dly_rem[t][v] = 0u;
             ul_env_hld_rem[t][v] = 0u;
+            ul_env2_dly_rem[t][v] = 0u;
+            ul_env2_hld_rem[t][v] = 0u;
+            ul_lfo_vdly_rem[t][v][0] = ul_lfo_vdly_rem[t][v][1] = 0u;
         }
+        ul_lfo2_dly_rem[t] = 0u;
         for (uint32_t s = 0u; s < UL_ELP_SMAT; s++) {
             ul_smat_slew[t][s] = 0u;
             ul_smat_sm[t][s] = 0;

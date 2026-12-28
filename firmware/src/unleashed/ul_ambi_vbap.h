@@ -18,6 +18,11 @@ typedef struct {
     float w, y, z, x; /* ACN 0=W, 1=Y, 2=Z, 3=X (SN3D normalized) */
 } ul_foa_t;
 
+/* 2nd-Order Ambisonics (HOA2, 9-channel ACN/SN3D: W,Y,Z,X,V,T,R,S,U) */
+typedef struct {
+    float ch[9];
+} ul_hoa2_t;
+
 typedef struct {
     float    itd_buf[2][64]; /* short fractional ITD delay for LF binaural alignment */
     uint32_t wpos;
@@ -39,30 +44,74 @@ static inline ul_foa_t ul_foa_encode(float mono, float az_rad, float el_rad)
     return f;
 }
 
+/* Encode mono sample into 2nd-Order Ambisonics (9ch ACN/SN3D).
+ * Exact SN3D spherical harmonics (Zotter & Frank 2019, Ambisonics, Springer):
+ *   ACN 0 (W): 1
+ *   ACN 1 (Y): sin(az)*cos(el)
+ *   ACN 2 (Z): sin(el)
+ *   ACN 3 (X): cos(az)*cos(el)
+ *   ACN 4 (V): sqrt(3)*sin(az)*cos(az)*cos^2(el)
+ *   ACN 5 (T): sqrt(3)*sin(az)*sin(el)*cos(el)
+ *   ACN 6 (R): 0.5*(3*sin^2(el) - 1)
+ *   ACN 7 (S): sqrt(3)*cos(az)*sin(el)*cos(el)
+ *   ACN 8 (U): (sqrt(3)/2)*(cos^2(az) - sin^2(az))*cos^2(el)
+ * Satisfies exact SN3D energy identity: sum(ch[4..8]^2) == ch[0]^2 for every (az, el)! */
+static inline ul_hoa2_t ul_hoa2_encode(float mono, float az_rad, float el_rad)
+{
+    float ce = cosf(el_rad);
+    float se = sinf(el_rad);
+    float ca = cosf(az_rad);
+    float sa = sinf(az_rad);
+    float ce2 = ce * ce;
+    const float kS3 = 1.73205081f;
+    const float kS3_2 = 0.86602540f;
+    ul_hoa2_t h;
+    h.ch[0] = mono;
+    h.ch[1] = mono * (sa * ce);
+    h.ch[2] = mono * se;
+    h.ch[3] = mono * (ca * ce);
+    h.ch[4] = mono * (kS3 * sa * ca * ce2);
+    h.ch[5] = mono * (kS3 * sa * se * ce);
+    h.ch[6] = mono * (0.5f * (3.0f * se * se - 1.0f));
+    h.ch[7] = mono * (kS3 * ca * se * ce);
+    h.ch[8] = mono * (kS3_2 * (ca * ca - sa * sa) * ce2);
+    return h;
+}
+
 /* FOA -> MagLS-style binaural stereo decode (LF cardioid+ITD, HF diffuse-field energy preserving). */
-static inline void ul_foa_decode_magls_stereo(const ul_foa_t *f, ul_magls_state_t *st,
-                                              float *out_l, float *out_r)
+static inline void ul_foa_decode_magls_stereo_sr(const ul_foa_t *f, ul_magls_state_t *st,
+                                                 float fs, float *out_l, float *out_r)
 {
     /* Virtual cardioid ears at +-90 deg (az = +pi/2, -pi/2) with elevation warmth */
     float lf_l = 0.5f * (f->w + 0.7071068f * f->y + 0.30f * f->x + 0.15f * f->z);
     float lf_r = 0.5f * (f->w - 0.7071068f * f->y + 0.30f * f->x + 0.15f * f->z);
-    /* Split ~1.5 kHz crossover (1-pole alpha ~0.19 @ 44.1 kHz) */
-    const float alpha = 0.19f;
+    /* Sample-rate-invariant ~1.5 kHz 1-pole crossover */
+    float sr = fs > 8000.0f ? fs : 44100.0f;
+    float alpha = 1.0f - expf(-2.0f * 3.14159265f * 1500.0f / sr);
     st->lp_l += alpha * (lf_l - st->lp_l);
     st->lp_r += alpha * (lf_r - st->lp_r);
     float hf_l = lf_l - st->lp_l;
     float hf_r = lf_r - st->lp_r;
-    /* HF magnitude-least-squares compensation (+1.41x diffuse energy restoration) */
+    /* HF magnitude-least-squares compensation (diffuse energy restoration) */
     float mag_l = st->lp_l + 1.28f * hf_l;
     float mag_r = st->lp_r + 1.28f * hf_r;
-    /* Subtle 8-sample interaural delay on cross-component for externalization */
+    /* Subtle ~0.18 ms interaural delay on cross-component for externalization */
+    uint32_t d_s = (uint32_t)(0.000181f * sr);
+    if (d_s < 1u) d_s = 1u;
+    if (d_s > 60u) d_s = 60u;
     uint32_t wp = st->wpos & 63u;
     st->itd_buf[0][wp] = mag_l;
     st->itd_buf[1][wp] = mag_r;
-    uint32_t rp = (wp - 8u) & 63u;
+    uint32_t rp = (wp - d_s) & 63u;
     *out_l = 0.90f * mag_l + 0.10f * st->itd_buf[1][rp];
     *out_r = 0.90f * mag_r + 0.10f * st->itd_buf[0][rp];
     st->wpos = wp + 1u;
+}
+
+static inline void ul_foa_decode_magls_stereo(const ul_foa_t *f, ul_magls_state_t *st,
+                                              float *out_l, float *out_r)
+{
+    ul_foa_decode_magls_stereo_sr(f, st, 44100.0f, out_l, out_r);
 }
 
 /* 2D VBAP (Pulkki 1997): stereo/arbitrary pair (l1, l2) unit vectors -> equal-power (g1, g2). */
@@ -130,10 +179,11 @@ static inline void ul_foa_encode_block(const float *mono, uint32_t n, float az_r
     }
 }
 
-/* Per-track spatial output configuration & shared 4-ch FOA bus (CTL <= 32). */
+/* Per-track spatial output configuration & shared 4-ch FOA / 9-ch HOA2 buses (CTL <= 32). */
 #define UL_FOA_BUS_MAX 32u
+#define UL_HOA2_CH     9u
 typedef struct {
-    uint8_t mode;   /* 0 = STD (bit-identical legacy), 1 = FOA_MAGLS, 2 = VBAP_2D */
+    uint8_t mode;   /* 0 = STD, 1 = FOA_MAGLS, 2 = VBAP_2D, 3 = HOA2_MAGLS */
     uint8_t az_q7;  /* 0..127 -> -pi..+pi (64 = 0 front) */
     uint8_t el_q7;  /* 0..127 -> -pi/2..+pi/2 (64 = 0 horizon) */
     uint8_t rsv;
@@ -142,6 +192,7 @@ typedef struct {
 
 static ul_spatial_cfg_t ul_spatial_cfg[8];
 static float ul_foa_bus[4][UL_FOA_BUS_MAX];
+static float ul_hoa2_bus[UL_HOA2_CH][UL_FOA_BUS_MAX];
 
 static inline void ul_spatial_init(void)
 {
@@ -161,6 +212,9 @@ static inline void ul_spatial_init(void)
     for (uint32_t ch = 0u; ch < 4u; ch++)
         for (uint32_t s = 0u; s < UL_FOA_BUS_MAX; s++)
             ul_foa_bus[ch][s] = 0.0f;
+    for (uint32_t ch = 0u; ch < UL_HOA2_CH; ch++)
+        for (uint32_t s = 0u; s < UL_FOA_BUS_MAX; s++)
+            ul_hoa2_bus[ch][s] = 0.0f;
 }
 
 #endif /* UNLEASHED_UL_AMBI_VBAP_H */

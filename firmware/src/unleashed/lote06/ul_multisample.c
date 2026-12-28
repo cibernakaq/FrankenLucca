@@ -1827,4 +1827,35 @@ static const ul_gm_zone_t *ul_gm_bank_find_zone(uint8_t gm_prog, uint8_t is_drum
     return best;
 }
 
+/* v5.47 NPU Studio Forge: load a single PCM16/24/32/F32 WAV across key range 0..127 into #4 SAMPLE. */
+static int ul_sfz_load_single_wav_mem(uint8_t slot, const uint8_t *wav_buf, uint32_t wav_len)
+{
+    uint32_t pos = 12u, root_key = 60u;
+    (void)slot;
+    if (!wav_buf || wav_len < 44u)
+        return 0;
+    if (memcmp(wav_buf, "RIFF", 4) != 0 || memcmp(wav_buf + 8, "WAVE", 4) != 0)
+        return 0;
+    while (pos + 8u <= wav_len) {
+        uint32_t csz = ul_sfz_rd32(wav_buf + pos + 4u);
+        uint32_t avail = wav_len - (pos + 8u);
+        uint32_t cuse = csz <= avail ? csz : avail;
+        if (memcmp(wav_buf + pos, "smpl", 4) == 0 && cuse >= 16u) {
+            uint32_t unity = ul_sfz_rd32(wav_buf + pos + 8u + 12u);
+            if (unity <= 127u) root_key = unity;
+        }
+        if (csz > avail) break;
+        pos += 8u + ((csz + 1u) & ~1u);
+    }
+    ul_sfz_bank.zone_count = 1u;
+    ul_sfz_bank.pool_used = 0u;
+    ul_sfz_bank.loaded = 0u;
+    ul_sfz_zone_init_defaults(&ul_sfz_bank.zones[0]);
+    ul_sfz_bank.zones[0].lokey = 0u;
+    ul_sfz_bank.zones[0].hikey = 127u;
+    ul_sfz_bank.zones[0].pitch_keycenter = (uint8_t)root_key;
+    ul_sfz_bank.zones[0].sample[0] = 0;
+    return ul_sfz_load_wav_memory(0u, wav_buf, wav_len);
+}
+
 #endif /* UNLEASHED_UL_MULTISAMPLE_C */

@@ -1724,7 +1724,7 @@ static void graph_wheel(const track_t *t, uint16_t c)
     }
     for (k = 0; k < 9u; k++) {
 #if FELUCCA_UNLEASHED
-        int32_t x = (hd ? 14 : 11) + (int32_t)k * col_w, level = wheel_ul_level(t->p, k);
+        int32_t x = (hd ? 14 : 11) + (int32_t)k * col_w, level = wheel_ul_level_trk(trk_index(t), t->p, k);
 #else
         int32_t x = (hd ? 14 : 11) + (int32_t)k * col_w, level = drw_level(t->p, k);
 #endif
@@ -2647,6 +2647,8 @@ static uint32_t graph_signature(void)
     }
     if (pg->graph == GR_TAPE_MOT)
         h ^= ul_tape_ui_sig(song.sel % NTRK) ^ (song.playing ? (ui.frame / 2u) : 0u);
+    if (ul_v547_ui_page(pg->graph))
+        h ^= ul_v547_ui_sig(pg->graph);
 #ifdef UNLEASHED_UL_FAUNA2_STATE_H
     if (pg->graph == GR_FAUNA_PRO) {
         uint32_t ti = song.sel % NTRK;
@@ -4413,21 +4415,36 @@ static void graph_scope(uint16_t c)
         uint32_t vi;
         for (vi = 0u; vi < NVOICE; vi++) if (t->v[vi].active) act_v++;
         trk_short_name(song.sel % NTRK, tb);
-        cv_text_on(18, 12, &AF_M, "OUTPUT SCOPE", T_THEME, T_SURF);
-        cv_text_r((int32_t)cv_w - 18, 14, &AF_S, ENGINES[t->eng_req % NENGINES]->name, T_MID, T_SURF);
+        cv_text_on(18, 12, &AF_M, (ul_home_scope_mode == 1u) ? "FFT SPECTRUM" : "OUTPUT SCOPE", T_THEME, T_SURF);
+        cv_text_r((int32_t)cv_w - 18, 14, &AF_S,
+                  ui.home ? "TAP: SCOPE|FFT|3D" : ENGINES[t->eng_req % NENGINES]->name,
+                  T_MID, T_SURF);
         cv_rrect(14, top, (int32_t)cv_w - 28, bot - top, 6, T_BG, T_SURF);
         cv_rect(px0, top + (bot - top) / 4, pw, 1, ux_mix(T_BG, T_RAISE, 38));
         cv_rect(px0, top + 3 * (bot - top) / 4, pw, 1, ux_mix(T_BG, T_RAISE, 38));
         cv_rect(px0 + pw / 2, top + 6, 1, bot - top - 12, ux_mix(T_BG, T_RAISE, 42));
-        cv_rect(px0, cy, pw, 1, T_RAISE);
-        for (x = 0; x < pw; x++) {
-            uint32_t idx = trig + ((uint32_t)x * span) / (uint32_t)pw;
-            int32_t y;
-            if (idx >= SCOPE_N) idx = SCOPE_N - 1u;
-            y = clamp(cy - snap[idx] * a / peak, top + 3, bot - 3);
-            if (x)
-                cv_line_t(px0 - 1 + x, py, px0 + x, y, c, 2);
-            py = y;
+        if (ui.home && ul_home_scope_mode == 1u) {
+            uint32_t bars = 24u, bi;
+            int32_t bw = (pw - (int32_t)bars) / (int32_t)bars;
+            if (bw < 2) bw = 2;
+            for (bi = 0u; bi < bars; bi++) {
+                uint32_t src_b = (bi * (uint32_t)UL_FFT_BARS) / bars;
+                int32_t lv = (int32_t)ul_fft_get_bar(src_b);
+                int32_t bh = clamp(lv * (bot - top - 14) / 127, 2, bot - top - 14);
+                int32_t bx = px0 + (int32_t)bi * (bw + 1);
+                cv_rect(bx, bot - 4 - bh, bw, bh, c);
+            }
+        } else {
+            cv_rect(px0, cy, pw, 1, T_RAISE);
+            for (x = 0; x < pw; x++) {
+                uint32_t idx = trig + ((uint32_t)x * span) / (uint32_t)pw;
+                int32_t y;
+                if (idx >= SCOPE_N) idx = SCOPE_N - 1u;
+                y = clamp(cy - snap[idx] * a / peak, top + 3, bot - 3);
+                if (x)
+                    cv_line_t(px0 - 1 + x, py, px0 + x, y, c, 2);
+                py = y;
+            }
         }
         str_cpy(fb, "PEAK ", sizeof fb);
         fmt_int(fb + str_len(fb), peak_raw * 100 / 32767);
@@ -7951,6 +7968,22 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     case GR_TAPE_MOT:
         ul_tape_ui_graph_right(pg->graph, c);
         break;
+    case GR_WAVESCAN:
+    case GR_DUELL_VA:
+    case GR_FEM3D:
+    case GR_TUBE_RACK:
+    case GR_SPATIAL:
+    case GR_XMORPH:
+    case GR_FL_AUTO:
+    case GR_ADD_PRO:
+        ul_v547_ui_graph_right(pg->graph, c);
+        break;
+    case GR_WSEQ_USR: case GR_SLICE_PRO: case GR_SEEDS_PRO: case GR_VEC_ENV:
+    case GR_B3_BARS: case GR_SUBH_DIV: case GR_SURGE_SCN: case GR_VOX_SATB:
+    case GR_MODX_PB: case GR_FAUNA_EXT: case GR_VTL_WARPB: case GR_MRD_TRAJ:
+    case GR_J106_PRO: case GR_GTR_ARTIC:
+        ul_v548_ui_graph_right(pg->graph, c);
+        break;
 #ifdef UNLEASHED_UL_FAUNA2_STATE_H
     case GR_FAUNA_PRO: {
         const ul_fna2_cfg_t *fc = &ul_fna2_cfg[ti];
@@ -8578,6 +8611,22 @@ static void draw_graph(void)
         case GR_TAPE_MOT:
             cv_oy = 0;
             ul_tape_ui_graph(c);
+            break;
+        case GR_WAVESCAN:
+        case GR_DUELL_VA:
+        case GR_FEM3D:
+        case GR_TUBE_RACK:
+        case GR_SPATIAL:
+        case GR_XMORPH:
+        case GR_FL_AUTO:
+        case GR_ADD_PRO:
+            ul_v547_ui_graph_left(pg->graph, c);
+            break;
+        case GR_WSEQ_USR: case GR_SLICE_PRO: case GR_SEEDS_PRO: case GR_VEC_ENV:
+        case GR_B3_BARS: case GR_SUBH_DIV: case GR_SURGE_SCN: case GR_VOX_SATB:
+        case GR_MODX_PB: case GR_FAUNA_EXT: case GR_VTL_WARPB: case GR_MRD_TRAJ:
+        case GR_J106_PRO: case GR_GTR_ARTIC:
+            ul_v548_ui_graph_left(pg->graph, c);
             break;
 #ifdef UNLEASHED_UL_FAUNA2_STATE_H
         case GR_FAUNA_PRO: {

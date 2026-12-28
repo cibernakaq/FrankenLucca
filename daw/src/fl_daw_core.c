@@ -397,6 +397,7 @@ struct fl_daw_ctx {
     /* 44.1 kHz ring buffer */
     float    ring_l[DAW_RING_FRAMES];
     float    ring_r[DAW_RING_FRAMES];
+    float    ring_hoa2[9][DAW_RING_FRAMES];
     uint32_t ring_w;
     uint32_t ring_r_idx;
     uint32_t samples_due;
@@ -406,6 +407,10 @@ struct fl_daw_ctx {
     double   ain_resamp_phase;
     float    hist_l[4];
     float    hist_r[4];
+    float    hist_hoa2[9][4];
+    /* Last block's resampled 9-ch ACN/SN3D Ambisonics output (synced with fl_daw_process) */
+    float    ambi_out[9][1024];
+    uint32_t ambi_out_n;
     int      resamp_primed;
     uint8_t  fb_requested;
     uint8_t  fb_dirty;
@@ -520,6 +525,13 @@ static void daw_step_ms(fl_daw_t *ctx)
                 if (fr < -0.9999f) fr = -0.9999f;
                 ctx->ring_l[idx] = fl;
                 ctx->ring_r[idx] = fr;
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+                {
+                    uint32_t ac;
+                    for (ac = 0u; ac < 9u; ac++)
+                        ctx->ring_hoa2[ac][idx] = (k < UL_FOA_BUS_MAX) ? ul_hoa2_bus[ac][k] : 0.0f;
+                }
+#endif
             }
         } else {
             for (k = 0; k < HALF_FRAMES; k++) {
@@ -534,6 +546,13 @@ static void daw_step_ms(fl_daw_t *ctx)
                 if (fr < -0.9999f) fr = -0.9999f;
                 ctx->ring_l[idx] = fl;
                 ctx->ring_r[idx] = fr;
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+                {
+                    uint32_t ac;
+                    for (ac = 0u; ac < 9u; ac++)
+                        ctx->ring_hoa2[ac][idx] = (k < UL_FOA_BUS_MAX) ? ul_hoa2_bus[ac][k] : 0.0f;
+                }
+#endif
             }
         }
         daw_half ^= 1u;
@@ -559,6 +578,18 @@ static void daw_pop_44k(fl_daw_t *ctx, float *l, float *r)
     uint32_t idx = ctx->ring_r_idx++ % DAW_RING_FRAMES;
     *l = ctx->ring_l[idx];
     *r = ctx->ring_r[idx];
+}
+
+static void daw_pop_44k_hoa(fl_daw_t *ctx, float *l, float *r, float hoa_out[9])
+{
+    uint32_t ac;
+    while (ctx->ring_w - ctx->ring_r_idx < 1u)
+        daw_step_ms(ctx);
+    uint32_t idx = ctx->ring_r_idx++ % DAW_RING_FRAMES;
+    *l = ctx->ring_l[idx];
+    *r = ctx->ring_r[idx];
+    for (ac = 0u; ac < 9u; ac++)
+        hoa_out[ac] = ctx->ring_hoa2[ac][idx];
 }
 
 static void daw_boot_firmware(fl_daw_t *ctx)
@@ -791,18 +822,31 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
     }
     /* Fast-path at native 44100 Hz */
     if (fabs(ctx->host_sr - (double)FS) < 0.5) {
-        for (i = 0; i < frames; i++)
-            daw_pop_44k(ctx, &out_l[i], &out_r[i]);
+        uint32_t ac;
+        float htmp[9];
+        ctx->ambi_out_n = frames < 1024u ? frames : 1024u;
+        for (i = 0; i < frames; i++) {
+            daw_pop_44k_hoa(ctx, &out_l[i], &out_r[i], htmp);
+            if (i < 1024u)
+                for (ac = 0u; ac < 9u; ac++) ctx->ambi_out[ac][i] = htmp[ac];
+        }
         daw_process_external_userdsp(ctx, out_l, out_r, frames);
     } else {
-        /* 4-point Lagrange resampler for non-44100 Hz DAW hosts */
+        /* 4-point Lagrange resampler for non-44100 Hz DAW hosts (stereo + 9-ch HOA2) */
         const double step = (double)FS / ctx->host_sr;
+        uint32_t ac;
+        float htmp[9];
+        ctx->ambi_out_n = frames < 1024u ? frames : 1024u;
         if (!ctx->resamp_primed) {
             ctx->hist_l[0] = 0.0f;
             ctx->hist_r[0] = 0.0f;
-            daw_pop_44k(ctx, &ctx->hist_l[1], &ctx->hist_r[1]);
-            daw_pop_44k(ctx, &ctx->hist_l[2], &ctx->hist_r[2]);
-            daw_pop_44k(ctx, &ctx->hist_l[3], &ctx->hist_r[3]);
+            for (ac = 0u; ac < 9u; ac++) ctx->hist_hoa2[ac][0] = 0.0f;
+            daw_pop_44k_hoa(ctx, &ctx->hist_l[1], &ctx->hist_r[1], htmp);
+            for (ac = 0u; ac < 9u; ac++) ctx->hist_hoa2[ac][1] = htmp[ac];
+            daw_pop_44k_hoa(ctx, &ctx->hist_l[2], &ctx->hist_r[2], htmp);
+            for (ac = 0u; ac < 9u; ac++) ctx->hist_hoa2[ac][2] = htmp[ac];
+            daw_pop_44k_hoa(ctx, &ctx->hist_l[3], &ctx->hist_r[3], htmp);
+            for (ac = 0u; ac < 9u; ac++) ctx->hist_hoa2[ac][3] = htmp[ac];
             ctx->resamp_phase = 0.0;
             ctx->resamp_primed = 1;
         }
@@ -814,12 +858,23 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
                 ctx->hist_r[0] = ctx->hist_r[1];
                 ctx->hist_r[1] = ctx->hist_r[2];
                 ctx->hist_r[2] = ctx->hist_r[3];
-                daw_pop_44k(ctx, &ctx->hist_l[3], &ctx->hist_r[3]);
+                for (ac = 0u; ac < 9u; ac++) {
+                    ctx->hist_hoa2[ac][0] = ctx->hist_hoa2[ac][1];
+                    ctx->hist_hoa2[ac][1] = ctx->hist_hoa2[ac][2];
+                    ctx->hist_hoa2[ac][2] = ctx->hist_hoa2[ac][3];
+                }
+                daw_pop_44k_hoa(ctx, &ctx->hist_l[3], &ctx->hist_r[3], htmp);
+                for (ac = 0u; ac < 9u; ac++) ctx->hist_hoa2[ac][3] = htmp[ac];
                 ctx->resamp_phase -= 1.0;
             }
             float t = (float)ctx->resamp_phase;
             out_l[i] = daw_lagrange4(ctx->hist_l[0], ctx->hist_l[1], ctx->hist_l[2], ctx->hist_l[3], t);
             out_r[i] = daw_lagrange4(ctx->hist_r[0], ctx->hist_r[1], ctx->hist_r[2], ctx->hist_r[3], t);
+            if (i < 1024u) {
+                for (ac = 0u; ac < 9u; ac++)
+                    ctx->ambi_out[ac][i] = daw_lagrange4(ctx->hist_hoa2[ac][0], ctx->hist_hoa2[ac][1],
+                                                         ctx->hist_hoa2[ac][2], ctx->hist_hoa2[ac][3], t);
+            }
             ctx->resamp_phase += step;
         }
         daw_process_external_userdsp(ctx, out_l, out_r, frames);
@@ -2013,7 +2068,22 @@ void fl_daw_mod_slot_set(fl_daw_t *ctx, uint32_t slot_idx, int src_delta, int ds
 void fl_daw_get_foa_block(const fl_daw_t *ctx, float *w, float *y, float *z, float *x, uint32_t n)
 {
     uint32_t i;
-    (void)ctx;
+    if (ctx && ctx->ambi_out_n > 0u) {
+        uint32_t lim = n < ctx->ambi_out_n ? n : ctx->ambi_out_n;
+        for (i = 0u; i < lim; i++) {
+            if (w) w[i] = ctx->ambi_out[0][i];
+            if (y) y[i] = ctx->ambi_out[1][i];
+            if (z) z[i] = ctx->ambi_out[2][i];
+            if (x) x[i] = ctx->ambi_out[3][i];
+        }
+        for (i = lim; i < n; i++) {
+            if (w) w[i] = 0.0f;
+            if (y) y[i] = 0.0f;
+            if (z) z[i] = 0.0f;
+            if (x) x[i] = 0.0f;
+        }
+        return;
+    }
 #ifdef UNLEASHED_UL_AMBI_VBAP_H
     uint32_t lim = n < UL_FOA_BUS_MAX ? n : UL_FOA_BUS_MAX;
     for (i = 0u; i < lim; i++) {
@@ -2036,4 +2106,31 @@ void fl_daw_get_foa_block(const fl_daw_t *ctx, float *w, float *y, float *z, flo
         if (x) x[i] = 0.0f;
     }
 #endif
+}
+
+void fl_daw_get_hoa2_block(const fl_daw_t *ctx, float *ch_out[9], uint32_t n)
+{
+    uint32_t ch, i;
+    if (!ch_out) return;
+    if (ctx && ctx->ambi_out_n > 0u) {
+        uint32_t lim = n < ctx->ambi_out_n ? n : ctx->ambi_out_n;
+        for (ch = 0u; ch < 9u; ch++) {
+            float *dst = ch_out[ch];
+            if (!dst) continue;
+            for (i = 0u; i < lim; i++) dst[i] = ctx->ambi_out[ch][i];
+            for (i = lim; i < n; i++) dst[i] = 0.0f;
+        }
+        return;
+    }
+    for (ch = 0u; ch < 9u; ch++) {
+        float *dst = ch_out[ch];
+        if (!dst) continue;
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+        uint32_t lim = n < UL_FOA_BUS_MAX ? n : UL_FOA_BUS_MAX;
+        for (i = 0u; i < lim; i++) dst[i] = ul_hoa2_bus[ch][i];
+        for (i = lim; i < n; i++) dst[i] = 0.0f;
+#else
+        for (i = 0u; i < n; i++) dst[i] = 0.0f;
+#endif
+    }
 }

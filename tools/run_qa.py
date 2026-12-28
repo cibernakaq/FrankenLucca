@@ -446,6 +446,7 @@ def compile_c_target(
 
     flags = [
         "-O2",
+        "-ffp-contract=off",
         "-Ibuild/gen",
         "-Ifirmware/src",
         "-Ifirmware/hal",
@@ -597,6 +598,11 @@ def main() -> int:
             ("test_stress_bench_unit", "test_stress_bench_unit", ["tests/test_stress_bench_unit.c", "platform/fl_mc_posix.c"], None, [], True),
             ("test_sequencer_exhaustive_qa", "test_sequencer_exhaustive_qa", ["tests/test_sequencer_exhaustive_qa.c", "platform/fl_mc_posix.c"], None, [], True),
             ("test_fx_env_lfo_arp_exhaustive_qa", "test_fx_env_lfo_arp_exhaustive_qa", ["tests/test_fx_env_lfo_arp_exhaustive_qa.c", "platform/fl_mc_posix.c"], None, [], True),
+            ("test_v547_lcd_bridges_qa", "test_v547_lcd_bridges_qa", ["tests/test_v547_lcd_bridges_qa.c"], None, [], True),
+            ("test_v547_forge_autoload_qa", "test_v547_forge_autoload_qa", ["tests/test_v547_forge_autoload_qa.c"], None, [], True),
+            ("test_ola5_spatial_fem_qa", "test_ola5_spatial_fem_qa", ["tests/test_ola5_spatial_fem_qa.c"], None, [], False),
+            ("test_add512_qa", "test_add512_qa", ["tests/test_add512_qa.c"], None, [], False),
+            ("test_v548_parity_qa", "test_v548_parity_qa", ["tests/test_v548_parity_qa.c"], None, [], False),
         ])
 
     if want_quick_dsp or want_dsp:
@@ -605,6 +611,7 @@ def main() -> int:
 
     if want_quick_dsp:
         c_jobs.append(("test_multicore_voice_safety", "test_multicore_voice_safety", ["tests/test_multicore_voice_safety.c", "platform/fl_mc_posix.c"], None, [], True))
+    if want_quick_dsp or want_dsp:
         c_jobs.append(("test_p5_noclick_release", "test_p5_noclick_release", ["tests/test_p5_noclick_release.c"], None, [], True))
 
     eng_args = ["--engine", args.engine] if args.engine else []
@@ -636,9 +643,10 @@ def main() -> int:
 
     if want_dsp and not args.engine:
         # Gate 1 (v5.25): 44.1 -> 48 kHz resampler.h imaging rejection check when sibling Studio repo is present
-        resamp_h = ROOT.parent / "RemoteFM1Android" / "native" / "rfmcore" / "resampler.h"
+        studio_dir = next((p for p in (ROOT.parent / "FrankenLucca-Studio", ROOT.parent / "RemoteFM1Android") if p.is_dir()), ROOT.parent / "RemoteFM1Android")
+        resamp_h = studio_dir / "native" / "rfmcore" / "resampler.h"
         if not resamp_h.is_file():
-            resamp_h = ROOT.parent / "RemoteFM1Android" / "vendor" / "FM1VST" / "engine" / "resampler.h"
+            resamp_h = studio_dir / "vendor" / "FM1VST" / "engine" / "resampler.h"
         if resamp_h.is_file() and clang:
             t0_r = time.monotonic()
             test_cpp = ROOT / "build" / "test_resampler_v525.cpp"

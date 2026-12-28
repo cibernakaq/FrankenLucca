@@ -50,7 +50,9 @@ enum {
     TOUCH_Z_PATH2D,
     TOUCH_Z_SCENE_MAT,
     TOUCH_Z_VOCOD,
-    TOUCH_Z_V220_ENG
+    TOUCH_Z_V220_ENG,
+    TOUCH_Z_HOME_QUICK,
+    TOUCH_Z_HOME_SCOPE
 };
 
 static int16_t ul_draw_last_band = -1;
@@ -78,17 +80,18 @@ static void ul_touch_card_turn(uint32_t row, uint32_t col, int32_t s)
     col &= 3u;
     if (row == 0u) {
         if (ui.home) {
-            int16_t *vp = 0;
-            const param_desc_t *d = home_param(col, &vp);
-            if (!d || !vp) return;
-            if (part_off(home_levels() ? ui_bank_trk(col) : song.sel)) {
+            track_t *ht = TSEL;
+            uint32_t pid = ul_home_slot_param(col & 3u, &ht, 0);
+            int16_t *vp = &ht->p[pid];
+            const param_desc_t *d = track_desc(ht, pid);
+            if (part_off((uint32_t)(ht - trk))) {
                 ui_message("PART OFF (PARTS 2)");
                 return;
             }
-            orig_note(vp, home_trk(col));
+            orig_note(vp, ht);
             *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + col, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
-            motion_capture(home_trk(col), (uint32_t)(vp - home_trk(col)->p), *vp);
-            ml_knob(home_trk(col), (uint32_t)(vp - home_trk(col)->p));
+            motion_capture(ht, pid, *vp);
+            ml_knob(ht, pid);
         } else {
             edit_param(col, s);
         }
@@ -96,9 +99,8 @@ static void ul_touch_card_turn(uint32_t row, uint32_t col, int32_t s)
         ui.hot_t = 40;
     } else if (row == 1u && ul_view_dense_active() && ul_lay.card2_h) {
         if (ui.home) {
-            int edit_lv = !home_levels();
-            track_t *ht = edit_lv ? &trk[ui_bank_trk(col)] : TSEL;
-            uint32_t pid = edit_lv ? (uint32_t)P_LEVEL : ENGINES[TSEL->eng_req % NENGINES]->knob[col];
+            track_t *ht = TSEL;
+            uint32_t pid = ul_home_slot_param(4u + (col & 3u), &ht, 0);
             int16_t *vp = &ht->p[pid];
             const param_desc_t *d = track_desc(ht, pid);
             if (part_off((uint32_t)(ht - trk))) {
@@ -725,6 +727,16 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 ui.force = 1;
                 return 1;
             }
+            /* v5.48 HD HOME top-right universal Quick-Sculpt + Mode bar */
+            if (ul_is_hd() && ui.home && ul_lay.card2_h && ul_lay.card2_x == 0u &&
+                x >= (int32_t)ul_half_w() + 6 && x < sw &&
+                y >= (int32_t)ul_lay.card_y && y < (int32_t)(ul_lay.card_y + ul_lay.card_h)) {
+                uint32_t col = (uint32_t)clamp((x - ((int32_t)ul_half_w() + 6)) / 98, 0, 3);
+                ul_touch_st.zone = TOUCH_Z_HOME_QUICK;
+                ul_touch_st.col = (uint8_t)col;
+                ui.force = 1;
+                return 1;
+            }
             /* HD HOME top-right T1..T4 track cards when companion card row is hidden */
             if (ul_is_hd() && ul_view_wide() && !ul_view_full_panel_graph() && !ul_lay.card2_h &&
                 x >= (int32_t)ul_half_w() + 6 && x < sw &&
@@ -741,40 +753,49 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             }
         }
         /* Wide Mode Lower-Right Live Mixer Dock (480w 4-row / 800w 8-track console) */
-        if (ul_view_wide() && !ul_view_full_panel_graph() &&
-            x >= (int32_t)(ul_is_hd() ? ul_aux_x() : 240u) &&
-            y >= (int32_t)ul_lay.graph_y && y < (int32_t)ul_lay.foot_y) {
-            uint32_t trk_idx;
-            if (ul_is_hd()) {
-                int32_t h = (int32_t)ul_lay.foot_y - (int32_t)ul_lay.graph_y - 4;
-                int32_t footer_sp = h >= 390 ? 48 : 28;
-                int32_t row_pitch = clamp((h - 34 - footer_sp) / (int32_t)NTRK, 28, 42);
-                int32_t rel_y = y - ((int32_t)ul_lay.graph_y + 33);
-                trk_idx = (uint32_t)clamp(rel_y >= 0 ? (rel_y / row_pitch) : 0, 0, (int32_t)NTRK - 1);
-            } else {
-                int32_t gh = (int32_t)(ul_lay.foot_y - ul_lay.graph_y);
-                int32_t footer_sp = gh >= 180 ? 64 : (gh >= 140 ? 28 : 4);
-                int32_t max_rh = (NTRK > 4u) ? 26 : (gh >= 180 ? 34 : 25);
-                int32_t row_h = (gh - 24 - footer_sp) / (int32_t)NTRK;
-                int32_t rel_y;
-                if (row_h > max_rh) row_h = max_rh;
-                if (row_h < 10) row_h = 10;
-                rel_y = y - ((int32_t)ul_lay.graph_y + 24);
-                trk_idx = (uint32_t)clamp(rel_y / row_h, 0, (int32_t)NTRK - 1);
+        {
+            uint32_t mix_y0 = (ul_is_hd() && ui.home && ul_lay.card2_h && ul_lay.card2_x == 0u)
+                              ? (uint32_t)(ul_lay.card_y + ul_lay.card_h + 6u)
+                              : (uint32_t)ul_lay.graph_y;
+            if (ul_view_wide() && !ul_view_full_panel_graph() &&
+                x >= (int32_t)(ul_is_hd() ? ul_aux_x() : 240u) &&
+                y >= (int32_t)mix_y0 && y < (int32_t)ul_lay.foot_y) {
+                uint32_t trk_idx;
+                if (ul_is_hd()) {
+                    int32_t h = (int32_t)ul_lay.foot_y - (int32_t)mix_y0 - 4;
+                    int32_t footer_sp = h >= 390 ? 48 : 28;
+                    int32_t row_pitch = clamp((h - 34 - footer_sp) / (int32_t)NTRK, 28, 42);
+                    int32_t rel_y = y - ((int32_t)mix_y0 + 33);
+                    trk_idx = (uint32_t)clamp(rel_y >= 0 ? (rel_y / row_pitch) : 0, 0, (int32_t)NTRK - 1);
+                } else {
+                    int32_t gh = (int32_t)(ul_lay.foot_y - mix_y0);
+                    int32_t footer_sp = gh >= 180 ? 64 : (gh >= 140 ? 28 : 4);
+                    int32_t max_rh = (NTRK > 4u) ? 26 : (gh >= 180 ? 34 : 25);
+                    int32_t row_h = (gh - 24 - footer_sp) / (int32_t)NTRK;
+                    int32_t rel_y;
+                    if (row_h > max_rh) row_h = max_rh;
+                    if (row_h < 10) row_h = 10;
+                    rel_y = y - ((int32_t)mix_y0 + 24);
+                    trk_idx = (uint32_t)clamp(rel_y / row_h, 0, (int32_t)NTRK - 1);
+                }
+                ul_touch_st.zone = TOUCH_Z_WIDE_MIX;
+                ul_touch_st.row = (uint8_t)trk_idx;
+                if (!chain_busy()) {
+                    if (part_off(trk_idx))
+                        parts_set_off(trk_idx, 0);
+                    track_select(trk_idx);
+                }
+                ul_touch_wide_mix_drag(trk_idx, x);
+                return 1;
             }
-            ul_touch_st.zone = TOUCH_Z_WIDE_MIX;
-            ul_touch_st.row = (uint8_t)trk_idx;
-            if (!chain_busy()) {
-                if (part_off(trk_idx))
-                    parts_set_off(trk_idx, 0);
-                track_select(trk_idx);
-            }
-            ul_touch_wide_mix_drag(trk_idx, x);
-            return 1;
         }
         /* Main Visual / List / Pad Canvas */
         if (x >= (int32_t)ul_lay.graph_x && x < (int32_t)(ul_lay.graph_x + ul_lay.graph_w) &&
             y >= (int32_t)ul_lay.graph_y && y < (int32_t)(ul_lay.graph_y + ul_lay.graph_h)) {
+            if (ui.home && !home_tracks()) {
+                ul_touch_st.zone = TOUCH_Z_HOME_SCOPE;
+                return 1;
+            }
             if (!ui.home && ts_ui_page(g) && ts_ui_touch(g, UL_TOUCH_DOWN, x, y)) {
                 ul_touch_st.zone = TOUCH_Z_TESSERA;
                 return 1;
@@ -821,6 +842,12 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 graph_fx_touch((uint32_t)kind, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
                                (int32_t)ul_lay.graph_w, (int32_t)ul_lay.graph_h)) {
                 ul_touch_st.zone = TOUCH_Z_FX;
+                return 1;
+            }
+            if (!ui.home && ul_v547_ui_page(g) &&
+                ul_v547_ui_touch(g, x - (int32_t)ul_lay.graph_x, y - (int32_t)ul_lay.graph_y,
+                                 (int32_t)(ul_lay.graph_w ? ul_lay.graph_w : 396u),
+                                 (int32_t)(ul_lay.graph_h ? ul_lay.graph_h : 240u))) {
                 return 1;
             }
             if (!ui.home && (g == GR_VITALIS ||
@@ -1144,6 +1171,26 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
             ul_touch_st.dragged = 1u;
 
         switch (ul_touch_st.zone) {
+        case TOUCH_Z_HOME_QUICK: {
+            static const uint32_t QPID[3] = { P_LEVEL, P_REL, P_REV };
+            if (ul_touch_st.col < 3u) {
+                ul_touch_st.accum_y += -dy;
+                int32_t steps = ul_touch_st.accum_y / 3;
+                if (steps != 0) {
+                    uint32_t pid = QPID[ul_touch_st.col];
+                    const param_desc_t *qd = track_desc(TSEL, pid);
+                    ul_touch_st.accum_y -= steps * 3;
+                    if (!part_off(song.sel)) {
+                        orig_note(&TSEL->p[pid], TSEL);
+                        TSEL->p[pid] = (int16_t)param_turn(qd, TSEL->p[pid], steps);
+                        motion_capture(TSEL, pid, TSEL->p[pid]);
+                        ml_knob(TSEL, pid);
+                    }
+                    ui.force = 1;
+                }
+            }
+            return 1;
+        }
         case TOUCH_Z_CARD: {
             ul_touch_st.accum_y += -dy; /* upward drag increases value */
             int32_t steps = ul_touch_st.accum_y / 3;
@@ -1402,6 +1449,18 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                     return 1;
                 }
             }
+            return 1;
+        }
+        if (zone == TOUCH_Z_HOME_QUICK && !dragged && ul_touch_st.col == 3u) {
+            ul_home_knob_mode_cycle();
+            ui.force = 1;
+            return 1;
+        }
+        if (zone == TOUCH_Z_HOME_SCOPE && !dragged && ui.home && !home_tracks()) {
+            ul_home_scope_mode = (uint8_t)((ul_home_scope_mode + 1u) % 3u);
+            if (ul_home_scope_mode == 2u) ui_ul_g3d = 1;
+            else ui_ul_g3d = 0;
+            ui.force = 1;
             return 1;
         }
         if (zone == TOUCH_Z_CARD && !dragged && !ui.home) {

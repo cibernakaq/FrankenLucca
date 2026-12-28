@@ -144,6 +144,122 @@ static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
         }
         break;
     }
+    case 8u: { /* v5.48 Set/cycle HOME 8-control mode: [0=8ENG, 1=4P4, 2=MIX, 127=cycle] */
+        if (n < 3u || a[2] == 127u) {
+            ul_home_knob_mode_cycle();
+        } else if (a[2] <= 2u) {
+            ul_home_knob_mode_set(a[2]);
+        } else {
+            rc = 1u;
+        }
+        ul_ws_telem.dirty = 1u;
+        break;
+    }
+    case 9u: { /* v5.48 GET_ENG_PAGES: [112, 9, trk] -> [112, 9, ti, eng, cnt, (pi_lo7, pi_hi1, name6)*cnt] */
+        uint32_t t_req = (n >= 3u && a[2] < NTRK) ? a[2] : (song.sel % NTRK);
+        uint32_t p_ids[12];
+        uint32_t cnt = 0u, i, j;
+        for (i = 0u; i < NPAGES && cnt < 12u; i++) {
+            if (PAGES[i].fam == FAM_EDIT && page_visible_for_trk(i, t_req))
+                p_ids[cnt++] = i;
+        }
+        ed_b(112u); ed_b(9u); ed_b((uint8_t)(t_req & 127u));
+        ed_b((uint8_t)(trk[t_req].eng_req & 127u));
+        ed_b((uint8_t)cnt);
+        for (i = 0u; i < cnt; i++) {
+            const char *nm = PAGES[p_ids[i]].title ? PAGES[p_ids[i]].title : "";
+            int ended = 0;
+            ed_b((uint8_t)(p_ids[i] & 127u));
+            ed_b((uint8_t)((p_ids[i] >> 7) & 1u));
+            for (j = 0u; j < 6u; j++) {
+                uint8_t ch = ' ';
+                if (!ended) {
+                    uint8_t c0 = (uint8_t)nm[j];
+                    if (c0 == 0u) ended = 1;
+                    else if (c0 >= 0x20u && c0 <= 0x7Eu) ch = c0;
+                }
+                ed_b(ch);
+            }
+        }
+        return 1;
+    }
+    case 10u: /* v5.48 GET_PAGE_SLOTS: [112, 10, pi_lo7, pi_hi1] */
+    case 11u: { /* v5.48 SET_PAGE_SLOT: [112, 11, pi_lo7, pi_hi1, slot(0..3), mode(0=delta,1=abs7), val7] */
+        uint32_t pi = (n >= 4u) ? ((uint32_t)(a[2] & 127u) | ((uint32_t)(a[3] & 1u) << 7)) : (uint32_t)ui.page;
+        uint32_t k, j, slot_cnt = 0u;
+        if (pi >= NPAGES) { ed_b(112u); ed_b((uint8_t)sub); ed_b(0u); ed_b(0u); ed_b(0u); return 1; }
+        const page_t *pg = &PAGES[pi];
+        if (sub == 11u && n >= 7u && a[4] < 4u) {
+            uint32_t sl = a[4];
+            uint32_t mode = a[5] & 1u;
+            int32_t v7 = (int32_t)(a[6] & 127u);
+            if (pg->id[sl] != 0xFFu) {
+                int16_t *vp = 0;
+                const param_desc_t *d = page_desc(pg, sl, &vp);
+                if (d && vp) {
+                    int32_t nv = *vp;
+                    if (mode == 0u) nv += (v7 - 64);
+                    else nv = (int32_t)d->min + v7 * ((int32_t)d->max - (int32_t)d->min) / 127;
+                    *vp = (int16_t)clamp(nv, d->min, d->max);
+                    ui.force = 1;
+                }
+            } else if (duell_ui_page(pg->graph)) {
+                int32_t ds = (mode == 0u) ? (v7 - 64) : ((v7 >= 64) ? 1 : -1);
+                if (mode == 1u) {
+                    const char *lb0 = ""; const char *u0 = ""; int32_t r0 = -1; char vb0[16];
+                    if (duell_ui_card(pg->graph, sl, &lb0, vb0, &u0, &r0) && r0 >= 0) {
+                        int32_t cur7 = r0 * 127 / 1000;
+                        ds = (v7 - cur7) / 4;
+                        if (ds == 0 && v7 != cur7) ds = (v7 > cur7) ? 1 : -1;
+                    }
+                }
+                if (ds != 0) duell_ui_knob(pg->graph, sl, ds);
+                ui.force = 1;
+            }
+            ul_ws_telem.dirty = 1u;
+        }
+        ed_b(112u); ed_b((uint8_t)sub);
+        ed_b((uint8_t)(pi & 127u));
+        ed_b((uint8_t)((pi >> 7) & 1u));
+        for (k = 0u; k < 4u; k++) {
+            if (pg->id[k] != 0xFFu) slot_cnt++;
+            else if (duell_ui_page(pg->graph)) slot_cnt++;
+        }
+        ed_b((uint8_t)slot_cnt);
+        for (k = 0u; k < 4u; k++) {
+            const char *lb = ""; const char *un = ""; char vb[16]; int32_t rat = 0; int ok = 0;
+            vb[0] = 0;
+            if (pg->id[k] != 0xFFu) {
+                int16_t *vp = 0;
+                const param_desc_t *d = page_desc(pg, k, &vp);
+                if (d && vp) {
+                    int32_t span = (int32_t)d->max - (int32_t)d->min;
+                    lb = d->label ? d->label : "";
+                    param_format(d, *vp, vb, &un);
+                    rat = span > 0 ? clamp(((int32_t)*vp - (int32_t)d->min) * 1000 / span, 0, 1000) : 0;
+                    ok = 1;
+                }
+            } else if (duell_ui_page(pg->graph)) {
+                duell_ui_card(pg->graph, k, &lb, vb, &un, &rat);
+                if (rat < 0) rat = 0;
+                ok = 1;
+            }
+            if (!ok) continue;
+            ed_b((uint8_t)clamp(rat * 127 / 1000, 0, 127));
+            int e1 = 0, e2 = 0;
+            for (j = 0u; j < 6u; j++) {
+                uint8_t c1 = ' ';
+                if (!e1) { uint8_t ch = (uint8_t)lb[j]; if (!ch) e1 = 1; else if (ch >= 0x20u && ch <= 0x7Eu) c1 = ch; }
+                ed_b(c1);
+            }
+            for (j = 0u; j < 6u; j++) {
+                uint8_t c2 = ' ';
+                if (!e2) { uint8_t ch = (uint8_t)vb[j]; if (!ch) e2 = 1; else if (ch >= 0x20u && ch <= 0x7Eu) c2 = ch; }
+                ed_b(c2);
+            }
+        }
+        return 1;
+    }
     default:
         rc = 1u;
         break;
@@ -3634,6 +3750,7 @@ static int ed_crv_op87(const uint8_t *a, uint32_t n)
 
 #include "../seq_pro/ul_seq_pro_sysex.c"
 #include "../ul_v536_sysex.c"
+#include "../ul_v548_parity_sysex.c"
 
 static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
@@ -4040,8 +4157,10 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             }
             return 0;
         }
-        if (sub >= 50u && sub <= 53u)
+        if (sub >= 50u && sub <= 54u)
             return ul_ola5_sysex_handle(a, n);
+        if (sub >= 64u && sub <= 68u)
+            return ul_v548_parity_sysex_handle(a, n);
         if (sub == 0u) {
             uint8_t ep = 0u, ez = 0u;
             int mlib_ctx = ul_mlib_is_playing() || ul_mlib_is_paused() ||

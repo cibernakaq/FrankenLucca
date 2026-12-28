@@ -243,7 +243,14 @@ struct IComponent : public IPluginBase {
 /* ---------- IAudioProcessor ---------- */
 enum SymbolicSampleSizes : int32 { kSample32 = 0, kSample64 };
 enum ProcessModes : int32 { kRealtime = 0, kPrefetch, kOffline };
-enum : SpeakerArrangement { kSpeakerL = 1ULL << 0, kSpeakerR = 1ULL << 1, kStereo = kSpeakerL | kSpeakerR };
+enum : SpeakerArrangement {
+    kSpeakerL = 1ULL << 0,
+    kSpeakerR = 1ULL << 1,
+    kStereo = kSpeakerL | kSpeakerR,
+    kAmbiFOA = (1ULL << 20) | (1ULL << 21) | (1ULL << 22) | (1ULL << 23),
+    kAmbiHOA2 = (1ULL << 20) | (1ULL << 21) | (1ULL << 22) | (1ULL << 23) |
+                (1ULL << 24) | (1ULL << 25) | (1ULL << 26) | (1ULL << 27) | (1ULL << 28)
+};
 enum : uint32 { kNoTail = 0, kInfiniteTail = 0xFFFFFFFFu };
 
 struct ProcessSetup {

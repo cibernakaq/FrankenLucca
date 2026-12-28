@@ -1038,8 +1038,12 @@ static int page_track_locked(void)
 {
     if (!part_off(song.sel))
         return 0;
-    if (ui.home)
-        return !(col_dest_base ? !home_levels() : home_levels());
+    if (ui.home) {
+        int is_lv = 0;
+        track_t *ht = TSEL;
+        (void)ul_home_slot_param(col_dest_base, &ht, &is_lv);
+        return !is_lv;
+    }
     return cur_page()->scope != SC_GLOBAL;
 }
 #endif
@@ -1677,6 +1681,25 @@ static void draw_columns_row(void)
     const char *unit;
     (void)motion_mask(song.sel, card_mot_mask);       /* (PLAY OFF: no scan) */
     if (ui.home) {
+#if FELUCCA_UNLEASHED
+        for (c = 0; c < 4u; c++) {
+            track_t *ht = TSEL;
+            int show_lv = 0;
+            uint32_t id = ul_home_slot_param(col_dest_base + c, &ht, &show_lv);
+            uint32_t ti = (uint32_t)(ht - trk) % NTRK;
+            int16_t *vp = &ht->p[id];
+            const param_desc_t *d = track_desc(ht, id);
+            param_format(d, *vp, val, &unit);
+            card_mot_of(vp);
+            card_span_of(d);
+            if (show_lv)
+                draw_column(c, "LEVEL", val, unit,
+                            (trk[ti].p[P_MUTE] || part_off(ti)) ? T_DIM : VAL(c),
+                            RATIO(d, *vp), trk_icon(ti, 1));
+            else
+                draw_column(c, d->label, val, unit, VAL(c), RATIO(d, enum_rank(d, *vp)), param_icon(d, *vp));
+        }
+#else
         int show_lv = col_dest_base ? !home_levels() : home_levels();
         for (c = 0; c < 4u; c++) {
             int16_t *vp;
@@ -1695,14 +1718,11 @@ static void draw_columns_row(void)
             card_span_of(d);
             if (show_lv)                               /* T1..T8 LEVEL (4-track bank), muted / PART OFF: DIM */
                 draw_column(c, "LEVEL", val, unit,
-                            (trk[ti].p[P_MUTE]
-#if FELUCCA_UNLEASHED
-                             || part_off(ti)
-#endif
-                             ) ? T_DIM : VAL(c), RATIO(d, *vp), trk_icon(ti, 1));
+                            (trk[ti].p[P_MUTE]) ? T_DIM : VAL(c), RATIO(d, *vp), trk_icon(ti, 1));
             else
                 draw_column(c, d->label, val, unit, VAL(c), RATIO(d, enum_rank(d, *vp)), param_icon(d, *vp));
         }
+#endif
         return;
     }
     if (cur_page()->graph == GR_SONG) {             /* SECTION, TRACK, its PAT (A..D, -), REPS (the section's) */
@@ -2798,11 +2818,15 @@ static void draw_wide_aux(void)
     char hdr[32];
     if (!ul_view_wide() || ui.menu || ui.confirm || ui.layer || ui.uboot)
         return;
-    y0 = ul_lay.graph_y ? (uint32_t)ul_lay.graph_y : (uint32_t)(Y_LABEL + CARD_H + 6u);
+    y0 = (UI_HD && ui.home && ul_lay.card2_x == 0u && ul_lay.card2_h)
+         ? (uint32_t)(ul_lay.card_y + ul_lay.card_h + 6u)
+         : (ul_lay.graph_y ? (uint32_t)ul_lay.graph_y : (uint32_t)(Y_LABEL + CARD_H + 6u));
     if (UI_FOOT_Y <= y0 + 28u)
         return;
     h = UI_FOOT_Y - y0 - 4u;
     sig = y0 * 131u + h * 17u + (uint32_t)song.sel * 997u + (uint32_t)ul_lay.comp_page * 7919u +
+          ((uint32_t)ul_home_knob_mode << 3) ^ (uint32_t)TSEL->p[P_LEVEL] ^
+          ((uint32_t)TSEL->p[P_REL] << 7) ^ ((uint32_t)TSEL->p[P_REV] << 14) +
           (uint32_t)ui.home * 313u + (uint32_t)ui.page * 509u + (uint32_t)(ul_lay.card2_h > 0u) * 173u +
           (uint32_t)ui.trk_bank * 27449u + (uint32_t)perf_solo * 4099u + (uint32_t)song.rec * 92821u +
           (uint32_t)song.g[G_BPM] * 61u + ((uint32_t)(song.octave + 8) << 20) + ((uint32_t)song.playing << 24) +
@@ -2824,7 +2848,41 @@ static void draw_wide_aux(void)
     prev_sig = sig;
     if (UI_HD) {
         uint32_t ax = ul_aux_x(), aw = ul_aux_w();
-        if (!ul_lay.card2_h) {
+        if (ui.home && ul_lay.card2_h && ul_lay.card2_x == 0u) {
+            /* v5.48 Top-Right Universal Quick-Sculpt + HOME Mode Toggle Strip */
+            static const uint32_t QPID[3] = { P_LEVEL, P_REL, P_REV };
+            static const char *const QLBL[3] = { "LVL", "REL", "REV" };
+            static const char *const MLBL[3] = { "8 ENG", "4+4", "MIX" };
+            static const char *const MSUB[3] = { "E1..E8", "PERF", "T1..4" };
+            uint32_t cy = ul_lay.card_y ? ul_lay.card_y : 42u, ch = card_h();
+            uint32_t rx_half = UI_W / 2u;
+            draw_gaps_at(rx_half, cy, ch);
+            for (c = 0; c < 3u; c++) {
+                const param_desc_t *qd = track_desc(TSEL, QPID[c]);
+                int16_t qv = TSEL->p[QPID[c]];
+                char qb[12];
+                const char *qu = "";
+                int32_t gw = 78, fx;
+                param_format(qd, qv, qb, &qu);
+                fx = clamp((int32_t)RATIO(qd, qv), 0, 1000) * gw / 1000;
+                cv_begin(92u, ch, T_BG);
+                cv_rrect(0, 0, 92, (int32_t)ch, 6, T_SURF, T_BG);
+                cv_rect(6, 2, 80, 3, T_THEME);
+                cv_text_on(7, 8, &AF_S, QLBL[c], T_MID, T_SURF);
+                cv_free_text(7, 30, &AF_M, qb, T_TEXT, T_SURF, 78);
+                cv_rrect(7, (int32_t)ch - 11, gw, 5, 2, ux.style ? T_LINE : T_BG, T_SURF);
+                cv_rrect(7, (int32_t)ch - 11, fx < 3 ? 3 : fx, 5, 2, T_THEME, T_BG);
+                cv_blit(rx_half + 6u + c * 98u, cy);
+            }
+            /* Card 3: Mode Switch Pill (8 ENG / 4+4 / MIX) */
+            cv_begin(92u, ch, T_BG);
+            cv_rrect(0, 0, 92, (int32_t)ch, 6, ux_mix(T_SURF, T_ACCENT, 22), T_BG);
+            cv_rect(6, 2, 80, 3, T_ACCENT);
+            cv_text_on(7, 8, &AF_S, "HOME", T_ACCENT, ux_mix(T_SURF, T_ACCENT, 22));
+            cv_free_text(7, 30, &AF_M, MLBL[ul_home_knob_mode % 3u], T_TEXT, ux_mix(T_SURF, T_ACCENT, 22), 78);
+            cv_text_on(7, 54, &AF_S, MSUB[ul_home_knob_mode % 3u], T_MID, ux_mix(T_SURF, T_ACCENT, 22));
+            cv_blit(rx_half + 6u + 3u * 98u, cy);
+        } else if (!ul_lay.card2_h) {
             uint32_t cy = ul_lay.card_y ? ul_lay.card_y : 42u, ch = card_h();
             uint32_t rx_half = UI_W / 2u;
             draw_gaps_at(rx_half, cy, ch);
@@ -2852,9 +2910,10 @@ static void draw_wide_aux(void)
         cv_begin(aw, h, T_BG);
         cv_rrect(0, 0, (int32_t)aw, (int32_t)h, 6, T_SURF, T_BG);
         if (ul_lay.card2_h) {
-            const char *ct = ui.home ? (home_levels() ? "HOME KNOBS" : "MIXER LEVELS")
+            const char *ct = ui.home ? (ul_home_knob_mode == UL_HOME_8ENG ? "E5..E8" :
+                                        (ul_home_knob_mode == UL_HOME_4P4 ? "4+4 PERF" : "MIXER LEVELS"))
                                      : (ul_lay.comp_page < NPAGES ? PAGES[ul_lay.comp_page].title : "COMPANION");
-            str_cpy(hdr, "[ARP]+K1..4: ", sizeof hdr);
+            str_cpy(hdr, ui.home ? "CONSOLE · K5-8: " : "[ARP]+K1..4: ", sizeof hdr);
             str_cpy(hdr + str_len(hdr), ct, sizeof hdr - str_len(hdr));
         } else {
             str_cpy(hdr, "8-TRACK LIVE CONSOLE", sizeof hdr);

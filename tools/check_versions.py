@@ -396,7 +396,10 @@ def self_test() -> int:
 
 def main() -> int:
     felucca_default = Path(__file__).resolve().parents[1]
-    android_default = felucca_default.parent / "RemoteFM1Android"
+    android_default = next(
+        (p for p in (felucca_default.parent / "FrankenLucca-Studio", felucca_default.parent / "RemoteFM1Android") if p.is_dir()),
+        felucca_default.parent / "RemoteFM1Android",
+    )
 
     ap = argparse.ArgumentParser(description="Verify monotonic versions across Felucca Unleashed and RemoteFM1Android.")
     ap.add_argument("--target", choices=("all", "felucca", "android"), default="all",

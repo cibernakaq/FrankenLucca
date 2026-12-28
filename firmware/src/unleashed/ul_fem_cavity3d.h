@@ -66,6 +66,7 @@ typedef struct {
     float b0[UL_FEM_MODES];
     float y1[UL_FEM_MODES];
     float y2[UL_FEM_MODES];
+    float mode_rms[UL_FEM_MODES];
 } ul_fem_cavity_state_t;
 
 static inline void ul_fem_cavity_cfg(ul_fem_cavity_state_t *st, uint32_t cav_id,
@@ -92,7 +93,11 @@ static inline void ul_fem_cavity_cfg(ul_fem_cavity_state_t *st, uint32_t cav_id,
 
 static inline void ul_fem_cavity_reset(ul_fem_cavity_state_t *st)
 {
-    for (uint32_t k = 0u; k < UL_FEM_MODES; k++) { st->y1[k] = 0.0f; st->y2[k] = 0.0f; }
+    for (uint32_t k = 0u; k < UL_FEM_MODES; k++) {
+        st->y1[k] = 0.0f;
+        st->y2[k] = 0.0f;
+        st->mode_rms[k] = 0.0f;
+    }
 }
 
 /* Process one block through 16 parallel 2-pole modal resonators via fl_simd.h 4-wide SIMD. */
@@ -114,9 +119,14 @@ static inline void ul_fem_cavity_process_f32(ul_fem_cavity_state_t *st, const fl
         }
         out[i] = fl_vhsum4(acc);
     }
+    for (uint32_t k = 0u; k < UL_FEM_MODES; k++) {
+        float av = st->y1[k] < 0.0f ? -st->y1[k] : st->y1[k];
+        st->mode_rms[k] += 0.12f * (av - st->mode_rms[k]);
+    }
 }
 
-/* Per-track sidecar 3D FEM cavity resonator (opt-in enabled=0 for bit-identical legacy). */
+/* Per-track sidecar 3D FEM cavity resonator (opt-in enabled=0 for bit-identical legacy).
+ * Independent stereo states st[0] (L/Mid) and st[1] (R/Side) eliminate Mid/Side crosstalk. */
 typedef struct {
     uint8_t enabled;
     uint8_t cav_id;     /* 0..UL_FEM_CAVITIES-1 */
@@ -124,7 +134,7 @@ typedef struct {
     uint8_t damp_q7;    /* 0..127 -> 0.4x..3.0x (64 = 1.0x) */
     uint8_t mix;        /* 0..127 dry/wet */
     uint8_t dirty;
-    ul_fem_cavity_state_t st;
+    ul_fem_cavity_state_t st[2];
 } ul_fem_trk_cfg_t;
 
 static ul_fem_trk_cfg_t ul_fem_trk[8];
@@ -138,19 +148,25 @@ static inline void ul_fem_trk_init(void)
         ul_fem_trk[i].damp_q7 = 64u;
         ul_fem_trk[i].mix = 64u;
         ul_fem_trk[i].dirty = 1u;
-        ul_fem_cavity_reset(&ul_fem_trk[i].st);
+        ul_fem_cavity_reset(&ul_fem_trk[i].st[0]);
+        ul_fem_cavity_reset(&ul_fem_trk[i].st[1]);
     }
 }
 
-static inline void ul_fem_cavity_track_f32(uint32_t ti, float *buf, uint32_t n, float fs)
+static inline void ul_fem_cavity_track_f32_ch_mod(uint32_t ti, uint32_t ch_idx, float *buf, uint32_t n, float fs, float size_mod)
 {
     ul_fem_trk_cfg_t *c = &ul_fem_trk[ti & 7u];
+    uint32_t ci = ch_idx & 1u;
     if (!c->enabled || !buf || n == 0u) return;
-    if (c->dirty) {
-        float sc = 0.5f + ((float)c->scale_q7 / 127.0f) * 1.5f;
+    if (c->dirty || fabsf(size_mod) > 0.002f) {
+        float sc01 = ((float)c->scale_q7 / 127.0f) + size_mod;
+        if (sc01 < 0.0f) sc01 = 0.0f;
+        if (sc01 > 1.0f) sc01 = 1.0f;
+        float sc = 0.5f + sc01 * 1.5f;
         float dm = 0.4f + ((float)c->damp_q7 / 127.0f) * 2.6f;
-        ul_fem_cavity_cfg(&c->st, c->cav_id, sc, dm, fs);
-        c->dirty = 0u;
+        ul_fem_cavity_cfg(&c->st[0], c->cav_id, sc, dm, fs);
+        ul_fem_cavity_cfg(&c->st[1], c->cav_id, sc, dm, fs);
+        c->dirty = (fabsf(size_mod) > 0.002f) ? 1u : 0u;
     }
     float wm = (float)c->mix * (1.0f / 127.0f);
     float dm = 1.0f - wm;
@@ -158,13 +174,23 @@ static inline void ul_fem_cavity_track_f32(uint32_t ti, float *buf, uint32_t n, 
     while (off < n) {
         uint32_t ch = (n - off > 64u) ? 64u : (n - off);
         float wet[64];
-        ul_fem_cavity_process_f32(&c->st, buf + off, wet, ch);
+        ul_fem_cavity_process_f32(&c->st[ci], buf + off, wet, ch);
         for (uint32_t i = 0u; i < ch; i++) {
             float y = dm * buf[off + i] + wm * wet[i];
             buf[off + i] = y > 1.5f ? 1.5f : (y < -1.5f ? -1.5f : y);
         }
         off += ch;
     }
+}
+
+static inline void ul_fem_cavity_track_f32_mod(uint32_t ti, float *buf, uint32_t n, float fs, float size_mod)
+{
+    ul_fem_cavity_track_f32_ch_mod(ti, 0u, buf, n, fs, size_mod);
+}
+
+static inline void ul_fem_cavity_track_f32(uint32_t ti, float *buf, uint32_t n, float fs)
+{
+    ul_fem_cavity_track_f32_mod(ti, buf, n, fs, 0.0f);
 }
 
 #endif /* UNLEASHED_UL_FEM_CAVITY3D_H */

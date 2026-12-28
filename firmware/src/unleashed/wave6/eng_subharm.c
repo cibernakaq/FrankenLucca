@@ -63,6 +63,40 @@ static const uint8_t SH_DIV_RATIOS[SH_MIX_N][SH_SUB_N] = {
 };
 
 typedef struct {
+    uint8_t custom_en;
+    uint8_t div[SH_SUB_N];   /* 1..16 */
+    uint8_t lvl[SH_SUB_N];   /* 0..127 (100 = 1.0x legacy weight) */
+} subharm_trk_cfg_t;
+
+static subharm_trk_cfg_t subharm_trk_cfg[NTRK];
+
+static void ul_subharm_reset(uint32_t ti)
+{
+    uint32_t t = ti % NTRK;
+    subharm_trk_cfg[t].custom_en = 0u;
+    subharm_trk_cfg[t].div[0] = 2u; subharm_trk_cfg[t].div[1] = 3u;
+    subharm_trk_cfg[t].div[2] = 4u; subharm_trk_cfg[t].div[3] = 6u;
+    subharm_trk_cfg[t].lvl[0] = 100u; subharm_trk_cfg[t].lvl[1] = 100u;
+    subharm_trk_cfg[t].lvl[2] = 100u; subharm_trk_cfg[t].lvl[3] = 100u;
+}
+
+static void ul_subharm_set_cfg(uint32_t ti, uint8_t en, const uint8_t div4[4], const uint8_t lvl4[4])
+{
+    uint32_t t = ti % NTRK, k;
+    subharm_trk_cfg[t].custom_en = en ? 1u : 0u;
+    if (div4) {
+        for (k = 0u; k < SH_SUB_N; k++) {
+            uint8_t d = div4[k];
+            subharm_trk_cfg[t].div[k] = d < 1u ? 1u : (d > 16u ? 16u : d);
+        }
+    }
+    if (lvl4) {
+        for (k = 0u; k < SH_SUB_N; k++)
+            subharm_trk_cfg[t].lvl[k] = lvl4[k] > 127u ? 127u : lvl4[k];
+    }
+}
+
+typedef struct {
     float           ph_main;
     float           ph_sub[SH_SUB_N];
     float           vel01;
@@ -277,10 +311,14 @@ static void subharm_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     static const float PAN_OFS[SH_SUB_N] = { -0.78f, 0.78f, -0.38f, 0.38f };
     static const float SUB_WEIGHT[SH_SUB_N] = { 0.38f, 0.28f, 0.20f, 0.14f };
     uint32_t k;
+    const subharm_trk_cfg_t *shc = &subharm_trk_cfg[ti % NTRK];
     for (k = 0u; k < SH_SUB_N; k++) {
-        float nk = (float)SH_DIV_RATIOS[div_set][k];
+        float nk = shc->custom_en
+                       ? (float)(shc->div[k] < 1u ? 1u : (shc->div[k] > 16u ? 16u : shc->div[k]))
+                       : (float)SH_DIV_RATIOS[div_set][k];
+        float lw = shc->custom_en ? ((float)shc->lvl[k] * 0.01f) : 1.0f;
         dt_sub[k] = dt / nk;
-        sub_w[k]  = SUB_WEIGHT[k];
+        sub_w[k]  = SUB_WEIGHT[k] * lw;
         float p_val = 0.5f + 0.44f * spread01 * PAN_OFS[k];
         sub_pan_l[k] = fm_cosf(p_val * (0.5f * FM_PI));
         sub_pan_r[k] = fm_sinf(p_val * (0.5f * FM_PI));

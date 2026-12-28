@@ -200,6 +200,16 @@ static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >>
 #endif
 static uint32_t leds_inv(void) { return settings_leds == LEDS_INV && ui_leds_inv - 1u < 2u ? ui_leds_inv : 0u; }
 enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_COUNT };
+/* v5.48 Flagship 8-Control HOME knob modes & interactive scope view */
+#if FELUCCA_UNLEASHED
+enum {
+    UL_HOME_8ENG = 0u, /* Default: K1..K8 = P_E0..P_E7 */
+    UL_HOME_4P4  = 1u, /* K1..K4 = eng knob[0..3], K5..K8 = ATK/REL/DIST/REV */
+    UL_HOME_MIX  = 2u  /* K1..K4 = eng knob[0..3], K5..K8 = T1..T4 LEVEL */
+};
+static uint8_t ul_home_knob_mode = UL_HOME_8ENG;
+static uint8_t ul_home_scope_mode = 0u; /* 0 = SCOPE, 1 = FFT, 2 = 3D */
+#endif
 static int home_tracks(void) { return ui_home_view == HV_TRACKS || ui_home_view == HV_LEVELS; }
 static int home_levels(void) { return ui_home_view == HV_LEVELS; }
 enum { RP_CLICK, RP_LEVEL, RP_COUNTIN };
@@ -700,6 +710,42 @@ static int page_visible(uint32_t i)
         return TSEL->eng_req % NENGINES == ENGI_WAVE;
     if (PAGES[i].graph == GR_H8_TMPL)
         return TSEL->eng_req % NENGINES == ENGI_HYPER8;
+    if (PAGES[i].graph == GR_WAVESCAN)
+        return TSEL->eng_req % NENGINES == ENGI_HYPER8 || TSEL->eng_req % NENGINES == ENGI_VITALIS;
+    if (PAGES[i].graph == GR_ADD_PRO)
+        return TSEL->eng_req % NENGINES == ENGI_ADDITIVE64;
+    if (PAGES[i].graph == GR_WSEQ_USR)
+        return TSEL->eng_req % NENGINES == ENGI_WSEQ;
+    if (PAGES[i].graph == GR_SLICE_PRO)
+#if FELUCCA_SLICE
+        return ENGINES[TSEL->eng_req % NENGINES] == &ENG_SLICE;
+#else
+        return 0;
+#endif
+    if (PAGES[i].graph == GR_SEEDS_PRO)
+        return TSEL->eng_req % NENGINES == ENGI_SEEDS;
+    if (PAGES[i].graph == GR_VEC_ENV)
+        return TSEL->eng_req % NENGINES == ENGI_VECTOR;
+    if (PAGES[i].graph == GR_B3_BARS)
+        return TSEL->eng_req % NENGINES == ENGI_WHEEL;
+    if (PAGES[i].graph == GR_SUBH_DIV)
+        return TSEL->eng_req % NENGINES == ENGI_SUBHARM;
+    if (PAGES[i].graph == GR_SURGE_SCN)
+        return TSEL->eng_req % NENGINES == ENGI_SURGE;
+    if (PAGES[i].graph == GR_VOX_SATB)
+        return TSEL->eng_req % NENGINES == ENGI_VOXPRO;
+    if (PAGES[i].graph == GR_MODX_PB)
+        return TSEL->eng_req % NENGINES == ENGI_MODULARX;
+    if (PAGES[i].graph == GR_FAUNA_EXT)
+        return TSEL->eng_req % NENGINES == ENGI_FAUNA;
+    if (PAGES[i].graph == GR_VTL_WARPB)
+        return TSEL->eng_req % NENGINES == ENGI_VITALIS;
+    if (PAGES[i].graph == GR_MRD_TRAJ)
+        return TSEL->eng_req % NENGINES == ENGI_MORPHO_RD;
+    if (PAGES[i].graph == GR_J106_PRO)
+        return TSEL->eng_req % NENGINES == ENGI_JUNO;
+    if (PAGES[i].graph == GR_GTR_ARTIC)
+        return ul_sartic_is_string_eng(TSEL->eng_req % NENGINES);
     if (PAGES[i].graph == GR_FAUNA_PRO)
         return TSEL->eng_req % NENGINES == ENGI_FAUNA;
 #endif
@@ -712,6 +758,16 @@ static int page_visible(uint32_t i)
 #endif
     return !(PAGES[i].fam == FAM_EDIT && PAGES[i].id[0] >= P_FM1_ATK &&
              PAGES[i].id[0] <= P_FM4_LEVEL) || (FELUCCA_FM4 && TSEL->eng_req % NENGINES == ENGI_DIGITAL);
+}
+
+static int page_visible_for_trk(uint32_t pi, uint32_t ti)
+{
+    uint8_t saved = song.sel;
+    int vis;
+    song.sel = (uint8_t)(ti % NTRK);
+    vis = page_visible(pi);
+    song.sel = saved;
+    return vis;
 }
 
 static uint32_t page_first(uint32_t fam)
@@ -1374,6 +1430,11 @@ static uint32_t fs1_row_lib_idx(uint32_t idx, uint32_t cnt)
     return (unm[j] == 0 && (lnm[j] == 0 || j == 23u)) ? li : 0xFFFFFFFFu;
 }
 
+#if FELUCCA_UNLEASHED
+static int ul_mut_has_active_mutation(uint32_t ti);
+static void ul_mut_on_reset(uint32_t ti, int restore_arp);
+static uint32_t ul_home_slot_param(uint32_t slot8, track_t **out_trk, int *out_is_lvl);
+#endif
 static void ul_preset_base_capture(const track_t *t)
 {
     uint32_t ti = trk_index(t) % NTRK, k;
@@ -1419,6 +1480,8 @@ static void ul_preset_base_capture(const track_t *t)
     for (k = G_CRATE; k <= G_DRREV; k++)
         b->g_fx[k - G_CRATE] = song.g[k];
     b->valid = 1u;
+    if (!ul_base_skip)
+        ul_mut_on_reset(ti, 0);
     ul_qr_post_load = ul_preset_base_capture;
 }
 #endif
@@ -2360,6 +2423,14 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     if (t->eng_req % NENGINES == ENGI_ADDITIVE64)
         add64_apply_preset(trk_index(t), pi);
 #endif
+#ifdef UNLEASHED_UL_WHEEL_B3_C
+    if (t->eng_req % NENGINES == ENGI_WHEEL)
+        ul_wheel_b3_reset(trk_index(t));
+#endif
+#ifdef UNLEASHED_ENG_SUBHARM_C
+    if (t->eng_req % NENGINES == ENGI_SUBHARM)
+        ul_subharm_reset(trk_index(t));
+#endif
 #ifdef ENGI_BSMONO
     if (t->eng_req % NENGINES == ENGI_BSMONO)
         bs2_apply_preset(trk_index(t), pi);
@@ -2495,11 +2566,22 @@ static void ul_reset_page_fields(track_t *t, uint32_t pg_idx, const ul_preset_ba
             t->p[P_LEVEL] = cand >= 80 ? cand : (cur_lvl >= 80 ? cur_lvl : 100);
             t->p[P_MUTE] = 0;
         } else {
-            uint32_t eng = t->eng_req % NENGINES;
-            for (slot = 0u; slot < 4u; slot++) {
-                uint32_t id = ENGINES[eng]->knob[slot];
-                if (id < P_COUNT)
-                    t->p[id] = (b && b->valid) ? b->p[id] : track_desc(t, id)->def;
+            for (slot = 0u; slot < 8u; slot++) {
+                track_t *ht = t;
+                int is_lvl = 0;
+                uint32_t id = ul_home_slot_param(slot, &ht, &is_lvl);
+                if (!ht || id >= P_COUNT)
+                    continue;
+                if (id == P_LEVEL) {
+                    int16_t cur_lvl = ht->p[P_LEVEL];
+                    int16_t cand = (ht == t && b && b->valid) ? b->p[P_LEVEL] : TP[P_LEVEL].def;
+                    ht->p[P_LEVEL] = cand >= 80 ? cand : (cur_lvl >= 80 ? cur_lvl : 100);
+                } else if (id == P_MUTE) {
+                    ht->p[P_MUTE] = 0;
+                } else {
+                    const ul_preset_base_t *hb = &ul_preset_base[trk_index(ht) % NTRK];
+                    ht->p[id] = (hb && hb->valid) ? hb->p[id] : track_desc(ht, id)->def;
+                }
             }
         }
         return;
@@ -2680,13 +2762,21 @@ static uint32_t ul_reset_apply(uint32_t ti, uint32_t mode)
     const ul_preset_base_t *b = &ul_preset_base[ti % NTRK];
     uint8_t old_eng;
     int16_t old_voice, prev_level;
-    uint32_t i;
+    uint32_t i, eff_mode = mode;
     ti %= NTRK;
     if (mode == 3u)
         return b->valid ? 0u : 1u;
     if (mode > 3u)
         return 1u;
-    if (mode == 2u && !b->valid)
+    if (eff_mode == 0u && ul_mut_has_active_mutation(ti)) {
+        if (b->valid) {
+            eff_mode = 2u;
+        } else {
+            ul_mut_revert_orig(ti);
+            return 0u;
+        }
+    }
+    if (eff_mode == 2u && !b->valid)
         return 1u;
     old_eng = t->eng_req;
     old_voice = t->p[P_VOICE];
@@ -2694,9 +2784,9 @@ static uint32_t ul_reset_apply(uint32_t ti, uint32_t mode)
     ul_base_skip = 1u;
     load_begin(t, UNDO_SOUND);
     fm1_irq_off();
-    if (mode == 0u) {
+    if (eff_mode == 0u) {
         ul_reset_page_fields(t, ui.home ? 0xFFu : ui.page, b);
-    } else if (mode == 1u) {
+    } else if (eff_mode == 1u) {
         uint32_t fam = ui.home ? (uint32_t)FAM_TRK : (uint32_t)cur_page()->fam;
         for (i = 0u; i < NPAGES; i++)
             if (PAGES[i].fam == fam && page_visible(i))
@@ -2750,6 +2840,14 @@ static uint32_t ul_reset_apply(uint32_t ti, uint32_t mode)
         song.g[G_RTYPE] = b->g_fx[G_RTYPE - G_CRATE];
         song.g[G_DRLVL] = b->g_fx[G_DRLVL - G_CRATE];
         song.g[G_DRREV] = b->g_fx[G_DRREV - G_CRATE];
+#ifdef UNLEASHED_UL_WHEEL_B3_C
+        ul_wheel_b3_reset(ti);
+#endif
+#ifdef UNLEASHED_ENG_SUBHARM_C
+        ul_subharm_reset(ti);
+#endif
+        ul_mut_on_reset(ti, 1);
+        ui.mph_pos = 0u;
     }
     if (t->p[P_LEVEL] < 80)
         t->p[P_LEVEL] = prev_level >= 80 ? prev_level : 100;
@@ -2766,10 +2864,11 @@ static uint32_t ul_reset_apply(uint32_t ti, uint32_t mode)
     if (t->eng_req != old_eng || t->p[P_VOICE] != old_voice)
         panic_req |= (uint8_t)(1u << ti);
     fm1_irq_on();
-    if (mode == 2u) {
+    if (eff_mode == 2u) {
         fm6_set_patch(ti, b->fm6);
         fm6_slot[ti] = b->fm6_slot;
         fm6_own_ok &= (uint8_t)~(1u << ti);
+        ui_message("PRESET RESET");
     }
     load_end(t);
     ul_base_skip = 0u;
@@ -3068,7 +3167,9 @@ static void mph_mutate(void)
         ui_message("ROLL CHAINED");
     } else {
         char m[24];
+        ul_base_skip = 1u;
         load_end(t);
+        ul_base_skip = 0u;
         ui.mph_pos = 0u;
         if (!mph_a_locked)
             ui.mph_trk = 0u;
@@ -3856,6 +3957,56 @@ static void ui_trk_bank_toggle(void)
 
 /* HOME: the track KNOB k edits (MENU > HOME LEVELS, 1.5: track k in active bank; else the selected one) and what: the engine's four
  * main parameters, or (LEVELS) the track's LEVEL, as the GLO layer's knobs */
+/* HOME: unified 8-slot knob resolver across Row 1 (0..3) and Row 2 (4..7).
+ * Modes: UL_HOME_8ENG = P_E0..P_E7, UL_HOME_4P4 = eng knob[0..3] + ATK/REL/DIST/REV,
+ * UL_HOME_MIX = eng knob[0..3] + T1..T4 LEVEL (legacy). */
+#if FELUCCA_UNLEASHED
+static uint32_t ul_home_slot_param(uint32_t slot8, track_t **out_trk, int *out_is_lvl)
+{
+    static const uint32_t PERF4[4] = { P_ATK, P_REL, P_DIST, P_REV };
+    uint32_t s = slot8 & 7u;
+    if (out_is_lvl) *out_is_lvl = 0;
+    if (home_levels()) {
+        if (s < 4u) {
+            if (out_trk) *out_trk = &trk[ui_bank_trk(s)];
+            if (out_is_lvl) *out_is_lvl = 1;
+            return (uint32_t)P_LEVEL;
+        }
+        if (out_trk) *out_trk = TSEL;
+        return (uint32_t)(P_E0 + (s - 4u));
+    }
+    if (ul_home_knob_mode == UL_HOME_8ENG) {
+        if (out_trk) *out_trk = TSEL;
+        return (uint32_t)(P_E0 + s);
+    }
+    if (ul_home_knob_mode == UL_HOME_4P4) {
+        if (out_trk) *out_trk = TSEL;
+        if (s < 4u) return ENGINES[TSEL->eng_req % NENGINES]->knob[s];
+        return PERF4[s - 4u];
+    }
+    /* UL_HOME_MIX */
+    if (s < 4u) {
+        if (out_trk) *out_trk = TSEL;
+        return ENGINES[TSEL->eng_req % NENGINES]->knob[s];
+    }
+    if (out_trk) *out_trk = &trk[ui_bank_trk(s - 4u)];
+    if (out_is_lvl) *out_is_lvl = 1;
+    return (uint32_t)P_LEVEL;
+}
+static track_t *home_trk(uint32_t k)
+{
+    track_t *ht = TSEL;
+    (void)ul_home_slot_param(k & 3u, &ht, 0);
+    return ht;
+}
+static const param_desc_t *home_param(uint32_t k, int16_t **vp)
+{
+    track_t *ht = TSEL;
+    uint32_t id = ul_home_slot_param(k & 3u, &ht, 0);
+    *vp = &ht->p[id];
+    return track_desc(ht, id);
+}
+#else
 static track_t *home_trk(uint32_t k) { return home_levels() ? &trk[ui_bank_trk(k)] : TSEL; }
 static const param_desc_t *home_param(uint32_t k, int16_t **vp)
 {
@@ -3863,6 +4014,7 @@ static const param_desc_t *home_param(uint32_t k, int16_t **vp)
     *vp = &home_trk(k)->p[id];
     return track_desc(home_trk(k), id);
 }
+#endif
 
 /* select track i (KNOB 1 on TRACKS, the editor): its sound, pages and pattern from now on */
 static void track_select(uint32_t i)

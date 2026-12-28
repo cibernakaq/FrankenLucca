@@ -790,17 +790,41 @@ static uint16_t mosaic_knn_pick(const mosaic_atom_t *atoms, float qx, float qy, 
 
 #ifdef UNLEASHED_UL_MOSAIC_EMBED_H
     if (ul_mosaic_embed.npu_ready && ul_mosaic_embed.count > 0u) {
+        /* 16-dim perceptual basis matching MosaicEmbeddingIndexer.kt:
+         * [0..7] spectral tilt/MFCC, [8..11] chroma quadrants,
+         * [12] centroid, [13] flatness/spread, [14] flux proxy, [15] rms */
         float q16[UL_MOSAIC_EMBED_DIM];
-        uint32_t d;
-        for (d = 0u; d < UL_MOSAIC_EMBED_DIM; d++) {
-            float phase = (float)(d + 1u) * 0.41f;
-            q16[d] = qx * cosf(phase) + qy * sinf(phase) + rad01 * 0.25f * ((d & 1u) ? -1.0f : 1.0f);
+        float tilt = (qx - 0.5f) * 1.8f;
+        float pitch_rad = qy * 6.2831853f;
+        int top_idx[6];
+        for (uint32_t d = 0u; d < 8u; d++) {
+            float b = ((float)d / 7.0f) - 0.5f;
+            q16[d] = (d == 0u) ? 0.55f : (tilt * b * 1.6f + (qy - 0.5f) * fm_cosf((float)d * 0.9f) * 0.35f);
         }
-        int nn = ul_mosaic_embed_nearest(q16);
-        if (nn >= 0) {
-            uint32_t cand = (uint32_t)nn % MOSAIC_ATOMS;
-            if (atoms[cand].valid)
-                return (uint16_t)cand;
+        q16[8]  = fm_cosf(pitch_rad);
+        q16[9]  = fm_sinf(pitch_rad);
+        q16[10] = fm_cosf(pitch_rad * 2.0f);
+        q16[11] = fm_sinf(pitch_rad * 2.0f);
+        q16[12] = qx * 2.0f - 1.0f;
+        q16[13] = rad01 * 2.0f - 1.0f;
+        q16[14] = (qx - 0.5f) * (rad01 + 0.25f);
+        q16[15] = 0.5f;
+        int nf = ul_mosaic_embed_topk(q16, k_max, top_idx);
+        if (nf > 0) {
+            uint16_t valid_cands[6];
+            uint32_t nv = 0u;
+            for (int j = 0; j < nf; j++) {
+                uint32_t cand = (uint32_t)top_idx[j] % MOSAIC_ATOMS;
+                if (atoms[cand].valid)
+                    valid_cands[nv++] = (uint16_t)cand;
+            }
+            if (nv > 0u) {
+                uint32_t pick = (nv == 1u) ? 0u : ((*rr_k + (mosaic_rng(rng) & 3u)) % nv);
+                (*rr_k)++;
+                if (valid_cands[pick] == (uint16_t)prev_atom && nv > 1u)
+                    pick = (pick + 1u) % nv;
+                return valid_cands[pick];
+            }
         }
     }
 #endif

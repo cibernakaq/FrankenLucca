@@ -266,8 +266,9 @@ void      fl_daw_userdsp_set_param_cc(fl_daw_t *ctx, int idx, int cc);
 void      fl_daw_userdsp_midi(fl_daw_t *ctx, uint8_t status, uint8_t d1, uint8_t d2);
 int       fl_daw_userdsp_status(const fl_daw_t *ctx, char *json_out, uint32_t cap);
 
-/* Optional 4-channel discrete First-Order Ambisonics (ACN/SN3D) bus export. */
+/* Optional 4-channel FOA & 9-channel HOA2 (ACN/SN3D) discrete bus exports. */
 void      fl_daw_get_foa_block(const fl_daw_t *ctx, float *w, float *y, float *z, float *x, uint32_t n);
+void      fl_daw_get_hoa2_block(const fl_daw_t *ctx, float *ch_out[9], uint32_t n);
 
 #ifdef __cplusplus
 }

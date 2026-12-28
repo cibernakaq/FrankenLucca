@@ -102,6 +102,8 @@ enum {
     SM_DST_KMPX_MRP, SM_DST_KMPX_ENT, SM_DST_FLAV,
     /* v5.26: Continuous full-scene A<->B morphing bias */
     SM_DST_SCENE_MORPH,
+    /* v5.47: WaveScan, Tube Rack, FEM 3D, Cross-Morph, Spatial Azimuth */
+    SM_DST_WSCAN, SM_DST_TUBE, SM_DST_FEM, SM_DST_XMORPH, SM_DST_SPAT_AZ,
     SM_DST_N
 };
 
@@ -153,6 +155,11 @@ static uint8_t ul_mpe_rel_ch = UL_MCH_NONE;
 static int16_t ul_smat_out[NTRK][UL_SMAT_SLOTS] __attribute__((section(".pool")));
 static int32_t ul_smat_ldep1[NTRK] __attribute__((section(".pool")));
 static int32_t ul_smat_ldep2[NTRK] __attribute__((section(".pool")));
+static float   ul_smat_wscan_off[NTRK] __attribute__((section(".pool")));
+static float   ul_smat_tube_off[NTRK] __attribute__((section(".pool")));
+static float   ul_smat_fem_off[NTRK] __attribute__((section(".pool")));
+static float   ul_smat_xmorph_off[NTRK] __attribute__((section(".pool")));
+static float   ul_smat_spataz_off[NTRK] __attribute__((section(".pool")));
 static uint8_t ul_smat_has[NTRK] __attribute__((section(".pool")));   /* bit0=any, bit1=voice, bit2=block, bit3=vel */
 static int16_t ul_envfol_q15[NTRK] __attribute__((section(".pool")));
 static uint8_t ul_alt_trk[NTRK] __attribute__((section(".pool")));

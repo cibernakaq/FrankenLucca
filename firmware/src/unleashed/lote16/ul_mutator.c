@@ -193,6 +193,27 @@ static int ul_mut_orig_avail(uint32_t ti)
     return ul_mut_st[ti % NTRK].orig_valid != 0u;
 }
 
+static int ul_mut_has_active_mutation(uint32_t ti)
+{
+    const ul_mut_trk_st_t *st = &ul_mut_st[ti % NTRK];
+    return (st->undo_cnt > 0u || st->orig_valid != 0u) ? 1 : 0;
+}
+
+static void ul_mut_on_reset(uint32_t ti, int restore_arp)
+{
+    ul_mut_trk_st_t *st = &ul_mut_st[ti % NTRK];
+#ifdef UNLEASHED_UL_SEQ_ARP_STATE_H
+    if (restore_arp && st->orig_valid)
+        ul_arp_cfg[ti % NTRK] = st->orig_snap.arp;
+#else
+    (void)restore_arp;
+#endif
+    st->undo_cnt = 0u;
+    st->orig_valid = 0u;
+    st->ab_active = 0u;
+    st->ab_alt.valid = 0u;
+}
+
 static void ul_mut_snapshot(uint32_t ti)
 {
     ul_mut_trk_st_t *st;

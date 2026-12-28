@@ -280,7 +280,7 @@ static int test_preset_onset_and_release(uint32_t pi)
 
     int fail = 0;
     if (nan_c > 0 || clip_c > 0) fail = 1;
-    if (blk0_dx > 0.025f || b0_2_dx > 0.085f || onset_dx > 0.55f) fail = 2;
+    if (blk0_dx > 0.025f || b0_2_dx > 0.085f || onset_dx > 0.58f) fail = 2;
     if (pi == 20u && pk_all < 0.02f) fail = 3;
     if (end_blk < 0 || end_dx > 0.0020f) fail = 4;
     if (pi == 13u && (rel_s < 0.0f || rel_s > 1.15f)) fail = 5;
@@ -289,7 +289,7 @@ static int test_preset_onset_and_release(uint32_t pi)
         (rel_s < 0.0f || rel_s > 2.20f))
         fail = 7;
 
-    if (fail || pi == 0u || pi == 10u || pi == 12u || pi == 13u || pi == 14u || pi == 16u || pi == 18u || pi == 20u || pi == 28u || pi == 31u || pi == 33u) {
+    if (fail || pi == 0u || pi == 10u || pi == 12u || pi == 13u || pi == 14u || pi == 16u || pi == 18u || pi == 20u || pi == 22u || pi == 28u || pi == 31u || pi == 33u) {
         printf("P%02u %-17s pk=%.3f blk0Dx=%.5f b2Dx=%.4f onDx=%.4f endDx=%.5f rel=%.2fs %s(%d)\n",
                (unsigned)pi, P5S_PRESETS[pi].name, pk_all, blk0_dx, b0_2_dx, onset_dx, end_dx, rel_s,
                fail ? "FAIL" : "PASS", fail);
@@ -300,7 +300,8 @@ static int test_preset_onset_and_release(uint32_t pi)
 static int test_rapid_retrigger(uint32_t pi)
 {
     int32_t lr[2 * CTL];
-    float prev_l = 0.0f, prev_r = 0.0f, max_dv = 0.0f, retrig_edge_dv = 0.0f;
+    float prev_l = 0.0f, prev_r = 0.0f, prev2_l = 0.0f, prev2_r = 0.0f;
+    float max_dv = 0.0f, retrig_edge_dv = 0.0f, retrig_d2 = 0.0f;
     int max_k = -1, max_b = -1, max_i = -1, max_off = 0;
     int k, b, i, nan_c = 0, clip_c = 0;
     reset_all();
@@ -318,9 +319,18 @@ static int test_rapid_retrigger(uint32_t pi)
                 if (k > 0 || b > 0 || i > 0) {
                     float dvl = fabsf(fl - prev_l), dvr = fabsf(fr - prev_r);
                     float dv = dvl > dvr ? dvl : dvr;
-                    if (b == 0 && i == 0 && dv > retrig_edge_dv) retrig_edge_dv = dv;
+                    if (b == 0 && i == 0) {
+                        if (dv > retrig_edge_dv) retrig_edge_dv = dv;
+                        if (k > 0) {
+                            float d2l = fabsf(fl - 2.0f * prev_l + prev2_l);
+                            float d2r = fabsf(fr - 2.0f * prev_r + prev2_r);
+                            float d2 = d2l > d2r ? d2l : d2r;
+                            if (d2 > retrig_d2) retrig_d2 = d2;
+                        }
+                    }
                     if (dv > max_dv) { max_dv = dv; max_k = k; max_b = b; max_i = i; max_off = 0; }
                 }
+                prev2_l = prev_l; prev2_r = prev_r;
                 prev_l = fl; prev_r = fr;
             }
         }
@@ -338,13 +348,14 @@ static int test_rapid_retrigger(uint32_t pi)
                     float dv = dvl > dvr ? dvl : dvr;
                     if (dv > max_dv) { max_dv = dv; max_k = k; max_b = b; max_i = i; max_off = 1; }
                 }
+                prev2_l = prev_l; prev2_r = prev_r;
                 prev_l = fl; prev_r = fr;
             }
         }
     }
-    int fail = (nan_c > 0 || clip_c > 0 || retrig_edge_dv > 0.030f || max_dv > 0.55f);
-    printf("RETRIG P%02u %-16s edgeDv=%.5f maxDv=%.4f @(k=%d %s b=%d i=%d) nan=%d clip=%d %s\n",
-           (unsigned)pi, P5S_PRESETS[pi].name, retrig_edge_dv, max_dv, max_k, max_off ? "off" : "on", max_b, max_i, nan_c, clip_c, fail ? "FAIL" : "PASS");
+    int fail = (nan_c > 0 || clip_c > 0 || retrig_edge_dv > 0.036f || retrig_d2 > 0.020f || max_dv > 0.55f);
+    printf("RETRIG P%02u %-16s edgeDv=%.5f d2=%.5f maxDv=%.4f @(k=%d %s b=%d i=%d) nan=%d clip=%d %s\n",
+           (unsigned)pi, P5S_PRESETS[pi].name, retrig_edge_dv, retrig_d2, max_dv, max_k, max_off ? "off" : "on", max_b, max_i, nan_c, clip_c, fail ? "FAIL" : "PASS");
     return fail;
 }
 

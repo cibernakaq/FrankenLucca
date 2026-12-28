@@ -670,6 +670,19 @@ static void rv_alt_c99_fdn8_f32(int32_t rt, const float *in_f, float *wm, float 
         }
         wm[i] = 0.5f * (ol + or_);
         ws[i] = 0.5f * (ol - or_);
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+        if (i < UL_FOA_BUS_MAX) {
+            /* Orthogonal Walsh-Hadamard 8->4 ACN/SN3D projection (1/sqrt(8) = 0.35355339f) */
+            float fw = (y[0] + y[1] + y[2] + y[3] + y[4] + y[5] + y[6] + y[7]) * 0.35355339f;
+            float fy = (y[0] - y[1] + y[2] - y[3] + y[4] - y[5] + y[6] - y[7]) * 0.35355339f;
+            float fz = (y[0] + y[1] - y[2] - y[3] + y[4] + y[5] - y[6] - y[7]) * 0.35355339f;
+            float fx = (y[0] + y[1] + y[2] + y[3] - y[4] - y[5] - y[6] - y[7]) * 0.35355339f;
+            ul_foa_bus[0][i] += fw * 0.25f;
+            ul_foa_bus[1][i] += fy * 0.25f;
+            ul_foa_bus[2][i] += fz * 0.25f;
+            ul_foa_bus[3][i] += fx * 0.25f;
+        }
+#endif
     }
     for (k = 0u; k < 8u; k++)
         rv_f32.lp[k] = fm_flush(rv_f32.lp[k]);

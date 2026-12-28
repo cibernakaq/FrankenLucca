@@ -2311,7 +2311,8 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     if (ul_vtl_ws[p_idx & 7u].enabled) {
         uint8_t ws0 = 0u, ws1 = 0u;
         float wmu = 0.0f;
-        ul_ws_update_pos(&ul_vtl_ws[p_idx & 7u], m ? ((float)m->shape * (1.0f / 16384.0f) - 1.0f) : 0.0f,
+        float ws_mod = (m ? ((float)m->shape * (1.0f / 16384.0f) - 1.0f) : 0.0f) + ul_smat_wscan_off[p_idx & 7u];
+        ul_ws_update_pos(&ul_vtl_ws[p_idx & 7u], ws_mod,
                          (float)FS, n, &ws0, &ws1, &wmu);
         float w0 = (float)(ws0 & 63u) * (1.0f / 63.0f);
         float w1 = (float)(ws1 & 63u) * (1.0f / 63.0f);

@@ -252,11 +252,71 @@ static const preset_t UL_WHEEL_B3_PRESETS[UL_WHEEL_B3_NPRESETS] = {
     { "PROG ARENA B3", { 54, 0, 0, 0, 2, 74, 88, 2 }, { 0, 64, 127, 38 }, 0, 0, FX(18, 74, 16, 40), PAT(4) },
 };
 
+typedef struct {
+    uint8_t custom_en;
+    uint8_t bars[9];
+    uint8_t cv_override;  /* 0=auto(legacy P_FTYPE/P_CHOR), 1..7=UL_B3_CV_OFF..C3 */
+    uint8_t leslie_mic;   /* 0=auto(legacy P_FTYPE), 1..3=CLOSE/MID/FAR */
+} wheel_b3_custom_t;
+
+static wheel_b3_custom_t wheel_b3_custom[NTRK];
+
 static inline int32_t wheel_ul_level(const int16_t *p, uint32_t k)
 {
     int32_t d = (int32_t)ul_wheel_b3_reg_digit((uint32_t)p[P_E0], k);
     d += k < 2u ? p[P_E1] : k < 4u ? p[P_E2] : p[P_E3];
     return clamp(d, 0, 8);
+}
+
+static inline int32_t wheel_ul_level_trk(uint32_t ti, const int16_t *p, uint32_t k)
+{
+    uint32_t t = ti % NTRK;
+    if (wheel_b3_custom[t].custom_en && k < 9u) {
+        int32_t d = (int32_t)wheel_b3_custom[t].bars[k];
+        return clamp(d, 0, 8);
+    }
+    return wheel_ul_level(p, k);
+}
+
+static void ul_wheel_b3_reset(uint32_t ti)
+{
+    uint32_t t = ti % NTRK, k;
+    wheel_b3_custom[t].custom_en = 0u;
+    for (k = 0u; k < 9u; k++) wheel_b3_custom[t].bars[k] = 0u;
+    wheel_b3_custom[t].cv_override = 0u;
+    wheel_b3_custom[t].leslie_mic = 0u;
+}
+
+static void ul_wheel_b3_set_custom(uint32_t ti, uint8_t en, const uint8_t bars9[9],
+                                   uint8_t cv_ovr, uint8_t mic_ovr)
+{
+    uint32_t t = ti % NTRK, k;
+    wheel_b3_custom[t].custom_en = en ? 1u : 0u;
+    if (bars9) {
+        for (k = 0u; k < 9u; k++)
+            wheel_b3_custom[t].bars[k] = bars9[k] > 8u ? 8u : bars9[k];
+    }
+    wheel_b3_custom[t].cv_override = cv_ovr > 7u ? 7u : cv_ovr;
+    wheel_b3_custom[t].leslie_mic = mic_ovr > 3u ? 3u : mic_ovr;
+}
+
+static void ul_wheel_b3_set_bar(uint32_t ti, uint8_t bar, uint8_t lvl0_8)
+{
+    uint32_t t = ti % NTRK;
+    if (bar >= 9u) return;
+    if (!wheel_b3_custom[t].custom_en) {
+        uint32_t k;
+        for (k = 0u; k < 9u; k++)
+            wheel_b3_custom[t].bars[k] = (uint8_t)wheel_ul_level(trk[t].p, k);
+        wheel_b3_custom[t].custom_en = 1u;
+    }
+    wheel_b3_custom[t].bars[bar] = lvl0_8 > 8u ? 8u : lvl0_8;
+}
+
+static void ul_wheel_b3_get(uint32_t ti, wheel_b3_custom_t *out)
+{
+    if (!out) return;
+    *out = wheel_b3_custom[ti % NTRK];
 }
 
 static void wheel_ul_ensure_part(uint32_t p_idx)
@@ -295,9 +355,10 @@ static void wheel_ul_block(track_t *t)
     int32_t s = 0, lv[DRW_NP];
     uint32_t norm;
 
+    uint32_t ti_c = (uint32_t)(t - trk) % NTRK;
     wheel_ul_ensure_part(p_idx);
     for (k = 0; k < DRW_NP; k++) {
-        lv[k] = (perc && k == DRW_NP - 1u) ? 0 : (int32_t)UL_OV_B3_LV_Q15[wheel_ul_level(p, k)];
+        lv[k] = (perc && k == DRW_NP - 1u) ? 0 : (int32_t)UL_OV_B3_LV_Q15[wheel_ul_level_trk(ti_c, p, k)];
         s += lv[k];
     }
     norm = (uint32_t)(2u * 39322u * 32768u) / (uint32_t)(s + 49152);
@@ -453,7 +514,11 @@ static uint32_t wheel_ul_post(track_t *t, int32_t *out, uint32_t n)
     if (n == 0u || n > CTL)
         return 0u;
 
-    if (t->p[P_FTYPE] == 1)
+    uint32_t ti_c = (uint32_t)(t - trk) % NTRK;
+    if (wheel_b3_custom[ti_c].custom_en && wheel_b3_custom[ti_c].cv_override > 0u) {
+        uint32_t cm = (uint32_t)(wheel_b3_custom[ti_c].cv_override - 1u);
+        cv_mode = cm < UL_B3_CV_N ? cm : UL_B3_CV_OFF;
+    } else if (t->p[P_FTYPE] == 1)
         cv_mode = UL_B3_CV_C2;
     else if (t->p[P_FTYPE] == 2)
         cv_mode = UL_B3_CV_C3;
@@ -496,7 +561,9 @@ static uint32_t wheel_ul_post(track_t *t, int32_t *out, uint32_t n)
     float tube_g = 1.0f + drv122 * 2.15f;
     float tube_comp = 1.0f / (1.0f + drv122 * 0.65f);
     /* 3 mic distance modes: CLOSE (wide swish), MID (balanced), FAR (roomy soft treble) */
-    uint32_t mic_dist = (uint32_t)(clamp(t->p[P_FTYPE], 0, 2));
+    uint32_t mic_dist = (wheel_b3_custom[ti_c].custom_en && wheel_b3_custom[ti_c].leslie_mic > 0u)
+                            ? (uint32_t)((wheel_b3_custom[ti_c].leslie_mic - 1u) % 3u)
+                            : (uint32_t)(clamp(t->p[P_FTYPE], 0, 2));
     float swish_base = (mic_dist == 0u) ? 0.78f : (mic_dist == 1u ? 0.64f : 0.46f);
     float width_mul  = (mic_dist == 0u) ? 1.15f : (mic_dist == 1u ? 1.00f : 0.72f);
     float wind_g = (rot == 2u) ? (0.0012f * rwet_f) : (rot == 1u ? (0.0004f * rwet_f) : 0.0f);

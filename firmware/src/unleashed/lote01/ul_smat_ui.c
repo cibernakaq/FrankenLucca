@@ -105,6 +105,11 @@ static void sm_dst_label(uint32_t d, char *out)
         str_cpy(out, "SCNMRP", 7);
         return;
     }
+    if (d >= SM_DST_WSCAN && d <= SM_DST_SPAT_AZ) {
+        static const char *const V547NM[5] = {"WSCAN", "TUBE", "FEM", "XMORPH", "SPATAZ"};
+        str_cpy(out, V547NM[d - SM_DST_WSCAN], 7);
+        return;
+    }
     str_cpy(out, "--", 7);
 }
 
