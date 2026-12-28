@@ -310,6 +310,22 @@ def check_v536_fx_env_lfo_arp_parity() -> None:
         ok("v5.36 FX/ENV/LFO/ARP parity: PE() zero-NULL, ins_desc<=59, SMAT IDs, op 94 sub 36..43 wired")
 
 
+def check_ed_crv_no_opcode_hijack() -> None:
+    """Check 11 (v5.46): ul_modpro_sysex must NOT intercept ED_CRV op 90..93 before dedicated handlers."""
+    ed_c = ROOT / "firmware" / "src" / "unleashed" / "caravel" / "editor_crv.c"
+    if not ed_c.is_file():
+        return
+    et = ed_c.read_text(encoding="utf-8", errors="ignore")
+    if re.search(r"op\s*>=\s*90u\s*&&\s*op\s*<=\s*95u\s*&&\s*ul_modpro_sysex", et):
+        fail("editor_crv.c: ul_modpro_sysex hijacks ED_CRV op 90..93 (breaks HYPER8/MUTATE/LMID/FAUNA)")
+        return
+    for sym in ("hyper8_crv_handle", "ul_mut_crv_handle", "ul_lmid_crv_handle", "fauna_crv_handle"):
+        if sym not in et:
+            fail(f"editor_crv.c missing handler {sym}")
+            return
+    ok("ED_CRV op 90..93 free of ul_modpro_sysex hijack (HYPER8/MUTATE/LMID/FAUNA reachable)")
+
+
 def main() -> int:
     check_header_leaks()
     check_fx_parity()
@@ -321,6 +337,7 @@ def main() -> int:
     check_qa_hardcoded_counts()
     check_sequencer_parity()
     check_v536_fx_env_lfo_arp_parity()
+    check_ed_crv_no_opcode_hijack()
     if FAILS:
         print(f"\nAUDIT FAILED: {len(FAILS)} issue(s)")
         return 1

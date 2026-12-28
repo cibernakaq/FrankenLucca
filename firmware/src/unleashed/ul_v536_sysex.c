@@ -550,6 +550,22 @@ static int ul_ola5_sysex_handle(const uint8_t *a, uint32_t n)
         return 1;
 #endif
     }
+    if (sub == 53u) {
+        /* Ribbon MORPH: [94, 53, pos(0..127)] -> updates CROSS-MORPH if enabled, else WaveScan pos */
+        uint8_t pos = (n >= 3u ? a[2] : 64u) & 127u;
+        if (ul_xmorph.enabled) {
+            ul_xmorph.pos_u8 = pos;
+            ul_xmorph.cur_pos = (float)pos * (1.0f / 127.0f);
+        } else {
+#ifdef UNLEASHED_UL_WAVESCAN_H
+            uint32_t sel_ti = song.sel & 7u;
+            ul_vtl_ws[sel_ti].pos = pos;
+            ul_h8_ws[sel_ti].pos = pos;
+#endif
+        }
+        ed_b(94u); ed_b(53u); ed_b(pos); ed_b(ul_xmorph.enabled & 1u);
+        return 1;
+    }
     if (sub == 52u) {
 #ifdef UNLEASHED_UL_MOSAIC_EMBED_H
         uint32_t mode = n >= 3u ? (uint32_t)(a[2] & 3u) : 0u;

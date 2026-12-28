@@ -1049,6 +1049,20 @@ static void trk_note_on_direct(track_t *t, uint32_t note, uint32_t vel)
     }
     vel = mod_note(t, note, vel);                       /* the matrix's VEL / KEY / RAND (1.5.6: VEL as a destination) */
 #if FELUCCA_UNLEASHED
+    {
+        static uint32_t ul_spice_live_cnt[NTRK];
+        uint32_t ti_sp = (uint32_t)(t - trk);
+        if (ti_sp < NTRK && (ul_spice_cfg[ti_sp].spice + ul_spice_mod_off[ti_sp]) > 0) {
+            int8_t sv = 0, sc = 0, sd = 0;
+            uint32_t h = ul_hash32(ul_spice_cfg[ti_sp].dice_seed, ul_spice_live_cnt[ti_sp]++, (note << 3) | ti_sp);
+            int32_t eff = clamp((int32_t)ul_spice_cfg[ti_sp].spice + (int32_t)ul_spice_mod_off[ti_sp], 0, 100);
+            sv = (int8_t)(((int32_t)(h & 31u) - 16) * eff / 100);
+            sc = (int8_t)(((int32_t)((h >> 5) & 31u) - 16) * eff / 100);
+            sd = (int8_t)(((int32_t)((h >> 10) & 15u) - 8) * eff / 100);
+            vel = (uint32_t)clamp((int32_t)vel + (int32_t)sv, 15, 127);
+            (void)sc; (void)sd;
+        }
+    }
     if (qgp_holds())
         return;
     {

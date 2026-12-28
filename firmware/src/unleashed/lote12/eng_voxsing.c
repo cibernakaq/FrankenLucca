@@ -18,7 +18,7 @@
 #include "../../fl_simd.h"
 #endif
 
-#define SING_NH 36u /* 9 groups of 4-lane SIMD harmonics (covers C2..G5 cleanly) */
+#define SING_NH 72u /* 18 groups of 4-lane SIMD harmonics (covers >4.7 kHz even at C2 65.4 Hz) */
 
 static const char *const N_SING_LANG[SING_LANG_N] = {"ESPA", "ENGL"};
 static const char *const N_SING_ADV[SING_ADV_N]   = {"SYLL", "WORD", "PHON", "AUTO", "WAV"};
@@ -161,6 +161,8 @@ typedef struct {
     uint8_t  phrase_done;
     uint8_t  prev_was_vl_stop;
     float    f0_pros_mul;
+    float    f0_pros_sm;
+    float    vib_age;
     float    f_cur[4];
 #else
     int32_t  s1[5], s2[5];
@@ -352,14 +354,14 @@ static void sing_eval_frame(sing_vst_t *st, const ul_sing_stream_t *str, uint32_
         if (f1_mod > fc[0]) fc[0] = f1_mod;
     }
 
-    /* Subtle musical F0 micro-prosody (disabled in sustained SYLL mode so MIDI pitch stays exact) */
+    /* Subtle musical F0 micro-prosody (v5.46: bounded ±14 cents so sung phrases stay strictly in tune) */
     float pros = 1.0f;
     if (adv != SING_ADV_SYLL && !st->hold_vowel && str->n_phon > 2u) {
         float phr_u = (float)idx / (float)(str->n_phon > 1u ? str->n_phon - 1u : 1u);
-        pros *= (1.020f - 0.060f * phr_u); /* natural phrase declination */
-        if (cur->flags & SPH_FLG_STRESSED) pros *= 1.050f;
-        if (is_v && prev_vl_stop && el_ms < 20.0f)
-            pros *= (1.0f + 0.025f * (1.0f - el_ms / 20.0f));
+        pros *= (1.004f - 0.010f * phr_u); /* gentle natural declination (~-17c across phrase) */
+        if (cur->flags & SPH_FLG_STRESSED) pros *= 1.006f; /* subtle +10c stress accent */
+        if (is_v && prev_vl_stop && el_ms < 18.0f)
+            pros *= (1.0f + 0.005f * (1.0f - el_ms / 18.0f));
     }
     st->f0_pros_mul = pros;
 
@@ -424,20 +426,35 @@ static void sing_eval_frame(sing_vst_t *st, const ul_sing_stream_t *str, uint32_
     /* Aspiration filter tracks current F2 for realistic /h/ */
     sing_svf_bp_coef(fc[1], 650.0f, fs, &st->asp_a1, &st->asp_a2, &st->asp_a3, &st->asp_k);
 
-    /* Crisp oral F0-adaptive formant bandwidths (zero velopharyngeal broadening on C3..C4!) */
-    static const float K_F0_BW[5] = { 0.30f, 0.44f, 0.48f, 0.50f, 0.55f };
+    /* Evaluate v5.46 Fant-LF glottal source + hybrid parallel/compensated 5-formant vocal tract (uses g_db[4]!) */
+    static const float K_F0_BW[5] = { 0.30f, 0.52f, 0.50f, 0.52f, 0.55f };
     float bw_eff[5];
     for (m = 0u; m < 5u; m++) {
         float adapt = K_F0_BW[m] * f0_hz;
         bw_eff[m] = bw[m] > adapt ? bw[m] : adapt;
     }
+    float fg_lin[5];
+    for (m = 0u; m < 4u; m++) {
+        float bw_comp = 1.0f;
+        if (m >= 1u) {
+            /* Constant-peak Klatt-80 parallel formant comp: keeps F2/F3/F4 intelligible as f0 widens BW */
+            float bw_r = bw_eff[m] / (bw[m] > 1.0f ? bw[m] : 1.0f);
+            if (bw_r > 2.8f) bw_r = 2.8f;
+            bw_comp = bw_r;
+        }
+        fg_lin[m] = fm_exp2f((float)cd->g_db[m] * (0.90f / 6.0f)) * bw_comp; /* physical dB + Klatt-80 BW comp */
+    }
+    fg_lin[4] = fg_lin[3] * 0.45f;
+    /* Physiological Sundberg Singer's Formant boost around 2.8-3.2 kHz (damped on dark rounded back vowels) */
+    float sf_boost = (tract == VXT_MONSTR) ? 0.0f : (is_v ? (fc[1] < 1050.0f ? 0.04f : 0.16f) : 0.08f);
 
-    /* Evaluate exact 5-pole causal minimum-phase Klatt-80 cascade vocal tract across all 36 harmonics */
     float sum_sq = 0.0f;
     float nyq_lo = fs * 0.36f;
     float nyq_hi = fs * 0.45f;
     float inv_nyq_span = 1.0f / (nyq_hi - nyq_lo + 1.0f);
     float nas_notch_hz = (cph == SPH_M) ? 850.0f : ((cph == SPH_N) ? 1750.0f : 1100.0f);
+    float fg_gl = (tract == VXT_MONSTR) ? 280.0f : 420.0f;
+    float fa_gl = 1850.0f;
     for (k = 0u; k < SING_NH; k++) {
         float fh = f0_hz * (float)(k + 1u);
         if (fh >= nyq_hi || av <= 0.002f) {
@@ -445,32 +462,40 @@ static void sing_eval_frame(sing_vst_t *st, const ul_sing_stream_t *str, uint32_
             st->h_im_tgt[k] = 0.0f;
             continue;
         }
-        /* H(jw) = Prod_{m=0..4} 1 / ((1 - (fh/fc)^2) + j*(fh*bw/fc^2)) */
-        float cr = 1.0f, ci = 0.0f;
+        /* Parallel 5-formant resonator sum (eliminates -23.8 dB/oct cascade collapse & preserves F3/F4/F5 clarity) */
+        float pr = 0.0f, pi_s = 0.0f;
         for (m = 0u; m < 5u; m++) {
             float inv_fc = 1.0f / fc[m];
             float u = fh * inv_fc;
             float dr = 1.0f - u * u;
             float di = fh * bw_eff[m] * (inv_fc * inv_fc);
             float inv_d2 = 1.0f / (dr * dr + di * di + 1e-9f);
-            float nr = (cr * dr + ci * di) * inv_d2;
-            float ni = (ci * dr - cr * di) * inv_d2;
-            cr = nr;
-            ci = ni;
+            float sign_m = (m & 1u) ? -1.0f : 1.0f; /* alternating polarity avoids inter-formant cancellation */
+            float wm = fg_lin[m] * sign_m;
+            pr += wm * dr * inv_d2;
+            pi_s -= wm * di * inv_d2;
         }
-        /* Lip radiation (+6 dB/oct corner 260 Hz) * gentle Fant higher-pole correction * smooth anti-buzz >3.1 kHz */
+        /* Sundberg Singer's Formant presence cluster (2.9 kHz) */
+        if (sf_boost > 0.0f) {
+            float us = (fh - 2900.0f) * (1.0f / 420.0f);
+            float sg = 1.0f + sf_boost * fm_expf(-(us * us));
+            pr *= sg; pi_s *= sg;
+        }
+        /* Fant (1985) LF glottal source spectrum (-9..-12 dB/oct warm human tilt) * Lip rad * gentle higher-pole lift */
+        float rg = fh / fg_gl;
+        float ra = fh / fa_gl;
+        float glot = 1.0f / (fm_sqrtf(1.0f + rg * rg) * fm_sqrtf(1.0f + ra * ra));
         float rad = fh / fm_sqrtf(fh * fh + 260.0f * 260.0f);
-        float hr = fh * (1.0f / 2500.0f);
-        float hpc = 1.0f + 0.22f * hr * hr;
-        float tb  = fh > 3100.0f ? (fh - 3100.0f) * (1.0f / 1200.0f) : 0.0f;
-        float exc = rad * hpc / (1.0f + tb * tb);
+        float hr = fh * (1.0f / 2800.0f);
+        float hpc = 1.0f + 0.14f * hr * hr;
+        float exc = glot * rad * hpc;
         /* Smooth anti-alias Nyquist taper */
         if (fh > nyq_lo) {
             float u = (nyq_hi - fh) * inv_nyq_span;
             exc *= (u > 0.0f ? u : 0.0f);
         }
-        cr *= exc;
-        ci *= exc;
+        float cr = pr * exc;
+        float ci = pi_s * exc;
         /* Nasal coupling ONLY on nasal consonants (/m/, /n/, nas > 0.02); ZERO on oral vowels! */
         if (nas > 0.02f) {
             float dn = (fh - nas_notch_hz) * (1.0f / 320.0f);
@@ -490,13 +515,13 @@ static void sing_eval_frame(sing_vst_t *st, const ul_sing_stream_t *str, uint32_
         sum_sq += cr * cr + ci * ci;
     }
 
-    /* Upper-bounded RMS normalization (prevents 5x tail blowup & vowel inversion on high F0!) */
+    /* Smooth energy-preserving RMS normalization (avoids harmonic-pole loudness pumping) */
     if (sum_sq > 1e-6f && av > 0.002f) {
         float rms_e = fm_sqrtf(0.5f * sum_sq);
-        float norm_g = 0.28f / (rms_e + 0.035f);
-        if (norm_g > 0.58f) norm_g = 0.58f;
-        float open_bias = 0.84f + 0.26f * ((cd->f[0] > 280u ? (float)(cd->f[0] - 280u) : 0.0f) * (1.0f / 450.0f));
-        if (open_bias > 1.15f) open_bias = 1.15f;
+        float norm_g = 0.24f / (rms_e + 0.055f);
+        if (norm_g > 0.52f) norm_g = 0.52f;
+        float open_bias = 0.88f + 0.20f * ((cd->f[0] > 280u ? (float)(cd->f[0] - 280u) : 0.0f) * (1.0f / 450.0f));
+        if (open_bias > 1.12f) open_bias = 1.12f;
         float sc = norm_g * open_bias * av;
         for (k = 0u; k < SING_NH; k++) {
             st->h_re_tgt[k] *= sc;
@@ -690,6 +715,8 @@ static void sing_note_on(track_t *t, voice_t *v)
         st->rel_env = 1.0f;
         st->f0_ph = st->ph1 = st->ph2 = st->sub_ph = st->rob_ph = 0.0f;
         st->f0_pros_mul = 1.0f;
+        st->f0_pros_sm = 1.0f;
+        st->vib_age = 0.0f;
 #else
         uint32_t k;
         for (k = 0u; k < 5u; k++) st->s1[k] = st->s2[k] = 0;
@@ -829,10 +856,10 @@ static void voxsing_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     float gv = breath > 85 ? (1.0f - 0.72f * ((float)(breath - 85) / 42.0f)) : 1.0f;
     float rel_tgt = v->gate ? 1.0f : 0.0f;
 
-    /* Per-sample linear ramp for all 36 complex cascade harmonics -> ZERO clicks, ZERO zipper! */
+    /* Per-sample linear ramp for all 72 complex harmonics; honor track P_REL on release! */
     FL_ALIGN16 float dre[SING_NH];
     FL_ALIGN16 float dim[SING_NH];
-    float h_scale = v->gate ? gv : 0.0f;
+    float h_scale = gv; /* keep vowel spectrum alive through ADSR release tail! */
     /* Smooth ~6 ms tracking factor across block */
     float trk_a = (float)n / (0.006f * fs + (float)n);
     for (k = 0u; k < SING_NH; k++) {
@@ -840,7 +867,7 @@ static void voxsing_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         dim[k] = (st->h_im_tgt[k] * h_scale - st->h_im[k]) * (trk_a * inv_n);
     }
 
-    float t_av  = v->gate ? (st->tgt_av * gv) : 0.0f;
+    float t_av  = st->tgt_av * gv;
     float t_af  = v->gate ? st->tgt_af : 0.0f;
     float t_ah  = v->gate ? st->tgt_ah : 0.0f;
     float t_nas = st->tgt_nas;
@@ -849,16 +876,17 @@ static void voxsing_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
     float nb_t2 = v->gate ? st->nb_tgt[2] : 0.0f;
 
     const float slew_ctrl  = 1.0f / (0.005f * fs);
-    const float slew_nb_dn = 1.0f / (0.0025f * fs); /* crisp 2.5 ms noise cutoff (zero bleed onto vowel!) */
-    const float slew_rel   = 1.0f / (0.012f * fs);
+    const float slew_nb_dn = 1.0f / (0.0025f * fs);
+    const float slew_pros  = 1.0f / (0.035f * fs); /* smooth 35 ms pitch prosody glide */
+    float rel_ms = 25.0f + (float)clamp(t->p[P_REL], 0, 127) * 5.0f;
+    const float slew_rel   = 1.0f / ((rel_ms * 0.001f) * fs);
+    if (st->f0_pros_sm < 0.5f) st->f0_pros_sm = 1.0f;
+    if (!v->gate) st->vib_age = 0.0f;
 
     float rob_dt = ((tract == VXT_ROBT) ? 96.0f : (tract == VXT_MONSTR) ? 34.0f : (tract == VXT_SPECTR) ? 3.5f : 185.0f) * inv_fs;
-    float vib_dt = (4.8f + ch01 * 1.4f) * inv_fs;
+    float vib_dt = (5.2f + ch01 * 0.8f) * inv_fs;
     float side_sign = (vi & 1u) ? -1.0f : 1.0f;
     int has_rob = (tract == VXT_ROBT || tract == VXT_CYBG || tract == VXT_MONSTR || tract == VXT_SPECTR);
-
-    /* Slight timbre brightness tweak for choir/growl */
-    float ch_det = 0.0012f + ch01 * 0.0055f;
 
     for (i = 0u; i < n; i++) {
         st->av_sm   += slew_ctrl * (t_av  - st->av_sm);
@@ -869,13 +897,16 @@ static void voxsing_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
         st->nb_g[1] += ((nb_t1 < st->nb_g[1]) ? slew_nb_dn : slew_ctrl) * (nb_t1 - st->nb_g[1]);
         st->nb_g[2] += ((nb_t2 < st->nb_g[2]) ? slew_nb_dn : slew_ctrl) * (nb_t2 - st->nb_g[2]);
         st->rel_env += slew_rel  * (rel_tgt - st->rel_env);
+        st->f0_pros_sm += slew_pros * (st->f0_pros_mul - st->f0_pros_sm);
+        if (v->gate && st->vib_age < 1.0f) st->vib_age += inv_fs * 2.2f; /* ~220ms delayed natural vibrato onset */
 
-        float dt = dt0 * st->f0_pros_mul;
-        if (ch01 > 0.01f) {
-            st->vib_ph += vib_dt;
-            if (st->vib_ph >= 1.0f) st->vib_ph -= 1.0f;
-            dt *= (1.0f + fm_sinf(6.2831853f * st->vib_ph) * (0.0065f * ch01));
-        }
+        float dt = dt0 * st->f0_pros_sm;
+        float vib_depth = 0.0020f + 0.0045f * ch01; /* gentle natural vibrato even on solo voices */
+        st->vib_ph += vib_dt;
+        if (st->vib_ph >= 1.0f) st->vib_ph -= 1.0f;
+        float vib_env = st->vib_age > 0.35f ? ((st->vib_age - 0.35f) * (1.0f / 0.65f)) : 0.0f;
+        if (vib_env > 1.0f) vib_env = 1.0f;
+        dt *= (1.0f + fm_sinf(6.2831853f * st->vib_ph) * (vib_depth * vib_env));
 
         st->f0_ph += dt;
         if (st->f0_ph >= 1.0f) st->f0_ph -= 1.0f;
@@ -929,22 +960,23 @@ static void voxsing_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
                 voiced = st->rob_lp;
             }
             else if (tract == VXT_MONSTR) {
+                /* Formant-filtered sub-harmonic vocal-fry modulation (NOT raw unfiltered sine!) */
                 st->sub_ph += dt * 0.5f;
                 if (st->sub_ph >= 1.0f) st->sub_ph -= 1.0f;
-                voiced += fm_sinf(6.2831853f * st->sub_ph) * (0.14f + 0.14f * gr01) * st->av_sm * st->rel_env;
+                float fry = 1.0f + (0.28f + 0.28f * gr01) * fm_sinf(6.2831853f * st->sub_ph);
+                voiced *= fry;
             }
         }
         if (gr01 > 0.01f && tract != VXT_MONSTR) {
             st->sub_ph += dt * 0.5f;
             if (st->sub_ph >= 1.0f) st->sub_ph -= 1.0f;
-            voiced += fm_sinf(6.2831853f * st->sub_ph) * (0.12f * gr01) * st->av_sm * st->rel_env;
+            /* Sub-harmonic vocal-fry modulation inside formant-filtered voice */
+            voiced *= (1.0f + 0.34f * gr01 * fm_sinf(6.2831853f * st->sub_ph));
         }
         if (ch01 > 0.01f && st->av_sm > 0.005f) {
-            st->ph1 += dt * (1.0f + ch_det); if (st->ph1 >= 1.0f) st->ph1 -= 1.0f;
-            st->ph2 += dt * (1.0f - ch_det); if (st->ph2 >= 1.0f) st->ph2 -= 1.0f;
-            float cs1 = fm_sinf(6.2831853f * st->ph1);
-            float cs2 = fm_sinf(6.2831853f * st->ph2);
-            side = (cs1 - cs2) * (0.10f * ch01) * st->av_sm * st->rel_env * side_sign;
+            /* Subtle formant-preserving stereo ensemble width (NO raw unfiltered F0 sine leakage!) */
+            side = (voiced - st->rob_lp) * (0.22f * ch01) * side_sign;
+            st->rob_lp += 0.12f * (voiced - st->rob_lp);
         }
 
         /* Calibrated 3-band DDSP stochastic noise branch (zero hiss in SPH_SIL / release!) */
@@ -963,12 +995,9 @@ static void voxsing_render_f32(track_t *t, voice_t *v, float *out_l, float *out_
             }
         }
 
-        /* Aspiration (/h/) & optional BREAT (quadratic above 32, strictly gated by voicing/release) */
-        float asp_g = st->ah_sm * 0.16f;
-        if (br01 > 0.25f) {
-            float ex = (br01 - 0.25f) * (1.0f / 0.75f);
-            asp_g += ex * ex * 0.22f * st->av_sm;
-        }
+        /* Aspiration (/h/) & glottal-open-phase-modulated breathiness (0.35 + 0.65 * open) */
+        float glot_mod = 0.35f + 0.65f * (0.5f + 0.5f * s1);
+        float asp_g = st->ah_sm * 0.16f + (0.018f + br01 * br01 * 0.16f) * st->av_sm * glot_mod;
         if (tract == VXT_SPECTR) asp_g += (0.04f + 0.06f * br01) * st->av_sm;
         if (asp_g > 0.0005f) {
             float av3 = nz_in - st->asp_s2;

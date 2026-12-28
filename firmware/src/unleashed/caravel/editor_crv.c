@@ -3646,14 +3646,16 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     ul_v100_ensure_defaults();
     op = n ? a[0] : 127u;
 
-    if (op >= 90u && op <= 95u && ul_modpro_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
+    if (op >= 94u && op <= 95u && ul_modpro_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
         uint32_t k;
         for (k = 0; k < ul_modpro_syx_len; k++)
             ed_b(ul_modpro_syx_rep[k]);
         ui.force = 1;
         return 1;
     }
-    if (op >= 96u && op <= 101u && ul_wave3_fx_sysex(op, a, n))
+    if (op >= 96u && op <= 101u && op != 97u && op != 98u && ul_wave3_fx_sysex(op, a, n))
+        return 1;
+    if (op == 97u && n >= 2u && a[1] >= 2u && a[1] <= 3u && ul_wave3_fx_sysex(op, a, n))
         return 1;
     if (op >= 102u && op <= 105u && mi_pro_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
         ui.force = 1;
@@ -4027,7 +4029,18 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             return ul_auto_sysex_handle(a, n);
         if (sub >= 46u && sub <= 49u)
             return ul_ola4_sysex_handle(a, n);
-        if (sub >= 50u && sub <= 52u)
+        if (sub >= 60u && sub <= 63u) {
+            uint32_t mp_op = 90u + (sub - 60u);
+            if (ul_modpro_sysex(mp_op, n >= 2u ? a + 2u : a, n >= 2u ? n - 2u : 0u)) {
+                uint32_t k;
+                for (k = 0; k < ul_modpro_syx_len; k++)
+                    ed_b(ul_modpro_syx_rep[k]);
+                ui.force = 1;
+                return 1;
+            }
+            return 0;
+        }
+        if (sub >= 50u && sub <= 53u)
             return ul_ola5_sysex_handle(a, n);
         if (sub == 0u) {
             uint8_t ep = 0u, ez = 0u;
@@ -5864,8 +5877,11 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 sp->dice_seed = (uint16_t)((a[5] & 127u) | ((a[6] & 127u) << 7) | ((a[7] & 3u) << 14));
             ui.force = 1;
         } else if (act == 2u) {
-            if (!sp->locked)
+            if (!sp->locked) {
+                if (sp->spice == 0u)
+                    sp->spice = 35u;
                 sp->dice_seed = (uint16_t)(sp->dice_seed * 25173u + 13849u + (ti + 1u) * 97u);
+            }
             ui.force = 1;
         } else if (act == 3u) {
             sp->spice = 0u;
@@ -5934,6 +5950,67 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 ul_smat_refresh_flags(ti);
             }
             ui.force = 1;
+        }
+        if (act == 2u || act == 3u) {
+            /* Engine-aware XYZ schema query (act=2) / auto-apply defaults (act=3):
+             * Filters ENGINES[eng]->edit[0..7] to continuous params only (skips F_ENUM, F_ONOFF, span<=3, "-"). */
+            uint32_t ei = eng_idx(trk[ti].eng_req);
+            const engine_t *en = ENGINES[ei];
+            uint8_t cand_id[16];
+            char    cand_lbl[16][7];
+            uint32_t ncand = 0u, ek;
+            for (ek = 0u; ek < 8u && ncand < 10u; ek++) {
+                const param_desc_t *pd = &en->edit[ek];
+                if (!pd->label || pd->label[0] == '\0' || pd->label[0] == '-') continue;
+                if (pd->fmt == F_ENUM || pd->fmt == F_ONOFF || (pd->max - pd->min) <= 3) continue;
+                cand_id[ncand] = (uint8_t)(SM_DST_E1 + ek);
+                memset(cand_lbl[ncand], 0, 7u);
+                strncpy(cand_lbl[ncand], pd->label, 6u);
+                ncand++;
+            }
+            /* Curated always-valid non-destructive universal destinations */
+            static const struct { uint8_t id; const char *lbl; } UNIV_XYZ[] = {
+                { SM_DST_CUT,   "CUTOFF" },
+                { SM_DST_SHP,   "SHAPE"  },
+                { SM_DST_PITCH, "PITCH"  },
+                { SM_DST_AMP,   "AMP"    },
+                { SM_DST_DIST,  "DRIVE"  },
+                { SM_DST_REV,   "REVERB" },
+                { SM_DST_DLY,   "DELAY"  },
+                { SM_DST_CHO,   "CHORUS" },
+                { SM_DST_PAN,   "PAN"    },
+                { SM_DST_FOLD,  "FOLD"   },
+                { SM_DST_ATK,   "ATTACK" },
+                { SM_DST_REL,   "RELEAS" },
+            };
+            for (ek = 0u; ek < (uint32_t)(sizeof(UNIV_XYZ) / sizeof(UNIV_XYZ[0])) && ncand < 16u; ek++) {
+                cand_id[ncand] = UNIV_XYZ[ek].id;
+                memset(cand_lbl[ncand], 0, 7u);
+                strncpy(cand_lbl[ncand], UNIV_XYZ[ek].lbl, 6u);
+                ncand++;
+            }
+            if (act == 3u) {
+                /* Pick best X/Y/Z automatically for this engine (first continuous E param, CUT/2nd E, REV/3rd E) */
+                uint8_t def_x = (ncand > 0u) ? cand_id[0] : (uint8_t)SM_DST_SHP;
+                uint8_t def_y = (trk[ti].eng_req == ENGI_DRUM || trk[ti].eng_req == ENGI_DRUMX) ? (uint8_t)SM_DST_DIST
+                              : (ncand > 1u && cand_id[1] >= SM_DST_E1) ? cand_id[1] : (uint8_t)SM_DST_CUT;
+                uint8_t def_z = (uint8_t)SM_DST_REV;
+                xc->x_dst = def_x; xc->x_amt = 65;
+                xc->y_dst = def_y; xc->y_amt = 65;
+                xc->z_dst = def_z; xc->z_amt = 55;
+                ul_smat_refresh_flags(ti);
+                ui.force = 1;
+            }
+            ed_b(62u); ed_b(act & 127u); ed_b(ti); ed_b((uint8_t)(trk[ti].eng_req & 127u));
+            ed_b(xc->x_dst & 127u); ed_b(xc->y_dst & 127u); ed_b(xc->z_dst & 127u);
+            ed_b((uint8_t)(ncand & 31u));
+            for (ek = 0u; ek < ncand; ek++) {
+                uint32_t ci;
+                ed_b(cand_id[ek] & 127u);
+                for (ci = 0u; ci < 6u; ci++)
+                    ed_b((uint8_t)(cand_lbl[ek][ci] & 0x7Fu));
+            }
+            return 1;
         }
         ed_b(62u); ed_b(ti);
         ed_b((uint32_t)(xc->x_off + 64) & 127u);

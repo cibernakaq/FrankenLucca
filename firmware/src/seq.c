@@ -682,6 +682,11 @@ static __attribute__((noinline)) void arp_fire(track_t *t, uint32_t period)
             uint32_t vel = (t->p[P_AMODE] == AM_TRILL || t->p[P_AMODE] == AM_OROSHI) ? fumi_arp_vel(t)
                          : (t->p[P_AMODE] == AM_STRUM) ? ul_arp_strum_vel(t)
                          : (uint32_t)ul_arp_calc_vel(ti_a, t->arp_idx, pvel, rng());
+            {
+                uint32_t sp_note = t->arp_note;
+                ul_spice_apply(ti_a, t->arp_idx, 0u, t, &sp_note, &vel);
+                t->arp_note = (uint8_t)sp_note;
+            }
             t->arp_note = ul_arp_process_note(t, t->arp_note, vel, period);
             if (ap->lane_en && ap->lane[l_step].ratch > 1u && period > 256u) {
                 ul_arp_rt[ti_a].rat_left = (uint8_t)(ap->lane[l_step].ratch - 1u);

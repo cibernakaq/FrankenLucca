@@ -145,20 +145,25 @@ static inline void ul_fem_trk_init(void)
 static inline void ul_fem_cavity_track_f32(uint32_t ti, float *buf, uint32_t n, float fs)
 {
     ul_fem_trk_cfg_t *c = &ul_fem_trk[ti & 7u];
-    if (!c->enabled || !buf || n == 0u || n > 64u) return;
+    if (!c->enabled || !buf || n == 0u) return;
     if (c->dirty) {
         float sc = 0.5f + ((float)c->scale_q7 / 127.0f) * 1.5f;
         float dm = 0.4f + ((float)c->damp_q7 / 127.0f) * 2.6f;
         ul_fem_cavity_cfg(&c->st, c->cav_id, sc, dm, fs);
         c->dirty = 0u;
     }
-    float wet[64];
-    ul_fem_cavity_process_f32(&c->st, buf, wet, n);
     float wm = (float)c->mix * (1.0f / 127.0f);
     float dm = 1.0f - wm;
-    for (uint32_t i = 0u; i < n; i++) {
-        float y = dm * buf[i] + wm * wet[i];
-        buf[i] = y > 1.5f ? 1.5f : (y < -1.5f ? -1.5f : y);
+    uint32_t off = 0u;
+    while (off < n) {
+        uint32_t ch = (n - off > 64u) ? 64u : (n - off);
+        float wet[64];
+        ul_fem_cavity_process_f32(&c->st, buf + off, wet, ch);
+        for (uint32_t i = 0u; i < ch; i++) {
+            float y = dm * buf[off + i] + wm * wet[i];
+            buf[off + i] = y > 1.5f ? 1.5f : (y < -1.5f ? -1.5f : y);
+        }
+        off += ch;
     }
 }
 

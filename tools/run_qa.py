@@ -508,7 +508,7 @@ def run_platform_ctest(vcvars: Optional[str], cmake: Optional[str], ctest: Optio
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Unified FrankenLucca Unleashed QA runner.")
-    ap.add_argument("--profile", choices=("quick", "dsp", "speech", "diversity", "clarity", "bench", "sbc", "audit", "all", "realism", "tablet-smoke", "tablet-full"), default="quick")
+    ap.add_argument("--profile", choices=("quick", "dsp", "speech", "vocal", "diversity", "clarity", "bench", "sbc", "audit", "all", "realism", "tablet-smoke", "tablet-full"), default="quick")
     ap.add_argument("--engine", default=None, help="Fast filter by engine ID or name (e.g. 83, WAVELET, HYPER8)")
     ap.add_argument("--rebuild-mi", action="store_true", help="Force rebuild of mi_dsp static library")
     ap.add_argument("--force-compile", action="store_true", help="Force recompilation of C test binaries")
@@ -533,6 +533,7 @@ def main() -> int:
     want_sbc = args.profile in ("quick", "sbc", "all")
     want_dsp = args.profile in ("dsp", "all")
     want_speech = args.profile in ("speech", "all")
+    want_vocal = args.profile in ("vocal", "all")
     want_diversity = args.profile in ("diversity", "all")
     want_clarity = args.profile in ("clarity", "all")
     want_quick_dsp = args.profile == "quick"
@@ -575,7 +576,7 @@ def main() -> int:
             rc, out, dt = _run_cmd([sys.executable, str(ROOT / "tools" / "check_versions.py"), "--target", "felucca"])
             record("check_versions", rc == 0, out.strip(), dt)
 
-    if want_quick_dsp or want_dsp or want_speech or want_bench or want_realism:
+    if want_quick_dsp or want_dsp or want_speech or want_vocal or want_bench or want_realism:
         ok, msg = ensure_generated_tables()
         record("gen_tables", ok, msg)
         if ok:
@@ -712,6 +713,9 @@ def main() -> int:
         else:
             rc_sp, out_sp, _ = _run_cmd([sys.executable, str(ROOT / "tools" / "audit_speech_intelligibility.py"), "--bin", str(exe_sp)])
             record("speech_engine_s1_s10", rc_sp == 0, out_sp.strip(), time.monotonic() - t0_sp)
+
+    if want_vocal:
+        c_jobs.append(("test_vocal_academic_qa", "test_vocal_academic_qa", ["tests/test_vocal_academic_qa.c", "platform/fl_mc_posix.c"], None, [], True))
 
     if want_diversity:
         c_jobs.append(("test_preset_diversity_matrix", "test_preset_diversity_matrix", ["tests/test_preset_diversity_matrix.c"], None, ["--dump-csv", "build/preset_diversity_latest.csv"], True))

@@ -3228,6 +3228,20 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
         ul_tlv_end(&w, h_sub);
     }
     ul_tlv_write_chunk(&w, "SPIC", ul_spice_cfg, sizeof ul_spice_cfg);
+    ul_tlv_write_chunk(&w, "FXRT", &ul_fx_route, sizeof ul_fx_route);
+    ul_tlv_write_chunk(&w, "XMRP", &ul_xmorph, sizeof ul_xmorph);
+#ifdef UNLEASHED_UL_ENV_LFO_PRO_H
+    ul_tlv_write_chunk(&w, "ELPR", ul_env_pro, sizeof ul_env_pro);
+#endif
+    ul_tlv_write_chunk(&w, "ARPS", ul_arp_v536, sizeof ul_arp_v536);
+    ul_tlv_write_chunk(&w, "ARPP", ul_arp_snap, sizeof ul_arp_snap);
+#ifdef UNLEASHED_UL_STRING_ARTIC_H
+    ul_tlv_write_chunk(&w, "SART", ul_sartic_cfg, sizeof ul_sartic_cfg);
+#endif
+#ifdef UNLEASHED_UL_WAVESCAN_H
+    ul_tlv_write_chunk(&w, "WSH8", ul_h8_ws, sizeof ul_h8_ws);
+    ul_tlv_write_chunk(&w, "WSVT", ul_vtl_ws, sizeof ul_vtl_ws);
+#endif
     {
         uint8_t auto_buf[768];
         uint32_t auto_len = ul_auto_serialize(auto_buf, (uint32_t)sizeof auto_buf);
@@ -3690,6 +3704,28 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
                     }
                 } else if (memcmp(stag, "SPIC", 4u) == 0 && slen <= sizeof ul_spice_cfg) {
                     memcpy(ul_spice_cfg, sd, slen);
+                } else if (memcmp(stag, "FXRT", 4u) == 0 && slen == sizeof ul_fx_route) {
+                    memcpy(&ul_fx_route, sd, sizeof ul_fx_route);
+                } else if (memcmp(stag, "XMRP", 4u) == 0 && slen == sizeof ul_xmorph) {
+                    memcpy(&ul_xmorph, sd, sizeof ul_xmorph);
+#ifdef UNLEASHED_UL_ENV_LFO_PRO_H
+                } else if (memcmp(stag, "ELPR", 4u) == 0 && slen == sizeof ul_env_pro) {
+                    memcpy(ul_env_pro, sd, sizeof ul_env_pro);
+#endif
+                } else if (memcmp(stag, "ARPS", 4u) == 0 && slen == sizeof ul_arp_v536) {
+                    memcpy(ul_arp_v536, sd, sizeof ul_arp_v536);
+                } else if (memcmp(stag, "ARPP", 4u) == 0 && slen == sizeof ul_arp_snap) {
+                    memcpy(ul_arp_snap, sd, sizeof ul_arp_snap);
+#ifdef UNLEASHED_UL_STRING_ARTIC_H
+                } else if (memcmp(stag, "SART", 4u) == 0 && slen == sizeof ul_sartic_cfg) {
+                    memcpy(ul_sartic_cfg, sd, sizeof ul_sartic_cfg);
+#endif
+#ifdef UNLEASHED_UL_WAVESCAN_H
+                } else if (memcmp(stag, "WSH8", 4u) == 0 && slen == sizeof ul_h8_ws) {
+                    memcpy(ul_h8_ws, sd, sizeof ul_h8_ws);
+                } else if (memcmp(stag, "WSVT", 4u) == 0 && slen == sizeof ul_vtl_ws) {
+                    memcpy(ul_vtl_ws, sd, sizeof ul_vtl_ws);
+#endif
                 } else if (memcmp(stag, "AUTO", 4u) == 0) {
                     (void)ul_auto_deserialize(sd, slen);
                 } else if (memcmp(stag, "SKSS", 4u) == 0 && slen >= 2u) {

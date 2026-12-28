@@ -76,11 +76,21 @@ static inline void ul_add512_note_on(uint32_t vi, float f0_hz, float fs, uint32_
     v->active = (n4 > 0u) ? 1u : 0u;
 }
 
-static inline void ul_add512_render_block(uint32_t vi, float *out_l, float *out_r, uint32_t n)
+static inline void ul_add512_render_block_spread(uint32_t vi, float *out_l, float *out_r, uint32_t n, float spread01)
 {
     ul_add512_voice_t *v = &ul_add512_pool[vi % UL_ADD512_VOICES];
     if (!v->active || !out_l || !out_r) return;
     uint32_t n4 = v->active_n;
+    float pan_l = 1.0f - spread01 * 0.45f;
+    float pan_r = 1.0f + spread01 * 0.45f;
+    const float arr_el[4] = { 1.0f, pan_l, 1.0f, pan_l };
+    const float arr_er[4] = { 1.0f, pan_r, 1.0f, pan_r };
+    const float arr_ol[4] = { pan_r, 1.0f, pan_r, 1.0f };
+    const float arr_or[4] = { pan_l, 1.0f, pan_l, 1.0f };
+    const fl_f32x4_t v_evn_l = fl_vloadu4(arr_el);
+    const fl_f32x4_t v_evn_r = fl_vloadu4(arr_er);
+    const fl_f32x4_t v_odd_l = fl_vloadu4(arr_ol);
+    const fl_f32x4_t v_odd_r = fl_vloadu4(arr_or);
     for (uint32_t i = 0u; i < n; i++) {
         fl_f32x4_t acc_l = fl_vsplat4(0.0f);
         fl_f32x4_t acc_r = fl_vsplat4(0.0f);
@@ -94,9 +104,13 @@ static inline void ul_add512_render_block(uint32_t vi, float *out_l, float *out_
             fl_f32x4_t nc = fl_vsub4(fl_vmul4(c, cw), fl_vmul4(s, sw));
             fl_f32x4_t ns = fl_vadd4(fl_vmul4(s, cw), fl_vmul4(c, sw));
             fl_f32x4_t sa = fl_vmul4(ns, a);
-            /* Subtle odd/even stereo spread without extra arrays */
-            acc_l = fl_vadd4(acc_l, sa);
-            acc_r = fl_vadd4(acc_r, sa);
+            if ((k >> 2) & 1u) {
+                acc_l = fl_vadd4(acc_l, fl_vmul4(sa, v_odd_l));
+                acc_r = fl_vadd4(acc_r, fl_vmul4(sa, v_odd_r));
+            } else {
+                acc_l = fl_vadd4(acc_l, fl_vmul4(sa, v_evn_l));
+                acc_r = fl_vadd4(acc_r, fl_vmul4(sa, v_evn_r));
+            }
 
             fl_vstoreu4(&v->c[k], nc);
             fl_vstoreu4(&v->s[k], ns);
@@ -120,6 +134,11 @@ static inline void ul_add512_render_block(uint32_t vi, float *out_l, float *out_
             }
         }
     }
+}
+
+static inline void ul_add512_render_block(uint32_t vi, float *out_l, float *out_r, uint32_t n)
+{
+    ul_add512_render_block_spread(vi, out_l, out_r, n, 0.0f);
 }
 
 #endif /* UNLEASHED_UL_ADD512_NEON_H */

@@ -2594,7 +2594,7 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
     uint8_t h8_ws0 = 0u, h8_ws1 = 0u;
     float h8_wmu = 0.0f;
     if (h8_ws_on) {
-        float ws_mod = m ? ((float)m->shape * (1.0f / 64.0f) - 1.0f) : 0.0f;
+        float ws_mod = m ? ((float)m->shape * (1.0f / 16384.0f) - 1.0f) : 0.0f;
         (void)ul_ws_update_pos(&ul_h8_ws[tr & 7u], ws_mod, fs, n, &h8_ws0, &h8_ws1, &h8_wmu);
     }
 #endif

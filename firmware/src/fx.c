@@ -135,9 +135,6 @@ static void track_dist_f32(track_t *t, float *bf, uint32_t n)
         st->g_prev = 1.0f;
         st->k_prev = 1.0f;
         st->mk_prev = 1.0f;
-        ul_duell_va_track_f32(ti, bf, n, 40.0f + (float)t->p[P_E4] * 100.0f, (float)FS);
-        ul_tube_rack_process_f32(ti, bf, n);
-        ul_fem_cavity_track_f32(ti, bf, n, (float)FS);
         return;
     }
     {
@@ -171,9 +168,6 @@ static void track_dist_f32(track_t *t, float *bf, uint32_t n)
         st->hp = fm_flush(st->hp);
         st->lp1 = fm_flush(st->lp1);
         st->lp2 = fm_flush(st->lp2);
-        ul_duell_va_track_f32(ti, bf, n, 40.0f + (float)t->p[P_E4] * 100.0f, (float)FS);
-        ul_tube_rack_process_f32(ti, bf, n);
-        ul_fem_cavity_track_f32(ti, bf, n, (float)FS);
     }
 }
 #endif
@@ -1539,6 +1533,29 @@ static __attribute__((noinline)) void ins_swept(ins_t *s, const int16_t *q, int3
 #endif
 
 static volatile uint8_t fx_all_off;
+
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+/* v5.46 coherent post-insert / pre-level stereo-aware track color stage (respects fx_all_off & real cutoff param). */
+static void ul_track_color_f32(track_t *t, float *bf, float *sf, uint32_t n)
+{
+    uint32_t ti = (uint32_t)(t - trk) % NTRK;
+    if (fx_all_off) return;
+    if (ul_duell_va[ti].enabled) {
+        uint8_t cut_p = (uint8_t)P_E0;
+        int32_t cv = clamp((int32_t)t->p[cut_p], 0, 127);
+        float cut_hz = 25.0f * powf(2.0f, (float)cv * (9.5f / 127.0f));
+        ul_duell_va_track_f32(ti, bf, n, cut_hz, (float)FS);
+    }
+    if (ul_tube_rack[ti].model != UL_TUBE_OFF) {
+        ul_tube_rack_process_f32(ti, bf, n);
+        if (sf) ul_tube_rack_process_f32(ti, sf, n);
+    }
+    if (ul_fem_trk[ti].enabled) {
+        ul_fem_cavity_track_f32(ti, bf, n, (float)FS);
+        if (sf) ul_fem_cavity_track_f32(ti, sf, n, (float)FS);
+    }
+}
+#endif
 #if FELUCCA_UNLEASHED
 static inline void ul_ins_cfg_normalize(ul_ins2_cfg_t *c)
 {
@@ -1748,6 +1765,10 @@ static __attribute__((noinline)) void track_insert(track_t *t, int32_t *b, uint3
     uint8_t topo = ul_fx_route.ins_topo[ti];
     if (topo == UL_FXR_PARALLEL) {
         int32_t src_b[CTL], acc[CTL];
+#if !defined(__PI32V2__)
+        float src_bf[CTL], acc_bf[CTL];
+        for (uint32_t j = 0u; j < n; j++) { src_bf[j] = bf[j]; acc_bf[j] = 0.0f; }
+#endif
         uint32_t k, act = 0u;
         for (k = 0u; k < n; k++) { src_b[k] = b[k]; acc[k] = 0; }
         for (k = 0u; k < 3u; k++) {
@@ -1756,32 +1777,46 @@ static __attribute__((noinline)) void track_insert(track_t *t, int32_t *b, uint3
             if (tyk || (t->ins_run & (uint8_t)(1u << k))) {
                 int32_t tmp[CTL];
                 for (uint32_t j = 0u; j < n; j++) tmp[j] = src_b[j];
+#if !defined(__PI32V2__)
+                float tmp_bf[CTL];
+                for (uint32_t j = 0u; j < n; j++) tmp_bf[j] = src_bf[j];
+#endif
                 if (k == 0u) {
 #if !defined(__PI32V2__)
-                    track_insert_slot(0u, t, ti, &t->p[P_ITYPE], tmp, n, bf);
+                    track_insert_slot(0u, t, ti, &t->p[P_ITYPE], tmp, n, tmp_bf);
 #else
                     track_insert_slot(0u, t, ti, &t->p[P_ITYPE], tmp, n);
 #endif
                 } else {
                     int16_t qk[5] = {tyk, (int16_t)cx->a, (int16_t)cx->b, (int16_t)cx->c, (int16_t)cx->mix};
 #if !defined(__PI32V2__)
-                    track_insert_slot(k, t, ti, qk, tmp, n, bf);
+                    track_insert_slot(k, t, ti, qk, tmp, n, tmp_bf);
 #else
                     track_insert_slot(k, t, ti, qk, tmp, n);
 #endif
                 }
                 for (uint32_t j = 0u; j < n; j++) acc[j] += tmp[j];
+#if !defined(__PI32V2__)
+                for (uint32_t j = 0u; j < n; j++) acc_bf[j] += tmp_bf[j];
+#endif
                 act++;
             }
         }
         if (act > 0u) {
             float inv = 1.0f / (float)act;
             for (k = 0u; k < n; k++) b[k] = (int32_t)((float)acc[k] * inv);
+#if !defined(__PI32V2__)
+            for (k = 0u; k < n; k++) bf[k] = acc_bf[k] * inv;
+#endif
         }
         return;
     }
     if (topo == UL_FXR_SPLIT_LH) {
         static float fxr_lp[NTRK];
+#if !defined(__PI32V2__)
+        static float fxr_lp_f[NTRK];
+        float lo_bf[CTL], hi_bf[CTL];
+#endif
         float fc = 0.015f + (float)ul_fx_route.split_idx[ti] * (0.38f / 127.0f);
         int32_t lo_b[CTL], hi_b[CTL];
         uint32_t k;
@@ -1790,11 +1825,16 @@ static __attribute__((noinline)) void track_insert(track_t *t, int32_t *b, uint3
             fxr_lp[ti] += fc * (x - fxr_lp[ti]);
             lo_b[k] = (int32_t)fxr_lp[ti];
             hi_b[k] = b[k] - lo_b[k];
+#if !defined(__PI32V2__)
+            fxr_lp_f[ti] += fc * (bf[k] - fxr_lp_f[ti]);
+            lo_bf[k] = fxr_lp_f[ti];
+            hi_bf[k] = bf[k] - lo_bf[k];
+#endif
         }
         if (ul_ext.ins2[ti].type) {
             int16_t q2[5] = {(int16_t)ul_ext.ins2[ti].type, (int16_t)ul_ext.ins2[ti].a, (int16_t)ul_ext.ins2[ti].b, (int16_t)ul_ext.ins2[ti].c, (int16_t)ul_ext.ins2[ti].mix};
 #if !defined(__PI32V2__)
-            track_insert_slot(1u, t, ti, q2, lo_b, n, bf);
+            track_insert_slot(1u, t, ti, q2, lo_b, n, lo_bf);
 #else
             track_insert_slot(1u, t, ti, q2, lo_b, n);
 #endif
@@ -1802,12 +1842,17 @@ static __attribute__((noinline)) void track_insert(track_t *t, int32_t *b, uint3
         if (ul_ins3[ti].type) {
             int16_t q3[5] = {(int16_t)ul_ins3[ti].type, (int16_t)ul_ins3[ti].a, (int16_t)ul_ins3[ti].b, (int16_t)ul_ins3[ti].c, (int16_t)ul_ins3[ti].mix};
 #if !defined(__PI32V2__)
-            track_insert_slot(2u, t, ti, q3, hi_b, n, bf);
+            track_insert_slot(2u, t, ti, q3, hi_b, n, hi_bf);
 #else
             track_insert_slot(2u, t, ti, q3, hi_b, n);
 #endif
         }
-        for (k = 0u; k < n; k++) b[k] = clamp(lo_b[k] + hi_b[k], -262144, 262144);
+        for (k = 0u; k < n; k++) {
+            b[k] = clamp(lo_b[k] + hi_b[k], -262144, 262144);
+#if !defined(__PI32V2__)
+            bf[k] = lo_bf[k] + hi_bf[k];
+#endif
+        }
         return;
     }
     if (topo == UL_FXR_MID_SIDE) {
@@ -1977,6 +2022,7 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
                         tf_s[i] += (float)ins_ul_side[ti_v][i] * (1.0f / 32768.0f);
                 }
             }
+            ul_track_color_f32(t, bf, tf_s, n);
             for (i = 0; i < n; i++) {
                 b_pre[i] = b[i];
                 d_pre[i] = d[i];
@@ -2357,6 +2403,7 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
             }
             if (t->p[P_ITYPE] | ins2_type_of(t) | ins3_type_of(t) | t->ins_run)
                 track_insert(t, b, n);
+            ul_track_color_f32(t, bf, 0, n);
             for (i = 0; i < n; i++)
                 b_pre[i] = b[i];
             slicer_track(t, b, n);

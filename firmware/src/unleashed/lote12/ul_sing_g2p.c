@@ -591,10 +591,7 @@ static void ul_sing_compile_stream(uint32_t ti)
                 uint8_t cf2 = (uint8_t)(base_f | (is_wend ? SPH_FLG_WORD_END : 0u));
                 sing_emit_cons(st, coda2, cfg->lang, (uint8_t)u, cf2, 1);
             }
-            /* Crisp 14 ms inter-syllable micro-dip (especially separating N+M nasal clusters & CON-MI-GO) */
-            if (!is_wend) {
-                sing_emit_ph(st, SPH_SIL, 14u, (uint8_t)u, 0u);
-            }
+            /* Smooth legato intra-word coarticulation (v5.46): no hard 14 ms silence cutout inside words! */
         }
     }
 
@@ -602,8 +599,8 @@ static void ul_sing_compile_stream(uint32_t ti)
     sing_emit_ph(st, SPH_SIL, 140u, (uint8_t)(ucnt - 1u), 0u);
 }
 
-/* v5.28: Distinct EN/ES phrases for all 24 #54 TTS-VOX presets (0..15 original + 16..23 clear diction phrases) */
-#define VOXSING_NPRESETS_TXT 24u
+/* v5.46: Distinct EN/ES phrases for all 27 #54 LYRIC-VOX presets (0..23 + 24..26 Hip-Hop EN tags) */
+#define VOXSING_NPRESETS_TXT 27u
 static const char *const VOXSING_PRESET_TEXT[VOXSING_NPRESETS_TXT] = {
     "HOLA FRANKENLUCCA CANTANDO",          /* 0: SING INIT */
     "CORO CELESTIAL DE LUZ",               /* 1: SPANISH CHOIR */
@@ -630,6 +627,10 @@ static const char *const VOXSING_PRESET_TEXT[VOXSING_NPRESETS_TXT] = {
     "HOLA MUNDO MUSICA VIVA",              /* 21: PHRASE HOLA MUNDO */
     "CANTA CONMIGO EN LA LUZ",             /* 22: PHRASE CANTA CONMIGO */
     "TIERRA CIELO VIENTO LIBRE",           /* 23: PHRASE TIERRA CIELO */
+    /* 24..26: v5.46 Native English Hip-Hop Tag/Chant/Chop Phrases */
+    "FRANKENLUCCA ON THE BEAT",            /* 24: PRODUCER TAG */
+    "HANDS UP MAKE SOME NOISE",            /* 25: HYPE CHANT */
+    "CHOP THE SOUND RIGHT NOW",            /* 26: RAP CHOP VOX */
 };
 
 static const uint8_t VOXSING_PRESET_LANG[VOXSING_NPRESETS_TXT] = {
@@ -639,6 +640,7 @@ static const uint8_t VOXSING_PRESET_LANG[VOXSING_NPRESETS_TXT] = {
     SING_LANG_ES, SING_LANG_EN, SING_LANG_EN, SING_LANG_EN,
     SING_LANG_EN, SING_LANG_EN, SING_LANG_EN, SING_LANG_EN,
     SING_LANG_EN, SING_LANG_ES, SING_LANG_ES, SING_LANG_ES,
+    SING_LANG_EN, SING_LANG_EN, SING_LANG_EN,
 };
 
 static void ul_sing_apply_preset(uint32_t ti, uint32_t pi)

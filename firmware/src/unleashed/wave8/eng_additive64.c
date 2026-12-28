@@ -252,7 +252,7 @@ static void additive64_render_f32(track_t *t, voice_t *v, float *out_l, float *o
         float bl[CTL], br[CTL];
         memset(bl, 0, n * sizeof(float));
         memset(br, 0, n * sizeof(float));
-        ul_add512_render_block(vi, bl, br, n);
+        ul_add512_render_block_spread(vi, bl, br, n, spread);
         for (uint32_t i = 0u; i < n; i++) {
             out_l[i] += bl[i] * gain_cur;
             out_r[i] += br[i] * gain_cur;
