@@ -1,4 +1,4 @@
-# FrankenLucca Unleashed — Complete 73-Engine Specification & Sound-Design Guide (`v5.45`)
+# FrankenLucca Unleashed — Complete 73-Engine Specification & Sound-Design Guide (`v5.46`)
 
 > **Academic Literature & Technical Critiques:** See [`docs/ENGINE_ACADEMIC_REFERENCES.md`](ENGINE_ACADEMIC_REFERENCES.md) for verified peer-reviewed citations across all 73 engines.
 
@@ -31,16 +31,16 @@ This reference maps **1:1** to `ENGINE_ORDER[73]` in [`firmware/src/engines.c`](
 | ID | Engine | Presets | Technology / Precision | Best Suited For | Honest Design Limits |
 |---:|---|---:|---|---|---|
 | 53 | **SURGE** | 124 | Hybrid dual-osc / wavetable + multi-mode filter (`float32` + NEON) | Aggressive EDM/synthwave leads, reese basses, big chords, modern scoring | High harmonic stacks need moderate headroom on dense chords |
-| 61 | **VITALIS** | 99 | 256-pt IFFT spectral wavetable + dual warp (`float32` + NEON) | Evolving cinematic pads, formant sweeps, modern bass design | Heavy spectral morphing draws more CPU than basic VA |
+| 61 | **VITALIS** | 99 | 256-pt IFFT spectral wavetable + dual warp + 8-slot **WaveScan** (`float32` + NEON) | Evolving cinematic pads, formant sweeps, modern bass design | Heavy spectral morphing draws more CPU than basic VA |
 | 29 | **WAVE** | 73 | Classic PPG/Microwave-style wavetable + wave envelope (`float32`) | Vintage digital pads, glassy keys, brassy sweeps | Stepped antique flavor by design; use `VITALIS` for ultra-smooth IFFT |
-| 55 | **HYPER8** | 91 | 8-layer supersaw / hyperswarm stack (`float32` + NEON) | Trance walls, wide stereo pads, festival unison stabs | Best for wide stacked textures rather than intimate dry solo instruments |
+| 55 | **HYPER8** | 91 | 8-layer supersaw / hyperswarm + 8-slot **WaveScan** morphing (`float32` + NEON) | Trance walls, wide stereo pads, festival unison stabs, evolving wavetable scans | Best for wide stacked textures rather than intimate dry solo instruments |
 | 57 | **SEEDS** | 83 | Multi-seed generative wave-morphing synth (`float32`) | Ambient textures, organic evolving beds, arpeggiated sequences | Less suited for strict surgical acoustic imitation |
 | 70 | **SPECTRA** | 30 | Harmonic partial additive/spectral bank (`float32`) | Shimmering bells, airy pads, crystalline chimes | Naturally breathy/airy upper partials — characteristic of additive spectra |
 | 17 | **WSEQ** | 39 | Built-in wave sequencer / crossfading step waves (`float32`) | Rhythmic pulsing beds, evolving Berlin-School ostinatos | Fixed internal wave-step structure; pair with `SEQ` for note phrasing |
 | 22 | **VECTOR** | 41 | 4-corner X/Y vector plane morph (`float32`) | Classic Prophet VS / Wavestation pads, XYZ touch sweeps | Static unless modulated by X/Y pad, LFO, or envelope |
 | 15 | **VPS** | 32 | Vector Phase Shaping oscillator (`float32`) | Modern digital leads, glassy plucks, vocal-like formants | Narrower raw wave palette than full wavetable editors |
 | 21 | **TERRAIN** | 35 | 2D wave-terrain orbit synthesis (`float32`) | Metallic timbres, organic motion, shifting leads | High orbit radii produce complex overtones quickly |
-| 68 | **MOSAIC** | 32 | Multi-oscillator mosaic wavetable collage (`float32` + NEON) | Complex hybrid pads, evolving film beds, shimmering keys | Dense texture by design; lighter mixes benefit from gentle EQ |
+| 68 | **MOSAIC** | 32 | Multi-oscillator mosaic + 16-dim cosine embedding matcher (`float32` + NEON) | Complex hybrid pads, evolving film beds, semantic corpus stitching | Dense texture by design; lighter mixes benefit from gentle EQ |
 
 ## Family 2 — Virtual Analog & Classics (10 Engines)
 
@@ -96,7 +96,7 @@ This reference maps **1:1** to `ENGINE_ORDER[73]` in [`firmware/src/engines.c`](
 | 13 | **SLICE** | 24 | Transient-detect beat slicer + RAM resampler + soft-knee punch (`float32`) | Chopped breakbeats, live resampled loops, vocal stabs | Best with rhythmic/percussive audio loops; Padé soft-knee transient lift |
 | 60 | **GRIMM** | 27 | Expressive multi-mode formant/texture engine (`float32`) | Moody dark pads, haunted voices, lo-fi cinematic beds | Atmospheric/dark voicing bias |
 | 52 | **VOX PRO** | 82 | Multi-formant vocal & Khoomei overtone engine (`float32`) | Choirs, SATB harmony, Tuvan throat singing, microtonal vocals | Non-lexical singing/vowels; use `LYRIC-VOX` for articulated words |
-| 54 | **LYRIC-VOX** | 27 | HNM-6F DDSP + internal G2P singing/lyric engine (`float32`) | Articulated sung phrases, intelligible vowel/consonant melodies | Clearer in mid/low vocal registers (C3–C5) than extreme highs |
+| 54 | **LYRIC-VOX** | 27 | `72`-harmonic Fant-LF + parallel 5-formant Klatt-80 + G2P singing/lyric engine (`float32` + NEON) | Articulated EN/ES sung phrases, choir/monk textures, Hip-Hop vocal lines | Clearest in natural vocal registers (`C3–C5`); pair with `#57 SHFDN` for lush choir space |
 | 79 | **LPC-BEND** | 30 | Linear Predictive Coding circuit-bent speech (`float32`) | Vintage Speak-&-Spell textures, robotic vocals, glitch speech | Deliberately airy/buzzy vintage LPC residual |
 | 19 | **DRONE** | 38 | Multi-oscillator evolving sustain drone (`float32`) | Ambient monoliths, HOLD chords, meditation/film tension beds | Built for long sustain — pair with `CROSS-MORPH` for dramatic evolution |
 
@@ -130,8 +130,8 @@ This reference maps **1:1** to `ENGINE_ORDER[73]` in [`firmware/src/engines.c`](
 | 80 | **BYTEBEAT** | 26 | Mathematical expression waveform synth (exact integer) | Glitch, industrial, algorithmic chiptune, raw math expressions | Intentional raw integer quantization & aliasing |
 | 81 | **PHASE-VOC** | 33 | Real-time phase-vocoder spectral freeze/morph (`float32`) | Spectral smears, icy choirs, endless harmonic freezes | Subtle transient smearing inherent to STFT phase vocoding |
 | 83 | **WAVELET** | 26 | Multi-resolution wavelet packet synthesis (`float32` + NEON) | Crisp micro-transients, futuristic bells, hybrid glassy keys | Higher CPU load — NEON optimized |
-| 87 | **SWARM-3D** | 40 | 3D boids particle oscillator swarm (`float32` + NEON) | Huge evolving stereo clouds, organic detuned textures | Higher CPU load — NEON optimized |
-| 90 | **ADDITIVE-64** | 31 | 64-partial spectral additive + **Sethares Timbre-Scale Coupling** (`float32` + NEON) | Precision organ/bell/glass spectra, Bohlen-Pierce tritaves, Carlos Alpha, pure JI organs | Pure additive precision rather than analog saturation |
+| 87 | **SWARM-3D** | 40 | 3D boids swarm + HRTF binaural & **Ambisonics FOA/MagLS + VBAP** (`float32` + NEON) | Huge evolving stereo/3D clouds, spatial immersive beds | Higher CPU load — NEON optimized |
+| 90 | **ADDITIVE-64** | 31 | 64/256/**512-partial** NEON additive w/ stereo spread + **Sethares Timbre-Scale Coupling** (`float32` + NEON) | Precision organ/bell/glass spectra, Bohlen-Pierce tritaves, Carlos Alpha, pure JI organs | Pure additive precision rather than analog saturation |
 | 91 | **WASSERSTEIN** | 26 | 1D Optimal-Transport spectral morph (`float32`) | Smooth physically grounded spectral interpolation, septimal/xenharmonic drifts | Designed for spectral morphs rather than punchy drum hits |
 | 92 | **PHISEM** | 24 | Physically Informed Stochastic Event Modeling (`float32`, deterministic PRNG) | Shakers, maracas, sleigh bells, wind chimes, particle collisions | Specialized stochastic percussion/texture engine |
 | 93 | **ITER-MOD** | 24 | Iterated nonlinear function map synth (`float32`) | Fractals, chaotic metallic bells, bifurcating leads | High feedback ratios transition cleanly into chaos |
