@@ -6,6 +6,8 @@
 #include "unleashed/ul_wave3_bridge.h"
 #include "unleashed/ul_f32_bus.h"
 #include "generated/preset_trim_lut.h"
+#include "unleashed/ul_tube_rack.h"
+#include "unleashed/ul_duell_va.h"
 #if !defined(__PI32V2__)
 #include "unleashed/ul_ebur128.h"
 #endif
@@ -131,6 +133,7 @@ static void track_dist_f32(track_t *t, float *bf, uint32_t n)
         st->g_prev = 1.0f;
         st->k_prev = 1.0f;
         st->mk_prev = 1.0f;
+        ul_tube_rack_process_f32(ti, bf, n);
         return;
     }
     {

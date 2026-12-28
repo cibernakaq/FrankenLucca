@@ -310,6 +310,7 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/lote11/ul_surge2_state.h"    /* SURGE XT v2 Dual-Scene 12-Oscillator State & Bindings */
 #include "unleashed/lote11/eng_surge.c"          /* 53 SURGE: Surge XT v2 Dual-Scene 12-Algo Synth */
 #include "unleashed/lote12/eng_voxsing.c"        /* 54 VOX SING: Bilingual Text-to-Singing Formant & FOF */
+#include "unleashed/ul_wavescan.h"
 #include "unleashed/lote12/eng_hyper8.c"         /* 55 HYPER8: 8-Op PM/FM/PW-Mod/HTE-Sync/PD1-3/Algo-Morph */
 #include "unleashed/lote18/eng_vapro.c"          /* 56 VA PRO: 5-Model WDF/RK2 Nonlinear Virtual Analog */
 #include "unleashed/lote19/eng_seeds.c"          /* 57 SEEDS: 4-Seed Waypoint Morph Synthesizer */

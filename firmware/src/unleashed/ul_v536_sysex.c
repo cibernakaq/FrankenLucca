@@ -455,4 +455,63 @@ static int ul_auto_sysex_handle(const uint8_t *a, uint32_t n)
     return 1;
 }
 
+/* v5.45 Ola 4 DSP SysEx hub: ED_CRV op 94 sub 46..49
+ *   sub 46: WaveScan (target 0=H8,1=VTL, trk, mode 0=enable/pos/mod, 1=slots[0..7])
+ *   sub 47: TUBE RACK (trk, mode 0=cfg, 1=macro ABYSS/WARP/FRACTURE/SPYRAL)
+ *   sub 48: DUELL VA (trk, en, self_osc, wavefold, bass_guard, unison_n, detune)
+ *   sub 49: Additive Density (trk, mode 0=64p, 1=256p, 2=512p) */
+static int ul_ola4_sysex_handle(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? a[1] : 0u;
+    uint32_t ti = (n >= 3u ? a[2] : song.sel) & 7u;
+    if (sub == 46u) {
+        ul_wavescan_t *ws = (n >= 4u && a[3]) ? &ul_vtl_ws[ti] : &ul_h8_ws[ti];
+        uint32_t mode = n >= 5u ? a[4] : 0u;
+        if (mode == 0u && n >= 8u) {
+            ws->enabled = a[5] ? 1u : 0u;
+            ws->pos = a[6] & 127u;
+            ws->mod_amt = (int8_t)((int32_t)(a[7] & 127u) - 64);
+        } else if (mode == 1u && n >= 13u) {
+            for (uint32_t s = 0u; s < 8u; s++) ws->slots[s] = a[5u + s] & 127u;
+        }
+        ed_b(94u); ed_b(46u); ed_b((uint8_t)ti); ed_b(ws->enabled); ed_b(ws->pos);
+        return 1;
+    }
+    if (sub == 47u) {
+        uint32_t mode = n >= 4u ? a[3] : 0u;
+        if (mode == 1u && n >= 6u) {
+            ul_tube_apply_macro(ti, a[4] & 3u, a[5] & 127u);
+        } else if (n >= 10u) {
+            ul_tube_rack_t *tr = &ul_tube_rack[ti];
+            tr->model = (uint8_t)(a[4] < UL_TUBE_N ? a[4] : 0u);
+            tr->adaa2 = a[5] ? 1u : 0u;
+            tr->drive = a[6] & 127u;
+            tr->bias  = a[7] & 127u;
+            tr->sag   = a[8] & 127u;
+            tr->mix   = a[9] & 127u;
+        }
+        ed_b(94u); ed_b(47u); ed_b((uint8_t)ti); ed_b(ul_tube_rack[ti].model); ed_b(ul_tube_rack[ti].drive);
+        return 1;
+    }
+    if (sub == 48u) {
+        ul_duell_va_t *d = &ul_duell_va[ti];
+        if (n >= 9u) {
+            d->enabled = a[3] ? 1u : 0u;
+            d->self_osc = a[4] & 127u;
+            d->wavefold = a[5] & 127u;
+            d->bass_guard = a[6] & 127u;
+            d->unison_n = (uint8_t)clamp((int32_t)a[7], 1, 5);
+            d->unison_detune = a[8] & 127u;
+        }
+        ed_b(94u); ed_b(48u); ed_b((uint8_t)ti); ed_b(d->enabled); ed_b(d->unison_n);
+        return 1;
+    }
+    if (sub == 49u) {
+        if (n >= 4u) ul_add64_density[ti] = (uint8_t)(a[3] > 2u ? 2u : a[3]);
+        ed_b(94u); ed_b(49u); ed_b((uint8_t)ti); ed_b(ul_add64_density[ti]);
+        return 1;
+    }
+    return 0;
+}
+
 #endif /* UNLEASHED_UL_V536_SYSEX_C */

@@ -2307,6 +2307,17 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         spct_s  += 0.35f * (spct_t - spct_s);
         warp_s  += 0.35f * (warp_t - warp_s);
     }
+#ifdef UNLEASHED_UL_WAVESCAN_H
+    if (ul_vtl_ws[p_idx & 7u].enabled) {
+        uint8_t ws0 = 0u, ws1 = 0u;
+        float wmu = 0.0f;
+        ul_ws_update_pos(&ul_vtl_ws[p_idx & 7u], m ? ((float)m->shape * (1.0f / 64.0f) - 1.0f) : 0.0f,
+                         (float)FS, n, &ws0, &ws1, &wmu);
+        float w0 = (float)(ws0 & 63u) * (1.0f / 63.0f);
+        float w1 = (float)(ws1 & 63u) * (1.0f / 63.0f);
+        frame_s = vtl_clampf(w0 + wmu * (w1 - w0), 0.0f, 1.0f);
+    }
+#endif
     vs->frame_s16 = vtl_01_u16(frame_s);
     vs->spct_s16  = vtl_01_u16(spct_s);
     vs->warp_s16  = vtl_01_u16(warp_s);

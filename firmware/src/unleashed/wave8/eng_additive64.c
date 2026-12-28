@@ -9,6 +9,7 @@
 
 #include "../ul_dsp_compat.h"
 #include "../../fl_simd.h"
+#include "ul_add512_neon.h"
 
 #ifndef ENGI_ADDITIVE64
 #define ENGI_ADDITIVE64 90u
@@ -217,6 +218,12 @@ static void add64_note_on(track_t *t, voice_t *v)
         vs->dec_env[k] = 1.0f;
     }
     add64_build_partials(vs, t, f0);
+    if (ul_add64_density[p % NTRK] > 0u && vi < UL_ADD512_VOICES) {
+        uint32_t np = (ul_add64_density[p % NTRK] >= 2u) ? 512u : 256u;
+        float tilt01 = (float)clamp(t->p[P_E1], 0, 127) * (1.0f / 127.0f);
+        float st01 = (float)clamp(t->p[P_E3], 0, 127) * (1.0f / 127.0f);
+        ul_add512_note_on(vi, f0, (float)FS, np, tilt01, st01 * st01 * 0.025f);
+    }
     vs->param_hash = (((uint32_t)(t->p[P_E0] & 0x7F)) | ((uint32_t)(t->p[P_E1] & 0x7F) << 7) |
                       ((uint32_t)(t->p[P_E2] & 0x7F) << 14) | ((uint32_t)(t->p[P_E4] & 0x7F) << 21)) ^
                      ((uint32_t)(t->p[P_E3] & 0x7F) * 2654435761u) ^ ((uint32_t)(t->p[P_E5] & 0x7F) * 40503u) ^
@@ -240,6 +247,19 @@ static void additive64_render_f32(track_t *t, voice_t *v, float *out_l, float *o
     float gain_cur = a0 * vs->vel_g;
     float gain_step = da * vs->vel_g;
     if (a0 <= 1e-6f && a1 <= 1e-6f && !v->gate) return;
+
+    if (ul_add64_density[p % NTRK] > 0u && vi < UL_ADD512_VOICES && ul_add512_pool[vi].active) {
+        float bl[CTL], br[CTL];
+        memset(bl, 0, n * sizeof(float));
+        memset(br, 0, n * sizeof(float));
+        ul_add512_render_block(vi, bl, br, n);
+        for (uint32_t i = 0u; i < n; i++) {
+            out_l[i] += bl[i] * gain_cur;
+            out_r[i] += br[i] * gain_cur;
+            gain_cur += gain_step;
+        }
+        return;
+    }
 
     float pitch_mul = 1.0f;
     if (vs->f0 > 1.0f && m && m->inc > 0u) {
