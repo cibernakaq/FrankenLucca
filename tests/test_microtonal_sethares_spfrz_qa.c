@@ -220,7 +220,7 @@ int main(void)
         }
         float rms_live = sqrtf(e_live / (40.0f * (float)CTL)) / 32768.0f;
         float rms_hold = sqrtf(e_hold / (80.0f * (float)CTL)) / 32768.0f;
-        int ok = (IT_SPFRZ == 58 && IT_N == 60 && bad == 0u && rms_live > 0.01f && rms_hold > 0.008f);
+        int ok = (IT_SPFRZ == 58 && IT_N == 62 && bad == 0u && rms_live > 0.01f && rms_hold > 0.008f);
         if (!ok) fails++;
         printf("  [%s] M4_IT_SPFRZ idx=%d/%d rms_live=%.4f rms_hold=%.4f bad=%u\n",
                ok ? "PASS" : "FAIL", (int)IT_SPFRZ, (int)IT_N, rms_live, rms_hold, bad);

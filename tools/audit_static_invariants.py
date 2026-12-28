@@ -4,7 +4,7 @@
 
 Checks:
   1. Zero platform header leaks (android/, jni.h, windows.h) inside firmware/src/
-  2. IT_N / INS_EXT_P / N_ITYPE insert FX parity (60 insert FX)
+  2. IT_N / INS_EXT_P / N_ITYPE insert FX parity (62 insert FX)
   3. Kotlin WorkstationSysEx P_* constants match firmware/src/core.h enum order
   4. category.c PRESET_CAT[] string lengths match engine _Static_assert checks
   5. preset_trim_lut.h entry count matches data_pack/factory_catalog.json total presets
@@ -46,8 +46,8 @@ def check_header_leaks() -> None:
 
 def check_fx_parity() -> None:
     fx_txt = (ROOT / "firmware" / "src" / "fx.c").read_text(encoding="utf-8", errors="ignore")
-    if "IT_HTUNE, IT_N" not in fx_txt:
-        fail("Expected 'IT_HTUNE, IT_N' in fx.c enum")
+    if "IT_DYNEQ, IT_N" not in fx_txt:
+        fail("Expected 'IT_DYNEQ, IT_N' in fx.c enum")
         return
     params_txt = (ROOT / "firmware" / "src" / "params.c").read_text(encoding="utf-8", errors="ignore")
     m_ni = re.search(r"N_ITYPE\[\]\s*=\s*\{(.*?)\};", params_txt, re.S)
@@ -56,10 +56,10 @@ def check_fx_parity() -> None:
         return
     cleaned = re.sub(r"/\*.*?\*/", "", m_ni.group(1), flags=re.S)
     tokens = [t.strip() for t in cleaned.split(",") if t.strip()]
-    if len(tokens) != 60:
-        fail(f"N_ITYPE[] has {len(tokens)} entries, expected 60")
+    if len(tokens) != 62:
+        fail(f"N_ITYPE[] has {len(tokens)} entries, expected 62")
     else:
-        ok(f"Insert FX parity: IT_N=60, N_ITYPE={len(tokens)} (includes HTUNE)")
+        ok(f"Insert FX parity: IT_N=62, N_ITYPE={len(tokens)} (includes DISPR & DYNEQ)")
 
 
 def check_kotlin_param_ids() -> None:
@@ -267,7 +267,7 @@ def check_sequencer_parity() -> None:
 
 
 def check_v536_fx_env_lfo_arp_parity() -> None:
-    """Check 10 (v5.36): zero trailing NULL in PE() arrays, ins_desc<=59, SMAT Grid IDs, op 94 sub 36..43."""
+    """Check 10 (v5.36/v5.51): zero trailing NULL in PE() arrays, ins_desc<=61, SMAT Grid IDs, op 94 sub 36..43."""
     bad = []
     params_c = ROOT / "firmware" / "src" / "params.c"
     if params_c.is_file():
@@ -279,8 +279,8 @@ def check_v536_fx_env_lfo_arp_parity() -> None:
             elif re.search(r",\s*(0|NULL)\s*$", m.group(1).strip()):
                 bad.append(f"params.c {arr}[] has trailing NULL/0 terminator")
         m_ins = re.search(r"static const param_desc_t \*ins_desc\([\s\S]{0,600}", pt)
-        if not m_ins or ("NELEM(N_ITYPE)" not in m_ins.group(0) and "<= 59" not in m_ins.group(0)):
-            bad.append("params.c ins_desc() may not cover up to #59 HTUNE")
+        if not m_ins or ("NELEM(N_ITYPE)" not in m_ins.group(0) and "<= 61" not in m_ins.group(0)):
+            bad.append("params.c ins_desc() may not cover up to #61 DYNEQ")
     ed_c = ROOT / "firmware" / "src" / "unleashed" / "caravel" / "editor_crv.c"
     if ed_c.is_file():
         et = ed_c.read_text(encoding="utf-8", errors="ignore")
@@ -307,7 +307,7 @@ def check_v536_fx_env_lfo_arp_parity() -> None:
     if bad:
         fail(f"v5.36 FX/ENV/LFO/ARP parity drift: {bad}")
     else:
-        ok("v5.36 FX/ENV/LFO/ARP parity: PE() zero-NULL, ins_desc<=59, SMAT IDs, op 94 sub 36..43 wired")
+        ok("v5.51 FX/ENV/LFO/ARP parity: PE() zero-NULL, ins_desc<=61, SMAT IDs, op 94 sub 36..43 wired")
 
 
 def check_ed_crv_no_opcode_hijack() -> None:

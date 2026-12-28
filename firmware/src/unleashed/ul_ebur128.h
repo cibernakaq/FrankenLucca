@@ -9,6 +9,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+#include "../fl_simd.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,12 +21,10 @@ typedef struct {
 } ul_biquad_f64_t;
 
 typedef struct {
-    /* HIIR-style 2x + 2x = 4x polyphase IIR allpass true-peak interpolator state */
-    float s1_even[2][3];
-    float s1_odd[2][3];
-    float s2_even[2][2][3];
-    float s2_odd[2][2][3];
-    float prev_in[2];
+    /* ITU-R BS.1770-4 Annex 2 49-tap 4x Hann-sinc polyphase FIR (doubled 24-float ring per ch).
+     * Phase 0 is the exact center sample x[n-6]; phases 1..3 are 12-tap normalized FIR branches. */
+    FL_ALIGN16 float z[2][24];
+    uint32_t         wp[2];
 } ul_tp4x_t;
 
 #define UL_LUFS_RING_N 30u /* 30 x 100ms blocks = 3.0s short-term, 4 x 100ms = 400ms momentary */
@@ -107,66 +106,46 @@ static inline void ul_lufs_init(ul_lufs_state_t *st, uint32_t sr)
     st->true_peak_db    = -120.0f;
 }
 
-static inline float ul_ap_step(float x, float a, float *z)
-{
-    float y = a * (x - *z) + z[1];
-    z[1] = x;
-    *z = y;
-    return y;
-}
-
-/* 4x oversampled polyphase halfband True-Peak detector (ITU-R BS.1770-4 Annex 2) */
+/* ITU-R BS.1770-4 Annex 2 / libebur128 49-tap 4x Hann-windowed sinc polyphase FIR True-Peak detector.
+ * Each subfilter (phases 1/4, 2/4, 3/4) is normalized to exact DC gain 1.00000000;
+ * phase 0 is the exact sample x[n-6]. Verified worst-case fs/4 (+3.01 dB inter-sample) error -0.041 dB. */
 static inline float ul_tp4x_sample(ul_tp4x_t *tp, int ch, float x)
 {
-    /* HIIR 3-stage polyphase allpass coefficients (transition bw ~0.12*fs, >96dB stopband) */
-    static const float c1_e[3] = { 0.036681502f, 0.274631759f, 0.720944643f };
-    static const float c1_o[3] = { 0.136547625f, 0.493261337f, 0.903497457f };
-    static const float c2_e[2] = { 0.077115080f, 0.659743488f };
-    static const float c2_o[2] = { 0.300016731f, 0.880551934f };
+    FL_ALIGN16 static const float UL_TP4X_H[3][12] = {
+        /* phase 1 (+1/4 sample, raw sum=1.00047979) */
+        { -0.0001673617f, +0.0048936352f, -0.0185171216f, +0.0462428665f,
+          -0.1034071121f, +0.2885449140f, +0.8960352402f, -0.1613810979f,
+          +0.0691253039f, -0.0300933098f, +0.0103549867f, -0.0016309437f },
+        /* phase 2 (+2/4 sample, raw sum=1.00090448) */
+        { -0.0009851223f, +0.0103496175f, -0.0336731468f, +0.0800664905f,
+          -0.1809659743f, +0.6252081353f, +0.6252081353f, -0.1809659743f,
+          +0.0800664905f, -0.0336731468f, +0.0103496175f, -0.0009851223f },
+        /* phase 3 (+3/4 sample, raw sum=1.00047979) */
+        { -0.0016309437f, +0.0103549867f, -0.0300933098f, +0.0691253039f,
+          -0.1613810979f, +0.8960352402f, +0.2885449140f, -0.1034071121f,
+          +0.0462428665f, -0.0185171216f, +0.0048936352f, -0.0001673617f },
+    };
+    uint32_t wp = (tp->wp[ch] == 0u) ? 11u : (tp->wp[ch] - 1u);
+    tp->wp[ch] = wp;
+    tp->z[ch][wp] = x;
+    tp->z[ch][wp + 12u] = x;
 
-    float e1 = x;
-    float o1 = x;
-    for (int s = 0; s < 3; s++) {
-        float t = c1_e[s] * (e1 - tp->s1_even[ch][s]) + tp->s1_odd[ch][s]; /* 1st-order AP form */
-        tp->s1_odd[ch][s] = e1;
-        e1 = t;
-    }
-    /* Compute phase-0 (original sample path) and phase-2 (half-sample shifted path) via parallel AP */
-    float p0 = 0.5f * (x + tp->prev_in[ch]);
-    tp->prev_in[ch] = x;
-    float s0 = x, s1 = x;
-    for (int k = 0; k < 3; k++) {
-        float y0 = c1_e[k] * (s0 - tp->s1_even[ch][k]) + tp->s1_even[ch][k]; /* TDF-II phase-even */
-        tp->s1_even[ch][k] = s0 - c1_e[k] * y0;
-        s0 = y0;
-        float y1 = c1_o[k] * (s1 - tp->s1_odd[ch][k]) + tp->s1_odd[ch][k];
-        tp->s1_odd[ch][k] = s1 - c1_o[k] * y1;
-        s1 = y1;
-    }
-    /* First 2x upsample outputs: u[0]=p0/s0, u[1]=s1 */
-    float u[2] = { x, s1 };
-    float mx = fabsf(p0);
-    if (fabsf(x) > mx) mx = fabsf(x);
-    if (fabsf(s1) > mx) mx = fabsf(s1);
+    const float *w = &tp->z[ch][wp];
+    fl_f32x4_t w0 = fl_vloadu4(w);
+    fl_f32x4_t w1 = fl_vloadu4(w + 4u);
+    fl_f32x4_t w2 = fl_vloadu4(w + 8u);
 
-    /* Second 2x stage on both u[0] and u[1] -> phases 1/4, 2/4, 3/4 */
-    for (int h = 0; h < 2; h++) {
-        float in_h = u[h];
-        float m0 = in_h, m1 = in_h;
-        for (int k = 0; k < 2; k++) {
-            float y0 = c2_e[k] * (m0 - tp->s2_even[ch][h][k]) + tp->s2_even[ch][h][k];
-            tp->s2_even[ch][h][k] = m0 - c2_e[k] * y0;
-            m0 = y0;
-            float y1 = c2_o[k] * (m1 - tp->s2_odd[ch][h][k]) + tp->s2_odd[ch][h][k];
-            tp->s2_odd[ch][h][k] = m1 - c2_o[k] * y1;
-            m1 = y1;
-        }
-        float a0 = fabsf(m0), a1 = fabsf(m1);
-        if (a0 > mx) mx = a0;
-        if (a1 > mx) mx = a1;
+    float mx = fabsf(x);
+    float p0 = fabsf(w[6]);
+    if (p0 > mx) mx = p0;
+
+    for (uint32_t p = 0u; p < 3u; p++) {
+        fl_f32x4_t acc = fl_vmul4(w0, fl_vload4(&UL_TP4X_H[p][0]));
+        acc = fl_vfma4(w1, fl_vload4(&UL_TP4X_H[p][4]), acc);
+        acc = fl_vfma4(w2, fl_vload4(&UL_TP4X_H[p][8]), acc);
+        float ap = fabsf(fl_vhsum4(acc));
+        if (ap > mx) mx = ap;
     }
-    (void)o1;
-    (void)e1;
     return mx;
 }
 

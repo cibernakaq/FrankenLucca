@@ -179,11 +179,11 @@ int main(void)
     }
 
     /* HH4: Live MC Vocal Bus + #59 IT_HTUNE */
-    if (IT_HTUNE != 59u || IT_N != 60u) {
+    if (IT_HTUNE != 59u || IT_N != 62u) {
         fprintf(stderr, "FAIL [HH4]: IT_HTUNE=%u IT_N=%u\n", (unsigned)IT_HTUNE, (unsigned)IT_N);
         fails++;
     } else {
-        printf("  PASS [HH4]: IT_HTUNE=#59, IT_N=60 ok\n");
+        printf("  PASS [HH4]: IT_HTUNE=#59, IT_N=62 ok\n");
     }
 
     /* HH5: New v5.33 presets across COLLIDE-NL (STK-SLP), ADDITIVE-64, BS-MONO, DRUM, DRUM-X, LYRIC-VOX */

@@ -125,7 +125,7 @@ static const char *const N_ITYPE[] = {
     "PITCH", "PIT2", "PHAS6", "DELAY", "LOCMP", "VINYL", "TWID", "TDRV",
     "OTT", "DSTR", "PHAS8", "MAXM", "TAPE+", "ROTRY", "EXCIT", "SCMP", UL_ORBIT360_NAME,
     "CONVL", "MBSPLT", "NNTUBE", "USER", "INHARM", "P12", "OTT3B", "914FB",
-    "SPRNG", "NWDF", "SHFDN", "SPFRZ", "HTUNE",
+    "SPRNG", "NWDF", "SHFDN", "SPFRZ", "HTUNE", "DISPR", "DYNEQ",
 };
 static const char *const N_JMODE[] = {"I", "II", "I+II", 0};
 static const char *const N_APWAVE[] = {"SIN", "TRI", "SQR", "RND", 0};
@@ -351,6 +351,8 @@ static const param_desc_t INS_DESC[][3] = {
     {PU("SIZE", F_PCT, 68, 0, 0), PU("SHIM", F_PCT, 40, 0, 0), PU("DAMP", F_PCT, 42, 0, 0)},               /* 44 SHFDN */
     {PU("FREZ", F_PCT, 64, 0, 0), PU("BLUR", F_PCT, 58, 0, 0), PU("SHFT", F_PCT, 64, 0, 0)},               /* 45 SPFRZ */
     {PU("RTUN", F_PCT, 96, 0, 0), PU("HUMN", F_PCT, 24, 0, 0), PU("CORR", F_PCT, 100, 0, 0)},              /* 46 HTUNE */
+    {PU("FREQ", F_CUTOFF, 56, 0, 0), PU("PNCH", F_PCT, 72, 0, 0), PU("STAG", F_PCT, 64, 0, 0)},           /* 47 DISPR */
+    {PU("DPTH", F_PCT, 64, 0, 0), PU("FREQ", F_CUTOFF, 64, 0, 0), PU("SHRP", F_PCT, 56, 0, 0)},           /* 48 DYNEQ */
 #endif
 };
 #undef PU
@@ -386,7 +388,7 @@ static const param_desc_t *ins_desc(int32_t type, uint32_t k)
     if (type == 37) return &INS_DESC[24][k];
     if (type >= 38 && type <= 45) return &INS_DESC[type - 13][k];
     if (type == (int32_t)UL_ORBIT360_INS_ID) return &INS_DESC[33][k];
-    if (type >= 47 && type <= 59) return &INS_DESC[type - 13][k];
+    if (type >= 47 && type <= 61) return &INS_DESC[type - 13][k];
 #endif
     return &INS_DESC[type < 5 ? 0 : type == 5 ? 1 : 2][k];   /* (IT_SOFT .. IT_FUZZ, IT_CRUSH, the swept ones) */
 }

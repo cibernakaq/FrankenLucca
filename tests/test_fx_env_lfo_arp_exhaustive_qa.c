@@ -176,9 +176,9 @@ int main(void)
     printf("=== test_fx_env_lfo_arp_exhaustive_qa (v5.36 FX1..FX10) ===\n");
     reset_all();
 
-    /* FX1: All 60 inserts (#0..#59) metadata + audio sanity + HTUNE 23 scales */
+    /* FX1: All 62 inserts (#0..#61) metadata + audio sanity + HTUNE 23 scales */
     {
-        int ok = (IT_N == 60u);
+        int ok = (IT_N == 62u);
         for (uint32_t ty = 1u; ty < IT_N; ty++) {
             const param_desc_t *d = ins_desc((int32_t)ty, 0u);
             if (!d || d->min > d->max) ok = 0;
@@ -191,8 +191,8 @@ int main(void)
         /* Run #57 SHFDN, #58 SPFRZ, #59 HTUNE on sine input */
         int32_t b[CTL];
         int finite_ok = 1;
-        uint32_t test_ids[5] = { 45u, 56u, 57u, 58u, 59u };
-        for (uint32_t k = 0u; k < 5u; k++) {
+        uint32_t test_ids[7] = { 45u, 56u, 57u, 58u, 59u, 60u, 61u };
+        for (uint32_t k = 0u; k < 7u; k++) {
             trk[0].p[P_ITYPE] = (int16_t)test_ids[k];
             trk[0].p[P_IA] = 0;
             trk[0].p[P_IB] = 64;
@@ -203,7 +203,7 @@ int main(void)
             for (uint32_t i = 0u; i < CTL; i++)
                 if (b[i] > 65536 || b[i] < -65536) finite_ok = 0;
         }
-        fx_check("FX1", ok && finite_ok, "60 inserts, N_SCMP_SRC/N_NWDF_MDL safe, 23 scales, #45/#56/#57/#58/#59 audio");
+        fx_check("FX1", ok && finite_ok, "62 inserts, N_SCMP_SRC/N_NWDF_MDL safe, 23 scales, #45/#56..#61 audio");
     }
 
     /* FX2: FX Routing topologies + DLY->REV + CHO->DLY + Width + 3-band EQ */

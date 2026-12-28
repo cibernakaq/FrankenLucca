@@ -23,6 +23,8 @@
 #include "ul_fx_v530.h"
 #include "ul_fx_spfrz.h"
 #include "ul_fx_htune.h"
+#include "ul_fx_dispr.h"
+#include "ul_fx_dyneq.h"
 #include "ul_vocal_mc.h"
 #include "ul_note_repeat.h"
 #include "ul_groove_tpl.h"
@@ -237,6 +239,8 @@ static void ins_ul_reset(uint32_t slot, uint32_t ti)
     ul_orbit360_reset(si);
     ul_fx_v530_reset(si);
     ul_spfrz_reset(si);
+    ul_dispr_reset(si);
+    ul_dyneq_reset(si);
     memset(&ul_ins_htune[si % (NTRK * 3u)], 0, sizeof(ul_ins_htune[0]));
     if (!slot && ti < NPART)
         ins_ul_sd[ti] = 0;
@@ -1577,6 +1581,14 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
             s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
             b[i] = ul_ins_mix(x, clamp((int32_t)(fl[i] * 32768.0f), -262144, 262144), s->w);
         }
+        break;
+    }
+    case 60: { /* IT_DISPR: Cascaded 2nd-order allpass phase disperser (4..32 stages, v5.51) */
+        ul_dispr_process(si, b, n, a, pb, pc, &s->w, tw, SL_SLOPE);
+        break;
+    }
+    case 61: { /* IT_DYNEQ: Zero-latency 8-band SIMD dynamic EQ / resonance suppressor (v5.51) */
+        ul_dyneq_process(si, b, n, a, pb, pc, &s->w, tw, SL_SLOPE);
         break;
     }
     default:
