@@ -1,4 +1,4 @@
-# FrankenLucca Unleashed — Academic Audit of Envelopes, LFOs & 59 Active Insert FX (`v5.45` / `P3b–P3c`)
+# FrankenLucca Unleashed — Academic Audit of Envelopes, LFOs & 59 Active Insert FX
 
 > **Scope:** Peer-reviewed mathematical conformance audit (`PASS` / `DESVIACIÓN`) across Envelopes, LFOs, and all `59` active Insert FX (`60` slots incl. `IT_OFF`) plus frontier upgrade roadmap.
 
@@ -23,12 +23,12 @@
 
 | FX Family | Verified Reference | Conformance Verdict | Notes / Recommendations |
 | :--- | :--- | :--- | :--- |
-| **ZDF / TPT Filters & WDF Nonlinear (`VA PRO`, `TUBE RACK`)** | Zavalishin (2020); Parker et al. (2016) DAFx-16; Bilbao et al. (2017) IEEE SPL | **PASS** (upgraded in Ola 4) | `ul_tube_rack.h` ADAA1/ADAA2 + `ul_duell_va.h` self-oscillation (`k=4.02`) + sine-ADAA1 wavefolder added. |
+| **ZDF / TPT Filters & WDF Nonlinear (`VA PRO`, `TUBE RACK`)** | Zavalishin (2020); Parker et al. (2016) DAFx-16; Bilbao et al. (2017) IEEE SPL | **PASS** (ADAA1/2 active) | `ul_tube_rack.h` ADAA1/ADAA2 + `ul_duell_va.h` self-oscillation (`k=4.02`) + sine-ADAA1 wavefolder active. |
 | **Modulation FX (BBD Chorus, Phaser, Flanger)** | Dattorro (1997) JAES; Huovilainen (2005) | **PASS** | `duell_fx.c` ~9 kHz pre/post LPF accurately models BBD clock anti-alias rolloff. |
 | **Delays, Reverbs & FDN (`SHFDN`, `SPFRZ`)** | Jot & Chaigne (1991); Schlecht & Habets (2017) IEEE TASLP | **PASS** | Lossless feedback matrix + low-cut damping prevent LF mud buildup. **Frontier upgrade:** FOA Ambisonics bus (`ul_ambi_vbap.h`). |
 | **Pitch / Formant (`IT_HTUNE`) & OTT (`IT_OTT3B`)** | Giannoulis et al. (2012) JAES; Linkwitz-Riley 4th-order crossovers | **PASS** | Verified in `test_all_fx_qa` (`IT_HTUNE rms=0.2978`, zero NaN/clip). |
 | **Master Dynamics & Saturation (`duell_analog_warmth`, `Vinyl`)** | ITU-R BS.1770-4; Zavalishin (2020) | **PASS** | Zero-THD bypass, bit-identical when off. |
-| **Track Tail Gating (`fx.c:2297`)** | `ul_trk_tail[NTRK]` (`uint16_t`) | **FIXED (`v5.45`)** | Widened out of `uint8_t` (`5500` no longer truncates to `124`). Verified by `test_ola5_spatial_fem_qa [S6]`. |
+| **Track Tail Gating (`fx.c:2297`)** | `ul_trk_tail[NTRK]` (`uint16_t`) | **FIXED** | Widened out of `uint8_t` (`5500` no longer truncates to `124`). Verified by `test_ola5_spatial_fem_qa [S6]`. |
 
 ## 4. Frontier Survey (Future High-Impact Opportunities)
 1. **True-Peak 4× Oversampled Master Limiter** (ITU-R BS.1770-4 Annex 2 FIR interpolator).

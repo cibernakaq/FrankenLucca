@@ -2,7 +2,7 @@
 
 > **Prev:** [35b — Global Voice `FLAVOUR` & Per-Note Locks](35b_voice_flavour_and_per_note_locks.md) | **Hub:** [MANUAL.md](../MANUAL.md)
 
-Modern software flagships like Pigments 6 and Serum 2 make complex modulation readable at a glance. **`FrankenLucca Studio 5.5.0`** pairs the portable C core's live telemetry with three tactile `DECK` tools.
+Modern software flagships like Pigments 6 and Serum 2 make complex modulation readable at a glance. **FrankenLucca Studio** pairs the portable C core's live telemetry with three tactile `DECK` tools.
 
 ---
 

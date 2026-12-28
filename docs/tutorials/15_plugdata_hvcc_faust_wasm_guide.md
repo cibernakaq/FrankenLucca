@@ -2,7 +2,7 @@
 
 Prev: [14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA`](14_mosaic_attractor_spectra_engines_guide.md) | [Manual Hub](../MANUAL.md) | Next: [16 — West Coast, Physical, Biome & LPC](16_west_coast_physical_biomes_engines_guide.md)
 
-> **Zero On-Device Compiler:** **FrankenLucca Unleashed (`v5.39`)** and **FrankenLucca Studio (`5.3.9`)** embed a unified **`UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime** across Core (`#63 USER DSP`), native DAW plugins (`VST3`/`CLAP`/`LV2` w/ Deck telemetry), and Android. Rather than compiling `.pd`, `.dsp`, or C++ patches on your tablet, you compile patches once on your PC/Web to optimized **WebAssembly (`.wasm`)**, import or SAF-scan them inside **`DECK` › `6 · SEQ` › `DSP / AI`**, and play them live inside the real-time `wasm3` sandbox with full MIDI, MPE, Velocity, Pitch Bend, Ribbon, direct `LRN`/`CC` learning, and Macro support.
+> **Zero On-Device Compiler:** **FrankenLucca Unleashed** and **FrankenLucca Studio** embed a unified **`UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime** across Core (`#63 USER DSP`), native DAW plugins (`VST3`/`CLAP`/`LV2` w/ Deck telemetry), and Android. Rather than compiling `.pd`, `.dsp`, or C++ patches on your tablet, you compile patches once on your PC/Web to optimized **WebAssembly (`.wasm`)**, import or SAF-scan them inside **`DECK` › `6 · SEQ` › `DSP / AI`**, and play them live inside the real-time `wasm3` sandbox with full MIDI, MPE, Velocity, Pitch Bend, Ribbon, direct `LRN`/`CC` learning, and Macro support.
 
 ---
 
@@ -38,7 +38,7 @@ python tools/dsp2felucca.py my_leaf_wind.dsp -o leaf_wind.wasm --verify
 ## 3. Importing & Playing on Your Android Tablet
 
 1. **Direct Import & Recursive SAF Scan (`Sound Lab › DSP/AI`):** Copy compiled `.wasm` (+ optional `.json`) files anywhere on your tablet and pick with **`IMPORT .WASM`**, or tap **`MOUNT SAF`** / **`RESCAN SAF`** (`UserDspSafScanner`, recursive depth-2 scan) + **`ALL | FAUST | PLUGDATA | C-DSP | USER`** filter chips.
-2. **Shared Folder Auto-Scan:** You can also drop `.wasm` files into `/sdcard/Documents/felucca_unleashed/dsp/` so they appear automatically in the User DSP picker.
+2. **Shared Folder Auto-Scan:** You can also drop `.wasm` files into `/sdcard/Documents/FrankenLuccaWorkspace/data/dsp/` (legacy `felucca_unleashed/dsp/` fallback supported) so they appear automatically in the User DSP picker.
 3. **Choose Mode, MIDI Routing, Polyphony & Direct `LRN` / `CC`:**
    - **`SYNTH`** runs the `.wasm` as an expressive MIDI synthesizer/foley generator alongside internal tracks.
    - **`INSERT`** routes the active workstation audio bus through your `.wasm` effect (`Dry/Wet` adjustable `0..100%`).

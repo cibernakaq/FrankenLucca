@@ -49,7 +49,7 @@ Prev: [23b — COLLIDE-NL Nonlinear Physics](23b-collide-nl-nonlinear-physics.md
 
 - **Cosmic & Colossal Entities (`0..11`):** **`0: COSMIC:DEITY SCALE`**, **`1: COSMIC:LEVIATHAN 3D`**, **`2: COSMIC:VOID VORTEX`**, and **`9: KRAKEN TRENCH BASS`** combine `ABYSSAL` thermal convection and wide orbital scales for massive subterranean pressure.
 - **Vocal, Pluck, Lead & Chord Swarms (`12..31`):** Includes **`12: ANGELIC HEADSPACE`**, **`17: CELESTIAL CHIME 3D`**, **`23: LOCUST PLUCK 3D`**, and **`28: 3D CLOUD CHORDS`**.
-- **Natural & Atmospheric Phenomena (`32..39`):** New in `v5.21` — **`32: 3D THUNDERCELL`**, **`33: 3D BLIZZARD SWIRL`**, **`34: 3D WATERFALL CAVE`**, **`35: 3D AURORA CURTAIN`**, **`36: 3D DUST STORM`**, **`37: 3D OCEAN DEPTHS`**, **`38: 3D METEOR SHOWER`**, and **`39: 3D RAINFOREST CANOPY`**.
+- **Natural & Atmospheric Phenomena (`32..39`):** **`32: 3D THUNDERCELL`**, **`33: 3D BLIZZARD SWIRL`**, **`34: 3D WATERFALL CAVE`**, **`35: 3D AURORA CURTAIN`**, **`36: 3D DUST STORM`**, **`37: 3D OCEAN DEPTHS`**, **`38: 3D METEOR SHOWER`**, and **`39: 3D RAINFOREST CANOPY`**. For discrete `FOA`/`HOA2` Ambisonics and `VBAP` DAW bus routing, see [Tutorial 33c](33c_spatial_foa_vbap_and_daw_bus.md).
 
 ---
 

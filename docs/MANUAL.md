@@ -60,6 +60,10 @@
 > 27c. [Tutorial 27c — `FL-SCRIPT` Recipes Across All 73 Selectable Engines](tutorials/27c_algorithmic_dsl_fl_script_73_engines.md)
 > 27d. [Tutorial 27d — `SYNTH-DSL`: Live-Coding Float32 DSP Graphs (`UDSP_SCRIPT = 8`)](tutorials/27d_algorithmic_dsl_synth_dsl_live_coding.md)
 > 27e. [Tutorial 27e — Faust, PlugData / Heavy & `wasm3` Sandbox Workflow](tutorials/27e_algorithmic_dsl_faust_plugdata_workflow.md)
+> 28c. [Tutorial 28c — Microtonal Scales, Isomorphic Grid & Experimental FX](tutorials/28c_microtonal_isomorphic_and_experimental_fx.md)
+> 28d. [Tutorial 28d — MIDI Library & Unified Workspace Storage](tutorials/28d_midi_library_and_unified_workspace.md)
+> 28e. [Tutorial 28e — Hip-Hop Beatmaking, Sampling & Live MC Bus](tutorials/28e_hiphop_beatmaking_sampling_and_live_mc.md)
+> 28f. [Tutorial 28f — Electro-Charango, City Pop & Nu-Metal](tutorials/28f_electro_charango_city_pop_and_nu_metal.md)
 > 29. [Tutorial 29 — Flagship Sequencing, Polyrhythm, Canon & `FL-PAT`](tutorials/29_flagship_sequencing_polyrhythm_canon_and_flpat.md)
 > 30. [Tutorial 30 — FX Routing, `DAHDSR + BOUNCE`, Poly LFO & Flagship ARP Pro](tutorials/30_fx_routing_mseg_poly_lfo_and_flagship_arp.md)
 > 31. [Tutorial 31 — `FL-AUTO`, WaveScan, `TUBE RACK`, `DUELL VA`, `ADDITIVE-512`, `FOA/VBAP` & 3D FEM](tutorials/31_fl_auto_wavescan_tuberack_spatial_fem.md)
@@ -70,47 +74,54 @@
 > 33b. [Tutorial 33b — `NPU Studio Forge`: Offline AI One-Shots & Neural Singing Packs](tutorials/33b_npu_studio_forge_offline_ai_packs.md)
 > 33c. [Tutorial 33c — Spatial Audio: `FOA` / `VBAP`, `FDN8` Ambisonic Reverb & DAW Bus](tutorials/33c_spatial_foa_vbap_and_daw_bus.md)
 > 34a. [Tutorial 34a — Flagship `HOME` 8-Control Surface & Scopes](tutorials/34a_home_8control_surface_and_scopes.md)
+> 34b. [Tutorial 34b — `WaveScan` (`HYPER8` / `VITALIS`) & `ADDITIVE-512` NEON](tutorials/34b_wavescan_hyper8_vitalis_and_additive512.md)
+> 34c. [Tutorial 34c — Deep Engine Parity (`B3`, `SUBHARM`, `WSEQ`, `SLICE`, `SEEDS`, `VECTOR`)](tutorials/34c_engine_deep_parity_b3_subharm_wseq_slice_seeds_vector.md)
+> 34d. [Tutorial 34d — `MOSAIC` 16D Perceptual Indexer, `NPU Forge v2` & `HOA2` DAW Buses](tutorials/34d_mosaic_perceptual_npu_forge_v2_and_hoa2_daw.md)
 > 35a. [Tutorial 35a — Seamless Sound Switching (`SSS`) & `UPOLS` Convolution IRs (`USR1..USR4`)](tutorials/35a_seamless_sound_switching_and_convolution_ir.md)
 > 35b. [Tutorial 35b — Global Voice `FLAVOUR` & Iridium-Style `Per-Note Parameter Locks`](tutorials/35b_voice_flavour_and_per_note_locks.md)
 > 35c. [Tutorial 35c — Live Modulation Rings, `Tap-to-Map` & Touch `MSEG` Canvas](tutorials/35c_live_mod_rings_tap_to_map_and_mseg_touch.md)
+> Seq: [Zero-to-Expert Sequencer Guide (Parts 1–4)](tutorials/seq_01_step_fundamentals.md) | [Phrases & Linear MIDI](tutorials/seq_02_phrases_linear_midi_song_chain.md) | [Tessera, FL-PAT & AI SEQ](tutorials/seq_03_generative_tessera_flpat_ai_seq.md) | [FL-AUTO Live Mastery](tutorials/seq_04_fl_auto_live_performance_mastery.md)
 > Refs: [Engine Academic References](ENGINE_ACADEMIC_REFERENCES.md) | [Strategic North Star Roadmap](ROADMAP.md)
 
 ---
 
 ## Table of Contents
 
-1. [Platform Architecture, Hybrid Native Core & Virtual Cart `fs1`](#1-platform-architecture-hybrid-native-core--virtual-cart-fs1)
+1. [Platform Architecture, Native Float32 Core & Virtual Cart `fs1`](#1-platform-architecture-native-float32-core--virtual-cart-fs1)
 2. [`800×600` HD Widescreen UI, Signal-Flow Navigation & Workstation Controls](#2-800600-hd-widescreen-ui-signal-flow-navigation--workstation-controls)
 3. [Android Studio Host: `WS`-Only Workstation, `DECK`, Playing Surfaces & Tablet Benchmark](#3-android-studio-host-ws-only-workstation-deck-playing-surfaces--tablet-benchmark)
-4. [32-Voice Shared `float32` Polyphony & 8-Track Disableable `PARTS` / `PARTS 2`](#4-32-voice-shared-polyphony--4-timbral-parts--parts-2)
-5. [MIDI Routing (`ROUTE_FOLW`), Safeguards, `MW DEFAULT`, MPE & CC Reference](#5-midi-routing-route_folw-safeguards-mpe--cc-reference)
-6. [72 Consolidated Synthesis Engines (`NENGINES = 88` + Frontier Families) Across 8 Families + Dual-Engine `ENG B`](#6-consolidated-69-flagship-first-synthesis-engines-across-8-families-nengines--85-w-alias-compatibility--dual-engine-eng-b)
+4. [32-Voice Shared Polyphony & 8-Track Disableable `PARTS` / `PARTS 2`](#4-32-voice-shared-polyphony--8-track-disableable-parts--parts-2)
+5. [MIDI Routing (`ROUTE_FOLW`), Safeguards, MPE & CC Reference](#5-midi-routing-route_folw-safeguards-mpe--cc-reference)
+6. [Consolidated 73 Flagship-First Synthesis Engines Across 8 Families (`NENGINES = 97` w/ Alias Compatibility) + Dual-Engine `ENG B`](#6-consolidated-73-flagship-first-synthesis-engines-across-8-families-nengines--97-w-alias-compatibility--dual-engine-eng-b)
 7. [Preset Library, Zero `"INIT"` Default Policy, Search, `Compare A/B` & 1-Tap Reset](#7-preset-library-zero-init-default-policy-search-compare-ab--1-tap-reset)
 8. [Sound Sculpting: Filters, `DRAW FLT`, Envelopes, LFOs (`LORENZ`/`ROSSLER`/`PATH 2D`), `SMAT 40` & `WAYPNTS`](#8-sound-sculpting-filters-draw-flt-envelopes-lfos-lorenzrosslerpath-2d-smat-40--waypnts)
-9. [Effects Signal Chain (`FX`), `HOLD = FX`, `RE-201` Echo & Master Bus](#9-effects-signal-chain-fx-hold--fx-re-201-echo--master-bus)
-10. [Hybrid `Skiff + Tessera` Sequencer, `SCENE MATRIX 4×4`, `30`-Mode Arpeggiator & Microtuning](#10-hybrid-skiff--tessera-sequencer-scene-matrix-4x4-26-mode-arpeggiator--microtuning)
-11. [Native Cross-Platform DAW Plugins (`VST3` / `CLAP` / `LV2`)](#11-native-cross-platform-daw-plugins-vst3--clap--lv2)
+9. [Effects Signal Chain (`FX`), `HOLD = FX`, `TAPE ECHO 3H` & Master Bus](#9-effects-signal-chain-fx-hold--fx-tape-echo-3h--master-bus)
+10. [Hybrid `Skiff + Tessera` Sequencer, `SCENE MATRIX 4×4`, `30`-Mode Arpeggiator & Microtuning](#10-hybrid-skiff--tessera-sequencer-scene-matrix-44-30-mode-arpeggiator--microtuning)
+11. [Native Cross-Platform DAW Plugins (`VST3` / `CLAP` / `LV2`) + Pure Native C++ GUI](#11-native-cross-platform-daw-plugins-vst3--clap--lv2--pure-native-c-gui)
 
 ---
 
 ## 1. Platform Architecture, Native Float32 Core & Virtual Cart `fs1`
 
 1. **Native ARM64 Multi-Core Runtime (`NATIVE MC`) & Live Browser Wasm Workstation (`/demo/`):**
-   - **Native ARM64 Multi-Core (`NATIVE MC` `libfm1core_frankenlucca.so` `float32`):** Compiles the full C/C++ synthesis, Wave 2 antialiasing DSP, filter, MI DSP, and UI engine natively for `arm64-v8a` with end-to-end `float32` audio (`fm1core_audio_f32`), a persistent lock-free/futex worker pool (up to 6 workers), Big/Prime core affinity pinning, and Android ADPF hints.
+   - **Native ARM64 Multi-Core (`NATIVE MC` `libfm1core_frankenlucca.so` `float32`):** Compiles the full C/C++ synthesis, bandlimited antialiasing DSP, filter, MI DSP, and UI engine natively for `arm64-v8a` with end-to-end `float32` audio (`fm1core_audio_f32`), a persistent lock-free/futex worker pool (up to 6 workers), Big/Prime core affinity pinning, **LiteRT 2.4.1 ML Drift GPU (`litert-gpu`) + Hexagon/NeuroPilot NPU** runtimes, and Android ADPF hints.
    - **Embedded `UserDspWasm` (`wasm3` v0.5.0) 3-ABI `#63 USER DSP` Host:** `wasm3` v0.5.0 (`-O3 -ffast-math -fno-math-errno`) runs identically across Core (`#63 USER DSP`), native DAW plugins (`fl_daw_core` w/ live `WASM · VOICES <av>/<pv>` Deck telemetry), and Android Studio (`UserDspNative` + `UserDspSafScanner`), auto-detecting **Extended Felucca (`fl_dsp_*` + `.felucca_meta`)**, **Heavy / Plugdata (`hvcc`)**, and **Official Faust (`faust -lang wasm`)** `.wasm` modules offline-built via `tools/dsp2felucca.py`, Faust IDE, or Plugdata, with lock-free MIDI/MPE/Bend/CC routing, **`1V / 2V / 4V / 8V / 16V`** Faust voice allocation, configurable **`MPE Bend` (`±2/±12/±24/±48 st`)**, direct **`LRN` / `CC`** mapping (`P1..P8`), `8 ms` watchdog safety + `RESET TRAP`, and **`12` embedded Faust & PlugData `hvcc` `.wasm` instruments (`#63 USER DSP` presets `22..33`)** (+ `demo_sine.wasm`) inside **FrankenLucca Studio › `DECK` › `DSP/AI`** — while external `.rfm1` firmware cartridges remain retired.
    - **Turbo `800×600` HD Browser Workstation Emulator (`web/emu/` → [`/demo/`](https://cibernakaq.github.io/FrankenLucca/demo/)):** Built with Emscripten (`-O3 -msimd128`, `128 MiB` heap, decoupled AudioWorklet & UI thread + `Lagrange4` resampling), mirroring the **FrankenLucca Studio `WS`** faceplate directly in WebAudio + WebAssembly with **`800×600` `touch1`** LCD, **`KN1..K8`** (`PARAM 8 | MACROS 1–8`), **`KEYS | 2ROW | PADS | SKIFF`** playing surfaces, **`Stellar Freak` / `Leviathan Teal` / `Titanium MK2`** themes, **drag-and-drop / file loading** (`.mid`, `.sf2`, `.wav`, `.wt`), **live Mic / Line-In monitoring** (`Mic In`), `TONE` switching, ITU-R BS.1770-4 LUFS metering, and quick engine buttons (**`#56 VA PRO`**, **`#61 VITALIS`**, **`#62 FAUNA`**, **`#64 NOISE PRO`**).
      ![Android Workstation Web Demo](images/web_demo_ws_studio.png)
-2. **Virtual Cart `fs1` Persistent Storage (`/data/frankenlucca_unleashed/`):**
-   - Granting FrankenLucca Studio a Storage Access Framework (SAF) folder maps `/data/` to `RemoteFM1/data/frankenlucca_unleashed/` (while preserving and migrating legacy `/data/felucca_unleashed/` libraries).
-   - On boot, the core initializes 10 categorized directories accessible in **`SAVE > FILES`**:
+2. **Virtual Cart `fs1` Persistent Storage (`/sdcard/Documents/FrankenLuccaWorkspace/data/`):**
+   - Granting FrankenLucca Studio access to the shared workspace folder maps `/data/` to **`/sdcard/Documents/FrankenLuccaWorkspace/data/`** (with non-destructive legacy read fallback for `States/` and `RemoteFM1/`).
+   - On boot, the core initializes categorized directories accessible in **`SAVE > FILES`**:
      - `presets/` (`*.u1p` single `ULP1` & multi-preset `ULB1` banks, auto-synced with strict dedup)
-     - `wavetables/` (`*.wt` `"vawt"` & `*.wav` wavetables, up to 192 extended `#49 DWAVE` slots)
+     - `wavetables/` (`*.wt` `"vawt"` & `*.wav` wavetables, up to 192 extended slots)
      - `tunings/` (Scala `*.scl` & `*.kbm` microtunings)
-     - `samples/` (`*.wav` user samples for `USR1..USR4` + clean-room `*.sfz` multi-sample instruments for `#12 SAMPLE` & `#50 GRNSM` `SFZ1`)
-     - `soundfonts/` (`*.sf2` SoundFont 2.04 banks for `#12 SAMPLE` `SAMPLE PRO` Data Pack 2 `felucca_unleashed-soundfont_pack.zip` + optional `gm_default.sf2` for the 16-channel GM Backing Bus)
+     - `samples/` (`*.wav` user samples for `USR1..USR4` + clean-room `*.sfz` multi-sample instruments for `#4 SAMPLE PRO` & `#50 GRNSM` `SFZ1`)
+     - `soundfonts/` (`*.sf2` SoundFont 2.04 banks for `#4 SAMPLE PRO` Data Pack 2 `felucca_unleashed-soundfont_pack.zip` + optional `gm_default.sf2` for the 16-channel GM Backing Bus)
+     - `ir/` (user `.wav` impulse responses for `USR1..USR4` inside `UPOLS` NEON `IT_CONVL`)
+     - `dsp/` (user `.wasm` + optional `.json` sidecars for `#63 USER DSP`)
+     - `ai_models/` (official GitHub `P4`/`P5`/`P6` `.tflite` packs for `NPU Studio Forge v2`)
      - `text/` (`*.txt` bilingual singing lyrics for `#54 VOX SING`, incl. `14` EN/ES lyric presets in `data_pack/text/`)
-     - `midi/` (`*.mid` / `*.midi` Standard MIDI Files for `SAVE > FILES > MIDI` import/export)
-     - `projects/` (`*.f11` 4-part projects), `patterns/` (`*.fpt`), `songs/` (`*.fsg`), and `p600/` (`*.syx` Prophet-600 dumps)
+     - `midi/` (`*.mid` / `*.midi` Standard MIDI Files for `MIDI LIB` & `SAVE > FILES > MIDI` import/export)
+     - `projects/` (`*.f12` 8-part TLV projects + legacy `*.f11`), `patterns/` (`*.fpt`), `songs/` (`*.fsg`), and `p600/` (`*.syx` Prophet-600 dumps)
 3. **Standalone SBC Roadmap:** The C/C++ core also builds cleanly on Linux `aarch64` (**Raspberry Pi 5** + USB/I2S DAC + USB/UART DIN MIDI) toward an open-hardware **DIY MIDI Hardware Synthesizer**.
 
 ---
@@ -180,7 +191,7 @@ Inside **FrankenLucca Studio `5.0.0`**, the faceplate is unified around a single
 
 ---
 
-## 4. 32-Voice Shared Polyphony & 4-Timbral `PARTS` / `PARTS 2`
+## 4. 32-Voice Shared Polyphony & 8-Track Disableable `PARTS` / `PARTS 2`
 
 ![4-Track Mixer](images/fw_mixer.png)
 ![4-Timbral PARTS Performance](images/fw_parts.png)
@@ -366,7 +377,7 @@ Across all 73 selectable engines (**`3,473` BS.1770-4 Dual-Regime calibrated fac
 | **87** | **`SWARM-3D`** | `Spectral / Exp` | `SWARM N`, `ORBIT SPD`, `ELEVATION`, `SPREAD` / `DOPPLER`, `AIR ABS`, `DISTANCE`, `BINAURAL` | ![Engine #87 SWARM-3D](images/fw_swarm3d.png) Binaural HRTF spherical spatial swarm w/ Doppler, air absorption & movable virtual mics (incl. cosmic/wind spatial clouds), `40` presets. |
 
 ### True Dual-Engine Per-Voice (`EDIT > DUAL ENG` & `DUAL MOD`)
-Pair *any* of the 72 selectable engines (`ENG A`) with a polyphonic secondary engine (`ENG B`: `VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `SAWS`, `NOIS`) per voice across **5 sample-accurate 44.1 kHz topologies**: `LYR` (parallel layer), `FLTFM` (`ENG B ->` Twin Filter audio-rate cutoff FM), `XFM` (32-sample fractional Through-Zero PM), `WRPS` (MI Warps wavefolder/diode ring/window comparator), and `VLKY` (velocity/key pitch crossfade).
+Pair *any* of the 73 selectable engines (`ENG A`) with a polyphonic secondary engine (`ENG B`: `VA`, `WTBL`, `FM2`, `PLCK`, `PRSM`, `SAWS`, `NOIS`) per voice across **5 sample-accurate 44.1 kHz topologies**: `LYR` (parallel layer), `FLTFM` (`ENG B ->` Twin Filter audio-rate cutoff FM), `XFM` (32-sample fractional Through-Zero PM), `WRPS` (MI Warps wavefolder/diode ring/window comparator), and `VLKY` (velocity/key pitch crossfade).
 
 ---
 
@@ -472,4 +483,4 @@ ctest --test-dir build/daw --output-on-failure
 
 - **Bundles:** `build/daw/FrankenLucca.vst3`, `build/daw/FrankenLucca.clap`, and `build/daw/frankenlucca.lv2`.
 - **Pure Native C++ Shared GUI (`daw/gui/`):** Hardware-accelerated **Win32 Direct2D / DirectWrite** (`fl_daw_gui_win32.cpp`) and **Linux X11 / Cairo** (`fl_daw_gui_x11.cpp`) interfaces providing 1:1 `WS`-only FrankenLucca Studio parity (`800×600` interactive `touch1` LCD, 1-tap `DECK` 6-tab Studio Deck, 4-column Preset Browser, `T1..T8` tap auto-enable, `MUTATE` configurator, non-return Mod Wheel, and `KEYS`/`PADS` surfaces).
-- **Integration:** Native 44.1 kHz C/C++ DSP with automatic host sample-rate resampling (`48 kHz`, `96 kHz`), `4:3` `DECK v5.47` parity (all 7 new native `800×600` LCD pages), **4-channel ACN/SN3D FOA Ambisonics bus (`fl_daw_get_foa_block`, incl. `FDN8` Walsh-Hadamard reverb tails)**, embedded `UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime, Polyphonic Aftertouch, Pitch Bend, 12 automatable parameters (`MACRO0..MACRO7` / `CC 56..63`, `TRACK`, `ENGINE`, `MASTER`, `BPM`), full `ED_CRV` SysEx routing (`ops 94, 112–125`), `.f11`/`.f12`/`.u1p` serialization, and `800×600` RGB565 framebuffer hooks.
+- **Integration:** Native 44.1 kHz C/C++ DSP with automatic host sample-rate resampling (`48 kHz`, `96 kHz`), `4:3` `DECK v5.50` parity (including `15` deep parity LCD pages + `GR_FLAV_LOCK`), **4-channel ACN/SN3D `FOA` & 9-channel `HOA2` Ambisonics buses (`fl_daw_get_foa_block`, incl. `FDN8` Walsh-Hadamard reverb tails)**, embedded `UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime, Polyphonic Aftertouch, Pitch Bend, 12 automatable parameters (`MACRO0..MACRO7` / `CC 56..63`, `TRACK`, `ENGINE`, `MASTER`, `BPM`), full `ED_CRV` SysEx routing (`ops 94, 112–125`), `.f11`/`.f12`/`.u1p` serialization, and `800×600` RGB565 framebuffer hooks.

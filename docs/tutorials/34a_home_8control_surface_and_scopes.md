@@ -40,7 +40,7 @@ Open **`DECK` → `SRC / OSC`** in FrankenLucca Studio:
 ```mermaid
 flowchart LR
   H["Core 800x600 HOME\n(8 ENG | 4+4 | MIX)"] <-->|"ED_CRV op 112/113"| D["Studio DECK\nOSC CORE (4x2)"]
-  P["Core FAM_EDIT Pages\n(184 total pages)"] <-->|"ED_CRV op 112 sub 9..11"| C["CORE PAGES Drawer\n(Dynamic Mirror)"]
+  P["Core FAM_EDIT Pages\n(185 total pages / 157 GR_*)"] <-->|"ED_CRV op 112 sub 9..11"| C["CORE PAGES Drawer\n(Dynamic Mirror)"]
 ```
 
 ---

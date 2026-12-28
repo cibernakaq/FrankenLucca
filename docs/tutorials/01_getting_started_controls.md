@@ -53,7 +53,7 @@ Every button group follows the left-to-right audio signal chain (`Osc / Source â
 
 ![SAVE PRESETS 13-Row Browser](../images/fw_save_presets.png)
 
-Explore **`2,460` calibrated factory presets** (with **32-char readable long names** and **24-char user preset names** `UPNM`) across all **69 consolidated engines** plus **up to `3,563` Surge XT presets**, **1,097 `.wt` wavetables**, **19 `.sf2` / `.sfz` banks**, and **14 EN/ES `text/*.txt` lyric files** via `/data/frankenlucca_unleashed/`:
+Explore **`3,473` calibrated factory presets** (with **32-char readable long names** and **24-char user preset names** `UPNM`) across all **73 consolidated engines** plus **up to `3,563` Surge XT presets**, **1,097 `.wt` wavetables**, **19 `.sf2` / `.sfz` banks**, and **14 EN/ES `text/*.txt` lyric files** via `/sdcard/Documents/FrankenLuccaWorkspace/data/`:
 - **Zero Default `"INIT"` Policy:** Booting or switching engines always loads an expressive, clip-free showcase preset. Neutral init patches live cleanly under `LIST = INIT` (`CAT_INIT`) or `SAVE > TOOLS > INIT`.
 - **Browse (`SAVE > PRESETS`):** Scroll full-width rows (`K1`), switch engine (`K2`), toggle `FAV` (`K3`), filter category (`K4`: `ALL`, `FAV`, `BASS`, `LEAD`, `PAD`, `PLUCK`, `KEYS`, `DRUM`, `FX`, `INIT`), and toggle **`SORT: A-Z`** (`OCT+`).
 - **Search (`SAVE > PRST FIND`):** Dial up to 4 characters (`K1..K4` â€” try **`U L`** or **`S X`**) and clear with `OCT-`.

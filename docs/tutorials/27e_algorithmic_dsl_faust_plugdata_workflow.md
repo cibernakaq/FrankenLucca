@@ -29,7 +29,7 @@ FrankenLucca gives sound designers **three progressive tiers** of custom DSP aut
 
 ## Importing a Custom `.wasm` Module on Android
 
-1. Place your compiled `.wasm` file (and optional matching `.json` sidecar) anywhere accessible by Android Storage Access Framework (for example `/sdcard/Documents/felucca_unleashed/dsp/`).
+1. Place your compiled `.wasm` file (and optional matching `.json` sidecar) anywhere accessible by Android Storage Access Framework (for example `/sdcard/Documents/FrankenLuccaWorkspace/data/dsp/`).
 2. Open **`Sound Lab › DSP/AI`** in FrankenLucca Studio — `#63 USER DSP · WASM SANDBOX` shows filter pills **`ALL | FAUST | PLUGDATA | C-DSP | USER`**.
 3. Built-in assets include **`8` Faust `-lang wasm-i`**, **`4` clean-room PlugData (`hvcc` ABI)** (`pd_fm_bell_hvcc`, `pd_sub_acid_hvcc`, `pd_karplus_pluck_hvcc`, `pd_wind_chime_hvcc` — `.pd` + `.c` sources in `examples/plugdata/`), and **`13` Procedural C-DSP** modules; companion `.json` sidecars load automatically.
 4. Select **`#63 USER DSP`** on any track (`T1..T8`), route MIDI/MPE/Mod Wheel, and layer it with **`FL-SCRIPT`** FX (`fx1 SHFDN`, `fx2 NWDF model=TAPE`).

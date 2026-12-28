@@ -12,7 +12,7 @@
   1. No MIDI/MPE/Clock event forwarding (`Note On/Off`, `Pitch Bend`, `CC`, `Channel/Poly Aftertouch`, `MPE`) reaches `wasm3` modules (`UserDspWasm::process` runs continuously on the bus).
   2. `_compile_hvcc()` and `_compile_faust()` wrappers in `tools/dsp2felucca.py` do not yet bind `fl_dsp_set_param` to Heavy `@hv_param` receivers (`hv_sendFloatToReceiver`) or Faust `UIGlue` zone pointers.
   3. Native exports produced directly by Heavy WASM (`hv_*`) or official Faust `-lang wasm` (`init`/`compute`/`setParamValue` + `env.*` math imports + JSON UI) are not auto-detected yet — only `fl_dsp_*` is accepted.
-  4. Android UI (`Sound Lab › DSP/AI`) scans `filesDir/dsp/` only and lacks an SAF `.wasm` importer / `/sdcard/Documents/felucca_unleashed/dsp/` scanner.
+  4. Android UI (`Sound Lab › DSP/AI`) scans `filesDir/dsp/` only and lacks an SAF `.wasm` importer / `/sdcard/Documents/FrankenLuccaWorkspace/data/dsp/` scanner.
 
 ---
 
@@ -23,4 +23,4 @@
 2. **Multi-ABI Auto-Detection inside `wasm3` (`UserDspWasm.cpp`):**
    - **Shipped:** Auto-detects **Extended Felucca ABI** (`fl_dsp_*`, `fl_dsp_midi`, `fl_dsp_transport` synced in `tools/dsp2felucca.py`), **Standard Heavy (`hvcc`) WASM** (standard receivers incl. `__hv_notein`, `__hv_ctlin`, `__hv_bendin`, `__hv_touchin`, `__hv_polytouchin`, `__hv_clock`, `__hv_start`/`__hv_stop`/`__hv_continue`, `@hv_param`), and **Standard Faust (`faust -lang wasm`)** (`env.*` fast-math imports, `freq`/`gain`/`gate`, `[midi:ctrl]`, `[midi:clock]`).
 3. **Android Tablet Import & Folder UX (`Sound Lab › DSP/AI`):**
-   - **Shipped:** SAF `.wasm` + `.json` importer alongside `/sdcard/Documents/felucca_unleashed/dsp/` scanning, `UDSP1..UDSP8` MIDI Learn, and channel/polyphony selectors.
+   - **Shipped:** SAF `.wasm` + `.json` importer alongside `/sdcard/Documents/FrankenLuccaWorkspace/data/dsp/` scanning (legacy `felucca_unleashed/dsp/` fallback supported), `UDSP1..UDSP8` MIDI Learn, and channel/polyphony selectors.

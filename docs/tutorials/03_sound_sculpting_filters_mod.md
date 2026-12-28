@@ -19,7 +19,7 @@ Every track in **FrankenLucca Unleashed** shares a unified modulation architectu
   - **`2:FLT`:** `MODEL`, `BASS` (resonance bass compensation), `SLOPE` (`OB-OTA` / `ST-MRPH` pole/slope morph), and `DRIFT`.
   - **`3:VCO3`:** `V3 ST` (`-24..+24` st or `LK` when sub-locked), `V3 SHP` (`TRI -> SAW -> PLS`), `V3 LVL`, and `V3 DTN`.
   - **`4:TRIO`:** `V2 SHP` (`LINK` or independent `0..127`), `NOISE` (independent Pink/White level), `X-MOD` (`OFF` / `FM` `<64` / `RM` `>64`), and `V3 MOD` (`FREE`, `SUB-1`, `SUB-2`).
-- **Universal Twin Filter (`EDIT > TWIN FLT` & `TWIN 2/2`):** Available **on all 64 selectable engines** with **19 modes**:
+- **Universal Twin Filter (`EDIT > TWIN FLT` & `TWIN 2/2`):** Available **on all 73 selectable engines** with **19 modes**:
   - `OFF`, `LP`, `BP`, `HP`, `NOTCH`, `LADDR` (4-pole Moog), `COMB`, `OBX12`, `OBX24` (Oberheim ZDF), `K35` (MS-20 Sallen-Key), `DIODE`, `ZPLAN`, `COMBB`, `CWARP`, `RWARP`, `TRIPL`, `VOWEL`, `V.LPG`, and 8-pole 48 dB/oct **`8P-48`**.
   - Choose **`SERI`** or **`PARA`** routing and toggle **`LINK ON`** to track primary cutoff moves proportionally.
 

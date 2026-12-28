@@ -2,7 +2,7 @@
 
 Prev: [01 — Getting Started](01_getting_started_controls.md) | [Manual Hub](../MANUAL.md) | Next: [02b — Synthesis Engines (Part 2)](02b_synthesis_engines_physical_vocal_drums.md)
 
-**FrankenLucca Unleashed** brings together **69 consolidated Flagship-First synthesis engines (`NENGINES = 85` w/ legacy alias resolution)** and **2,341 built-in catalog presets (`2,401` globally LUFS/RMS-calibrated slots)** organized into **8 sonic families** sharing a **32-voice `float32` dynamic pool**, plus per-voice **True Dual-Engine (`ENG B`)** layering. Part 1 covers classic Analog, FM/Organ, and Wavetable/Hybrid foundations; [Part 2](02b_synthesis_engines_physical_vocal_drums.md) covers Physical Modeling, Bio-Acoustic, Samples/Vocal, Drums, `ENG B`, and links to Tutorials 14, 16, and 17 for all frontier engines (`#68..#84`).
+**FrankenLucca Unleashed** brings together **73 consolidated Flagship-First synthesis engines (`NENGINES = 97` w/ legacy alias resolution)** and **3,473 built-in calibrated factory presets (`3,540` audited slots incl. INIT)** organized into **8 sonic families** sharing a **32-voice `float32` dynamic pool**, plus per-voice **True Dual-Engine (`ENG B`)** layering. Part 1 covers classic Analog, FM/Organ, and Wavetable/Hybrid foundations; [Part 2](02b_synthesis_engines_physical_vocal_drums.md) covers Physical Modeling, Bio-Acoustic, Samples/Vocal, Drums, `ENG B`, and links to Tutorials 14, 16, 17, 25–26, and 34 for frontier engines (`#68..#96`).
 
 > **Try this right now:** Tap **`< ENG | ENGINE | ENG >`** to jump straight to **`#61 VITALIS`** or **`#26 JUNO`**, play a chord, and sweep `K1`–`K4` while watching the live `480×360` visualizer respond.
 

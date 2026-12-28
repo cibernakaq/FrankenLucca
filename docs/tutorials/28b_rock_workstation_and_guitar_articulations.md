@@ -1,6 +1,6 @@
 # Tutorial 28b — Rock Workstation Pack (`+40` Presets) & 10 Guitar / String Articulations
 
-**Updated:** `v5.39` / FrankenLucca Studio `5.3.9`  
+**Applies to:** FrankenLucca Unleashed & FrankenLucca Studio (evergreen guide)  
 **Engines & Features:** `#51 PHYS 2` (`WG_EGTR` / `WG_PLK`), `#37 RINGS`, `#95 PORT-HAM`, `#59 BS-MONO`, `#7 TONEWHEEL`, `#58 FRODHES`, `#89 PIANO-PM`, `#85 TAPE-TRON`, `#32 P5`, `#56 VA PRO`, `#10 DRUM`, `#34 DRUM-X`.
 
 ---

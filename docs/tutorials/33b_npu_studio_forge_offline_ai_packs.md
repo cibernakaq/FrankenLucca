@@ -18,7 +18,7 @@ Large diffusion and singing-voice weights often carry non-commercial or communit
 
 ## 1b. 1-Tap Official Open-Source Packs (GitHub Releases)
 
-Just like the Surge XT expansion pack, **`v5.49` / `Studio 5.5.0`** ships three lightweight, **OSI-licensed** official companion packs hosted directly on GitHub Releases (`cibernakaq/FrankenLucca`) so the APK stays clean and minimal:
+Just like the Surge XT expansion pack, **FrankenLucca Studio** ships three lightweight, **OSI-licensed** official companion packs hosted directly on GitHub Releases (`cibernakaq/FrankenLucca`, pinned to `v5.50` in `Studio 5.5.1`) so the APK stays clean and minimal. Runtime inference uses **LiteRT 2.4.1** with explicit `Environment.Option.DispatchLibraryDir` / `CompilerPluginLibraryDir` NPU paths **plus ML Drift GPU (`litert-gpu:2.4.1`, `libLiteRtClGlAccelerator.so`)** and clean CPU fallback:
 
 | Pack | License | Archive Name | One-Tap Button |
 | :--- | :--- | :--- | :--- |

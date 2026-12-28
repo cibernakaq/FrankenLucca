@@ -1,6 +1,6 @@
 # Tutorial 28e: Hip-Hop Beatmaking, Sampling, Inharmonics & Live MC Bus
 
-**Updated:** `v5.39` / FrankenLucca Studio `5.3.9`  
+**Applies to:** FrankenLucca Unleashed & FrankenLucca Studio (evergreen guide)  
 **Engines Highlighted:** `#13 SLICE`, `#50 GRNSM`, `#10 DRUM`, `#34 DRUM-X`, `#40 HEX`, `#59 BS-MONO`, `#54 LYRIC-VOX`, `#86 COLLIDE-NL` (`STK-SLP`), `#90 ADDITIVE-64`  
 **Insert FX Highlighted:** `#51 IT_INHARM`, `#59 IT_HTUNE` (60 total insert FX)
 

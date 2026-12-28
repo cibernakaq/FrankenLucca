@@ -1,6 +1,6 @@
-# NPU Studio Forge (Offline) — Architecture, License & Hardware Gate (`v5.47` / `Studio 5.4.8`)
+# NPU Studio Forge (Offline) — Architecture, License & Hardware Gate (`v5.50` / `Studio 5.5.1`)
 
-> **Status:** **SHIPPED (`FrankenLucca Unleashed v5.47` / `FrankenLucca Studio 5.4.8`, `versionCode = 69`)** — User-imported SAF model pack architecture **only**; zero large generative diffusion or singing-voice weights are bundled inside the `GPL-3.0-only` APK. See [Tutorial 33b — `NPU Studio Forge` Offline AI Packs](tutorials/33b_npu_studio_forge_offline_ai_packs.md) for the complete user workflow and `manifest.json` Schema v1 spec.
+> **Status:** **SHIPPED (`FrankenLucca Unleashed v5.50` / `FrankenLucca Studio 5.5.1`, `versionCode = 72`)** — User-imported SAF model pack architecture + **1-tap GitHub downloads** for the 3 OSI-licensed official `.tflite` packs (`P4`/`P5`/`P6`), keeping zero large weights inside the `GPL-3.0-only` APK. See [Tutorial 33b — `NPU Studio Forge` Offline AI Packs](tutorials/33b_npu_studio_forge_offline_ai_packs.md) for the complete user workflow and `manifest.json` Schema v1 spec.
 
 ## 1. License Compatibility Audit (`GPL-3.0-only`)
 
@@ -18,16 +18,18 @@
 | `P5` Offline One-Shot Diffusion (`2–8` steps) | `650 MB – 1.4 GB` | **Offline Forge Only** — auto-pauses audio when `estimatedPeakRamMb >= 500 MB`, exports `.wav` directly to `/data/samples/`. |
 | `P6` Offline Singing Phrase Generator | `300 – 700 MB` | **Offline Forge Only** — sequential `acoustic.close()` before `vocoder.open()`, exports `.wav` stem & auto-loads via `op 94 sub 54`. |
 
-## 3. Shipped Implementation Summary (`v5.47` / `Studio 5.4.8`)
+## 3. Shipped Implementation Summary (`v5.50` / `Studio 5.5.1`)
 
 | Gate | Shipped Module | Enforced Contract |
 | :--- | :--- | :--- |
 | **Manifest & License Gate** | `forge/ForgeModelManifest.kt` | `schemaVersion: 1`, `packId`, `defaultSteps` `2..8`, relative POSIX path traversal check, `TFL3` header magic, non-OSI weights rejected inside APK assets. |
+| **Official 1-Tap Downloader** | `forge/ForgeOfficialPackDownloader.kt` | Downloads official OSI-licensed `P4`/`P5`/`P6` `.tflite` packs from GitHub Releases (`v5.50`) directly into `data/ai_models/`. |
+| **LiteRT 2.4.1 GPU + NPU Runtime** | `forge/NpuForgeRunner.kt` & `MosaicEmbeddingIndexer.kt` | Packages `com.google.ai.edge.litert:litert-gpu:2.4.1` (`libLiteRtClGlAccelerator.so`) + Qualcomm/MediaTek NPU dispatch libs with explicit `Environment.Option.DispatchLibraryDir` / `CompilerPluginLibraryDir` (`nativeLibraryDir`) and `env.close()` cleanup. *(Physical `OPD2514` silicon check queued while tablet is in remote mode.)* |
 | **SAF Streaming Importer** | `forge/ForgeModelPackImporter.kt` | `64 KiB` streaming `.zip` / folder copy into `Documents/FrankenLuccaWorkspace/data/ai_models/<packId>/` + one-time SPDX acknowledgment. |
 | **Thermal & RAM Guard** | `forge/ForgeDeviceGuard.kt` | Blocks renders at thermal `SEVERE` (`3+`), enforces `availMem >= estimatedPeakRamMb + 512 MB`, auto-pauses playback at `>= 500 MB`. |
 | **Sequential `P5`/`P6` Runner** | `forge/NpuForgeRunner.kt` | `P5` `2–8` step loop; `P6` closes `acoustic` interpreter completely before opening `vocoder`. |
 | **Atomic WAV Export & Load** | `forge/ForgeWavExporter.kt` + Core `ul_v536_sysex.c` (`op 94 sub 54`) | `-1.5 dBFS` `44.1 kHz` PCM16 WAV + `smpl` root note (`<= 2 MiB` `FS1_BUF_CAP`), atomic rename, live load into `#4 SAMPLE`, `#50 GRNSM`, `#13 SLICE`, or `#68 MOSAIC`. |
-| **Compose UI Surface** | `ui/faceplate/NpuForgeDeckCard.kt` | Mounted inside **`DECK > DSP/AI`** (`SoundLabV100Panels.kt`) with live Hexagon HTP / MediaTek NeuroPilot badge. |
+| **Compose UI Surface** | `ui/faceplate/NpuForgeDeckCard.kt` | Mounted inside **`DECK > DSP/AI`** (`SoundLabV100Panels.kt`) with live Hexagon HTP / MediaTek NeuroPilot / GPU status badge. |
 
 ## 4. Graceful Degradation Contract
 Devices without Hexagon HTP / MediaTek NeuroPilot NPU keep **`100%`** of core synthesis, `60` FX slots, `1024`-step SEQ, `FL-AUTO`, and `#68 MOSAIC v2` spectral matching operational, displaying **`"NPU REQUIRED — OFF"`** in **`DECK > DSP/AI`** with zero xruns.

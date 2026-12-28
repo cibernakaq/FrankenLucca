@@ -15,7 +15,7 @@ The **FrankenLucca Unleashed** native core (`fm1core` ABI 6) already separates D
 | **Audio I/O** | Oboe / AAudio (`int16_t` / `float32` 128-frame blocks @ 44.1 kHz) | `fl_sbc_pull_audio_f32()` → **2027:** ALSA (`snd_pcm_hw_params`) or PipeWire (`pw_stream`) |
 | **MIDI I/O** | Android MIDI (`AMidi`) | `fl_sbc_midi_in()` → **2027:** ALSA Sequencer (`snd_seq`) / PipeWire MIDI |
 | **Display (`480×360` RGB565)** | `fm1core_fb()` (`RFB1` BE) → Vulkan / GLES2 / SurfaceView | `fl_sbc_surface_sync()` → **2027:** Linux DRM/KMS dumb buffer or SDL2 texture |
-| **User Storage (`fs1`)** | SAF / `/sdcard/Documents/felucca_unleashed/` | `fl_sbc_xdg_root()` → `$XDG_DATA_HOME/frankenlucca` or `~/.local/share/frankenlucca/` |
+| **User Storage (`fs1`)** | SAF / `/sdcard/Documents/FrankenLuccaWorkspace/data/` | `fl_sbc_xdg_root()` → `$XDG_DATA_HOME/frankenlucca` or `~/.local/share/frankenlucca/` |
 
 ---
 

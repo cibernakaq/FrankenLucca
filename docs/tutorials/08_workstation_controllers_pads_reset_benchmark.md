@@ -2,7 +2,7 @@
 
 Prev: [07 — Flagship Sound Design](07_spectral_wavetables_physical_dark_engines.md) | [Manual Hub](../MANUAL.md) | Next: [09 — Sound Lab, Vitalis & Fauna Live Workflow](09_sound_lab_vitalis_fauna_live_workflow.md)
 
-**FrankenLucca Studio** (`5.0.0`, `versionCode = 37`) turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a clean, sticker-free hardware/software workstation — running **69 consolidated engines across 8 families** (`NENGINES = 85`) over **32 shared `float32` voices**, **native `800×600` HD UI** with **32-char preset names**, and **8 disableable tracks (`T1..T4` ON / `T5..T8` auto-enable on tap, `0%` idle CPU when OFF)** with **`NATIVE MC`** adaptive multi-core processing.
+**FrankenLucca Studio** (`5.5.1`, `versionCode = 72`) turns a capable **Android tablet** and an affordable **3+ octave USB MIDI controller** into a clean, sticker-free hardware/software workstation — running **73 consolidated engines across 8 families** (`NENGINES = 97`) over **32 shared `float32` voices**, **native `800×600` HD UI** with **32-char preset names**, and **8 disableable tracks (`T1..T4` ON / `T5..T8` auto-enable on tap, `0%` idle CPU when OFF)** with **`NATIVE MC`** adaptive multi-core processing.
 
 ![FrankenLucca Studio Workstation Home](../images/tablet_ws_home.png)
 

@@ -2,7 +2,7 @@
 
 > **Series:** [Hub (`MANUAL.md`)](../MANUAL.md) | **Next →** [00b — Engines & Presets](00b_workstation_fundamentals_engines_presets.md)
 
-**FrankenLucca Unleashed** (`v5.39`) is a portable C11/C++17 polyphonic synthesizer workstation (`32` shared `float32` voices across `8` multitimbral tracks) running inside **FrankenLucca Studio** (Android), native **DAW plugins** (`VST3` / `CLAP` / `LV2`), Linux **ARM64 SBCs**, and the **`800×600` WebAssembly demo**.
+**FrankenLucca Unleashed** is a portable C11/C++17 polyphonic synthesizer workstation (`32` shared `float32` voices across `8` multitimbral tracks, **`73` consolidated engines**, **`3,473` calibrated factory presets**, **`59` active insert FX**, and **`185` LCD pages**) running inside **FrankenLucca Studio** (Android), native **DAW plugins** (`VST3` / `CLAP` / `LV2`), Linux **ARM64 SBCs**, and the **`800×600` WebAssembly demo**.
 
 ## Core Signal Flow
 

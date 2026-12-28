@@ -1,6 +1,6 @@
 # Tutorial 30 — FX Routing, DAHDSR + Poly LFO, Flagship ARP Pro & 72 Pattern Phrases (`59` Active Inserts / `60` Slots)
 
-> **Updated:** `FrankenLucca Unleashed v5.39` · `FrankenLucca Studio 5.3.9` (`versionCode = 60`)  
+> **Applies to:** FrankenLucca Unleashed & FrankenLucca Studio (evergreen guide)  
 > **Scope:** Portable C11 core (`ul_fx_route.h`, `ul_env_lfo_pro.h`, `ul_arp_v536.h`, `ul_v536_sysex.c`, `ul_seq_phrases.h`) + `STUDIO DECK` panels.
 
 ---

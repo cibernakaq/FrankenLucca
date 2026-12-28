@@ -1,4 +1,6 @@
-# `#89 PIANO-PM`, `#90 ADDITIVE-64`, Stage Keys & the `v5.30` FX Rack
+# `#89 PIANO-PM`, `#90 ADDITIVE-64` (`ADDITIVE-512`), Stage Keys & FX Rack
+
+> **Hi-Density Upgrade:** See [Tutorial 34b — `WaveScan` & `ADDITIVE-512` NEON](34b_wavescan_hyper8_vitalis_and_additive512.md) for the vectorized 512-partial mode (`GR_ADD_PRO`).
 
 > **Prev:** [25b — `MODULAR-X` & `914FB`](25b_modular_x_and_914_filter_bank.md) | **Hub:** [MANUAL.md](../MANUAL.md) | **Next →** [26a — `WASSERSTEIN` & `PHISEM`](26a_wasserstein_and_phisem.md)
 

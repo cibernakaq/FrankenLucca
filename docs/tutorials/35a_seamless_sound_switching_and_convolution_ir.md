@@ -9,7 +9,7 @@ Live performance demands two studio essentials: **changing presets without cutti
 ## 1. Seamless Sound Switching (`SSS` — 250 ms Cosine² Tails)
 
 Whenever **`SSS: ON`** (enabled by default; persisted in `.f12` `FLVK`):
-- Before loading a new preset on any track `T1..T8`, the core snapshots the outgoing stereo tail inside `ul_sss_tail.h` (static `.pool`, zero heap).
+- Before loading a new preset on any track `T1..T8` that currently has an **active voice**, the core snapshots the outgoing stereo tail inside `ul_sss_tail.h` (static `.pool`, zero heap). A live-voice gate (`ui.c:2353`) skips capture on idle or stopped tracks so silent resets never leave ghost tails on the next note.
 - While the new preset starts instantly with zero latency, the previous preset's tail fades smoothly across **~250 ms** using an equal-power **$\cos^2(\frac{\pi t}{2})$** curve and a 1-pole handoff smoother (zero clicks), leaving global `DELAY`/`REVERB` sends untouched.
 - **Toggle:** In Android `DECK > MOD`, tap **`SSS: ON / OFF`** inside the **`VOICE FLAVOUR · PER-NOTE LOCKS · SSS`** card (`ED_CRV op 94 sub 70`), or press `RST` to restore neutral patch defaults.
 

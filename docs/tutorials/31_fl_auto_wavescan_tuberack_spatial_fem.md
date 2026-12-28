@@ -1,6 +1,6 @@
 # Tutorial 31 — `FL-AUTO`, WaveScan, `TUBE RACK`, `DUELL VA`, Hi-Density Additive, `FOA/VBAP`, 3D FEM & `MOSAIC` Embeddings
 
-This zero-to-expert guide covers every flagship DSP, automation, and spatial workflow introduced in **FrankenLucca Unleashed `v5.45` / Studio `5.4.6`**.
+This zero-to-expert guide covers every flagship automation, WaveScan, analog warmth, 3D modal cavity, and spatial workflow across **FrankenLucca Unleashed** and **FrankenLucca Studio**.
 
 ---
 
@@ -29,7 +29,7 @@ Invalid tokens are rejected immediately with the exact error line number.
 ## 2. 8-Slot **WaveScan** (`#61 VITALIS` & `#55 HYPER8 v2`, `op 94 sub 46`)
 
 WaveScan morphs seamlessly across up to **8 wavetable frames** with band-limited mipmaps and continuous position slew smoothing (`diff` verified in `test_ola4_dsp_qa [O1]`):
-- **In Studio:** Open `DECK > MUTATE / SEQ / MIDI > OLA 4/5 DSP` and toggle **`VTL`** (VITALIS) or **`H8`** (HYPER8) WaveScan.
+- **In Studio:** Open `DECK > MUTATE / SEQ / MIDI > FL-AUTO` and locate **`WAVE SCAN · TUBE RACK · DUELL VA · ADD 512 · FOA/FEM`**, then toggle **`VTL`** (VITALIS) or **`H8`** (HYPER8) WaveScan.
 - **Sound Design Tip:** Assign an LFO, `MSEG`, or the non-return **Mod Wheel** to scan position; subtle slew prevents zippering during fast rhythmic jumps while preserving crisp harmonic transitions.
 - **Academic Basis:** See [`docs/ENGINE_ACADEMIC_REFERENCES.md`](../ENGINE_ACADEMIC_REFERENCES.md) (mipmapped BLIT/band-limited tables + phase-coherent morphing).
 
@@ -56,7 +56,7 @@ WaveScan morphs seamlessly across up to **8 wavetable frames** with band-limited
 
 ## 5. **3D FEM Modal Cavities** (`op 94 sub 51`)
 
-`ul_fem_cavity3d.h` adds 6 pre-computed 3D acoustic body/enclosure banks selectable per track in **`DECK > OLA 4/5 DSP`**:
+`ul_fem_cavity3d.h` adds 6 pre-computed 3D acoustic body/enclosure banks selectable per track in **`WAVE SCAN · TUBE RACK · DUELL VA · ADD 512 · FOA/FEM`**:
 - **`VIOLIN`**, **`DREAD`** (Dreadnought guitar), **`BELL`**, **`ORGAN`**, **`HALL`**, and **`MARIMBA`**.
 - Use **`OFF`** for zero-cost bit-identical bypass. Scale/tuning shifts resonant modes cleanly without blowing up CPU on ARM64 tablets.
 

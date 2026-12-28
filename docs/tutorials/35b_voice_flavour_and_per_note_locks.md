@@ -2,7 +2,7 @@
 
 > **Prev:** [35a — `SSS` & `UPOLS` Convolution IRs](35a_seamless_sound_switching_and_convolution_ir.md) | **Hub:** [MANUAL.md](../MANUAL.md) | **Next →** [35c — Live `Mod Rings`, `Tap-to-Map` & Touch `MSEG`](35c_live_mod_rings_tap_to_map_and_mseg_touch.md)
 
-Inspired by the Waldorf Iridium MK2 and Moog Muse, **`v5.49`** adds two universal expressiveness layers that work across **all 73 synthesis engines** with zero audio drift when set to `0`.
+Inspired by the Waldorf Iridium MK2 and Moog Muse, **FrankenLucca Unleashed** provides two universal expressiveness layers that work across **all 73 synthesis engines** with zero audio drift when set to `0`.
 
 ---
 

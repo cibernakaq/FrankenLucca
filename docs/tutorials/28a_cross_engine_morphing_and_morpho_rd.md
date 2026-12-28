@@ -1,6 +1,6 @@
 # Tutorial 28a — Cross-Engine Morphing (`CROSS-MORPH`) & `#96 MORPHO-RD` Impact / `A↔B`
 
-**Updated:** `v5.39` / FrankenLucca Studio `5.3.9`  
+**Applies to:** FrankenLucca Unleashed & FrankenLucca Studio (evergreen guide)  
 **Engines & Features:** `#96 MORPHO-RD`, `CROSS-MORPH` (`Track A ↔ Track B`), `ED_CRV op 96 & 97`, `FL-SCRIPT`.
 
 ---

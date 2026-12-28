@@ -20,7 +20,7 @@ Prev: [05 — Hybrid Sequencer & Arp](05_hybrid_sequencer_arp_live.md) | [Manual
 
 ## 1. Where FrankenLucca Studio Maps `/data/` on Android (`fs1` Virtual Cart)
 
-Under **FrankenLucca Studio** (`org.frankenlucca.studio`) `fs1` virtual storage, granting your shared Storage Access Framework (SAF) folder maps `/data/` to `RemoteFM1/data/frankenlucca_unleashed/` (also commonly mirrored at `/sdcard/Documents/felucca_unleashed/`):
+Under **FrankenLucca Studio** (`org.frankenlucca.studio`) `fs1` virtual storage, granting your shared Storage Access Framework (SAF) folder maps `/data/` to **`/sdcard/Documents/FrankenLuccaWorkspace/data/`** (legacy `felucca_unleashed/` read fallback preserved):
 
 ```text
 <Your_Selected_Android_Folder>/RemoteFM1/data/frankenlucca_unleashed/
@@ -41,13 +41,13 @@ Under **FrankenLucca Studio** (`org.frankenlucca.studio`) `fs1` virtual storage,
 ## 2. Step-by-Step Installation on Android
 
 1. **Boot FrankenLucca Unleashed once inside FrankenLucca Studio (`org.frankenlucca.studio`):**
-   - Grant FrankenLucca Studio access to your shared folder (`Documents/felucca_unleashed` or your chosen SAF root) so the core initializes the `/data/` folders automatically.
+   - Grant FrankenLucca Studio access to your shared workspace folder (`Documents/FrankenLuccaWorkspace` or your chosen SAF root) so the core initializes the `/data/` folders automatically.
 2. **Install Data Pack 1 (`felucca_unleashed-surge_data_pack.zip`):**
    - Extract and copy **`presets/*.u1p`** (`15` files) → `/data/presets/`
    - Copy **`wavetables/*.wt`** (`177` files) → `/data/wavetables/`
    - Copy **`tunings/*.scl`** and **`tunings/*.kbm`** (`4` + `2` files) → `/data/tunings/`
 3. **Install Data Pack 2 (`felucca_unleashed-soundfont_pack.zip`):**
-   - Extract and copy **`soundfonts/*.sf2`** (`19` files) → **`/data/soundfonts/`** (inside `RemoteFM1/data/frankenlucca_unleashed/soundfonts/` or `/sdcard/Documents/felucca_unleashed/soundfonts/`).
+   - Extract and copy **`soundfonts/*.sf2`** (`19` files) → **`/data/soundfonts/`** (inside `/sdcard/Documents/FrankenLuccaWorkspace/data/soundfonts/`, legacy `felucca_unleashed/soundfonts/` read fallback supported).
    - Optionally copy **`samples/*`** (`GrandPiano.sfz`, `ChamberStrings.sfz`, `Ocarina.sfz` + `.wav` folders) → **`/data/samples/`** for `.sfz` loading in `#12 SAMPLE` and `#50 GRNSM`.
 
 ---

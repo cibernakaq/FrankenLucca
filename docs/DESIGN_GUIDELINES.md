@@ -89,7 +89,7 @@ Every firmware, DSP, UI, and Android host change MUST pass a two-stage verificat
 3. **Mandatory Post-Test Release-Only Tablet Policy (per `AGENTS.md`):**
    - **Uninstall all `debug` and `.test` packages** (`org.frankenlucca.studio.test` and any `debug`-signed `org.frankenlucca.studio`) so no `DEBUGGABLE` build remains on the tablet.
    - **Install the signed Release APK** (`.\gradlew.bat releaseApk` → `build/release/FrankenLuccaStudio-<versionName>.apk` — which embeds the native `arm64-v8a` `fm1core_frankenlucca` float32 engine directly) and verify via `dumpsys package org.frankenlucca.studio` that the target `versionName` / `versionCode` is installed without `DEBUGGABLE`.
-   - **Deploy all companion Data Packs shipped with the bundle** (`felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, and any expansion/sample packs — zero `.rfm1` cartridges) to **both** `/sdcard/Documents/felucca_unleashed/` and `/sdcard/Download/` on the tablet.
+   - **Deploy all companion Data Packs shipped with the bundle** (`felucca_unleashed-surge_data_pack.zip`, `felucca_unleashed-soundfont_pack.zip`, and any expansion/sample packs — zero `.rfm1` cartridges) to **both** `/sdcard/Documents/FrankenLuccaWorkspace/data/` (legacy `/sdcard/Documents/felucca_unleashed/` fallback) and `/sdcard/Download/` on the tablet.
    - **Preserve User State:** Never delete user state folders (`States/`, `RemoteFM1/`) during deployment.
 
 ---
@@ -101,7 +101,7 @@ Documentation is a release gate, not an afterthought:
 - **Update Docs + Live Screenshots Before Commit/Tag/Release:**
   - Before any release commit, tag, or package publish, regenerate live screenshots into `docs/images/` using [`tools/render_manual_screens.py`](../tools/render_manual_screens.py) (plus tablet UI captures where applicable) and update `docs/MANUAL.md` and `docs/tutorials/` to match the current UI and capabilities.
 - **Current-State Evergreen Writing Style:**
-  - User-facing manuals, tutorials, READMEs, and design guidelines describe the **current shipped product** (`v0.90` / `0.9.0` target, anchored by `versions.lock.json`) strictly in the present tense.
+  - User-facing manuals, tutorials, READMEs, and design guidelines describe the **current shipped product** (anchored by `versions.lock.json`) strictly in the present tense.
   - **Never** narrate internal engineering history (sprint numbers, batches, lots, waves, or incremental changelog prose) inside evergreen architecture or user documentation; keep release-to-release deltas in dedicated release notes (`docs/RELEASE-NOTES-*.md`).
 - **Engaging, Concise & Modular Part Structure:**
   - Keep every manual chapter and tutorial scannable, practical, and lively (~60–140 lines per tutorial part), always planning the outline and screenshots before drafting.

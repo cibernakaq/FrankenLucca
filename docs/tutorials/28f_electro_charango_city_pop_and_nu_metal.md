@@ -1,8 +1,8 @@
 # Tutorial 28f — Electro-Charango (`WG_ECHAR`), City Pop & Nu Metal
 
-> **Updated:** `v5.39` / FrankenLucca Studio `5.3.9` (`versionCode = 60`)
+> **Applies to:** FrankenLucca Unleashed & FrankenLucca Studio (evergreen guide)
 
-This guide covers the **Electro-Charango** physical waveguide model (`MODEL = 6: E-CHAR` inside **`#51 PHYS 2`**) alongside the dedicated **City Pop** and **Nu Metal** soundpacks and step phrases added in `v5.34`.
+This guide covers the **Electro-Charango** physical waveguide model (`MODEL = 6: E-CHAR` inside **`#51 PHYS 2`**) alongside the dedicated **City Pop** and **Nu Metal** soundpacks and step phrases.
 
 ---
 
