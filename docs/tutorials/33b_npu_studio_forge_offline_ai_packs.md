@@ -16,7 +16,21 @@ Large diffusion and singing-voice weights often carry non-commercial or communit
 
 ---
 
-## 2. `manifest.json` Schema v1 (Exact Specification)
+## 1b. 1-Tap Official Open-Source Packs (GitHub Releases)
+
+Just like the Surge XT expansion pack, **`v5.49` / `Studio 5.5.0`** ships three lightweight, **OSI-licensed** official companion packs hosted directly on GitHub Releases (`cibernakaq/FrankenLucca`) so the APK stays clean and minimal:
+
+| Pack | License | Archive Name | One-Tap Button |
+| :--- | :--- | :--- | :--- |
+| **`P4` MOSAIC 16D Embedder** | `Apache-2.0` | `frankenlucca-ai_pack-p4_mosaic_embed.zip` | **`DL P4`** (`DECK > DSP/AI` / `OLA4`) |
+| **`P5` Micro-Rectified-Flow One-Shot** | `MIT` | `frankenlucca-ai_pack-p5_oneshot_flow.zip` | **`DL P5 (GITHUB)`** (`NPU STUDIO FORGE`) |
+| **`P6` Micro-Singing EN/ES (`acoustic` + `vocoder`)** | `Apache-2.0` | `frankenlucca-ai_pack-p6_singing_en_es.zip` | **`DL P6 (GITHUB)`** (`NPU STUDIO FORGE`) |
+
+- All three packs are generated reproducibly by `tools/forge_packs/build_p4_mosaic_pack.py`, `build_p5_microflow_pack.py`, and `build_p6_singing_pack.py` (using our zero-dependency `tflite_fb_builder.py` Schema v3 `TFL3` emitter) and verified via `python tools/forge_packs/verify_forge_pack.py --all`.
+- Use **`VERIFY PACK`** inside `NPU STUDIO FORGE` to confirm `TFL3` integrity and inspect the active hardware delegate (`NPU` / `GPU` / `CPU`).
+- For external third-party models (*Stable Audio Open Small* / *DiffSinger*), see [`tools/forge_packs/RECIPE_STABLE_AUDIO_AND_DIFFSINGER.md`](../../tools/forge_packs/RECIPE_STABLE_AUDIO_AND_DIFFSINGER.md).
+
+## 2. `manifest.json` Schema v1 / v2 (Exact Specification)
 
 Every model pack folder (or `.zip` archive root) requires a valid **`manifest.json`**:
 

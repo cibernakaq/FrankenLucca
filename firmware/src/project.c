@@ -3505,6 +3505,28 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
     }
 #endif
     {
+        uint8_t ir[NTRK];
+        for (t = 0u; t < NTRK; t++) ir[t] = ul_convl_trk_usr_sel[t];
+        ul_tlv_write_chunk(&w, "IRCV", ir, NTRK);
+    }
+    {
+        uint8_t fv[1u + NTRK * 51u];
+        uint32_t o = 0u;
+        fv[o++] = ul_sss_enabled ? 1u : 0u;
+        for (t = 0u; t < NTRK; t++) {
+            fv[o++] = ul_flavour[t].flavour;
+            fv[o++] = (uint8_t)(ul_flavour[t].lock_mask & 0xFFu);
+            fv[o++] = (uint8_t)((ul_flavour[t].lock_mask >> 8) & 0x0Fu);
+            for (k = 0u; k < 12u; k++) {
+                fv[o++] = (uint8_t)(ul_flavour[t].lock[k].cut + 64);
+                fv[o++] = (uint8_t)(ul_flavour[t].lock[k].shp + 64);
+                fv[o++] = (uint8_t)(ul_flavour[t].lock[k].pan + 64);
+                fv[o++] = (uint8_t)(ul_flavour[t].lock[k].dec + 64);
+            }
+        }
+        ul_tlv_write_chunk(&w, "FLVK", fv, o);
+    }
+    {
         uint32_t h_sq = ul_tlv_begin(&w, "SEQP");
         uint8_t seq_ver = 1u;
         ul_tlv_put_u8(&w, seq_ver);
@@ -4234,6 +4256,25 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
                         ul_subharm_set_cfg(ti_p, en, d4, l4);
                     }
 #endif
+                } else if (memcmp(stag, "IRCV", 4u) == 0 && slen == NTRK) {
+                    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++)
+                        ul_convl_trk_usr_sel[ti_p] = sd[ti_p] < UL_UPOLS_TOTAL_IRS ? sd[ti_p] : 0u;
+                } else if (memcmp(stag, "FLVK", 4u) == 0 && slen == (1u + NTRK * 51u)) {
+                    uint32_t o = 0u;
+                    ul_sss_enabled = sd[o++] ? 1u : 0u;
+                    for (uint32_t ti_p = 0u; ti_p < NTRK; ti_p++) {
+                        uint8_t flv = sd[o++];
+                        uint16_t mk = (uint16_t)(sd[o] | ((uint16_t)sd[o + 1u] << 8));
+                        o += 2u;
+                        ul_flavour_set_amt(ti_p, flv);
+                        ul_flavour[ti_p].lock_mask = mk & 0x0FFFu;
+                        for (uint32_t j = 0u; j < 12u; j++) {
+                            ul_flavour[ti_p].lock[j].cut = (int8_t)((int32_t)sd[o++] - 64);
+                            ul_flavour[ti_p].lock[j].shp = (int8_t)((int32_t)sd[o++] - 64);
+                            ul_flavour[ti_p].lock[j].pan = (int8_t)((int32_t)sd[o++] - 64);
+                            ul_flavour[ti_p].lock[j].dec = (int8_t)((int32_t)sd[o++] - 64);
+                        }
+                    }
                 } else if (memcmp(stag, "SEQP", 4u) == 0 && slen >= 11u) {
                     uint32_t off = 1u; /* skip version byte */
 #ifdef UL_SEQ_PRO_RT_H

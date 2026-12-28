@@ -184,10 +184,13 @@ def write_checksums(
         pack = fw_dir / "build" / "felucca_unleashed-surge_data_pack.zip"
         exp_pack = fw_dir / "build" / "felucca_unleashed-surge_full_expansion_pack.zip"
         sf_pack = fw_dir / "build" / "felucca_unleashed-soundfont_pack.zip"
+        ai_p4 = fw_dir / "build" / "frankenlucca-ai_pack-p4_mosaic_embed.zip"
+        ai_p5 = fw_dir / "build" / "frankenlucca-ai_pack-p5_oneshot_flow.zip"
+        ai_p6 = fw_dir / "build" / "frankenlucca-ai_pack-p6_singing_en_es.zip"
         wasm = fw_dir / "build" / "demo_sine.wasm"
         sums = fw_dir / "build" / "SHA256SUMS.txt"
-        req_list = [bundle, pack, exp_pack, sf_pack, wasm, fw_notes]
-        pkg_list = [bundle, pack, exp_pack, sf_pack, wasm]
+        req_list = [bundle, pack, exp_pack, sf_pack, ai_p4, ai_p5, ai_p6, wasm, fw_notes]
+        pkg_list = [bundle, pack, exp_pack, sf_pack, ai_p4, ai_p5, ai_p6, wasm]
         for req in req_list:
             if not req.is_file():
                 raise FileNotFoundError(f"Missing firmware release artifact: {req}")

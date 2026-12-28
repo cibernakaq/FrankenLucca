@@ -28,10 +28,11 @@ static uint8_t ul_v548_vec_st[NTRK];
 static uint8_t ul_v548_b3_bar[NTRK];
 static uint8_t ul_v548_subh_k[NTRK];
 static uint8_t ul_v548_modx_slot[NTRK];
+static uint8_t ul_v549_flav_pc[NTRK];
 
 static inline int ul_v548_ui_page(uint32_t g)
 {
-    return g >= GR_WSEQ_USR && g <= GR_GTR_ARTIC;
+    return g >= GR_WSEQ_USR && g <= GR_FLAV_LOCK;
 }
 
 static uint32_t ul_v548_ui_sig(uint32_t g)
@@ -133,6 +134,15 @@ static uint32_t ul_v548_ui_sig(uint32_t g)
 #ifdef UNLEASHED_UL_STRING_ARTIC_H
         h ^= ((uint32_t)ul_sartic_cfg[ti].tech << 8) ^ ((uint32_t)ul_sartic_cfg[ti].pick_pos << 14) ^
              ((uint32_t)ul_sartic_cfg[ti].depth << 22) ^ ul_sartic_cfg[ti].flags;
+#endif
+        break;
+    case GR_FLAV_LOCK:
+#ifdef UNLEASHED_UL_FLAVOUR_LOCKS_H
+        {
+            uint32_t pc = ul_v549_flav_pc[ti] % 12u;
+            h ^= ((uint32_t)ul_flavour[ti].flavour << 8) ^ ((uint32_t)ul_flavour[ti].lock_mask << 16) ^
+                 (pc << 4) ^ ((uint32_t)(uint8_t)ul_flavour[ti].lock[pc].cut << 24);
+        }
 #endif
         break;
     default:
@@ -331,6 +341,19 @@ static int ul_v548_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, c
         return 0;
 #endif
     }
+    case GR_FLAV_LOCK: {
+#ifdef UNLEASHED_UL_FLAVOUR_LOCKS_H
+        static const char *const NCN[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
+        uint32_t pc = ul_v549_flav_pc[ti] % 12u;
+        const ul_note_lock_t *nl = &ul_flavour[ti].lock[pc];
+        if (c == 0u) { *lb = "FLAVOUR"; fmt_int(val, (int32_t)ul_flavour[ti].flavour); *unit = "%"; *ratio = (int32_t)ul_flavour[ti].flavour * 10; return ul_flavour[ti].flavour > 0u; }
+        if (c == 1u) { *lb = "KEY"; str_cpy(val, NCN[pc], 7); *ratio = (int32_t)(pc * 1000u / 11u); return ((ul_flavour[ti].lock_mask >> pc) & 1u) != 0u; }
+        if (c == 2u) { *lb = "CUT OFF"; fmt_int(val, (int32_t)nl->cut); *ratio = clamp(((int32_t)nl->cut + 64) * 1000 / 127, 0, 1000); return nl->cut != 0; }
+        *lb = "DEC OFF"; fmt_int(val, (int32_t)nl->dec); *ratio = clamp(((int32_t)nl->dec + 64) * 1000 / 127, 0, 1000); return nl->dec != 0;
+#else
+        return 0;
+#endif
+    }
     default:
         return 0;
     }
@@ -515,6 +538,17 @@ static void ul_v548_ui_knob(uint32_t g, uint32_t k, int32_t s)
 #endif
         break;
     }
+    case GR_FLAV_LOCK: {
+#ifdef UNLEASHED_UL_FLAVOUR_LOCKS_H
+        uint32_t pc = ul_v549_flav_pc[ti] % 12u;
+        ul_note_lock_t *nl = &ul_flavour[ti].lock[pc];
+        if (k == 0u) ul_flavour_set_amt(ti, (uint32_t)clamp((int32_t)ul_flavour[ti].flavour + s * 2, 0, 100));
+        else if (k == 1u) ul_v549_flav_pc[ti] = (uint8_t)clamp((int32_t)pc + d, 0, 11);
+        else if (k == 2u) ul_notelock_set(ti, pc, 1, (int8_t)clamp((int32_t)nl->cut + s * 2, -64, 63), nl->shp, nl->pan, nl->dec);
+        else ul_notelock_set(ti, pc, 1, nl->cut, nl->shp, nl->pan, (int8_t)clamp((int32_t)nl->dec + s * 2, -64, 63));
+#endif
+        break;
+    }
     default:
         break;
     }
@@ -534,6 +568,22 @@ static void ul_v548_ui_graph_left(uint32_t g, uint16_t c)
     cv_text_on(px, hd ? 12 : 6, hd ? &AF_M : &AF_S, cur_page()->title, T_THEME, T_SURF);
     cv_rrect(px, y0, iw, bh, 4, T_BG, T_SURF);
 
+    if (g == GR_FLAV_LOCK) {
+#ifdef UNLEASHED_UL_FLAVOUR_LOCKS_H
+        int32_t kw = (iw - 24) / 12;
+        uint32_t sel_pc = ul_v549_flav_pc[ti] % 12u;
+        for (uint32_t k = 0u; k < 12u; k++) {
+            int32_t x = px + 12 + (int32_t)k * kw;
+            int en = ((ul_flavour[ti].lock_mask >> k) & 1u) != 0u;
+            int32_t cut_off = (int32_t)ul_flavour[ti].lock[k].cut;
+            int32_t bar_h = clamp(((cut_off + 64) * (bh - 34)) / 127, 4, bh - 34);
+            uint16_t fill = en ? (k == sel_pc ? T_THEME : c) : T_SURF;
+            cv_rrect(x, y0 + 12 + (bh - 34 - bar_h), kw > 3 ? kw - 2 : 2, bar_h, 2, fill, T_BG);
+        }
+        cv_text_on(px + 12, y0 + bh - 18, &AF_S, "FLAVOUR / 12-KEY LOCKS (C..B)", T_TEXT, T_BG);
+        return;
+#endif
+    }
     if (g == GR_B3_BARS) {
 #ifdef UNLEASHED_UL_WHEEL_B3_C
         int32_t bw = (iw - 18) / 9;
@@ -623,6 +673,15 @@ static int ul_v548_ui_touch(uint32_t g, int32_t rx, int32_t ry, int32_t gw, int3
     if (g == GR_SLICE_PRO) {
 #if FELUCCA_SLICE
         slc_lazy_chop_tap(ti);
+        ui.force = 1;
+        return 1;
+#endif
+    }
+    if (g == GR_FLAV_LOCK) {
+#ifdef UNLEASHED_UL_FLAVOUR_LOCKS_H
+        uint32_t pc = (uint32_t)clamp(rx * 12 / gw, 0, 11);
+        ul_v549_flav_pc[ti] = (uint8_t)pc;
+        ul_flavour[ti].lock_mask ^= (uint16_t)(1u << pc);
         ui.force = 1;
         return 1;
 #endif

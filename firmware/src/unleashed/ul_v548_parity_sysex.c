@@ -229,6 +229,85 @@ static int ul_v548_parity_sysex_handle(const uint8_t *a, uint32_t n)
 #endif
     }
 
+    /* sub 69: v5.49 IT_CONVL UPOLS User IR select / file load from /data/irs/<fname>
+     *   act=0: GET selected IR (0..11) & loaded bitmask (4 bits)
+     *   act=1: SET selected IR (a[4]: 0..11)
+     *   act=2: LOAD .wav into user slot (a[4]: 0..3) from ASCII name a[5..] */
+    if (sub == 69u) {
+#ifdef UNLEASHED_UL_FX_CONVOL_UPOLS_H
+        if (act == 1u && n >= 5u) {
+            uint8_t sel = a[4] % UL_UPOLS_TOTAL_IRS;
+            ul_convl_trk_usr_sel[ti] = sel;
+            ui.force = 1;
+        } else if (act == 2u && n >= 6u) {
+            uint8_t uslot = a[4] % UL_UPOLS_USR_IRS;
+            char fname[48];
+            uint32_t fl = 0u, j;
+            for (j = 5u; j < n && fl + 1u < sizeof(fname); j++) {
+                uint8_t ch = a[j] & 127u;
+                if (ch < 0x20u || ch > 0x7Eu) break;
+                fname[fl++] = (char)ch;
+            }
+            fname[fl] = 0;
+            int rc = fs1_ir_start_read(uslot, fname);
+            ul_convl_trk_usr_sel[ti] = (uint8_t)(UL_UPOLS_FAC_IRS + uslot);
+            ed_b(94u); ed_b(69u); ed_b((uint8_t)ti); ed_b(2u);
+            ed_b(uslot); ed_b(rc > 0 ? 1u : 0u);
+            return 1;
+        }
+        uint8_t mask = 0u;
+        for (uint32_t k = 0u; k < UL_UPOLS_USR_IRS; k++)
+            if (ul_upols_usr[k].loaded) mask |= (uint8_t)(1u << k);
+        ed_b(94u); ed_b(69u); ed_b((uint8_t)ti); ed_b(0u);
+        ed_b(ul_convl_trk_usr_sel[ti] & 127u);
+        ed_b(mask);
+        return 1;
+#else
+        return 0;
+#endif
+    }
+
+    /* sub 70: v5.49 Global Voice FLAVOUR, Per-Note Parameter Locks & SSS toggle
+     *   act=0: GET flavour, sss_en, lock_mask (lo7, hi5)
+     *   act=1: SET flavour (a[4]: 0..100), sss_en (a[5]: 0/1)
+     *   act=2: GET note lock pc12 (a[4]: 0..11)
+     *   act=3: SET note lock pc12 (a[4]), en (a[5]), cut/shp/pan/dec (a[6..9]: 0..127 -> -64..+63) */
+    if (sub == 70u) {
+#ifdef UNLEASHED_UL_FLAVOUR_LOCKS_H
+        if (act == 1u && n >= 6u) {
+            ul_flavour_set_amt(ti, a[4] & 127u);
+            ul_sss_enabled = (a[5] & 1u) ? 1u : 0u;
+            ui.force = 1;
+        } else if (act == 2u && n >= 5u) {
+            uint32_t pc = a[4] % 12u;
+            const ul_note_lock_t *nl = &ul_flavour[ti].lock[pc];
+            ed_b(94u); ed_b(70u); ed_b((uint8_t)ti); ed_b(2u); ed_b((uint8_t)pc);
+            ed_b((uint8_t)((ul_flavour[ti].lock_mask >> pc) & 1u));
+            ed_b((uint8_t)(nl->cut + 64) & 127u);
+            ed_b((uint8_t)(nl->shp + 64) & 127u);
+            ed_b((uint8_t)(nl->pan + 64) & 127u);
+            ed_b((uint8_t)(nl->dec + 64) & 127u);
+            return 1;
+        } else if (act == 3u && n >= 10u) {
+            uint32_t pc = a[4] % 12u;
+            ul_notelock_set(ti, pc, a[5] & 1u,
+                            (int8_t)((int32_t)(a[6] & 127u) - 64),
+                            (int8_t)((int32_t)(a[7] & 127u) - 64),
+                            (int8_t)((int32_t)(a[8] & 127u) - 64),
+                            (int8_t)((int32_t)(a[9] & 127u) - 64));
+            ui.force = 1;
+        }
+        ed_b(94u); ed_b(70u); ed_b((uint8_t)ti); ed_b(0u);
+        ed_b(ul_flavour[ti].flavour & 127u);
+        ed_b(ul_sss_enabled ? 1u : 0u);
+        ed_b((uint8_t)(ul_flavour[ti].lock_mask & 127u));
+        ed_b((uint8_t)((ul_flavour[ti].lock_mask >> 7) & 31u));
+        return 1;
+#else
+        return 0;
+#endif
+    }
+
     return 0;
 }
 

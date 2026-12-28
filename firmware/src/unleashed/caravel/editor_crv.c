@@ -20,6 +20,8 @@
  *   op 15: SET CURVE        [15, pro_flag]                                -> [15, rc] */
 #define ED_CRV 99u
 
+static uint8_t ed_crv_v090_mod_delta(uint32_t kti, uint32_t pid);
+
 static uint32_t ed_crv_step_engine_order(uint32_t cur_eng, int32_t dir)
 {
     uint32_t r = eng_rank(cur_eng % NENGINES);
@@ -258,6 +260,18 @@ static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
                 ed_b(c2);
             }
         }
+        return 1;
+    }
+    case 12u: { /* v5.49 GET_MOD_RINGS: [112, 12, trk] -> [112, 12, ti, d0..d15] (0..127, 64=neutral) */
+        uint32_t t_req = (n >= 3u && a[2] < NTRK) ? a[2] : (song.sel % NTRK);
+        static const uint8_t MR_PIDS[16] = {
+            P_E0, P_E1, P_E2, P_E3, P_E4, P_E5, P_E6, P_E7,
+            P_E0, P_E1, P_E2, P_DETUNE, P_ATK, P_DEC, P_LEVEL, P_PAN
+        };
+        uint32_t k;
+        ed_b(112u); ed_b(12u); ed_b((uint8_t)(t_req & 127u));
+        for (k = 0u; k < 16u; k++)
+            ed_b(ed_crv_v090_mod_delta(t_req, MR_PIDS[k]));
         return 1;
     }
     default:
@@ -4159,7 +4173,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         }
         if (sub >= 50u && sub <= 54u)
             return ul_ola5_sysex_handle(a, n);
-        if (sub >= 64u && sub <= 68u)
+        if (sub >= 64u && sub <= 70u)
             return ul_v548_parity_sysex_handle(a, n);
         if (sub == 0u) {
             uint8_t ep = 0u, ez = 0u;

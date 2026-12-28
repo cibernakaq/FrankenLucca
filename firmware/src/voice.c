@@ -2131,6 +2131,12 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
     {
 #if FELUCCA_UNLEASHED
         float yo_m = fumi_voice_yoin_mult(ti % NTRK, i, v->gate);
+        int32_t fl_dec_q12 = ul_flavour_decay_q12(ti % NTRK, i, v->note);
+        if (fl_dec_q12 != 4096 && (v->stage == 1u || v->stage == 3u) && def > 0) {
+            /* Scale decay/release envelope rate inversely with duration multiplier */
+            int32_t d_step = ((int32_t)fl_dec_q12 - 4096) >> 7;
+            def = clamp(def - d_step, -64, 64);
+        }
 #endif
         env = env_tick(t, v, def);
         if (e->ownenv && v->active && v->stage != 4u) {   /* the engine's envelopes (FM6): they end the voice */
@@ -2181,8 +2187,12 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
             ;
 #if FELUCCA_UNLEASHED
     {
+        int32_t fl_p = 0, fl_c = 0, fl_s_loc = 0;
+        ul_flavour_voice_offsets(ti % NTRK, i, v->note, &fl_p, &fl_c, &fl_s_loc, 0);
         int32_t fc10 = fumi_voice_pitch_c10(ti % NTRK, i, t, v->note, e->oneshot)
-                     + ts_micro_pitch_c10(ti % NTRK, t, v->note, e->oneshot);
+                     + ts_micro_pitch_c10(ti % NTRK, t, v->note, e->oneshot)
+                     + fl_p;
+        dcut += fl_c;
         if (fc10 != 0) {
             int32_t fp16 = fc10 >= 0 ? fc10 * 16 / 1000 : -((-fc10 * 16 + 999) / 1000);
             int32_t ffine = (fc10 * 16 - fp16 * 1000) * 2367 / 160000;
@@ -2224,7 +2234,13 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
 #endif
     if (v->vel > 110)                               /* accent opens the filter with the env */
         m.cutoff += (m.envq15 * 24) >> 7;
-    m.shape = (64 << 8) + ((lfo_v * p[P_LD_SHP]) >> 7) + ((m.envq15 * p[P_ED_SHP]) >> 7);
+    {
+        int32_t fl_s_m = 0;
+#if FELUCCA_UNLEASHED
+        ul_flavour_voice_offsets(ti % NTRK, i, v->note, 0, 0, &fl_s_m, 0);
+#endif
+        m.shape = (64 << 8) + ((lfo_v * p[P_LD_SHP]) >> 7) + ((m.envq15 * p[P_ED_SHP]) >> 7) + fl_s_m;
+    }
 #if FELUCCA_UNLEASHED
     if (MOD(t).on || (ul_smat_has[ti % NTRK] & 2u)) /* modulation matrix + 24-slot Super-Matrix */
 #else

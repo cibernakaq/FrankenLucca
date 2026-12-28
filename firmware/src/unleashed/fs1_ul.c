@@ -774,6 +774,111 @@ static int fs1_forge_start_read(uint8_t target, uint8_t slot, const char *rel_na
     return 1;
 }
 
+/* v5.49: Load user .wav impulse response from /data/irs/<name> into IT_CONVL UPOLS slot 0..3 */
+static uint8_t fs1_ir_slot;
+static char fs1_ir_name[48];
+
+static int fs1_parse_wav_mono_f32(const uint8_t *buf, uint32_t len, float *out, uint32_t max_out, uint32_t *out_sr, uint32_t *out_n)
+{
+    uint32_t pos = 12u, ch = 1u, sr = 44100u, bps = 16u, fmt = 1u, got = 0u;
+    if (!buf || len < 44u || memcmp(buf, "RIFF", 4u) != 0 || memcmp(buf + 8u, "WAVE", 4u) != 0)
+        return 0;
+    while (pos + 8u <= len) {
+        uint32_t csz = (uint32_t)buf[pos + 4u] | ((uint32_t)buf[pos + 5u] << 8)
+                     | ((uint32_t)buf[pos + 6u] << 16) | ((uint32_t)buf[pos + 7u] << 24);
+        const uint8_t *cd = buf + pos + 8u;
+        if (pos + 8u + csz > len) csz = len - (pos + 8u);
+        if (memcmp(buf + pos, "fmt ", 4u) == 0 && csz >= 16u) {
+            fmt = (uint32_t)cd[0] | ((uint32_t)cd[1] << 8);
+            ch  = (uint32_t)cd[2] | ((uint32_t)cd[3] << 8);
+            sr  = (uint32_t)cd[4] | ((uint32_t)cd[5] << 8) | ((uint32_t)cd[6] << 16) | ((uint32_t)cd[7] << 24);
+            bps = (uint32_t)cd[14] | ((uint32_t)cd[15] << 8);
+        } else if (memcmp(buf + pos, "data", 4u) == 0 && ch > 0u) {
+            uint32_t frame_b = ch * (bps >> 3);
+            if (frame_b == 0u) break;
+            uint32_t frames = csz / frame_b, i;
+            if (frames > max_out) frames = max_out;
+            for (i = 0u; i < frames; i++) {
+                const uint8_t *fp = cd + i * frame_b;
+                float s = 0.0f;
+                if (fmt == 1u && bps == 16u) {
+                    int16_t v = (int16_t)((uint16_t)fp[0] | ((uint16_t)fp[1] << 8));
+                    s = (float)v * (1.0f / 32768.0f);
+                } else if (fmt == 1u && bps == 24u) {
+                    int32_t v = (int32_t)((uint32_t)fp[0] | ((uint32_t)fp[1] << 8) | ((uint32_t)fp[2] << 16));
+                    if (v & 0x800000) v |= (int32_t)0xFF000000u;
+                    s = (float)v * (1.0f / 8388608.0f);
+                } else if (fmt == 3u && bps == 32u) {
+                    float fv = 0.0f;
+                    memcpy(&fv, fp, 4u);
+                    s = (fv >= -4.0f && fv <= 4.0f) ? fv : 0.0f;
+                }
+                out[got++] = s;
+            }
+            break;
+        }
+        pos += 8u + csz + (csz & 1u);
+    }
+    if (out_sr) *out_sr = sr ? sr : 44100u;
+    if (out_n) *out_n = got;
+    return got >= 16u;
+}
+
+static void fs1_on_ir_done(int32_t rc, uint32_t len)
+{
+    if (rc >= 0 && len >= 44u) {
+        static float ir_tmp[UL_UPOLS_USR_MAXSMP];
+        uint32_t sr = 44100u, cnt = 0u;
+        if (fs1_parse_wav_mono_f32(fs1.buf, len, ir_tmp, UL_UPOLS_USR_MAXSMP, &sr, &cnt)) {
+            ul_convl_load_usr_ir_pcm(fs1_ir_slot, ir_tmp, cnt, sr, fs1_ir_name);
+            ui_message("IR LOADED");
+        } else {
+            ui_message("IR WAV ERR");
+        }
+    } else {
+        ui_message(rc == FS1_ENOENT ? "IR WAV MISSING" : "IR LOAD ERR");
+    }
+    fs1.ui_ver++;
+    ui.force = 1;
+}
+
+static int fs1_ir_start_read(uint8_t slot, const char *rel_name)
+{
+    uint32_t i = 0u, j = 0u, chunk;
+    const char *dir = "/data/irs";
+    if (!rel_name || !rel_name[0]) return FS1_ENOENT;
+    for (j = 0u; rel_name[j]; j++) {
+        char c = rel_name[j];
+        if (c == '/' || c == '\\') return FS1_ENOENT;
+        if (c == '.' && rel_name[j + 1u] == '.') return FS1_ENOENT;
+    }
+    if (fs1_busy()) return FS1_EBUSY;
+    fs1_ir_slot = (uint8_t)(slot % UL_UPOLS_USR_IRS);
+    for (j = 0u; rel_name[j] && j + 1u < sizeof(fs1_ir_name); j++)
+        fs1_ir_name[j] = rel_name[j];
+    fs1_ir_name[j] = 0;
+    for (j = 0u; dir[j] && i + 2u < sizeof(fs1.job_path); j++) fs1.job_path[i++] = dir[j];
+    fs1.job_path[i++] = '/';
+    for (j = 0u; fs1_ir_name[j] && i + 1u < sizeof(fs1.job_path); j++) fs1.job_path[i++] = fs1_ir_name[j];
+    fs1.job_path[i] = 0;
+    fs1.job = FS1_JOB_READ;
+    fs1.job_kind = FS1_KIND_SMP;
+    fs1.job_len = 0u;
+    fs1.job_off = 0u;
+    fs1.cb = fs1_on_ir_done;
+    chunk = FS1_BUF_CAP > FS1_CHUNK_CAP ? FS1_CHUNK_CAP : FS1_BUF_CAP;
+    fs1.req_id = rfm1_fs_request(FS1_OP_READ, fs1.job_path, (int32_t)fs1_str_len(fs1.job_path),
+                                 0, fs1.buf, (int32_t)chunk);
+    if (fs1.req_id <= 0) {
+        int32_t rc = fs1.req_id;
+        if (rc == FS1_ENOFOLDER) fs1.available = 0;
+        fs1.job = FS1_JOB_NONE;
+        fs1.cb = 0;
+        return rc;
+    }
+    return 1;
+}
+
 static void fs1_sync_tick(void);
 static void fs1_gm_sf2_pump_tick(void);
 

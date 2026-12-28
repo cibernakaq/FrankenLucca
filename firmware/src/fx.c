@@ -2111,11 +2111,15 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
                     ul_trk_f32_c[ti_v][i] = fc_s;
                     ul_trk_f32_d[ti_v][i] = fd_s;
                     ul_trk_f32_v[ti_v][i] = fv_s;
-                    SM(fl)[i] += fl_s;
-                    SM(fr)[i] += fr_s;
-                    SM(fc)[i] += fc_s;
-                    SM(fd)[i] += fd_s;
-                    SM(fv)[i] += fv_s;
+                }
+                ul_sss_mix_tail_f32(ti_v, ul_trk_f32_l[ti_v], ul_trk_f32_r[ti_v], n);
+                ul_sss_record_block(ti_v, ul_trk_f32_l[ti_v], ul_trk_f32_r[ti_v], n);
+                for (i = 0; i < n; i++) {
+                    SM(fl)[i] += ul_trk_f32_l[ti_v][i];
+                    SM(fr)[i] += ul_trk_f32_r[ti_v][i];
+                    SM(fc)[i] += ul_trk_f32_c[ti_v][i];
+                    SM(fd)[i] += ul_trk_f32_d[ti_v][i];
+                    SM(fv)[i] += ul_trk_f32_v[ti_v][i];
                 }
                 ul_trk_f32_on[ti_v] = 1u;
             }
@@ -2744,6 +2748,8 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                             ul_trk_f32_r[ti_f][i] -= yf * gr_f;
                         }
                     }
+                    ul_sss_mix_tail_f32(ti_f, ul_trk_f32_l[ti_f], ul_trk_f32_r[ti_f], n);
+                    ul_sss_record_block(ti_f, ul_trk_f32_l[ti_f], ul_trk_f32_r[ti_f], n);
                     for (i = 0; i < n; i++) {
                         SM(fl)[i] += ul_trk_f32_l[ti_f][i];
                         SM(fr)[i] += ul_trk_f32_r[ti_f][i];
@@ -2856,6 +2862,7 @@ static void ul_master_f32_reset_state(void)
     memset(track_dist_f32_st, 0, sizeof track_dist_f32_st);
     memset(ul_mix_init, 0, sizeof ul_mix_init);
     memset(ul_mix_prev_pk, 0, sizeof ul_mix_prev_pk);
+    ul_sss_reset_all();
 }
 
 static void ul_f32_sanitize_block(float *l, float *r, uint32_t n)

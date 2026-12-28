@@ -603,6 +603,7 @@ def main() -> int:
             ("test_ola5_spatial_fem_qa", "test_ola5_spatial_fem_qa", ["tests/test_ola5_spatial_fem_qa.c"], None, [], False),
             ("test_add512_qa", "test_add512_qa", ["tests/test_add512_qa.c"], None, [], False),
             ("test_v548_parity_qa", "test_v548_parity_qa", ["tests/test_v548_parity_qa.c"], None, [], False),
+            ("test_v549_flagship_qa", "test_v549_flagship_qa", ["tests/test_v549_flagship_qa.c"], None, [], False),
         ])
 
     if want_quick_dsp or want_dsp:

@@ -1229,11 +1229,14 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
         }
         break;
     }
-    case 47: { /* IT_CONVL: Signalsmith RealFFT Partitioned Convolution (bound) or 32-tap FIR + 4-stage Allpass Tail fallback: A=IR(0..7), B=DAMP, C=LVL */
-        uint32_t ir_idx = (uint32_t)((a * (int32_t)UL_CONVL_IR_N) >> 7);
+    case 47: { /* IT_CONVL: v5.49 UPOLS NEON Partitioned Convolution (8 factory + 4 user .wav IRs) or Signalsmith bound: A=IR(0..11), B=DAMP, C=LVL */
+        uint32_t ti_cv = (ti < NTRK) ? ti : 0u;
+        uint32_t ir_idx = (ul_convl_trk_usr_sel[ti_cv] >= 8u && ul_convl_trk_usr_sel[ti_cv] < UL_UPOLS_TOTAL_IRS)
+                        ? (uint32_t)ul_convl_trk_usr_sel[ti_cv]
+                        : (uint32_t)((a * (int32_t)UL_CONVL_IR_N) >> 7);
         int32_t lvl = LEVEL_Q12[pc & 127];
-        if (ir_idx >= UL_CONVL_IR_N) ir_idx = 0u;
-        if (ul_w3_hooks.convl_f32) {
+        if (ir_idx >= UL_UPOLS_TOTAL_IRS) ir_idx = 0u;
+        if (ul_w3_hooks.convl_f32 && ir_idx < UL_CONVL_IR_N) {
             float fbuf[CTL];
             uint32_t blk = n > CTL ? CTL : n;
             float tone01 = 1.0f - (float)pb * (0.85f / 127.0f);
@@ -1247,42 +1250,18 @@ static __attribute__((noinline)) void ins_ul_run(uint32_t slot, ins_t *s, const 
                 b[i] = ul_ins_mix(x, y, s->w);
             }
         } else {
-            static const uint16_t AP_LEN[4] = {113u, 179u, 263u, 373u};
-            int32_t damp_k = ins_lpk(127 - ((pb * 110) >> 7));
-            const int16_t *ir = UL_CONVL_IRS[ir_idx];
-            int16_t *hist = ins_ul_comb[si];
-            int16_t *tail = ins_ul_line[si];
-            uint32_t wp = u->convl_wp & 31u, twp = u->ps_wp, k;
-            int32_t lp = u->convl_lp;
-            float ap_g = (ir_idx == 4u) ? 0.15f : 0.48f;
-            for (i = 0u; i < n; i++) {
-                int32_t x = b[i], y;
-                int64_t acc = 0;
-                float yf, tap;
+            float fbuf[CTL];
+            uint32_t blk = n > CTL ? CTL : n;
+            float tone01 = 1.0f - (float)pb * (0.85f / 127.0f);
+            for (i = 0u; i < blk; i++)
+                fbuf[i] = (float)b[i] * (1.0f / 32768.0f);
+            ul_upols_process_f32(si, fbuf, blk, ir_idx, tone01);
+            for (i = 0u; i < blk; i++) {
+                int32_t x = b[i];
+                int32_t y = clamp((((int32_t)(fbuf[i] * 32768.0f)) * lvl) >> 12, -262144, 262144);
                 s->w += clamp(tw - s->w, -SL_SLOPE, SL_SLOPE);
-                hist[wp] = (int16_t)clamp((x + 4) >> 3, -32767, 32767);
-                for (k = 0u; k < UL_CONVL_TAPS; k++)
-                    acc += (int64_t)hist[(wp - k) & 31u] * (int64_t)ir[k];
-                wp = (wp + 1u) & 31u;
-                yf = (float)(acc >> 14) * (8.0f / 32768.0f);
-                /* 4-stage Schroeder allpass dispersion tail for C99 fallback */
-                for (k = 0u; k < 4u; k++) {
-                    uint32_t base = k * 512u;
-                    float bo = (float)tail[base + ((twp - AP_LEN[k]) & 511u)] * (1.0f / 32768.0f);
-                    float v = yf + ap_g * bo;
-                    tail[base + (twp & 511u)] = (int16_t)clamp((int32_t)(fm_clampf(v, -1.0f, 1.0f) * 32767.0f), -32767, 32767);
-                    yf = bo - ap_g * v;
-                }
-                tap = yf * 0.55f + (float)(acc >> 14) * (4.0f / 32768.0f);
-                twp++;
-                y = (int32_t)(tap * 32768.0f);
-                lp += mulq16(y - lp, (uint32_t)damp_k);
-                y = clamp((lp * lvl) >> 12, -262144, 262144);
                 b[i] = ul_ins_mix(x, y, s->w);
             }
-            u->convl_wp = (uint16_t)wp;
-            u->ps_wp = (uint16_t)twp;
-            u->convl_lp = lp;
         }
         break;
     }
