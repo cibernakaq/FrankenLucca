@@ -748,6 +748,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--folder", type=Path, help="Optional fs1 /data/ folder passed via --folder to rfm1_run.")
     ap.add_argument("--shots", type=Path, help="Optional JSON manifest of ScreenShotSpec entries.")
     ap.add_argument("--convert-ppm", type=Path, help="Directory of existing .ppm files to convert into PNGs.")
+    ap.add_argument("--fb800", action="store_true", help="Invoke build/host/render_fb800 to capture 800x600 HD screens (with optional --shots manifest).")
+    ap.add_argument("--fb800-bin", type=Path, help="Explicit path to render_fb800(.exe).")
     ap.add_argument("--tablet-capture", help="Capture live Android screen via `android screen capture` with slug.")
     ap.add_argument("--tablet-annotate", action="store_true", help="Pass --annotate to `android screen capture`.")
     ap.add_argument("--import-tablet", type=Path, help="Import & validate existing tablet PNGs from directory.")
@@ -767,6 +769,35 @@ def main(argv: list[str] | None = None) -> int:
             return run_self_test(args.out)
 
         did_work = False
+
+        if args.fb800:
+            exe = args.fb800_bin
+            if exe is None:
+                for cand in (
+                    REPO_ROOT / "build" / "host" / "render_fb800.exe",
+                    REPO_ROOT / "build" / "host" / "render_fb800",
+                    REPO_ROOT / "build" / "render_fb800.exe",
+                    REPO_ROOT / "build" / "render_fb800",
+                ):
+                    if cand.is_file():
+                        exe = cand
+                        break
+            if exe is None or not exe.is_file():
+                raise RenderScreenError("render_fb800 binary not found (build tools/render_fb800.c or pass --fb800-bin)")
+            with tempfile.TemporaryDirectory(prefix="fl_fb800_") as td:
+                cmd = [str(exe), "--out-dir", td]
+                if args.shots is not None:
+                    cmd.extend(["--manifest", str(args.shots)])
+                rc = subprocess.run(cmd, check=False).returncode
+                if rc != 0:
+                    raise RenderScreenError(f"render_fb800 failed with exit code {rc}")
+                args.out_dir.mkdir(parents=True, exist_ok=True)
+                for ppm in sorted(Path(td).glob("*.ppm")):
+                    dst = args.out_dir / f"{ppm.stem}.png"
+                    w, h = convert_ppm_to_png(ppm, dst, use_pillow=use_pillow)
+                    verify_png(dst, expected_size=(w, h))
+                    print(f"[FB800] {ppm.name} -> {dst} ({w}x{h})")
+            did_work = True
 
         if args.convert_ppm is not None:
             if not args.convert_ppm.is_dir():

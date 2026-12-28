@@ -43,6 +43,7 @@ typedef struct {
     int32_t noise;
     int32_t drift, filter_drift, amp_drift, env_drift;
     float filter_prev, amp_prev;
+    float poly_gain_prev, onset_gain;
     int32_t glide_pitch, last_pcm;
     float coupling;
     int32_t vel_amp;
@@ -55,7 +56,7 @@ typedef struct {
 } p5s_voice_t;
 
 typedef struct {
-    float f0, a0, f1, a1, cut, k, filter_gain, filter_velocity, amp_velocity, env_amount;
+    float f0, a0, f1, a1, cut, k, filter_gain, filter_velocity, poly0, poly1, env_amount;
     float pa_env, pa_b, pf_env, pf_b, pw_env, pw_b, pwm_a, pwm_b, la, lb, ln;
     uint32_t ia, ib;
     const float *wheel, *wheel_pitch;
@@ -303,9 +304,11 @@ static void p5s_note_on(track_t *t, voice_t *v)
 #endif
         /* Thermal excitation seeds filter self-oscillation when mixer is shut */
         if (p[P5S_RESONANCE] >= 110u && !p[P5S_LEVEL_A] && !p[P5S_LEVEL_B] && !p[P5S_NOISE]) {
-            s->z[0] = 0.25f;
-            s->z[2] = -0.25f;
+            s->z[0] = 0.08f;
+            s->z[2] = -0.08f;
         }
+        s->poly_gain_prev = 1.0f;
+        s->onset_gain = 0.0f;
         s->noise = (int32_t)(0x5A1793u + v->age * 17u + (uint32_t)(v - t->v) * 101u);
         s->vel_amp = p[P5S_VEL_AMP] ? (int32_t)v->mvel * 258 : 32767;
         s->glide_pitch = part->last_pitch ? part->last_pitch : v->pitch16;
@@ -562,11 +565,13 @@ static void p5s_samples(p5s_voice_t *__restrict s, const uint8_t *__restrict p,
 {
     int32_t last = 0;
     float coupling = s->coupling;
+    float og = s->onset_gain;
     uint32_t fixed_pw_b = p5s_pw(c->pwm_b), i, os;
     for (i = 0; i < n; i++) {
         float time = (float)(i + 1u) * (1.0f / (float)n);
         float fe = c->f0 + (c->f1 - c->f0) * time;
         float ae = c->a0 + (c->a1 - c->a0) * time;
+        float pg = c->poly0 + (c->poly1 - c->poly0) * time;
         float sum = 0.0f, gain, amp;
         float os_buf[P5S_OVERSAMPLE];
         for (os = 0; os < P5S_OVERSAMPLE; os++) {
@@ -624,11 +629,13 @@ static void p5s_samples(p5s_voice_t *__restrict s, const uint8_t *__restrict p,
 #endif
         coupling += (sum - coupling) * P5S_COUPLE;
         sum -= coupling;
-        gain = ae * c->amp_velocity * (1.0f + (float)s->amp_drift / 32768.0f);
+        if (og < 1.0f) { og += (1.0f / 160.0f); if (og > 1.0f) og = 1.0f; } /* ~3.6 ms click-free onset ramp */
+        gain = ae * og * pg * (1.0f + (float)s->amp_drift / 32768.0f);
         amp = ((float)m->amp0 + (float)(m->amp1 - m->amp0) * time) * (1.0f / 32768.0f);
         last = (int32_t)(sum * gain * amp * (2.0f * (float)VOICE_FS));
         out[i] += last;
     }
+    s->onset_gain = og;
     s->last_pcm = last;
     s->coupling = p5s_flush(coupling);
 }
@@ -707,8 +714,8 @@ static void p5s_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
     c.k = base->k;
     c.filter_gain = base->filter_gain;
     c.filter_velocity = (float)filter_velocity / 32768.0f;
-    c.amp_velocity = 1.0f;
     {
+        float poly_target = 1.0f;
         uint32_t seen[4] = { 0u, 0u, 0u, 0u };
         uint32_t n_notes = 0u, kv;
         for (kv = 0u; kv < NVOICE; kv++) {
@@ -722,7 +729,10 @@ static void p5s_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const v
             }
         }
         if (n_notes > 1u)
-            c.amp_velocity = fm_rsqrtf(0.45f + 0.55f * (float)n_notes);
+            poly_target = fm_rsqrtf(0.45f + 0.55f * (float)n_notes);
+        c.poly0 = s->poly_gain_prev > 0.0f ? s->poly_gain_prev : poly_target;
+        c.poly1 = poly_target;
+        s->poly_gain_prev = poly_target;
     }
     c.env_amount = base->env_amount;
     c.pa_env = base->pa_env;

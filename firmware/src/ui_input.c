@@ -1927,6 +1927,22 @@ static void ui_notices(void)
     }
 }
 
+#if FELUCCA_UNLEASHED
+static void seq_clear_all_tracks(void)
+{
+    uint32_t ti;
+    for (ti = 0u; ti < NTRK; ti++) {
+        track_t *t = &trk[ti];
+        track_defaults_steps(t);
+        motion_clear(t);
+        t->nheld = 0;
+        t->arp_phys = 0;
+        pat_sig[ti] = ~steps_sig(t);
+    }
+    ui.force = 1;
+}
+#endif
+
 static void ui_confirm_handle(uint32_t oct)
 {
     if (oct & 2u) {
@@ -1973,6 +1989,11 @@ static void ui_confirm_handle(uint32_t oct)
             project_load(ui.confirm_trk % PROJ_SLOTS);
         } else if (kind == CF_CLEAR_ALL) {
             (void)project_new();
+#if FELUCCA_UNLEASHED
+        } else if (kind == CF_CLEAR_ALL_SEQ) {
+            seq_clear_all_tracks();
+            ui_message("ALL SEQ CLEARED");
+#endif
         } else if (kind == CF_CLEAN_SOUND) {
             if (!chain_busy()) { clean_engine(); ui_message("CLEAN INIT"); }
         } else {
@@ -2509,6 +2530,7 @@ static void ui_input(void)
         static uint32_t play_last_ms;
         if (play_last_ms && fm1_ms - play_last_ms <= 300u) {
             fx_flush_req = 1;
+            ul_mlib_transport_btn(0u);
             transport_req = 2;
             play_last_ms = 0;
             ui_message("STOP ALL");

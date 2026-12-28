@@ -710,7 +710,11 @@ static void up_ui_named(uint32_t op, uint32_t k, const char *name, uint32_t cat)
     if (op == 0u) {
         up_load(k);
         if (up_has_pat(k))                              /* SAVE > PHRASES starts at its pattern */
+#if FELUCCA_UNLEASHED
+            ui.ppick = (uint8_t)(NPATTERNS + N_UL_SEQ_PHRASES + up_pat_rank(k));
+#else
             ui.ppick = (uint8_t)(NPATTERNS + up_pat_rank(k));
+#endif
         ui_say("LOADED ", l);
         return;
     }

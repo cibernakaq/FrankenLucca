@@ -102,6 +102,27 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
             ed_b((uint32_t)clamp(v + 64, 0, 127));
             return 1;
         }
+        if (sub == 9u && n >= 2u) { /* v5.45 SEQ_CLEAR [94, 30, 9, scope(0..7 or 127=ALL)] */
+            uint32_t scope = a[1];
+            uint32_t cleared_mask = 0u;
+            if (scope == 127u) {
+                seq_clear_all_tracks();
+                cleared_mask = (1u << NTRK) - 1u;
+            } else {
+                uint32_t cti = scope % NTRK;
+                track_t *ct = &trk[cti];
+                load_begin(ct, UNDO_PAT);
+                track_defaults_steps(ct);
+                load_end(ct);
+                ct->nheld = 0;
+                ct->arp_phys = 0;
+                pat_sig[cti] = ~steps_sig(ct);
+                cleared_mask = 1u << cti;
+            }
+            ui.force = 1;
+            ed_b(94u); ed_b(30u); ed_b(9u); ed_b((uint8_t)(scope & 127u)); ed_b((uint8_t)(cleared_mask & 127u)); ed_b((uint8_t)((cleared_mask >> 7) & 1u));
+            return 1;
+        }
         if (sub == 4u && n >= 6u) { /* MOTION10_SET [94, 30, 4, trk, lo7, hi3, param, val+64] */
             uint32_t si = (((uint32_t)a[3] & 7u) << 7) | (a[2] & 127u);
             uint32_t pid = a[4] & 127u;

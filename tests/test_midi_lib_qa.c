@@ -246,6 +246,53 @@ int main(void)
                ok ? "PASS" : "FAIL", name_ok, flt_ok, bind_ok);
     }
 
+    /* L6: v5.45 - 256 songs, live delete sync, USR phrase save/preview/load, SPLIT->SONG */
+    {
+        memset(&ul_mlib, 0, sizeof ul_mlib);
+        ul_mlib_init();
+        int cap_ok = (UL_MLIB_MAX_SONGS >= 256u);
+        for (int i = 0; i < 150; i++) {
+            char nm[32];
+            snprintf(nm, sizeof nm, "SONG_%03d.MID", i);
+            if (ul_mlib_add_song(nm) < 0) cap_ok = 0;
+        }
+        int added_ok = (ul_mlib.song_count == 150u);
+        /* Simulate fs1 rescan containing only 2 files (live deletion of other 148) */
+        fs1.available = 1u;
+        fs1.scanned[FS1_KIND_MIDI] = 1u;
+        fs1.count[FS1_KIND_MIDI] = 2u;
+        strcpy(fs1.names[FS1_KIND_MIDI][0], "SONG_042.MID");
+        strcpy(fs1.names[FS1_KIND_MIDI][1], "NEW_TRACK.MID");
+        ul_mlib.loaded_song = 42u; /* "SONG_042.MID" */
+        fs1.ui_ver++;
+        ul_mlib.last_fs1_ver = 0xFFFFFFFFu;
+        ul_mlib_sync_from_fs1();
+        int del_ok = (ul_mlib.song_count == 2u &&
+                      ul_mlib.loaded_song < ul_mlib.song_count &&
+                      strcmp(ul_mlib.songs[ul_mlib.loaded_song], "SONG_042.MID") == 0);
+        /* USR Pattern Phrase save -> preview -> load */
+        ul_usr_phr_sync_clear();
+        step_clear(&trk[0].step[0]);
+        trk[0].step[0].time = ST_NOTE; trk[0].step[0].n = 1u; trk[0].step[0].note[0] = 60u;
+        step_set_vel(&trk[0].step[0], 100u);
+        trk[0].p[P_SLEN] = 16; trk[0].p[P_SDIV] = 2;
+        int save_rc = ul_usr_phr_save_track(&trk[0], "MY_GROOVE");
+        step_t pv[128]; uint16_t plen = 0; uint8_t pdiv = 0, pswg = 0, pgat = 0;
+        int pv_ok = ul_usr_phr_fill_preview(0u, pv, &plen, &pdiv, &pswg, &pgat) && step_on(&pv[0]) && pv[0].note[0] == 60u;
+        int ld_ok = ul_usr_phr_load_to_track(&trk[1], 0u) && step_on(&trk[1].step[0]) && trk[1].step[0].note[0] == 60u;
+        int usr_ok = (save_rc == 0 && ul_usr_phr_count() == 1u &&
+                      strcmp(ul_usr_phr_label(0u), "MY_GROOVE") == 0 && pv_ok && ld_ok);
+        /* SPLIT -> SONG CHAIN */
+        ul_lmid_host_ensure_bound();
+        (void)ul_lmid_load(TINY_MID, (uint32_t)sizeof TINY_MID);
+        uint32_t sects = ul_mlib_split_to_song_chain(2u, 1u);
+        int split_ok = (sects >= 1u);
+        int ok = (cap_ok && added_ok && del_ok && usr_ok && split_ok);
+        if (!ok) fails++;
+        printf("  [%s] L6_V545_256_RESCAN_USR_SPLIT cap=%d added=%d del=%d usr=%d split=%u\n",
+               ok ? "PASS" : "FAIL", cap_ok, added_ok, del_ok, usr_ok, (unsigned)sects);
+    }
+
     printf("MIDI_LIB_QA: total_failures=%d\n", fails);
     return fails ? 1 : 0;
 }

@@ -122,14 +122,65 @@ static void pick_engine(fl_daw_t *ctx, uint32_t eng_id)
     step_ms(ctx, 120u);
 }
 
+static void capture_named_slug(fl_daw_t *ctx, const char *out_dir, const char *slug, const char *page_opt)
+{
+    if (strcmp(slug, "home") == 0 || strcmp(slug, "fw_home") == 0) {
+        ui.home = 1u; ui.menu = 0u; step_ms(ctx, 60u);
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_mixer") == 0) {
+        press_btn(ctx, B_HOME, 45u);
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_parts") == 0) {
+        press_btn(ctx, B_HOME, 45u); go_page_title(ctx, "PARTS");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_edit_filter") == 0) {
+        press_btn(ctx, B_EDIT, 45u); go_page_title(ctx, "FILTER");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_env") == 0) {
+        press_btn(ctx, B_ENV, 45u); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_lfo") == 0) {
+        press_btn(ctx, B_LFO, 45u); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_fx") == 0) {
+        press_btn(ctx, B_FX, 45u); go_page_title(ctx, "FX"); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_seq_step") == 0) {
+        press_btn(ctx, B_SEQ, 45u); go_page_title(ctx, "STEP"); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_save_presets") == 0) {
+        press_btn(ctx, B_SAVE, 45u); go_page_title(ctx, "PRESETS"); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_midi_lib") == 0) {
+        go_exact_title(ctx, "MIDI LIB"); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_midi_mix") == 0) {
+        go_exact_title(ctx, "MIDI MIX"); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_midi_seq") == 0) {
+        go_exact_title(ctx, "MIDI>SEQ"); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_phrases") == 0) {
+        go_exact_title(ctx, "PHRASES"); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "menu_800") == 0) {
+        ui.home = 0u; ui.menu = 1u; ui.menu_sel = 0u; step_ms(ctx, 30u);
+        write_ppm(out_dir, slug); ui.menu = 0u;
+    } else if (strcmp(slug, "name_800") == 0) {
+        name_open(NK_USER_SAVE, 0u); step_ms(ctx, 30u);
+        write_ppm(out_dir, slug); name_close();
+    } else if (page_opt && page_opt[0]) {
+        go_exact_title(ctx, page_opt);
+        write_ppm(out_dir, slug);
+    } else {
+        fprintf(stderr, "Unknown manifest slug '%s'\n", slug);
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *out_dir = "build/screens_800";
+    const char *manifest_path = 0;
     int home_only = 0;
     int ai;
     for (ai = 1; ai < argc; ai++) {
         if (strcmp(argv[ai], "--home") == 0)
             home_only = 1;
+        else if (strcmp(argv[ai], "--manifest") == 0 && ai + 1 < argc)
+            manifest_path = argv[++ai];
+        else if (strcmp(argv[ai], "--out-dir") == 0 && ai + 1 < argc)
+            out_dir = argv[++ai];
         else
             out_dir = argv[ai];
     }
@@ -143,6 +194,33 @@ int main(int argc, char **argv)
     send_midi3(0x90u, 64u, 100u);
     send_midi3(0x90u, 67u, 104u);
     step_ms(ctx, 120u);
+
+    if (manifest_path) {
+        FILE *mf = fopen(manifest_path, "r");
+        char line[256];
+        if (!mf) { fprintf(stderr, "Cannot open manifest %s\n", manifest_path); fl_daw_destroy(ctx); return 2; }
+        while (fgets(line, (int)sizeof line, mf)) {
+            char *p = line;
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == '\0' || *p == '\n' || *p == '\r' || *p == '#') continue;
+            {
+                char *end = p + strlen(p);
+                while (end > p && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t')) *--end = '\0';
+            }
+            char *sep = strchr(p, ' ');
+            if (!sep) sep = strchr(p, '\t');
+            if (sep) {
+                *sep++ = '\0';
+                while (*sep == ' ' || *sep == '\t') sep++;
+            }
+            capture_named_slug(ctx, out_dir, p, sep);
+        }
+        fclose(mf);
+        send_midi3(0xB0u, 123u, 0u);
+        step_ms(ctx, 40u);
+        fl_daw_destroy(ctx);
+        return 0;
+    }
 
     /* 1. Home */
     write_ppm(out_dir, "home");

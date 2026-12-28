@@ -16,7 +16,8 @@
 
 #include <stdint.h>
 
-#define UL_MLIB_MAX_SONGS   64u
+#define UL_MLIB_MAX_SONGS   256u
+#define UL_MLIB_NONE        0xFFFFu
 #define UL_MLIB_MAX_LISTS   8u
 #define UL_MLIB_LIST_CAP    32u
 #define UL_MLIB_MAX_SRC     16u
@@ -26,7 +27,7 @@
 typedef struct {
     char     name[UL_MLIB_LNAME_LEN];
     uint8_t  count;
-    uint8_t  items[UL_MLIB_LIST_CAP]; /* indices into mlib.songs[] */
+    uint16_t items[UL_MLIB_LIST_CAP]; /* indices into mlib.songs[] */
 } ul_mlib_list_t;
 
 typedef struct {
@@ -42,11 +43,13 @@ typedef struct {
 } ul_mlib_map_entry_t;
 
 typedef struct {
-    uint8_t  song_count;
+    uint16_t song_count;
     char     songs[UL_MLIB_MAX_SONGS][UL_MLIB_NAME_LEN];
     uint8_t  cur_list;     /* 0 = ALL, 1..7 = user playlist */
-    uint8_t  cur_pos;      /* cursor inside active playlist */
-    uint8_t  loaded_song;  /* 0xFF = none */
+    uint16_t cur_pos;      /* cursor inside active playlist */
+    uint16_t list_scroll;  /* v5.45: independent scroll top row for MIDI LIB */
+    uint16_t loaded_song;  /* UL_MLIB_NONE (0xFFFF) = none */
+    uint32_t last_fs1_ver; /* v5.45: tracks fs1.ui_ver for full add+delete rebuild */
     uint8_t  auto_next;    /* 0/1 advance to next song when playback reaches end */
     uint8_t  ui_src;       /* selected source 0..15 in MIDI MIX */
     uint8_t  ui_op;        /* cursor for K4 action in MIDI LIB */
@@ -69,7 +72,7 @@ static void ul_mlib_init(void);
 static int  ul_mlib_add_song(const char *name);
 static uint32_t ul_mlib_list_len(uint32_t list_idx);
 static int  ul_mlib_list_song_idx(uint32_t list_idx, uint32_t pos);
-static int  ul_mlib_list_add(uint32_t list_idx, uint8_t song_idx);
+static int  ul_mlib_list_add(uint32_t list_idx, uint16_t song_idx);
 static int  ul_mlib_list_remove(uint32_t list_idx, uint32_t pos);
 static int  ul_mlib_list_move(uint32_t list_idx, uint32_t pos, int delta);
 static int  ul_mlib_list_rename(uint32_t list_idx, const char *name);
@@ -81,5 +84,9 @@ static void ul_mlib_set_map_entry(uint32_t src, uint8_t dst_mode, uint8_t dst_id
                                   uint8_t engine, uint8_t preset, uint8_t mute,
                                   uint8_t solo, int8_t transpose);
 static uint32_t ul_mlib_export_to_seq_ex(uint32_t start_bar, uint32_t end_bar, uint32_t qdiv, uint32_t mode);
+static uint32_t ul_mlib_split_to_song_chain(uint32_t qdiv, uint32_t mode);
+static int  ul_mlib_is_playing(void);
+static int  ul_mlib_is_paused(void);
+static void ul_mlib_transport_btn(uint32_t action);
 
 #endif /* UNLEASHED_UL_MIDI_LIB_H */

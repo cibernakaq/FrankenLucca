@@ -44,7 +44,8 @@ enum {
     FS1_KIND_PRST = 6,
     FS1_KIND_TXT  = 7,
     FS1_KIND_TUN  = 8,
-    FS1_KIND_MIDI = 9
+    FS1_KIND_MIDI = 9,
+    FS1_KIND_PHR  = 10
 };
 
 #define FS1_MAX_FILES 1024u
@@ -76,7 +77,8 @@ static const char *const FS1_DIRS[FS1_KIND_N] = {
     "/data/presets",
     "/data/text",
     "/data/tunings",
-    "/data/midi"
+    "/data/midi",
+    "/data/phrases"
 };
 static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".f11",
@@ -88,7 +90,8 @@ static const char *const FS1_EXTS[FS1_KIND_N] = {
     ".u1p",
     ".txt",
     ".scl",
-    ".mid"
+    ".mid",
+    ".fpt"
 };
 static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "PROJ",
@@ -100,7 +103,8 @@ static const char *const FS1_KIND_SHORT[FS1_KIND_N] = {
     "PRST",
     "TEXT",
     "TUNE",
-    "MIDI"
+    "MIDI",
+    "PHR"
 };
 
 #if defined(__wasm32__) && defined(FM1CORE_RFM1)
@@ -2146,6 +2150,20 @@ static void fs1_on_sync_tun_done(int rc, uint32_t bytes)
     ui.force = 1;
 }
 
+static void ul_usr_phr_cache_blob(const char *base_name, const uint8_t *buf, uint32_t bytes);
+static void ul_usr_phr_sync_clear(void);
+
+static void fs1_on_sync_phr_done(int rc, uint32_t bytes)
+{
+    if (rc == FS1_OK && bytes > 0u) {
+        const char *base = fs1.job_path, *q = fs1.job_path;
+        while (*q) { if (*q == '/') base = q + 1; q++; }
+        ul_usr_phr_cache_blob(base, fs1.buf, bytes);
+    }
+    fs1.ui_ver++;
+    ui.force = 1;
+}
+
 static void fs1_sync_start(int manual)
 {
     if (!fs1.available) return;
@@ -2234,6 +2252,25 @@ static void fs1_sync_tick(void)
                 return;
         }
         ul_mlib_sync_from_fs1();
+        fs1.sync_phase = 8u;
+        fs1.sync_idx = 0u;
+    }
+    if (fs1.sync_phase == 8u) {
+        if (!fs1.scanned[FS1_KIND_PHR]) {
+            if (fs1_start_list(FS1_KIND_PHR) > 0)
+                return;
+        }
+        if (fs1.scanned[FS1_KIND_PHR])
+            ul_usr_phr_sync_clear();
+        fs1.sync_phase = 9u;
+        fs1.sync_idx = 0u;
+    }
+    if (fs1.sync_phase == 9u) {
+        while (fs1.sync_idx < fs1.count[FS1_KIND_PHR] && fs1.sync_idx < 64u) {
+            const char *fn = fs1.names[FS1_KIND_PHR][fs1.sync_idx++];
+            if (fs1_start_read(FS1_KIND_PHR, fn, fs1_on_sync_phr_done) > 0)
+                return;
+        }
         fs1.sync_active = 0u;
         fs1.sync_phase = 0u;
         fs1.ui_ver++;
@@ -2497,7 +2534,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 ul_lmid_get_status(&lst);
                 while (*q) { if (*q == '/') base = q + 1; q++; }
                 int si = ul_mlib_add_song(base);
-                if (si >= 0) ul_mlib.loaded_song = (uint8_t)si;
+                if (si >= 0) ul_mlib.loaded_song = (uint16_t)si;
                 /* v5.41: mirror loaded source defaults into ul_mlib.map[] */
                 for (uint32_t ms = 0u; ms < UL_LMID_MAX_SOURCES && ms < ul_lmid.num_sources; ms++) {
                     const ul_lmid_source_t *src = &ul_lmid.sources[ms];
@@ -2525,6 +2562,14 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
                 }
                 ui_message(msg);
             }
+        } else if (fs1.job_kind == FS1_KIND_PHR) {
+            const char *base = fs1.job_path, *q = fs1.job_path;
+            while (*q) { if (*q == '/') base = q + 1; q++; }
+            ul_usr_phr_cache_blob(base, fs1.buf, bytes);
+            if (fs1_unpack_pattern(fs1.buf, bytes, TSEL)) {
+                ok = 1;
+                ui_message("PHRASE LOADED");
+            }
         }
     }
     if (!ok)
@@ -2533,9 +2578,114 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
     ui.force = 1;
 }
 
+/* v5.45: User Pattern Phrases (/data/phrases/*.fpt) cached for instant USR preview & load */
+#define UL_USR_PHR_MAX   64u
+#define UL_USR_PHR_ARENA 65536u
+static uint8_t  ul_usr_phr_arena[UL_USR_PHR_ARENA] __attribute__((section(".pool")));
+static uint32_t ul_usr_phr_off[UL_USR_PHR_MAX];
+static uint32_t ul_usr_phr_len[UL_USR_PHR_MAX];
+static char     ul_usr_phr_name[UL_USR_PHR_MAX][UL_PNAME_MAX];
+static uint16_t ul_usr_phr_cnt;
+static uint32_t ul_usr_phr_arena_used;
+
+static uint32_t ul_usr_phr_count(void) { return (uint32_t)ul_usr_phr_cnt; }
+static const char *ul_usr_phr_label(uint32_t idx) { return idx < ul_usr_phr_cnt ? ul_usr_phr_name[idx] : ""; }
+static void ul_usr_phr_sync_clear(void) { ul_usr_phr_cnt = 0u; ul_usr_phr_arena_used = 0u; }
+
+static void ul_usr_phr_cache_blob(const char *base_name, const uint8_t *buf, uint32_t bytes)
+{
+    uint32_t i, slot = 0xFFFFFFFFu;
+    char nm[UL_PNAME_MAX];
+    if (!base_name || !buf || bytes < 24u || fs1_rd32(buf) != FPT_MAGIC) return;
+    str_cpy(nm, base_name, sizeof nm);
+    { uint32_t l = fs1_str_len(nm); if (l > 4u && fs1_is_ext_ci(nm, ".fpt")) nm[l - 4u] = 0; }
+    for (i = 0u; i < ul_usr_phr_cnt; i++) {
+        if (strcmp(ul_usr_phr_name[i], nm) == 0) { slot = i; break; }
+    }
+    if (slot == 0xFFFFFFFFu) {
+        if (ul_usr_phr_cnt >= UL_USR_PHR_MAX || ul_usr_phr_arena_used + bytes > UL_USR_PHR_ARENA) return;
+        slot = ul_usr_phr_cnt++;
+        ul_usr_phr_off[slot] = ul_usr_phr_arena_used;
+        ul_usr_phr_arena_used += bytes;
+    } else if (bytes > ul_usr_phr_len[slot]) {
+        if (ul_usr_phr_arena_used + bytes > UL_USR_PHR_ARENA) return;
+        ul_usr_phr_off[slot] = ul_usr_phr_arena_used;
+        ul_usr_phr_arena_used += bytes;
+    }
+    memcpy(ul_usr_phr_arena + ul_usr_phr_off[slot], buf, bytes);
+    ul_usr_phr_len[slot] = bytes;
+    str_cpy(ul_usr_phr_name[slot], nm, UL_PNAME_MAX);
+}
+
+static int ul_usr_phr_fill_preview(uint32_t idx, step_t *dst, uint16_t *out_len, uint8_t *out_div, uint8_t *out_swg, uint8_t *out_gate)
+{
+    uint32_t i, used;
+    const uint8_t *src;
+    uint32_t len, pos = 20u;
+    if (idx >= ul_usr_phr_cnt || !dst) return 0;
+    src = ul_usr_phr_arena + ul_usr_phr_off[idx];
+    len = ul_usr_phr_len[idx];
+    if (len < 24u || fs1_rd32(src) != FPT_MAGIC) return 0;
+    used = fs1_rd16(src + 6);
+    if (20u + used * 11u > len) return 0;
+    for (i = 0u; i < 128u; i++) step_clear(&dst[i]);
+    if (out_len) *out_len = (uint16_t)clamp((int32_t)fs1_rd16(src + 8), 1, 128);
+    if (out_div) *out_div = (uint8_t)fs1_rd16(src + 10);
+    if (out_swg) *out_swg = (uint8_t)fs1_rd16(src + 14);
+    if (out_gate) *out_gate = 75u;
+    for (i = 0u; i < used; i++) {
+        uint16_t si = fs1_rd16(src + pos);
+        pos += 2u;
+        if (si < 128u) (void)proj_step_unpack(&dst[si], src + pos);
+        pos += 9u;
+    }
+    return 1;
+}
+
+static int ul_usr_phr_load_to_track(track_t *t, uint32_t idx)
+{
+    if (idx >= ul_usr_phr_cnt || !t) return 0;
+    return fs1_unpack_pattern(ul_usr_phr_arena + ul_usr_phr_off[idx], ul_usr_phr_len[idx], t);
+}
+
+static void fs1_on_phr_write_done(int rc, uint32_t bytes)
+{
+    (void)bytes;
+    if (rc == FS1_OK) {
+        fs1.scanned[FS1_KIND_PHR] = 0u;
+        fs1.ui_ver++;
+        ui_message("PHRASE SAVED USR");
+    } else {
+        ui_message("PHRASE SAVE ERR");
+    }
+    ui.force = 1;
+}
+
+static int ul_usr_phr_save_track(const track_t *t, const char *name_opt)
+{
+    char nm[FS1_NAME_LEN];
+    uint8_t tmp[8192];
+    uint32_t bytes;
+    if (!t) return -1;
+    if (name_opt && name_opt[0]) {
+        str_cpy(nm, name_opt, sizeof nm);
+    } else {
+        snprintf(nm, sizeof nm, "PHR_%02u", (unsigned)((ul_usr_phr_cnt + 1u) % 100u));
+    }
+    bytes = fs1_pack_pattern(tmp, (uint32_t)sizeof tmp, t);
+    if (!bytes) return -1;
+    ul_usr_phr_cache_blob(nm, tmp, bytes);
+    if (fs1.available && !fs1_busy())
+        (void)fs1_start_write(FS1_KIND_PHR, nm, tmp, bytes, fs1_on_phr_write_done);
+    else
+        ui_message("PHRASE SAVED (RAM)");
+    ui.force = 1;
+    return 0;
+}
+
 static void fs1_auto_name(uint32_t kind, char *out, uint32_t cap)
 {
-    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_", "PRST_", "TEXT_", "TUN_", "MIDI_"};
+    static const char *const PFX[FS1_KIND_N] = {"PROJ_", "PAT_", "SONG_", "P600_", "WTAB_", "SAMP_", "PRST_", "TEXT_", "TUN_", "MIDI_", "PHR_"};
     uint32_t n = fs1.count[kind % FS1_KIND_N] + 1u, i = 0;
     const char *p = PFX[kind % FS1_KIND_N];
     if (kind == FS1_KIND_PROJ && proj_name[0]) {

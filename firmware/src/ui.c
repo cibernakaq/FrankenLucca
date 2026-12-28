@@ -38,7 +38,12 @@ static int project_rename(uint32_t slot, const char *name);
 static int project_erase(uint32_t slot);
 static void project_cur_name(char *b);
 #if FELUCCA_UNLEASHED
-#define FS1_KIND_N 10u
+#define FS1_KIND_N 11u
+static uint32_t ul_usr_phr_count(void);
+static const char *ul_usr_phr_label(uint32_t idx);
+static int ul_usr_phr_fill_preview(uint32_t idx, step_t *dst, uint16_t *out_len, uint8_t *out_div, uint8_t *out_swg, uint8_t *out_gate);
+static int ul_usr_phr_load_to_track(track_t *t, uint32_t idx);
+static int ul_usr_phr_save_track(const track_t *t, const char *name_opt);
 static int fs1_ui_avail(void);
 static int fs1_ui_bank_open(void);
 static int fs1_ui_is_virtual(uint32_t i);
@@ -95,6 +100,9 @@ static ul_ws_telem_t ul_ws_telem;
 #endif
 static uint8_t br_sort_az = 1u;
 static uint8_t br_eng_only = 1u; /* v5.28: default SAVE > PRESETS to active engine only */
+static uint8_t br_tax_cat;       /* v5.45: 0=ALL, 1..UL_TAX_CAT_N */
+static uint8_t br_tax_sub;       /* v5.45: 0=ALL, 1..UL_TAX_SUB_N */
+static uint8_t br_tax_tag;       /* v5.45: 0=ALL, 1..UL_TAX_TAG_N */
 static uint8_t br_find[4];
 static uint32_t br_sig;
 static uint8_t ul_keep_browser_filter;
@@ -104,6 +112,9 @@ static void ul_browser_reset_filters(void)
     favorites.filter = 0u;
     ul_list_cat = 0u;
     br_sort_az = 1u;
+    br_tax_cat = 0u;
+    br_tax_sub = 0u;
+    br_tax_tag = 0u;
     /* NOTE: br_eng_only is intentionally preserved across engine switches! */
     memset(br_find, 0, sizeof br_find);
     ul_ws_telem.dirty = 1u;
@@ -427,7 +438,7 @@ static void play_src_cycle(void)
 
 enum { CF_NONE, CF_CLEAR_SEQ, CF_CLEAR_TRK, CF_OVR_PROJ, CF_OVR_USER, CF_LOAD_PAT,
        CF_DEL_ROW, CF_CLEAR_SONG, CF_INIT_SOUND, CF_CLEAR_MOTION, CF_ERASE_USER, CF_ERASE_PROJ, CF_CLEAN_SOUND,
-       CF_CLEAR_ALL, CF_LOAD_PROJ, CF_LEARN_CLEAR, CF_ERASE_FILE };
+       CF_CLEAR_ALL, CF_LOAD_PROJ, CF_LEARN_CLEAR, CF_ERASE_FILE, CF_CLEAR_ALL_SEQ };
                                   /* ui.confirm: TOOLS' clears; SAVE over a used slot; a pattern over the user's steps;
                                    * USER ERASE; PROJECT ERASE (1.5.5, #199); CLEAN INIT (1.5.5, #190);
                                    * MENU > SYSTEM > CLEAR ALL (1.8, #266); PROJECT LOAD over changes not saved (1.8) */
@@ -1754,13 +1765,13 @@ static void load_ul_phrase(track_t *t, uint32_t idx)
 static uint32_t pat_count(void)
 {
 #if FELUCCA_UNLEASHED
-    return NPATTERNS + N_UL_SEQ_PHRASES + up_pat_count();
+    return NPATTERNS + N_UL_SEQ_PHRASES + up_pat_count() + ul_usr_phr_count();
 #else
     return NPATTERNS + up_pat_count();
 #endif
 }
 
-static void pat_label(uint32_t n, char *tag, char *name)   /* tag: 4 bytes ("01", "L1", "U07"), name: UL_PNAME_MAX */
+static void pat_label(uint32_t n, char *tag, char *name)   /* tag: 4 bytes ("01", "L1", "U07", "P01"), name: UL_PNAME_MAX */
 {
     if (n < NPATTERNS) {
         tag[0] = (char)('0' + (n + 1u) / 10u);
@@ -1776,10 +1787,17 @@ static void pat_label(uint32_t n, char *tag, char *name)   /* tag: 4 bytes ("01"
         tag[2] = (char)('0' + (num % 10u));
         tag[3] = 0;
         str_cpy(name, UL_SEQ_PHRASES[pi].name, UL_PNAME_MAX);
-    } else {
+    } else if (n < NPATTERNS + N_UL_SEQ_PHRASES + up_pat_count()) {
         uint32_t k = up_pat_nth(n - NPATTERNS - N_UL_SEQ_PHRASES);
         up_slot_label(tag, k);
         up_name(k, name);
+    } else {
+        uint32_t u = n - NPATTERNS - N_UL_SEQ_PHRASES - up_pat_count();
+        tag[0] = 'U';
+        tag[1] = (char)('0' + (((u + 1u) / 10u) % 10u));
+        tag[2] = (char)('0' + ((u + 1u) % 10u));
+        tag[3] = 0;
+        str_cpy(name, ul_usr_phr_label(u), UL_PNAME_MAX);
     }
 #else
     } else {
@@ -1801,8 +1819,10 @@ static void pat_load(track_t *t, uint32_t n)
 #if FELUCCA_UNLEASHED
     else if (n < NPATTERNS + N_UL_SEQ_PHRASES)
         load_ul_phrase(t, n - NPATTERNS);
-    else
+    else if (n < NPATTERNS + N_UL_SEQ_PHRASES + up_pat_count())
         up_pat_load(t, up_pat_nth(n - NPATTERNS - N_UL_SEQ_PHRASES));
+    else
+        (void)ul_usr_phr_load_to_track(t, n - NPATTERNS - N_UL_SEQ_PHRASES - up_pat_count());
 #else
     else
         up_pat_load(t, up_pat_nth(n - NPATTERNS));
@@ -1968,9 +1988,12 @@ static void ul_phr_preview_start(uint32_t ti, uint32_t pat_idx)
             for (i = 0u; i < len; i++)
                 step_to_grid(&ul_phr_prev_steps[i]);
         }
-    } else {
+    } else if (pat_idx < NPATTERNS + N_UL_SEQ_PHRASES + up_pat_count()) {
         uint32_t k = up_pat_nth(pat_idx - NPATTERNS - N_UL_SEQ_PHRASES);
         up_pat_fill(t, k, ul_phr_prev_steps, &len, &div, &swg, &gate);
+    } else {
+        uint32_t u = pat_idx - NPATTERNS - N_UL_SEQ_PHRASES - up_pat_count();
+        (void)ul_usr_phr_fill_preview(u, ul_phr_prev_steps, &len, &div, &swg, &gate);
     }
 
     ul_phr_prev.trk = (uint8_t)(ti % NTRK);
@@ -3257,6 +3280,15 @@ static int list_keep(uint32_t e, uint32_t k)
     fav_ext_hash_fn = ul_ext_fav_hash_of;
     if (br_eng_only && entry_eng != cur_eng)
         return 0;
+#ifdef PRESET_TAXONOMY_LUT_H
+    if ((br_tax_cat || br_tax_sub || br_tax_tag) && e < NENGINES && k != PRESET_INIT_SLOT) {
+        const ul_tax_entry_t *tx = ul_tax_lookup(entry_eng, k);
+        if (!tx) return 0;
+        if (br_tax_cat && (uint32_t)tx->cat_top + 1u != br_tax_cat) return 0;
+        if (br_tax_sub && (uint32_t)tx->subcat + 1u != br_tax_sub) return 0;
+        if (br_tax_tag && !((tx->tags >> (br_tax_tag - 1u)) & 1u)) return 0;
+    }
+#endif
     if (m == 0u)
         return 1;
     if (m == 1u)
@@ -3425,6 +3457,9 @@ static uint32_t br_calc_sig(uint32_t all)
     h = (h ^ m) * 16777619u;
     h = (h ^ (uint32_t)br_sort_az) * 16777619u;
     h = (h ^ (uint32_t)br_eng_only) * 16777619u;
+    h = (h ^ (uint32_t)br_tax_cat) * 16777619u;
+    h = (h ^ (uint32_t)br_tax_sub) * 16777619u;
+    h = (h ^ (uint32_t)br_tax_tag) * 16777619u;
     h = (h ^ (uint32_t)(TSEL->eng_req % NENGINES)) * 16777619u;
     for (i = 0; i < 4u; i++) h = (h ^ br_find[i]) * 16777619u;
     h = (h ^ up_gen) * 16777619u;
@@ -3478,7 +3513,7 @@ static void br_rebuild(uint32_t all)
 static uint32_t preset_pos(uint32_t *total)
 {
     uint32_t all, current = preset_all_pos(&all), i;
-    if (!list_mode() && !br_sort_az && !br_has_find() && !br_eng_only) { *total = all; return current; }
+    if (!list_mode() && !br_sort_az && !br_has_find() && !br_eng_only && !br_tax_cat && !br_tax_sub && !br_tax_tag) { *total = all; return current; }
     br_rebuild(all);
     *total = br_n;
     for (i = 0; i < br_n; i++)
@@ -3488,7 +3523,7 @@ static uint32_t preset_pos(uint32_t *total)
 static uint32_t preset_at(uint32_t n, uint32_t *k)
 {
     uint32_t all;
-    if (!list_mode() && !br_sort_az && !br_has_find() && !br_eng_only) return preset_all_at(n, k);
+    if (!list_mode() && !br_sort_az && !br_has_find() && !br_eng_only && !br_tax_cat && !br_tax_sub && !br_tax_tag) return preset_all_at(n, k);
     preset_all_pos(&all);
     br_rebuild(all);
     if (n < br_n) return preset_all_at(br_list[n], k);
@@ -3595,7 +3630,11 @@ static int32_t preset_pat_hint(void)
     const engine_t *e = ENGINES[TSEL->eng_req % NENGINES];
     uint32_t u = user_of(TSEL);
     if (u < UP_SLOTS)
+#if FELUCCA_UNLEASHED
+        return up_has_pat(u) ? (int32_t)(NPATTERNS + N_UL_SEQ_PHRASES + up_pat_rank(u)) : -1;
+#else
         return up_has_pat(u) ? (int32_t)(NPATTERNS + up_pat_rank(u)) : -1;
+#endif
 #if FELUCCA_UNLEASHED
     if (trk_init_flag[song.sel % NTRK] || ext_lib_of(TSEL) < fs1_lib_count())
         return -1;
@@ -3608,6 +3647,16 @@ static int32_t preset_pat_hint(void)
 
 static void preset_hinted(void)                     /* after a sound load: SAVE > PHRASES starts at the suggested pattern */
 {
+#if FELUCCA_UNLEASHED
+    if ((!ui.home && cur_page()->graph == GR_PATS) || ul_phr_prev.active) {
+        ui.force = 1;
+        return;
+    }
+    if (ul_phr_genre != 0u) {
+        ui.force = 1;
+        return;
+    }
+#endif
     int32_t h;
     if ((h = preset_pat_hint()) >= 0)
         ui.ppick = (uint8_t)h;

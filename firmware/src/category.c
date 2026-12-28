@@ -546,5 +546,15 @@ static uint32_t preset_cat2(uint32_t e, uint32_t k)
 #endif
     return base;
 }
+#if FELUCCA_UNLEASHED && defined(PRESET_TRIM_LUT_H)
+#include "generated/preset_taxonomy_lut.h"
+static const ul_tax_entry_t *ul_tax_lookup(uint32_t e, uint32_t k)
+{
+    if (e >= NELEM(UL_TRIM_OFF) || k >= UL_TRIM_CNT[e])
+        return 0;
+    uint32_t idx = (uint32_t)UL_TRIM_OFF[e] + k;
+    return idx < UL_TAX_COUNT ? &UL_TAX_LUT[idx] : 0;
+}
+#endif
 #endif
 #endif

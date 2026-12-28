@@ -48,7 +48,7 @@ static void ul_mlib_init(void)
     uint32_t i;
     if (ul_mlib.inited) return;
     memset(&ul_mlib, 0, sizeof ul_mlib);
-    ul_mlib.loaded_song = 0xFFu;
+    ul_mlib.loaded_song = UL_MLIB_NONE;
     ul_mlib.exp_qdiv = 2u; /* 1/16 default */
     ul_mlib.exp_start_bar = 1u;
     ul_mlib.exp_end_bar = 8u;
@@ -77,7 +77,7 @@ static int ul_mlib_add_song(const char *name)
     existing = ul_mlib_find_song(name);
     if (existing >= 0) return existing;
     if (ul_mlib.song_count >= UL_MLIB_MAX_SONGS) return -1;
-    uint8_t idx = ul_mlib.song_count++;
+    uint16_t idx = ul_mlib.song_count++;
     ul_mlib_copy_str(ul_mlib.songs[idx], name, UL_MLIB_NAME_LEN);
     return (int)idx;
 }
@@ -97,11 +97,11 @@ static int ul_mlib_list_song_idx(uint32_t list_idx, uint32_t pos)
         return (pos < ul_mlib.song_count) ? (int)pos : -1;
     if (list_idx >= UL_MLIB_MAX_LISTS || pos >= ul_mlib.lists[list_idx].count)
         return -1;
-    uint8_t si = ul_mlib.lists[list_idx].items[pos];
+    uint16_t si = ul_mlib.lists[list_idx].items[pos];
     return (si < ul_mlib.song_count) ? (int)si : -1;
 }
 
-static int ul_mlib_list_add(uint32_t list_idx, uint8_t song_idx)
+static int ul_mlib_list_add(uint32_t list_idx, uint16_t song_idx)
 {
     ul_mlib_init();
     if (list_idx == 0u || list_idx >= UL_MLIB_MAX_LISTS || song_idx >= ul_mlib.song_count)
@@ -134,7 +134,7 @@ static int ul_mlib_list_move(uint32_t list_idx, uint32_t pos, int delta)
     if (pos >= pl->count) return -1;
     int np = (int)pos + delta;
     if (np < 0 || np >= (int)pl->count) return 0;
-    uint8_t tmp = pl->items[pos];
+    uint16_t tmp = pl->items[pos];
     pl->items[pos] = pl->items[np];
     pl->items[np] = tmp;
     return 1;
@@ -162,7 +162,7 @@ static uint32_t ul_mlib_serialize_lists(char *dst, uint32_t cap)
         ul_mlib_list_t *pl = &ul_mlib.lists[li];
         off += (uint32_t)snprintf(dst + off, cap - off, "L|%u|%s\n", (unsigned)li, pl->name);
         for (k = 0u; k < pl->count && off + 40u < cap; k++) {
-            uint8_t si = pl->items[k];
+            uint16_t si = pl->items[k];
             if (si < ul_mlib.song_count)
                 off += (uint32_t)snprintf(dst + off, cap - off, "I|%u|%s\n", (unsigned)li, ul_mlib.songs[si]);
         }
@@ -193,7 +193,7 @@ static int ul_mlib_parse_lists(const char *src, uint32_t len)
                     ul_mlib_copy_str(ul_mlib.lists[li].name, val, UL_MLIB_LNAME_LEN);
                 } else {
                     int si = ul_mlib_add_song(val);
-                    if (si >= 0) ul_mlib_list_add(li, (uint8_t)si);
+                    if (si >= 0) ul_mlib_list_add(li, (uint16_t)si);
                 }
             }
         }
@@ -395,6 +395,129 @@ static uint32_t ul_mlib_export_to_seq(uint32_t start_bar, uint32_t end_bar, uint
     return ul_mlib_export_to_seq_ex(start_bar, end_bar, qdiv, ul_mlib.exp_mode);
 }
 
+static uint32_t ul_mlib_max_bars_for_qdiv(uint32_t qdiv)
+{
+    static const uint32_t MAX_BARS[4] = { 256u, 128u, 64u, 32u }; /* 1024 / {4,8,16,32} steps per 4/4 bar */
+    return MAX_BARS[qdiv & 3u];
+}
+
+/* v5.45 Option 2: Split long Linear MIDI across proj_slot[0..PROJ_SLOTS-1] & chain_config (up to 512 bars @1/16, 1024 @1/8) */
+static uint32_t ul_mlib_split_to_song_chain(uint32_t qdiv, uint32_t mode)
+{
+    uint32_t max_bars = ul_mlib_max_bars_for_qdiv(qdiv);
+    ul_lmid_status_t lst;
+    uint32_t nsrc, n_cand = 0u, used_trk_mask = 0u, s;
+    uint32_t cand_src[UL_LMID_MAX_SOURCES];
+    uint8_t cand_dst[UL_LMID_MAX_SOURCES];
+    uint32_t total_bars, sb, eb, span, nslots, sl;
+    uint8_t any_solo = 0u;
+    ul_mlib_init();
+    ul_lmid_host_ensure_bound();
+    if (!ul_lmid.loaded) return 0u;
+    ul_lmid_get_status(&lst);
+    total_bars = lst.total_bars > 0u ? lst.total_bars : 1u;
+    sb = ul_mlib.exp_start_bar >= 1u ? (uint32_t)ul_mlib.exp_start_bar : 1u;
+    eb = (ul_mlib.exp_end_bar >= sb && ul_mlib.exp_end_bar <= total_bars) ? (uint32_t)ul_mlib.exp_end_bar : total_bars;
+    if (sb > total_bars) sb = 1u;
+    if (eb < sb) eb = total_bars;
+    span = eb - sb + 1u;
+    nslots = (span + max_bars - 1u) / max_bars;
+    if (nslots == 0u) nslots = 1u;
+    if (nslots > PROJ_SLOTS) nslots = PROJ_SLOTS;
+
+    nsrc = ul_lmid.num_sources < UL_LMID_MAX_SOURCES ? ul_lmid.num_sources : UL_LMID_MAX_SOURCES;
+    for (s = 0u; s < nsrc; s++) if (ul_lmid.sources[s].solo) any_solo = 1u;
+    for (s = 0u; s < nsrc; s++) {
+        const ul_lmid_source_t *src = &ul_lmid.sources[s];
+        if (!src->used) continue;
+        if (mode == 2u) {
+            if (s != (ul_mlib.ui_src % UL_LMID_MAX_SOURCES)) continue;
+        } else if (mode == 0u) {
+            if (src->dst_mode == 2u) continue;
+            if (any_solo ? !src->solo : src->mute) continue;
+        }
+        cand_src[n_cand] = s;
+        cand_dst[n_cand] = 0xFFu;
+        n_cand++;
+    }
+    if (n_cand == 0u) return 0u;
+    for (uint32_t ci = 0u; ci < n_cand; ci++) {
+        const ul_lmid_source_t *src = &ul_lmid.sources[cand_src[ci]];
+        if (mode == 2u) {
+            uint32_t dst = song.sel % NTRK;
+            cand_dst[ci] = (uint8_t)dst;
+            used_trk_mask |= (1u << dst);
+        } else if (src->dst_mode == UL_LMID_DST_TRK) {
+            uint32_t dst = src->dst_idx % NTRK;
+            if (!((used_trk_mask >> dst) & 1u)) {
+                cand_dst[ci] = (uint8_t)dst;
+                used_trk_mask |= (1u << dst);
+            }
+        }
+    }
+    for (uint32_t ci = 0u; ci < n_cand; ci++) {
+        if (cand_dst[ci] != 0xFFu) continue;
+        for (uint32_t t = 0u; t < NTRK; t++) {
+            if (!((used_trk_mask >> t) & 1u)) {
+                cand_dst[ci] = (uint8_t)t;
+                used_trk_mask |= (1u << t);
+                break;
+            }
+        }
+    }
+    chain_defaults(&chain_config);
+    chain_config.count = (uint8_t)nslots;
+    for (sl = 0u; sl < nslots; sl++) {
+        uint32_t c_sb0 = (sb - 1u) + sl * max_bars;
+        uint32_t c_eb0 = c_sb0 + max_bars;
+        uint32_t sec_max_len = 16u;
+        if (c_eb0 > eb) c_eb0 = eb;
+        project_capture(&proj_scratch);
+        for (uint32_t ti = 0u; ti < NTRK; ti++) {
+            for (uint32_t k = 0u; k < NSTEP; k++) {
+                memset(&proj_scratch.t[ti].step[k], 0, sizeof(step_t));
+                proj_scratch.t[ti].step[k].time = ST_REST;
+            }
+            proj_scratch.t[ti].p[P_SDIV] = (int16_t)(qdiv == 0u ? 1 : (qdiv == 1u ? 3 : (qdiv == 3u ? 8 : 6)));
+            proj_scratch.t[ti].p[P_SLEN] = 16;
+        }
+        for (uint32_t ci = 0u; ci < n_cand; ci++) {
+            uint32_t si = cand_src[ci], dst = cand_dst[ci];
+            uint16_t slen = 0u, notes = 0u;
+            if (dst >= NTRK) continue;
+            if (ul_lmid_extract_to_steps(si, c_sb0, c_eb0, proj_scratch.t[dst].step, 1024u, qdiv, &slen, &notes) == 0 && notes > 0u) {
+                if (slen > sec_max_len) sec_max_len = slen;
+                proj_scratch.t[dst].p[P_SLEN] = (int16_t)slen;
+            }
+        }
+        if (sl + 1u < nslots) sec_max_len = (c_eb0 - c_sb0) * (1024u / max_bars);
+        if (sec_max_len > NSTEP) sec_max_len = NSTEP;
+        for (uint32_t ci = 0u; ci < n_cand; ci++) {
+            uint32_t dst = cand_dst[ci];
+            if (dst < NTRK)
+                proj_scratch.t[dst].p[P_SLEN] = (int16_t)sec_max_len;
+        }
+        (void)proj_pack(&proj_slot[sl], &proj_scratch);
+        chain_config.row[sl] = chain_row_of(sl, 1u);
+    }
+    chain_prepare();
+    ui.force = 1;
+    return nslots;
+}
+
+static int ul_mlib_str_icmp(const char *a, const char *b)
+{
+    uint32_t i = 0u;
+    while (a[i] && b[i]) {
+        int ca = (unsigned char)a[i], cb = (unsigned char)b[i];
+        if (ca >= 'A' && ca <= 'Z') ca += 32;
+        if (cb >= 'A' && cb <= 'Z') cb += 32;
+        if (ca != cb) return ca - cb;
+        i++;
+    }
+    return (int)(unsigned char)a[i] - (int)(unsigned char)b[i];
+}
+
 static int ul_mlib_is_midi_name(const char *nm)
 {
     uint32_t nl;
@@ -405,7 +528,7 @@ static int ul_mlib_is_midi_name(const char *nm)
     return 0;
 }
 
-/* Scan currently loaded fs1 MIDI files into ul_mlib.songs[] */
+/* Rebuild ul_mlib.songs[] cleanly from fs1 MIDI scan (handles adds, deletes, and A-Z sort without restart) */
 static void ul_mlib_sync_from_fs1(void)
 {
     uint32_t i, cnt;
@@ -414,12 +537,72 @@ static void ul_mlib_sync_from_fs1(void)
         (void)fs1_start_list(FS1_KIND_MIDI);
         return;
     }
-    cnt = fs1.count[FS1_KIND_MIDI];
-    for (i = 0u; i < cnt && i < FS1_MAX_FILES; i++) {
-        const char *nm = fs1.names[FS1_KIND_MIDI][i];
-        if (ul_mlib_is_midi_name(nm))
-            (void)ul_mlib_add_song(nm);
+    if (!fs1.scanned[FS1_KIND_MIDI] || !fs1.available)
+        return;
+    if (ul_mlib.last_fs1_ver == fs1.ui_ver && ul_mlib.song_count > 0u)
+        return;
+
+    char prev_loaded[UL_MLIB_NAME_LEN];
+    char prev_pl[UL_MLIB_MAX_LISTS][UL_MLIB_LIST_CAP][UL_MLIB_NAME_LEN];
+    uint8_t prev_pl_cnt[UL_MLIB_MAX_LISTS];
+    prev_loaded[0] = '\0';
+    if (ul_mlib.loaded_song < ul_mlib.song_count)
+        ul_mlib_copy_str(prev_loaded, ul_mlib.songs[ul_mlib.loaded_song], UL_MLIB_NAME_LEN);
+    for (uint32_t li = 1u; li < UL_MLIB_MAX_LISTS; li++) {
+        prev_pl_cnt[li] = ul_mlib.lists[li].count;
+        for (uint32_t k = 0u; k < prev_pl_cnt[li] && k < UL_MLIB_LIST_CAP; k++) {
+            uint16_t si = ul_mlib.lists[li].items[k];
+            if (si < ul_mlib.song_count)
+                ul_mlib_copy_str(prev_pl[li][k], ul_mlib.songs[si], UL_MLIB_NAME_LEN);
+            else
+                prev_pl[li][k][0] = '\0';
+        }
     }
+
+    ul_mlib.song_count = 0u;
+    cnt = fs1.count[FS1_KIND_MIDI];
+    for (i = 0u; i < cnt && i < FS1_MAX_FILES && ul_mlib.song_count < UL_MLIB_MAX_SONGS; i++) {
+        const char *nm = fs1.names[FS1_KIND_MIDI][i];
+        if (!ul_mlib_is_midi_name(nm)) continue;
+        if (ul_mlib_find_song(nm) >= 0) continue;
+        uint16_t idx = ul_mlib.song_count++;
+        ul_mlib_copy_str(ul_mlib.songs[idx], nm, UL_MLIB_NAME_LEN);
+    }
+    /* Portable insertion sort A-Z case-insensitive */
+    for (i = 1u; i < ul_mlib.song_count; i++) {
+        char key[UL_MLIB_NAME_LEN];
+        uint32_t j = i;
+        ul_mlib_copy_str(key, ul_mlib.songs[i], UL_MLIB_NAME_LEN);
+        while (j > 0u && ul_mlib_str_icmp(ul_mlib.songs[j - 1u], key) > 0) {
+            ul_mlib_copy_str(ul_mlib.songs[j], ul_mlib.songs[j - 1u], UL_MLIB_NAME_LEN);
+            j--;
+        }
+        ul_mlib_copy_str(ul_mlib.songs[j], key, UL_MLIB_NAME_LEN);
+    }
+
+    /* Restore loaded song & playlist references by filename */
+    ul_mlib.loaded_song = UL_MLIB_NONE;
+    if (prev_loaded[0]) {
+        int found = ul_mlib_find_song(prev_loaded);
+        if (found >= 0) ul_mlib.loaded_song = (uint16_t)found;
+    }
+    for (uint32_t li = 1u; li < UL_MLIB_MAX_LISTS; li++) {
+        ul_mlib.lists[li].count = 0u;
+        for (uint32_t k = 0u; k < prev_pl_cnt[li] && k < UL_MLIB_LIST_CAP; k++) {
+            if (!prev_pl[li][k][0]) continue;
+            int found = ul_mlib_find_song(prev_pl[li][k]);
+            if (found >= 0) (void)ul_mlib_list_add(li, (uint16_t)found);
+        }
+    }
+    uint32_t cur_len = ul_mlib_list_len(ul_mlib.cur_list);
+    if (cur_len == 0u) {
+        ul_mlib.cur_pos = 0u;
+        ul_mlib.list_scroll = 0u;
+    } else {
+        if (ul_mlib.cur_pos >= cur_len) ul_mlib.cur_pos = (uint16_t)(cur_len - 1u);
+        if (ul_mlib.list_scroll >= cur_len) ul_mlib.list_scroll = (uint16_t)(cur_len - 1u);
+    }
+    ul_mlib.last_fs1_ver = fs1.ui_ver;
 }
 
 /* ED_CRV op 92 extended subcommands (20..29) for MIDI Library Manager */
@@ -510,6 +693,16 @@ static int ul_mlib_crv_handle(const uint8_t *a, uint32_t n, void (*emit_b)(uint8
         emit_b(92u); emit_b(26u); emit_b((uint8_t)(ex & 127u)); emit_b((uint8_t)(md & 3u));
         return 1;
     }
+    case 27u: { /* v5.45 Option 2: split long Linear MIDI -> SONG CHAIN: [92,27, qdiv, mode?] -> [92,27, sections] */
+        uint32_t qd = n >= 3u ? (a[2] & 3u) : ul_mlib.exp_qdiv;
+        uint32_t md = n >= 4u ? (a[3] & 3u) : ul_mlib.exp_mode;
+        if (md > 2u) md = 0u;
+        ul_mlib.exp_qdiv = (uint8_t)qd;
+        ul_mlib.exp_mode = (uint8_t)md;
+        uint32_t sects = ul_mlib_split_to_song_chain(qd, md);
+        emit_b(92u); emit_b(27u); emit_b((uint8_t)(sects & 127u)); emit_b((uint8_t)(md & 3u));
+        return 1;
+    }
     default:
         emit_b(92u); emit_b((uint8_t)sub); emit_b(0u);
         return 1;
@@ -531,7 +724,11 @@ static void ul_mlib_ui_knob(uint32_t pg_idx, uint32_t slot, int32_t steps)
                 int np = (int)ul_mlib.cur_pos + (steps > 0 ? 1 : -1);
                 if (np < 0) np = 0;
                 if (np >= (int)len) np = (int)len - 1;
-                ul_mlib.cur_pos = (uint8_t)np;
+                ul_mlib.cur_pos = (uint16_t)np;
+                if (ul_mlib.cur_pos < ul_mlib.list_scroll)
+                    ul_mlib.list_scroll = ul_mlib.cur_pos;
+                else if (ul_mlib.cur_pos >= ul_mlib.list_scroll + 10u)
+                    ul_mlib.list_scroll = (uint16_t)(ul_mlib.cur_pos - 9u);
             }
         } else if (slot == 2u) {
             if (steps > 0) {
@@ -543,7 +740,7 @@ static void ul_mlib_ui_knob(uint32_t pg_idx, uint32_t slot, int32_t steps)
         } else if (slot == 3u) {
             if (steps > 0) {
                 int si = ul_mlib_list_song_idx(ul_mlib.cur_list, ul_mlib.cur_pos);
-                if (si >= 0 && ul_mlib.cur_list == 0u) ul_mlib_list_add(1u, (uint8_t)si);
+                if (si >= 0 && ul_mlib.cur_list == 0u) ul_mlib_list_add(1u, (uint16_t)si);
                 else ul_mlib_list_move(ul_mlib.cur_list, ul_mlib.cur_pos, 1);
             } else {
                 ul_mlib_list_move(ul_mlib.cur_list, ul_mlib.cur_pos, -1);
@@ -632,7 +829,7 @@ static int ul_mlib_load_selected(int auto_play)
     ul_mlib.play_on_load = auto_play ? 1u : 0u;
     int rc = fs1_start_read(FS1_KIND_MIDI, ul_mlib.songs[si], fs1_on_read_done);
     if (rc > 0) {
-        ul_mlib.loaded_song = (uint8_t)si;
+        ul_mlib.loaded_song = (uint16_t)si;
         ui_message(auto_play ? "LOADING MIDI..." : "MIDI LOADED");
         ui.force = 1;
         return 0;
@@ -675,6 +872,7 @@ static uint32_t ul_mlib_ui_sig(void)
     ul_mlib_init();
     ul_lmid_get_status(&st);
     uint32_t h = (uint32_t)ul_mlib.cur_list * 131u + (uint32_t)ul_mlib.cur_pos * 257u +
+                 (uint32_t)ul_mlib.list_scroll * 409u + (uint32_t)ul_mlib.song_count * 1013u +
                  (uint32_t)ul_mlib.loaded_song * 31u + (uint32_t)ul_mlib.solo_multi * 521u +
                  (uint32_t)ul_mlib.src_scroll * 73u + (uint32_t)ul_mlib.ui_src * 97u +
                  (uint32_t)ul_mlib.exp_start_bar * 17u + (uint32_t)ul_mlib.exp_end_bar * 19u +
@@ -743,20 +941,49 @@ static int ul_mlib_ui_touch(uint32_t pg_idx, int32_t rx, int32_t ry)
             }
         }
         /* Song list (left 62%) */
-        if (ry >= 92 && ry < gh - 12 && rx >= 12 && rx < 500) {
+        if (ry >= 92 && ry < gh - 12 && rx >= 12 && rx < 504) {
             uint32_t len = ul_mlib_list_len(ul_mlib.cur_list);
             int32_t row = (ry - 92) / 28;
             int32_t nrows = clamp((gh - 104) / 28, 4, 12);
-            int32_t first = clamp((int32_t)ul_mlib.cur_pos - nrows / 2, 0, (int32_t)len > nrows ? (int32_t)len - nrows : 0);
+            int32_t max_first = (int32_t)len > nrows ? (int32_t)len - nrows : 0;
+            int32_t first = clamp((int32_t)ul_mlib.list_scroll, 0, max_first);
             uint32_t idx = (uint32_t)(first + row);
             if (row >= 0 && row < nrows && idx < len) {
-                ul_mlib.cur_pos = (uint8_t)idx;
+                ul_mlib.cur_pos = (uint16_t)idx;
                 ui.force = 1;
                 return 1;
             }
         }
-        /* Right action buttons (v5.42: LOAD & PLAY, LOAD SONG, IMPORT -> STEP) */
+        /* Right action buttons: ▲ / ▼ / RESCAN + LOAD & PLAY / LOAD SONG / IMPORT -> STEP */
         if (rx >= 516 && rx < w - 12) {
+            uint32_t len = ul_mlib_list_len(ul_mlib.cur_list);
+            int32_t nrows = clamp((gh - 104) / 28, 4, 12);
+            int32_t max_first = (int32_t)len > nrows ? (int32_t)len - nrows : 0;
+            int32_t btn_w = (w - 546 - 8) / 3;
+            if (ry >= gh - 188 && ry < gh - 152) {
+                if (rx < 524 + btn_w) { /* ▲ PG- */
+                    int32_t nf = clamp((int32_t)ul_mlib.list_scroll - (nrows > 2 ? nrows - 2 : 1), 0, max_first);
+                    ul_mlib.list_scroll = (uint16_t)nf;
+                    if (len > 0u) ul_mlib.cur_pos = (uint16_t)clamp((int32_t)ul_mlib.cur_pos - (nrows > 2 ? nrows - 2 : 1), 0, (int32_t)len - 1);
+                    ui.force = 1;
+                    return 1;
+                } else if (rx < 524 + 2 * btn_w + 4) { /* ▼ PG+ */
+                    int32_t nf = clamp((int32_t)ul_mlib.list_scroll + (nrows > 2 ? nrows - 2 : 1), 0, max_first);
+                    ul_mlib.list_scroll = (uint16_t)nf;
+                    if (len > 0u) ul_mlib.cur_pos = (uint16_t)clamp((int32_t)ul_mlib.cur_pos + (nrows > 2 ? nrows - 2 : 1), 0, (int32_t)len - 1);
+                    ui.force = 1;
+                    return 1;
+                } else { /* RESCAN */
+                    fs1.scanned[FS1_KIND_MIDI] = 0u;
+                    fs1.ui_ver++;
+                    ul_mlib.last_fs1_ver = 0xFFFFFFFFu;
+                    if (fs1.available && !fs1_busy())
+                        (void)fs1_start_list(FS1_KIND_MIDI);
+                    ui_message("RESCANNING MIDI...");
+                    ui.force = 1;
+                    return 1;
+                }
+            }
             if (ry >= gh - 142 && ry < gh - 104) { /* LOAD & PLAY */
                 ul_mlib.export_on_load = 0u;
                 ul_mlib_load_selected(1);
@@ -887,6 +1114,14 @@ static int ul_mlib_ui_touch(uint32_t pg_idx, int32_t rx, int32_t ry)
             ui.force = 1;
             return 1;
         }
+        if (ry >= 184 && ry < 232 && rx >= 352 && rx < 650) {
+            uint32_t sects = ul_mlib_split_to_song_chain(ul_mlib.exp_qdiv, ul_mlib.exp_mode);
+            char msg[28];
+            snprintf(msg, sizeof msg, "SPLIT %u SECTS->SONG", (unsigned)sects);
+            ui_message(msg);
+            ui.force = 1;
+            return 1;
+        }
     }
     return 1;
 #else
@@ -951,7 +1186,9 @@ static void ul_mlib_ui_draw(uint32_t pg_idx)
             }
             uint32_t len = ul_mlib_list_len(ul_mlib.cur_list);
             int32_t nrows = clamp((gh - 104) / 28, 4, 12);
-            int32_t first = clamp((int32_t)ul_mlib.cur_pos - nrows / 2, 0, (int32_t)len > nrows ? (int32_t)len - nrows : 0);
+            int32_t max_first = (int32_t)len > nrows ? (int32_t)len - nrows : 0;
+            int32_t first = clamp((int32_t)ul_mlib.list_scroll, 0, max_first);
+            ul_mlib.list_scroll = (uint16_t)first;
             cv_rrect(12, 88, 492, gh - 100, 4, T_BG, T_SURF);
             if (len == 0u) {
                 cv_text_on(24, 108, &AF_S,
@@ -967,19 +1204,37 @@ static void ul_mlib_ui_draw(uint32_t pg_idx)
                 int32_t ry = 92 + r * 28;
                 uint16_t bg = sel ? T_THEME : T_BG;
                 uint16_t fg = sel ? T_INK : (loaded ? T_ACCENT : T_TEXT);
-                if (sel) cv_rrect(16, ry, 484, 24, 3, bg, T_BG);
+                if (sel) cv_rrect(16, ry, 474, 24, 3, bg, T_BG);
                 snprintf(buf, sizeof buf, "%02u %s%s", (unsigned)(pos + 1u), loaded ? "> " : "",
                          si >= 0 ? ul_mlib.songs[si] : "");
                 cv_text_on(22, ry + CAP_IN(S, 24), &AF_S, buf, fg, bg);
             }
+            /* Visible scrollbar when list exceeds viewport */
+            if ((int32_t)len > nrows) {
+                int32_t sby = 92, sbh = gh - 108;
+                int32_t th = clamp(sbh * nrows / (int32_t)len, 18, sbh);
+                int32_t ty = sby + (sbh - th) * first / (max_first > 0 ? max_first : 1);
+                cv_rect(495, sby, 5, sbh, T_RAISE);
+                cv_rrect(494, ty, 7, th, 3, T_THEME, T_RAISE);
+            }
             /* Right info & buttons */
             cv_rrect(514, 88, w - 526, gh - 100, 4, T_BG, T_SURF);
-            snprintf(buf, sizeof buf, "SOURCES: %u", (unsigned)st.num_sources);
-            cv_text_on(526, 102, &AF_S, buf, T_TEXT, T_BG);
-            snprintf(buf, sizeof buf, "FORMAT: SMF %u", (unsigned)st.format);
-            cv_text_on(526, 128, &AF_S, buf, T_MID, T_BG);
+            snprintf(buf, sizeof buf, "FILES: %u/%u", (unsigned)(len ? ul_mlib.cur_pos + 1u : 0u), (unsigned)len);
+            cv_text_on(526, 98, &AF_S, buf, T_THEME, T_BG);
+            snprintf(buf, sizeof buf, "SOURCES: %u  SMF %u", (unsigned)st.num_sources, (unsigned)st.format);
+            cv_text_on(526, 122, &AF_S, buf, T_TEXT, T_BG);
             snprintf(buf, sizeof buf, "SOLO: %s", ul_mlib.solo_multi ? "MULTI" : "EXCL");
-            cv_text_on(526, 154, &AF_S, buf, T_ACCENT, T_BG);
+            cv_text_on(526, 146, &AF_S, buf, T_ACCENT, T_BG);
+            cv_text_on(526, 168, &AF_S, "K1:LIST  K2:SONG  K3:PLAY", T_DIM, T_BG);
+            {
+                int32_t btn_w = (w - 546 - 8) / 3;
+                cv_rrect(524, gh - 188, btn_w, 34, 4, T_RAISE, T_BG);
+                cv_text_in(524, gh - 188 + CAP_IN(S, 34), btn_w, &AF_S, "PG UP", T_TEXT, T_RAISE);
+                cv_rrect(524 + btn_w + 4, gh - 188, btn_w, 34, 4, T_RAISE, T_BG);
+                cv_text_in(524 + btn_w + 4, gh - 188 + CAP_IN(S, 34), btn_w, &AF_S, "PG DN", T_TEXT, T_RAISE);
+                cv_rrect(524 + 2 * (btn_w + 4), gh - 188, btn_w, 34, 4, T_THEME, T_BG);
+                cv_text_in(524 + 2 * (btn_w + 4), gh - 188 + CAP_IN(S, 34), btn_w, &AF_S, "RESCAN", T_INK, T_THEME);
+            }
             cv_rrect(524, gh - 142, w - 546, 38, 4, T_ACCENT, T_BG);
             cv_text_in(524, gh - 142 + CAP_IN(S, 38), w - 546, &AF_S, "LOAD & PLAY", T_INK, T_ACCENT);
             cv_rrect(524, gh - 96, w - 546, 38, 4, T_THEME, T_BG);
@@ -1061,7 +1316,20 @@ static void ul_mlib_ui_draw(uint32_t pg_idx)
             cv_text_in(230, 142 + CAP_IN(S, 30), 110, &AF_S, sel_lbl, ul_mlib.exp_mode == 2u ? T_INK : T_TEXT, ul_mlib.exp_mode == 2u ? T_THEME : T_RAISE);
             cv_rrect(18, 184, 322, 48, 5, T_ACCENT, T_SURF);
             cv_text_in(18, 184 + CAP_IN(S, 48), 322, &AF_S, "EXPORT -> STEP (UNDO SAFE)", T_INK, T_ACCENT);
-            cv_text_on(18, 252, &AF_S, "K1:START BAR   K2:END BAR   K3:QUANT   K4+:EXPORT", T_DIM, T_SURF);
+            cv_rrect(352, 184, 298, 48, 5, T_THEME, T_SURF);
+            cv_text_in(352, 184 + CAP_IN(S, 48), 298, &AF_S, "SPLIT -> SONG CHAIN", T_INK, T_THEME);
+            {
+                uint32_t max_b = ul_mlib_max_bars_for_qdiv(ul_mlib.exp_qdiv);
+                uint32_t sb = ul_mlib.exp_start_bar >= 1u ? ul_mlib.exp_start_bar : 1u;
+                uint32_t eb = (st.loaded && st.total_bars > 0u) ? st.total_bars : ul_mlib.exp_end_bar;
+                uint32_t span = eb >= sb ? (eb - sb + 1u) : 0u;
+                if (st.loaded && span > max_b) {
+                    snprintf(buf, sizeof buf, "%u BARS > MAX %u @%s (USE 1/8 OR SPLIT->SONG)",
+                             (unsigned)span, (unsigned)max_b, QN[ul_mlib.exp_qdiv & 3u]);
+                    cv_text_on(18, 242, &AF_S, buf, T_WARN, T_SURF);
+                }
+            }
+            cv_text_on(18, 266, &AF_S, "K1:START BAR   K2:END BAR   K3:QUANT   K4+:EXPORT", T_DIM, T_SURF);
         }
         return;
     }

@@ -1912,7 +1912,7 @@ static void draw_columns_row(void)
     }
 #if FELUCCA_UNLEASHED
     if (cur_page()->graph == GR_FILES) {
-        static const char *const KT[FS1_KIND_N] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP", "PRST", "TXT", "TUNE", "MIDI"};
+        static const char *const KT[FS1_KIND_N] = {"PROJ", "PAT", "SONG", "P600", "WTAB", "SAMP", "PRST", "TXT", "TUNE", "MIDI", "PHR"};
         uint32_t cnt = fs1_ui_count(), cur = fs1_ui_cur(), kind = fs1_ui_kind() % FS1_KIND_N;
         uint32_t bopen = (uint32_t)fs1_ui_bank_open();
         char u[8];
@@ -2662,6 +2662,12 @@ static void confirm_text(char *a, char *b)
         str_cpy(a, "CLEAR ALL?", 24);
         str_cpy(b, "SAVED PROJECTS STAY", 24);
         break;
+#if FELUCCA_UNLEASHED
+    case CF_CLEAR_ALL_SEQ:
+        str_cpy(a, "CLEAR ALL SEQ STEPS?", 24);
+        str_cpy(b, "SOUNDS & FX STAY", 24);
+        break;
+#endif
     case CF_CLEAR_MOTION:
         str_cpy(a, "CLEAR T1 AUTOMATION?", 24); a[7] = (char)('1' + k % NTRK);
         break;

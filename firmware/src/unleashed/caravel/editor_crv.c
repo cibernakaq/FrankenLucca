@@ -4025,12 +4025,36 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             return ul_v536_sysex_handle(a, n);
         if (sub == 0u) {
             uint8_t ep = 0u, ez = 0u;
+            int mlib_ctx = ul_mlib_is_playing() || ul_mlib_is_paused() ||
+                           (!ui.home && (cur_page()->graph == GR_MIDI_LIB ||
+                                         cur_page()->graph == GR_MIDI_MIX ||
+                                         cur_page()->graph == GR_MIDI_SEQ));
             if (n >= 3u) {
                 uint32_t cmd = a[2];
-                if (cmd >= 1u && cmd <= 5u)
+                if (mlib_ctx && cmd >= 1u && cmd <= 5u) {
+                    if (cmd == 1u || cmd == 5u) {
+                        ul_mlib_transport_btn(3u);
+                    } else if (cmd == 4u) {
+                        ul_lmid_pause();
+                        ui.force = 1;
+                    } else if (cmd == 2u) {
+                        ul_lmid_stop();
+                        transport_req = 2u;
+                        ui.force = 1;
+                    } else if (cmd == 3u) {
+                        ul_lmid_stop();
+                        ul_lmid_play();
+                        ui.force = 1;
+                    }
+                } else if (cmd >= 1u && cmd <= 5u) {
+                    if (cmd == 2u)
+                        ul_lmid_stop();
                     transport_req = (uint8_t)cmd;
+                }
             }
             ul_transport_eff_state(&ep, &ez);
+            if (ul_mlib_is_playing()) { ep = 1u; ez = 0u; }
+            else if (ul_mlib_is_paused() && !ep) { ez = 1u; }
             ed_b(94u); ed_b(0u); ed_b(ep); ed_b(ez);
             return 1;
         }
@@ -4084,12 +4108,32 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             return 1;
         }
         if (sub == 6u && n >= 4u) {
-            /* sub 6: Built-in 32..128-step SEQ phrase [94, 6, trk, phrase_idx, (opt mode: 0=LOAD,1=PREVIEW,2=STOP)] */
+            /* sub 6: Built-in 32..128-step SEQ phrase [94, 6, trk, phrase_idx, (opt mode: 0=LOAD,1=PREVIEW,2=STOP,3=SAVE_USR,4=LIST_USR)] */
             uint32_t ti_p = a[2] % NTRK;
             uint32_t pi_p = a[3];
-            uint32_t mode = (n >= 5u) ? (uint32_t)(a[4] & 3u) : 0u;
+            uint32_t mode = (n >= 5u) ? (uint32_t)(a[4] & 7u) : 0u;
             uint32_t pat_idx = NPATTERNS + (pi_p < N_UL_SEQ_PHRASES ? pi_p : 0u);
             uint16_t plen;
+            if (mode == 3u) {
+                char pnm[24];
+                uint32_t k = 0u;
+                while (k + 1u < sizeof pnm && (5u + k) < n && a[5u + k] >= 32u) {
+                    pnm[k] = (char)(a[5u + k] & 0x7Fu);
+                    k++;
+                }
+                pnm[k] = 0;
+                int rc = ul_usr_phr_save_track(&trk[ti_p], k ? pnm : 0);
+                ed_b(94u); ed_b(6u); ed_b((uint8_t)ti_p); ed_b((uint8_t)(ul_usr_phr_count() & 0x7Fu));
+                ed_b(rc == 0 ? 1u : 0u); ed_b(0u); ed_b(0u);
+                return 1;
+            } else if (mode == 4u) {
+                uint32_t cnt = ul_usr_phr_count();
+                const char *nm = pi_p < cnt ? ul_usr_phr_label(pi_p) : "";
+                ed_b(94u); ed_b(6u); ed_b((uint8_t)(cnt & 0x7Fu)); ed_b((uint8_t)(pi_p & 0x7Fu));
+                for (uint32_t k = 0u; nm[k] && k < 24u; k++) ed_b((uint8_t)(nm[k] & 0x7Fu));
+                ed_b(0u);
+                return 1;
+            }
             if (mode == 1u) {
                 ul_phr_preview_start(ti_p, pat_idx);
                 plen = ul_phr_prev.active ? ul_phr_prev.len : (uint16_t)(trk[ti_p].p[P_SLEN] & 0x3FFFu);
@@ -4998,6 +5042,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     }
     if (op == 28u) { /* STOP ALL FX Tail Flush trigger [28] -> [28, 1] */
         fx_flush_req = 1u;
+        ul_lmid_stop();
         transport_req = 2u;
         ed_b(28u);
         ed_b(1u);

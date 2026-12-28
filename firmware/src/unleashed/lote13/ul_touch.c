@@ -415,11 +415,34 @@ static int32_t ul_touch_list_tap(uint32_t g, int32_t x, int32_t y)
         int32_t star_x = hd ? (gw - 44) : 204;
         int32_t row;
         uint32_t total = 0u, cur;
-        if (g == GR_BROWSE && hd && ry >= 8 && ry < 34 && rx >= 360 && rx < 452) {
-            br_eng_only = (uint8_t)!br_eng_only;
-            br_sig = 0u;
-            ui.force = 1;
-            return 1;
+        if (g == GR_BROWSE && hd && ry >= 8 && ry < 34) {
+            if (rx >= 360 && rx < 452) {
+                br_eng_only = (uint8_t)!br_eng_only;
+                br_sig = 0u;
+                ui.force = 1;
+                return 1;
+            }
+#ifdef PRESET_TAXONOMY_LUT_H
+            if (rx >= 458 && rx < 554) {
+                br_tax_cat = (uint8_t)((br_tax_cat + 1u) % (UL_TAX_CAT_N + 1u));
+                br_tax_sub = 0u;
+                br_sig = 0u;
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 558 && rx < 654) {
+                br_tax_sub = (uint8_t)((br_tax_sub + 1u) % (UL_TAX_SUB_N + 1u));
+                br_sig = 0u;
+                ui.force = 1;
+                return 1;
+            }
+            if (rx >= 658 && rx < 730) {
+                br_tax_tag = (uint8_t)((br_tax_tag + 1u) % (UL_TAX_TAG_N + 1u));
+                br_sig = 0u;
+                ui.force = 1;
+                return 1;
+            }
+#endif
         }
         if (g == GR_BFIND) {
             if (hd && ry >= 8 && ry < 36 && rx >= 218 && rx < 314) {
@@ -532,7 +555,7 @@ static int32_t ul_touch_list_tap(uint32_t g, int32_t x, int32_t y)
             total = UP_SLOTS;
         } else if (g == GR_PATS) {
             cur = pat_pick();
-            total = pat_count();
+            total = pat_filt_count();
         } else {
             total = ev_list(ev_rw_buf);
             cur = ev_row(total);
@@ -566,16 +589,16 @@ static int32_t ul_touch_list_tap(uint32_t g, int32_t x, int32_t y)
         uint32_t cnt, cur, bopen, total;
         if (hd) {
             if (ry >= 8 && ry < 34 && rx >= 16) {
-                int32_t tab = (rx - 16) / 77;
-                if (tab >= 0 && tab < (int32_t)FS1_KIND_N && (rx - 16) % 77 < 72) {
+                int32_t tab = (rx - 16) / 70;
+                if (tab >= 0 && tab < (int32_t)FS1_KIND_N && (rx - 16) % 70 < 66) {
                     fs1_ui_set_kind((uint32_t)tab);
                     ui.force = 1;
                     return 1;
                 }
             }
-        } else if (ry >= 4 && ry < 20 && rx >= 5) {
-            int32_t tab = (rx - 5) / 23;
-            if (tab >= 0 && tab < (int32_t)FS1_KIND_N && (rx - 5) % 23 < 22) {
+        } else if (ry >= 4 && ry < 20 && rx >= 4) {
+            int32_t tab = (rx - 4) / 21;
+            if (tab >= 0 && tab < (int32_t)FS1_KIND_N && (rx - 4) % 21 < 20) {
                 fs1_ui_set_kind((uint32_t)tab);
                 ui.force = 1;
                 return 1;
@@ -942,20 +965,41 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                 int32_t lx = rx - hw;
                 if (rx >= hw && lx >= 0 && lx < hw) {
                     int32_t px0 = 12, iw = hw - 24;
-                    int32_t by = gh - 56, bh = 42, bgap = 8, bw = (iw - 2 * bgap) / 3;
+                    int32_t by = gh - 56, bh = 42, bg4 = 6, bw4 = (iw - 3 * bg4) / 4;
+                    /* v5.45: Dedicated ▲ / ▼ phrase step buttons */
+                    if (ry >= 6 && ry < 30) {
+                        uint32_t fn = pat_filt_count();
+                        if (lx >= px0 + iw - 122 && lx < px0 + iw - 90 && fn > 0u) {
+                            if (ui.ppick > 0u) ui.ppick--;
+                            if (ul_phr_auto_prev || ul_phr_prev.active)
+                                ul_phr_preview_start(song.sel, pat_pick_global());
+                            ui.force = 1;
+                            return 1;
+                        }
+                        if (lx >= px0 + iw - 86 && lx < px0 + iw - 54 && fn > 0u) {
+                            if (ui.ppick + 1u < fn) ui.ppick++;
+                            if (ul_phr_auto_prev || ul_phr_prev.active)
+                                ul_phr_preview_start(song.sel, pat_pick_global());
+                            ui.force = 1;
+                            return 1;
+                        }
+                    }
                     if (ry >= by && ry < by + bh) {
-                        if (lx >= px0 && lx < px0 + bw) {
+                        if (lx >= px0 && lx < px0 + bw4) {
                             if (pat_filt_count() > 0u)
                                 ul_phr_preview_toggle(song.sel, pat_pick_global());
-                        } else if (lx >= px0 + bw + bgap && lx < px0 + 2 * bw + bgap) {
+                        } else if (lx >= px0 + bw4 + bg4 && lx < px0 + 2 * bw4 + bg4) {
                             ul_phr_auto_prev = (uint8_t)!ul_phr_auto_prev;
                             ui_message(ul_phr_auto_prev ? "AUTO PREVIEW ON" : "AUTO PREVIEW OFF");
-                        } else if (lx >= px0 + 2 * (bw + bgap) && lx < px0 + 3 * bw + 2 * bgap) {
+                        } else if (lx >= px0 + 2 * (bw4 + bg4) && lx < px0 + 3 * bw4 + 2 * bg4) {
                             if (chain_busy()) ui_message("STOP TO EDIT");
                             else if (pat_filt_count() > 0u) {
                                 if (pat_needs_confirm(TSEL)) confirm_open(CF_LOAD_PAT, song.sel);
                                 else pat_load_ui(TSEL, pat_pick_global());
                             }
+                        } else if (lx >= px0 + 3 * (bw4 + bg4) && lx < px0 + iw) {
+                            (void)ul_usr_phr_save_track(TSEL, 0);
+                            ul_phr_genre = 9u;
                         }
                         ui.force = 1;
                         return 1;
@@ -1186,6 +1230,8 @@ static int32_t ul_touch_event(int32_t kind, int32_t x, int32_t y, int32_t ptr_id
                         ui_message("PART OFF (PARTS 2)");
                     else
                         preset_step(steps);
+                } else if (g == GR_MIDI_LIB) {
+                    edit_param(1u, steps);
                 } else {
                     edit_param(0u, steps);
                 }

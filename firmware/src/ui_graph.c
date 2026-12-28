@@ -2535,6 +2535,7 @@ static uint32_t graph_signature(void)
 #if FELUCCA_UNLEASHED
     if (pg->graph == GR_BFIND || pg->graph == GR_BROWSE)
         h ^= ((uint32_t)br_sort_az << 28) ^ ((uint32_t)br_eng_only << 27) ^ ((uint32_t)(TSEL->eng_req % NENGINES) << 20) ^
+             ((uint32_t)br_tax_cat << 23) ^ ((uint32_t)br_tax_sub << 17) ^ ((uint32_t)br_tax_tag << 11) ^
              ((uint32_t)br_find[0] << 21) ^ ((uint32_t)br_find[1] << 14) ^
              ((uint32_t)br_find[2] << 7) ^ (uint32_t)br_find[3] ^ ((uint32_t)list_mode() * 977u) ^
              (fs1_lib_count() * 131u);
@@ -2896,6 +2897,20 @@ static void graph_browse(void)
         cv_rrect(360, 8, 92, 26, 4, br_eng_only ? T_ACCENT : T_RAISE, T_SURF);
         cv_text_in(360, 8 + CAP_IN(S, 26), 92, &AF_S, br_eng_only ? "SCOPE: ENG" : "SCOPE: ALL",
                    br_eng_only ? T_INK : T_TEXT, br_eng_only ? T_ACCENT : T_RAISE);
+#ifdef PRESET_TAXONOMY_LUT_H
+        {
+            char tbuf[24];
+            snprintf(tbuf, sizeof tbuf, "CAT:%s", br_tax_cat ? UL_TAX_CAT_NAMES[(br_tax_cat - 1u) % UL_TAX_CAT_N] : "ALL");
+            cv_rrect(458, 8, 96, 26, 4, br_tax_cat ? T_THEME : T_RAISE, T_SURF);
+            cv_text_in(458, 8 + CAP_IN(S, 26), 96, &AF_S, tbuf, br_tax_cat ? T_INK : T_TEXT, br_tax_cat ? T_THEME : T_RAISE);
+            snprintf(tbuf, sizeof tbuf, "SUB:%s", br_tax_sub ? UL_TAX_SUB_NAMES[(br_tax_sub - 1u) % UL_TAX_SUB_N] : "ALL");
+            cv_rrect(558, 8, 96, 26, 4, br_tax_sub ? T_THEME : T_RAISE, T_SURF);
+            cv_text_in(558, 8 + CAP_IN(S, 26), 96, &AF_S, tbuf, br_tax_sub ? T_INK : T_TEXT, br_tax_sub ? T_THEME : T_RAISE);
+            snprintf(tbuf, sizeof tbuf, "TAG:%s", br_tax_tag ? UL_TAX_TAG_NAMES[(br_tax_tag - 1u) % UL_TAX_TAG_N] : "ALL");
+            cv_rrect(658, 8, 72, 26, 4, br_tax_tag ? T_ACCENT : T_RAISE, T_SURF);
+            cv_text_in(658, 8 + CAP_IN(S, 26), 72, &AF_S, tbuf, br_tax_tag ? T_INK : T_TEXT, br_tax_tag ? T_ACCENT : T_RAISE);
+        }
+#endif
         fmt_int(pos, (int32_t)(cur + 1u));
         str_cpy(pos + str_len(pos), " / ", sizeof pos - str_len(pos));
         fmt_int(pos + str_len(pos), (int32_t)total);
@@ -3318,7 +3333,7 @@ static void graph_slots(void)
 #if FELUCCA_UNLEASHED
 static void graph_files(void)
 {
-    static const char *const TABS[FS1_KIND_N] = {"PRJ", "PAT", "SNG", "P60", "WTB", "SMP", "PRS", "TXT", "TUN", "MID"};
+    static const char *const TABS[FS1_KIND_N] = {"PRJ", "PAT", "SNG", "P60", "WTB", "SMP", "PRS", "TXT", "TUN", "MID", "PHR"};
     uint32_t kind = fs1_ui_kind() % FS1_KIND_N, cnt = fs1_ui_count(), cur = fs1_ui_cur();
     uint32_t bopen = (uint32_t)fs1_ui_bank_open(), total = bopen ? cnt : cnt + 1u, i;
     int32_t hd = LIST_HD ? 1 : 0;
@@ -3327,8 +3342,8 @@ static void graph_files(void)
     int32_t half = nrows / 2;
     int32_t first;
     for (i = 0; i < FS1_KIND_N; i++) {
-        int32_t x = hd ? (16 + (int32_t)i * 77) : (5 + (int32_t)i * 23);
-        int32_t tw = hd ? 72 : 22, th = hd ? 26 : 16, ty = hd ? 8 : 4;
+        int32_t x = hd ? (16 + (int32_t)i * 70) : (4 + (int32_t)i * 21);
+        int32_t tw = hd ? 66 : 20, th = hd ? 26 : 16, ty = hd ? 8 : 4;
         uint16_t bg = i == kind ? T_THEME : T_RAISE, fg = i == kind ? T_INK : T_MID;
         cv_rrect(x, ty, tw, th, hd ? 4 : 3, bg, T_SURF);
         cv_text_in(x, ty + CAP_IN(S, th), tw, &AF_S, TABS[i], fg, bg);
@@ -7468,12 +7483,19 @@ static void draw_graph_pats_right_hd(const track_t *t, int32_t h)
             for (s = 1u; s < ev->dur && (ev->step + s) < plen; s++)
                 if (tmp[ev->step + s].time == ST_REST) tmp[ev->step + s].time = ST_TIE;
         }
-    } else {
+    } else if (gk < NPATTERNS + N_UL_SEQ_PHRASES + up_pat_count()) {
         up_pat_fill(t, up_pat_nth(gk - NPATTERNS - N_UL_SEQ_PHRASES), tmp, &plen, &pdiv, &pswg, &pgate);
+    } else {
+        (void)ul_usr_phr_fill_preview(gk - NPATTERNS - N_UL_SEQ_PHRASES - up_pat_count(), tmp, &plen, &pdiv, &pswg, &pgate);
     }
 
     pat_label(gk, tag, nm);
     cv_text_on(px0, 10, &AF_M, nm, is_prev ? T_ACCENT : T_THEME, T_SURF);
+    /* v5.45: Dedicated ▲ / ▼ phrase step buttons + genre label (PRST± stays sound-only!) */
+    cv_rrect(px0 + iw - 122, 6, 32, 24, 3, T_RAISE, T_SURF);
+    cv_text_in(px0 + iw - 122, 6 + CAP_IN(S, 24), 32, &AF_S, "^", T_TEXT, T_RAISE);
+    cv_rrect(px0 + iw - 86, 6, 32, 24, 3, T_RAISE, T_SURF);
+    cv_text_in(px0 + iw - 86, 6 + CAP_IN(S, 24), 32, &AF_S, "v", T_TEXT, T_RAISE);
     cv_text_r(px0 + iw, 12, &AF_S, UL_PG_SHORT[gi % 10u], is_prev ? T_WARN : T_MID, T_SURF);
     cv_rect(px0, 36, iw, 1, T_RAISE);
 
@@ -7525,23 +7547,27 @@ static void draw_graph_pats_right_hd(const track_t *t, int32_t h)
         }
     }
 
-    /* 3 large native touch buttons: PREVIEW/STOP, AUTO: OFF/ON, LOAD -> T<n> */
+    /* 4 native touch buttons: PREVIEW/STOP, AUTO, LOAD -> T<n>, SAVE->USR */
     {
         char ld[16];
+        int32_t bg4 = 6, bw4 = (iw - 3 * bg4) / 4;
         uint16_t b0_bg = is_prev ? T_WARN : T_ACCENT;
         uint16_t b1_bg = ul_phr_auto_prev ? T_THEME : T_RAISE;
         uint16_t b1_fg = ul_phr_auto_prev ? T_INK : T_TEXT;
-        cv_rrect(px0, by, bw, bh, 5, b0_bg, T_SURF);
-        cv_text_in(px0, by + CAP_IN(S, bh), bw, &AF_S, is_prev ? "STOP PREV" : "PREVIEW", T_INK, b0_bg);
+        cv_rrect(px0, by, bw4, bh, 5, b0_bg, T_SURF);
+        cv_text_in(px0, by + CAP_IN(S, bh), bw4, &AF_S, is_prev ? "STOP" : "PREV", T_INK, b0_bg);
 
-        cv_rrect(px0 + bw + bgap, by, bw, bh, 5, b1_bg, T_SURF);
-        cv_text_in(px0 + bw + bgap, by + CAP_IN(S, bh), bw, &AF_S,
-                   ul_phr_auto_prev ? "AUTO: ON" : "AUTO: OFF", b1_fg, b1_bg);
+        cv_rrect(px0 + bw4 + bg4, by, bw4, bh, 5, b1_bg, T_SURF);
+        cv_text_in(px0 + bw4 + bg4, by + CAP_IN(S, bh), bw4, &AF_S,
+                   ul_phr_auto_prev ? "AUTO:ON" : "AUTO:OF", b1_fg, b1_bg);
 
-        str_cpy(ld, "LOAD -> T", sizeof ld);
+        str_cpy(ld, "LD->T", sizeof ld);
         fmt_int(ld + str_len(ld), (int32_t)((song.sel % NTRK) + 1u));
-        cv_rrect(px0 + 2 * (bw + bgap), by, bw, bh, 5, T_THEME, T_SURF);
-        cv_text_in(px0 + 2 * (bw + bgap), by + CAP_IN(S, bh), bw, &AF_S, ld, T_INK, T_THEME);
+        cv_rrect(px0 + 2 * (bw4 + bg4), by, bw4, bh, 5, T_THEME, T_SURF);
+        cv_text_in(px0 + 2 * (bw4 + bg4), by + CAP_IN(S, bh), bw4, &AF_S, ld, T_INK, T_THEME);
+
+        cv_rrect(px0 + 3 * (bw4 + bg4), by, bw4, bh, 5, T_OK, T_SURF);
+        cv_text_in(px0 + 3 * (bw4 + bg4), by + CAP_IN(S, bh), bw4, &AF_S, "SV->USR", T_INK, T_OK);
     }
 }
 #endif
