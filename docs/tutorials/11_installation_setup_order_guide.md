@@ -24,7 +24,7 @@ Prev: [10 — Bidirectional Standard MIDI File (`.mid`) Import & Export](10_midi
 ## Why the Installation Order Matters
 
 1. **Install the Signed Release APK first** (**`FrankenLuccaStudio-5.0.0.apk`**) — it already embeds the native **`v5.00` `NATIVE MC`** core (`libfm1core_frankenlucca.so` w/ `800×600` HD UI, `UserDspWasm` `wasm3` v0.5.0 3-ABI runtime, and `2,460` Audio QC v5 presets), embedded **`LiteRT` `.tflite` models** (`Neural-INR`, `RAVE-AI`, `SymbolicGroove AI SEQ`, and `Basic Pitch`), AND the **Surge XT Base Pack (`641` Factory presets + `221` `.wt` wavetables)**, so zero external firmware `.rfm1` download or manual extraction is needed on first launch.
-2. **Mount your Data Folder second** — lets Virtual Cart `fs1` create all `/data/` subdirectories cleanly on shared storage (`RemoteFM1/data/frankenlucca_unleashed/`) for user patches, `.mid` files, `.wav` samples, and packs.
+2. **Grant your Unified Workspace Folder on first run** — creates **`Documents/FrankenLuccaWorkspace/data/`** (lowercase `data/`; legacy `States/` and `RemoteFM1/` remain supported via non-destructive read fallback) for user patches, `256` `.mid` songs, custom `USR` `.fpt` phrases, `.wav` samples, and packs.
 3. **Optional Expansion & SoundFont Packs** — inside the **Preset Browser**, tap **Download Full Pack (`29.04 MiB`)** / **Install `.zip`** to add all **`3,563` Surge XT presets + `1,097` `.wt` + `200` tunings**, or **Mount Surge Folder** on an existing desktop Surge XT `resources/data` directory. Also copy **`felucca_unleashed-soundfont_pack.zip`** if you want all `19` CC0 `.sf2` / `.sfz` instruments for `#12 SAMPLE`.
 
 ---
@@ -40,22 +40,23 @@ Prev: [10 — Bidirectional Standard MIDI File (`.mid`) Import & Export](10_midi
 
 ---
 
-## Step 2 — Mount Your Data Folder (`RemoteFM1/data/frankenlucca_unleashed/`)
+## Step 2 — Unified Workspace Folder (`Documents/FrankenLuccaWorkspace/data/`)
 
-1. Open the top sheet and tap **Settings › Your data › Folder for backups…** (or **Core › Data folder (RemoteFM1/)**).
-2. Select or create a shared folder such as **`/Documents/felucca_unleashed/`**. The core initializes:
+1. On first launch (or under **Settings › Your data › Workspace folder**), accept the recommended **`/sdcard/Documents/FrankenLuccaWorkspace/`** or choose a custom folder. The core initializes:
    ```text
-   <Selected_Folder>/RemoteFM1/data/frankenlucca_unleashed/
+   <Workspace>/data/
      ├── presets/      <-- Imported .fxp/.u2p banks & embedded Surge Base Pack
      ├── wavetables/   <-- 221 Base .wt files (or 1,097 w/ Full Expansion)
      ├── tunings/      <-- 6 Base (or 200 Full) .scl/.kbm microtunings
      ├── soundfonts/   <-- Data Pack 2: 19 CC0 .sf2 banks + optional gm_default.sf2
      ├── samples/      <-- Data Pack 2: .sfz + .wav banks + user .wav samples
+     ├── phrases/      <-- User-saved USR pattern phrases (*.fpt)
      ├── dsp/          <-- Optional Plugdata (hvcc) & Faust .wasm instruments
      ├── vocoder/      <-- Optional .wav / .mp3 / .flac / .ogg modulator clips
      ├── text/         <-- 14 EN/ES singing lyric .txt files
      └── midi/  projects/  patterns/  songs/  p600/
    ```
+   *(Legacy `States/` and `RemoteFM1/` folders are preserved untouched for non-destructive read compatibility.)*
 3. *(DAW / Linux SBC Users)* Desktop (`VST3` / `CLAP` / `LV2` w/ Pure Native C++ Shared DAW GUI) and ARM64 SBC binaries ship inside **`FrankenLucca-Unleashed-v5.00-native-daw-bundle.zip`** on [FrankenLucca Releases](https://github.com/cibernakaq/FrankenLucca/releases).
 
 ---

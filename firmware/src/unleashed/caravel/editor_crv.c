@@ -4027,6 +4027,8 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             return ul_auto_sysex_handle(a, n);
         if (sub >= 46u && sub <= 49u)
             return ul_ola4_sysex_handle(a, n);
+        if (sub >= 50u && sub <= 52u)
+            return ul_ola5_sysex_handle(a, n);
         if (sub == 0u) {
             uint8_t ep = 0u, ez = 0u;
             int mlib_ctx = ul_mlib_is_playing() || ul_mlib_is_paused() ||

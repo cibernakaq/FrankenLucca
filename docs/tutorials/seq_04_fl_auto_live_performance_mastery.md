@@ -23,3 +23,8 @@ A hard **`128`-op/tick fuel limit** prevents infinite loops, and unknown tokens 
 ## 4. Stage (`WS`) vs Studio (`DECK`) Live Workflow
 - **Stage (`WS`):** Large unobstructed `4:3` `800×600` LCD, quick `T1..T8` track switching, non-return Mod Wheel, `PANIC`, `LATCH`, `TAP`, and `MUTATE`.
 - **Studio (`DECK`):** Floating drawers (`LINEAR MIDI`, `DSP/AI`, `GENO-DNA`, `CROSS-MORPH`, `MICROTONAL`), `CLEAN ALL`, `FL-AUTO`, `WaveScan`, `TUBE RACK` macros, and `Taxonomy v2` Preset Browser w/ **`KEEP OPEN`**.
+
+![SAVE PRESETS Taxonomy Browser](../images/fw_save_presets.png)
+![FX Signal Chain & Tube Rack](../images/fw_fx.png)
+
+> Deep dive on `FL-AUTO`, WaveScan, `TUBE RACK`, `FOA/VBAP`, 3D FEM & `MOSAIC` embeddings: [Tutorial 31](31_fl_auto_wavescan_tuberack_spatial_fem.md)

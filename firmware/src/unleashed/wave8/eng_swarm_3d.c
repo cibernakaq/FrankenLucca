@@ -1301,8 +1301,36 @@ static void swarm_3d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
 
         float amp_cur = amp0 + d_amp * (float)i;
         float g_voice = amp_cur * vel_g * poly_sm * vfs_scale;
-        out_l[i] += sw3d_clampf(sat_l * g_voice, -0.45f, 0.45f);
-        out_r[i] += sw3d_clampf(sat_r * g_voice, -0.45f, 0.45f);
+        float vl = sw3d_clampf(sat_l * g_voice, -0.45f, 0.45f);
+        float vr = sw3d_clampf(sat_r * g_voice, -0.45f, 0.45f);
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+        {
+            uint32_t sp_ti = ti & 7u;
+            uint8_t sp_m = ul_spatial_cfg[sp_ti].mode;
+            if (sp_m == 1u) { /* FOA ACN/SN3D -> MagLS binaural + 4-ch bus */
+                float mono = 0.5f * (vl + vr);
+                float az = (((float)ul_spatial_cfg[sp_ti].az_q7 - 64.0f) / 64.0f) * 3.14159265f;
+                float el = (((float)ul_spatial_cfg[sp_ti].el_q7 - 64.0f) / 64.0f) * 1.5707963f;
+                ul_foa_t foa = ul_foa_encode(mono, az, el);
+                if (i < UL_FOA_BUS_MAX) {
+                    ul_foa_bus[0][i] += foa.w;
+                    ul_foa_bus[1][i] += foa.y;
+                    ul_foa_bus[2][i] += foa.z;
+                    ul_foa_bus[3][i] += foa.x;
+                }
+                ul_foa_decode_magls_stereo(&foa, &ul_spatial_cfg[sp_ti].magls, &vl, &vr);
+            } else if (sp_m == 2u) { /* 2D VBAP equal-power pair (+-30 deg stereo) */
+                float mono = 0.5f * (vl + vr);
+                float az = (((float)ul_spatial_cfg[sp_ti].az_q7 - 64.0f) / 64.0f) * 1.0471975f;
+                float g1 = 0.7071068f, g2 = 0.7071068f;
+                (void)ul_vbap_2d(cosf(az), sinf(az), 0.8660254f, 0.5f, 0.8660254f, -0.5f, &g1, &g2);
+                vl = mono * g1;
+                vr = mono * g2;
+            }
+        }
+#endif
+        out_l[i] += vl;
+        out_r[i] += vr;
     }
 
     vs->poly_sm = poly_sm;

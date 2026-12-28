@@ -2009,3 +2009,31 @@ void fl_daw_mod_slot_set(fl_daw_t *ctx, uint32_t slot_idx, int src_delta, int ds
     ctx->fb_dirty = 1u;
     daw_unlock(ctx);
 }
+
+void fl_daw_get_foa_block(const fl_daw_t *ctx, float *w, float *y, float *z, float *x, uint32_t n)
+{
+    uint32_t i;
+    (void)ctx;
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+    uint32_t lim = n < UL_FOA_BUS_MAX ? n : UL_FOA_BUS_MAX;
+    for (i = 0u; i < lim; i++) {
+        if (w) w[i] = ul_foa_bus[0][i];
+        if (y) y[i] = ul_foa_bus[1][i];
+        if (z) z[i] = ul_foa_bus[2][i];
+        if (x) x[i] = ul_foa_bus[3][i];
+    }
+    for (i = lim; i < n; i++) {
+        if (w) w[i] = 0.0f;
+        if (y) y[i] = 0.0f;
+        if (z) z[i] = 0.0f;
+        if (x) x[i] = 0.0f;
+    }
+#else
+    for (i = 0u; i < n; i++) {
+        if (w) w[i] = 0.0f;
+        if (y) y[i] = 0.0f;
+        if (z) z[i] = 0.0f;
+        if (x) x[i] = 0.0f;
+    }
+#endif
+}

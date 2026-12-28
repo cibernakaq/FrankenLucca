@@ -28,7 +28,7 @@
 | **Delays, Reverbs & FDN (`SHFDN`, `SPFRZ`)** | Jot & Chaigne (1991); Schlecht & Habets (2017) IEEE TASLP | **PASS** | Lossless feedback matrix + low-cut damping prevent LF mud buildup. **Frontier upgrade:** FOA Ambisonics bus (`ul_ambi_vbap.h`). |
 | **Pitch / Formant (`IT_HTUNE`) & OTT (`IT_OTT3B`)** | Giannoulis et al. (2012) JAES; Linkwitz-Riley 4th-order crossovers | **PASS** | Verified in `test_all_fx_qa` (`IT_HTUNE rms=0.2978`, zero NaN/clip). |
 | **Master Dynamics & Saturation (`duell_analog_warmth`, `Vinyl`)** | ITU-R BS.1770-4; Zavalishin (2020) | **PASS** | Zero-THD bypass, bit-identical when off. |
-| **Known Minor Deviation Flagged (`DESVIACIÓN` — Non-blocking)** | `fx.c:2297` `t->tail = is_time_fx ? 5500 : ...` | **DESVIACIÓN (Low)** | Clang warning: `5500` truncates to `uint8_t` (`124`). Logged for clean follow-up widening if long tail-gating is desired. |
+| **Track Tail Gating (`fx.c:2297`)** | `ul_trk_tail[NTRK]` (`uint16_t`) | **FIXED (`v5.45`)** | Widened out of `uint8_t` (`5500` no longer truncates to `124`). Verified by `test_ola5_spatial_fem_qa [S6]`. |
 
 ## 4. Frontier Survey (Future High-Impact Opportunities)
 1. **True-Peak 4× Oversampled Master Limiter** (ITU-R BS.1770-4 Annex 2 FIR interpolator).

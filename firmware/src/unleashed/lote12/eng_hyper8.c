@@ -2589,6 +2589,15 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
     float fs = (float)FS;
     float inv_fs = 1.0f / fs;
     float vel01 = fm_clampf((float)v->vel * (1.0f / 127.0f), 0.0f, 1.0f);
+#ifdef UNLEASHED_UL_WAVESCAN_H
+    uint8_t h8_ws_on = ul_h8_ws[tr & 7u].enabled;
+    uint8_t h8_ws0 = 0u, h8_ws1 = 0u;
+    float h8_wmu = 0.0f;
+    if (h8_ws_on) {
+        float ws_mod = m ? ((float)m->shape * (1.0f / 64.0f) - 1.0f) : 0.0f;
+        (void)ul_ws_update_pos(&ul_h8_ws[tr & 7u], ws_mod, fs, n, &h8_ws0, &h8_ws1, &h8_wmu);
+    }
+#endif
 
     /* 1. Step 5 Assignable Group DAHDSRs (Envelopes 8..12) */
     float grp_flt1_oct = 0.0f, grp_flt2_oct = 0.0f;
@@ -3188,6 +3197,13 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
                 } else {
                     w = h8_wave_eval_f32(f->wave[k], ph_eval, dt_eval, band_s[k], &x->rnd, &x->n_lp[k]);
                 }
+#ifdef UNLEASHED_UL_WAVESCAN_H
+                if (h8_ws_on && md != H8M_FM) {
+                    float w0 = h8_wave_eval_f32((uint8_t)(h8_ws0 % H8W_N), ph_eval, dt_eval, band_s[k], &x->rnd, &x->n_lp[k]);
+                    float w1 = h8_wave_eval_f32((uint8_t)(h8_ws1 % H8W_N), ph_eval, dt_eval, band_s[k], &x->rnd, &x->n_lp[k]);
+                    w = w0 + h8_wmu * (w1 - w0);
+                }
+#endif
                 if (sb != 0.0f)
                     w = fm_clampf(w + sb, -1.0f, 1.0f);
 

@@ -130,4 +130,37 @@ static inline void ul_foa_encode_block(const float *mono, uint32_t n, float az_r
     }
 }
 
+/* Per-track spatial output configuration & shared 4-ch FOA bus (CTL <= 32). */
+#define UL_FOA_BUS_MAX 32u
+typedef struct {
+    uint8_t mode;   /* 0 = STD (bit-identical legacy), 1 = FOA_MAGLS, 2 = VBAP_2D */
+    uint8_t az_q7;  /* 0..127 -> -pi..+pi (64 = 0 front) */
+    uint8_t el_q7;  /* 0..127 -> -pi/2..+pi/2 (64 = 0 horizon) */
+    uint8_t rsv;
+    ul_magls_state_t magls;
+} ul_spatial_cfg_t;
+
+static ul_spatial_cfg_t ul_spatial_cfg[8];
+static float ul_foa_bus[4][UL_FOA_BUS_MAX];
+
+static inline void ul_spatial_init(void)
+{
+    for (uint32_t i = 0u; i < 8u; i++) {
+        ul_spatial_cfg[i].mode = 0u;
+        ul_spatial_cfg[i].az_q7 = 64u;
+        ul_spatial_cfg[i].el_q7 = 64u;
+        ul_spatial_cfg[i].rsv = 0u;
+        ul_spatial_cfg[i].magls.wpos = 0u;
+        ul_spatial_cfg[i].magls.lp_l = 0.0f;
+        ul_spatial_cfg[i].magls.lp_r = 0.0f;
+        for (uint32_t s = 0u; s < 64u; s++) {
+            ul_spatial_cfg[i].magls.itd_buf[0][s] = 0.0f;
+            ul_spatial_cfg[i].magls.itd_buf[1][s] = 0.0f;
+        }
+    }
+    for (uint32_t ch = 0u; ch < 4u; ch++)
+        for (uint32_t s = 0u; s < UL_FOA_BUS_MAX; s++)
+            ul_foa_bus[ch][s] = 0.0f;
+}
+
 #endif /* UNLEASHED_UL_AMBI_VBAP_H */

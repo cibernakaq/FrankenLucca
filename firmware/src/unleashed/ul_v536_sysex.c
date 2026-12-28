@@ -514,4 +514,60 @@ static int ul_ola4_sysex_handle(const uint8_t *a, uint32_t n)
     return 0;
 }
 
+/* v5.45 Ola 5/6 DSP SysEx hub: ED_CRV op 94 sub 50..52
+ *   sub 50: Spatial FOA/MagLS & VBAP [94, 50, trk, mode(0=STD,1=FOA,2=VBAP), az(0..127), el(0..127)]
+ *   sub 51: 3D FEM Cavity [94, 51, trk, en, cav_id(0..5), scale(0..127), damp(0..127), mix(0..127)]
+ *   sub 52: MOSAIC NPU Embed [94, 52, mode(0=status,1=reset,2=put), slot, d0..d15 (64=0.0)] */
+static int ul_ola5_sysex_handle(const uint8_t *a, uint32_t n)
+{
+    uint32_t sub = n >= 2u ? a[1] : 0u;
+    uint32_t ti = (n >= 3u ? a[2] : song.sel) & 7u;
+    if (sub == 50u) {
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+        ul_spatial_cfg_t *sc = &ul_spatial_cfg[ti];
+        if (n >= 6u) {
+            sc->mode = (uint8_t)(a[3] > 2u ? 2u : a[3]);
+            sc->az_q7 = a[4] & 127u;
+            sc->el_q7 = a[5] & 127u;
+        }
+        ed_b(94u); ed_b(50u); ed_b((uint8_t)ti); ed_b(sc->mode); ed_b(sc->az_q7); ed_b(sc->el_q7);
+        return 1;
+#endif
+    }
+    if (sub == 51u) {
+#ifdef UNLEASHED_UL_FEM_CAVITY3D_H
+        ul_fem_trk_cfg_t *fc = &ul_fem_trk[ti];
+        if (n >= 8u) {
+            fc->enabled = a[3] ? 1u : 0u;
+            fc->cav_id = (uint8_t)(a[4] % UL_FEM_CAVITIES);
+            fc->scale_q7 = a[5] & 127u;
+            fc->damp_q7 = a[6] & 127u;
+            fc->mix = a[7] & 127u;
+            fc->dirty = 1u;
+            if (!fc->enabled) ul_fem_cavity_reset(&fc->st);
+        }
+        ed_b(94u); ed_b(51u); ed_b((uint8_t)ti); ed_b(fc->enabled); ed_b(fc->cav_id); ed_b(fc->mix);
+        return 1;
+#endif
+    }
+    if (sub == 52u) {
+#ifdef UNLEASHED_UL_MOSAIC_EMBED_H
+        uint32_t mode = n >= 3u ? (uint32_t)(a[2] & 3u) : 0u;
+        if (mode == 1u) {
+            ul_mosaic_embed_reset();
+        } else if (mode == 2u && n >= 20u) {
+            uint32_t slot = a[3] & 127u;
+            float v16[UL_MOSAIC_EMBED_DIM];
+            for (uint32_t d = 0u; d < UL_MOSAIC_EMBED_DIM; d++)
+                v16[d] = ((float)(a[4u + d] & 127u) - 64.0f) * (1.0f / 63.0f);
+            (void)ul_mosaic_embed_put(slot, v16);
+        }
+        ed_b(94u); ed_b(52u); ed_b(ul_mosaic_embed.npu_ready ? 1u : 0u);
+        ed_b((uint8_t)(ul_mosaic_embed.count & 127u));
+        return 1;
+#endif
+    }
+    return 0;
+}
+
 #endif /* UNLEASHED_UL_V536_SYSEX_C */

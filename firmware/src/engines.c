@@ -326,6 +326,7 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/lote23/eng_pulsar.c"         /* 65 PULSAR: Pulsar, IRCAM FOF, VOSIM & Stochastic Microsound */
 #include "unleashed/lote23/eng_scanned.c"        /* 66 SCANNED: Scanned Synthesis & 2D Mass-Spring Membrane */
 #include "unleashed/lote23/eng_neural.c"         /* 67 NEURAL: Real-Time RTNeural DDSP Resonator */
+#include "unleashed/ul_mosaic_embed.h"
 #include "unleashed/lote24/eng_mosaic.c"         /* 68 MOSAIC: Corpus-Based Concatenative Synthesis */
 #include "unleashed/lote24/eng_attractor.c"      /* 69 ATTRACTOR: Audio-Rate Chaotic ODEs & Cellular Automata */
 #include "unleashed/lote24/eng_spectra_sms.c"    /* 70 SPECTRA: Sinusoidal + Noise + Transient SMS */
@@ -345,6 +346,7 @@ static const engine_t ENG_TRIO_UL = {
 #include "unleashed/wave7/eng_rave_ai.c"         /* 84 RAVE-AI: Clean-Room 8D Neural Latent Timbre Decoder */
 #include "unleashed/wave8/eng_tapetron.c"        /* 85 TAPE-TRON: Clean-Room Mechanical Tape-Replay Synthesizer */
 #include "unleashed/wave8/eng_collide_nl.c"      /* 86 COLLIDE-NL: Nonlinear Collision & Cubic Duffing Physics */
+#include "unleashed/ul_ambi_vbap.h"
 #include "unleashed/wave8/eng_swarm_3d.c"        /* 87 SWARM-3D: Binaural 3D Spatial Particle Swarm Synth */
 #include "unleashed/eng_modular_x.c"             /* 88 MODULAR-X: Polyphonic Semi-Modular Patchable Synth */
 #include "unleashed/wave8/eng_piano_pm.c"        /* 89 PIANO-PM: 3-String Stiff Waveguide + NEON Soundboard Piano */

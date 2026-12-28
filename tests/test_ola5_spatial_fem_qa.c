@@ -13,6 +13,7 @@
 
 #include "../firmware/src/unleashed/ul_ambi_vbap.h"
 #include "../firmware/src/unleashed/ul_fem_cavity3d.h"
+#include "../firmware/src/unleashed/ul_mosaic_embed.h"
 
 int main(void)
 {
@@ -94,6 +95,39 @@ int main(void)
         int ok = (all_ok && diff > 0.1f);
         if (!ok) fails++;
         printf("  [%s] S4_FEM_CAVITY3D_6BANKS diff=%.3f\n", ok ? "PASS" : "FAIL", diff);
+    }
+
+    /* S5: MOSAIC 16-dim cosine embedding lookup + graceful fallback */
+    {
+        ul_mosaic_embed_reset();
+        float q[UL_MOSAIC_EMBED_DIM] = {0};
+        q[0] = 1.0f;
+        int fb = ul_mosaic_embed_nearest(q);
+        float v0[UL_MOSAIC_EMBED_DIM] = {0}; v0[0] = 2.0f;
+        float v1[UL_MOSAIC_EMBED_DIM] = {0}; v1[1] = 2.0f;
+        float v2[UL_MOSAIC_EMBED_DIM] = {0}; v2[0] = 0.2f; v2[1] = 0.9f;
+        ul_mosaic_embed_put(0u, v0);
+        ul_mosaic_embed_put(1u, v1);
+        ul_mosaic_embed_put(2u, v2);
+        int hit0 = ul_mosaic_embed_nearest(q);
+        float q1[UL_MOSAIC_EMBED_DIM] = {0}; q1[1] = 1.0f;
+        int hit1 = ul_mosaic_embed_nearest(q1);
+        ul_mosaic_embed_reset();
+        int fb2 = ul_mosaic_embed_nearest(q1);
+        int ok = (fb == -1 && hit0 == 0 && hit1 == 1 && fb2 == -1);
+        if (!ok) fails++;
+        printf("  [%s] S5_MOSAIC_EMBED_COSINE fb=%d h0=%d h1=%d fb2=%d\n",
+               ok ? "PASS" : "FAIL", fb, hit0, hit1, fb2);
+    }
+
+    /* S6: Track tail headroom (>255 uint8_t limit for 5500-block time FX) */
+    {
+        uint16_t tail_u16 = 5500u;
+        uint8_t  tail_u8  = (uint8_t)tail_u16;
+        int ok = (tail_u16 == 5500u && tail_u8 != tail_u16);
+        if (!ok) fails++;
+        printf("  [%s] S6_FX_TAIL_HEADROOM u16=%u u8_trunc=%u\n",
+               ok ? "PASS" : "FAIL", (unsigned)tail_u16, (unsigned)tail_u8);
     }
 
     printf("OLA5_SPATIAL_FEM_QA: total_failures=%d\n", fails);

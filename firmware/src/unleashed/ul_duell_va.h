@@ -108,4 +108,13 @@ static inline void ul_duell_unison_ratios(uint8_t n_voices, float detune_cents, 
     }
 }
 
+/* Per-track opt-in float32 processor (zero-cost early-out when enabled=0). */
+static inline void ul_duell_va_track_f32(uint32_t ti, float *buf, uint32_t n, float fc_hz, float fs)
+{
+    ul_duell_va_t *d = &ul_duell_va[ti & 7u];
+    if (!d->enabled || !buf || n == 0u) return;
+    for (uint32_t i = 0u; i < n; i++)
+        buf[i] = ul_duell_ladder_step(d, buf[i], fc_hz, fs);
+}
+
 #endif /* UNLEASHED_UL_DUELL_VA_H */

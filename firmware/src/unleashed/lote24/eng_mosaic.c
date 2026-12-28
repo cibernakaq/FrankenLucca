@@ -788,6 +788,23 @@ static uint16_t mosaic_knn_pick(const mosaic_atom_t *atoms, float qx, float qy, 
 
     if (k_max > 6u) k_max = 6u;
 
+#ifdef UNLEASHED_UL_MOSAIC_EMBED_H
+    if (ul_mosaic_embed.npu_ready && ul_mosaic_embed.count > 0u) {
+        float q16[UL_MOSAIC_EMBED_DIM];
+        uint32_t d;
+        for (d = 0u; d < UL_MOSAIC_EMBED_DIM; d++) {
+            float phase = (float)(d + 1u) * 0.41f;
+            q16[d] = qx * cosf(phase) + qy * sinf(phase) + rad01 * 0.25f * ((d & 1u) ? -1.0f : 1.0f);
+        }
+        int nn = ul_mosaic_embed_nearest(q16);
+        if (nn >= 0) {
+            uint32_t cand = (uint32_t)nn % MOSAIC_ATOMS;
+            if (atoms[cand].valid)
+                return (uint16_t)cand;
+        }
+    }
+#endif
+
     for (a = 0u; a < MOSAIC_ATOMS; a++) {
         if (!atoms[a].valid)
             continue;

@@ -65,6 +65,9 @@ static void felucca_init(void)
     ul_ws_init();
     ul_tube_rack_init();
     ul_duell_va_init();
+    ul_spatial_init();
+    ul_fem_trk_init();
+    ul_mosaic_embed_reset();
 #endif
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;

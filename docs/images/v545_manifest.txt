@@ -1,0 +1,10 @@
+# FrankenLucca Unleashed v5.45 800x600 manual screenshot manifest
+fw_home
+fw_seq_step
+fw_phrases
+fw_midi_lib
+fw_midi_mix
+fw_midi_seq
+fw_save_presets
+fw_fx
+fw_vitalis VITALIS

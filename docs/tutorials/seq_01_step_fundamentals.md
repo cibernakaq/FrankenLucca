@@ -2,6 +2,9 @@
 
 FrankenLucca Unleashed gives every track (`T1..T8`) an independent **`1024`-step** polyphonic sequencer with per-step parameter locks, ratchets, probability, micro-timing nudge, and undo.
 
+![SEQ STEP 800x600 Interface](../images/fw_seq_step.png)
+![HOME Live Playback Telemetry](../images/fw_home.png)
+
 ## Quick Start (First 60 Seconds)
 1. Press **SEQ** to open `SEQ > STEP`.
 2. Tap steps on the piano roll (or press **REC** and play your MIDI controller) to place notes.

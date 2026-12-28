@@ -116,4 +116,50 @@ static inline void ul_fem_cavity_process_f32(ul_fem_cavity_state_t *st, const fl
     }
 }
 
+/* Per-track sidecar 3D FEM cavity resonator (opt-in enabled=0 for bit-identical legacy). */
+typedef struct {
+    uint8_t enabled;
+    uint8_t cav_id;     /* 0..UL_FEM_CAVITIES-1 */
+    uint8_t scale_q7;   /* 0..127 -> 0.5x..2.0x (64 = 1.0x) */
+    uint8_t damp_q7;    /* 0..127 -> 0.4x..3.0x (64 = 1.0x) */
+    uint8_t mix;        /* 0..127 dry/wet */
+    uint8_t dirty;
+    ul_fem_cavity_state_t st;
+} ul_fem_trk_cfg_t;
+
+static ul_fem_trk_cfg_t ul_fem_trk[8];
+
+static inline void ul_fem_trk_init(void)
+{
+    for (uint32_t i = 0u; i < 8u; i++) {
+        ul_fem_trk[i].enabled = 0u;
+        ul_fem_trk[i].cav_id = (uint8_t)(i % UL_FEM_CAVITIES);
+        ul_fem_trk[i].scale_q7 = 64u;
+        ul_fem_trk[i].damp_q7 = 64u;
+        ul_fem_trk[i].mix = 64u;
+        ul_fem_trk[i].dirty = 1u;
+        ul_fem_cavity_reset(&ul_fem_trk[i].st);
+    }
+}
+
+static inline void ul_fem_cavity_track_f32(uint32_t ti, float *buf, uint32_t n, float fs)
+{
+    ul_fem_trk_cfg_t *c = &ul_fem_trk[ti & 7u];
+    if (!c->enabled || !buf || n == 0u || n > 64u) return;
+    if (c->dirty) {
+        float sc = 0.5f + ((float)c->scale_q7 / 127.0f) * 1.5f;
+        float dm = 0.4f + ((float)c->damp_q7 / 127.0f) * 2.6f;
+        ul_fem_cavity_cfg(&c->st, c->cav_id, sc, dm, fs);
+        c->dirty = 0u;
+    }
+    float wet[64];
+    ul_fem_cavity_process_f32(&c->st, buf, wet, n);
+    float wm = (float)c->mix * (1.0f / 127.0f);
+    float dm = 1.0f - wm;
+    for (uint32_t i = 0u; i < n; i++) {
+        float y = dm * buf[i] + wm * wet[i];
+        buf[i] = y > 1.5f ? 1.5f : (y < -1.5f ? -1.5f : y);
+    }
+}
+
 #endif /* UNLEASHED_UL_FEM_CAVITY3D_H */

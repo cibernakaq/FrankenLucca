@@ -8,6 +8,8 @@
 #include "generated/preset_trim_lut.h"
 #include "unleashed/ul_tube_rack.h"
 #include "unleashed/ul_duell_va.h"
+#include "unleashed/ul_fem_cavity3d.h"
+static uint16_t ul_trk_tail[NTRK];
 #if !defined(__PI32V2__)
 #include "unleashed/ul_ebur128.h"
 #endif
@@ -133,7 +135,9 @@ static void track_dist_f32(track_t *t, float *bf, uint32_t n)
         st->g_prev = 1.0f;
         st->k_prev = 1.0f;
         st->mk_prev = 1.0f;
+        ul_duell_va_track_f32(ti, bf, n, 40.0f + (float)t->p[P_E4] * 100.0f, (float)FS);
         ul_tube_rack_process_f32(ti, bf, n);
+        ul_fem_cavity_track_f32(ti, bf, n, (float)FS);
         return;
     }
     {
@@ -167,6 +171,9 @@ static void track_dist_f32(track_t *t, float *bf, uint32_t n)
         st->hp = fm_flush(st->hp);
         st->lp1 = fm_flush(st->lp1);
         st->lp2 = fm_flush(st->lp2);
+        ul_duell_va_track_f32(ti, bf, n, 40.0f + (float)t->p[P_E4] * 100.0f, (float)FS);
+        ul_tube_rack_process_f32(ti, bf, n);
+        ul_fem_cavity_track_f32(ti, bf, n, (float)FS);
     }
 }
 #endif
@@ -2294,9 +2301,11 @@ static void mix_part_run(track_t *t, uint32_t n SM_DECL)
                           i2 == 33u || i2 == 47u || i2 == 51u || i2 == 55u || i2 == 57u || i2 == 58u ||
                           i3 == 33u || i3 == 47u || i3 == 51u || i3 == 55u || i3 == 57u || i3 == 58u);
         /* Time/reverb/spectral-freeze inserts get long tail headroom (~4s @ 44.1kHz/CTL=32) instead of 46ms hard cut */
-        t->tail = is_time_fx ? 5500 : ((i1 | i2 | i3) ? 64 : 16);
+        uint16_t full_tail = is_time_fx ? 5500u : ((i1 | i2 | i3) ? 64u : 16u);
+        ul_trk_tail[(uint32_t)(t - trk) % NTRK] = full_tail;
+        t->tail = (uint8_t)(full_tail > 255u ? 255u : full_tail);
     }
-    else if ((!t->tail || !(t->p[P_DIST] | t->p[P_ITYPE] | ins2_type_of(t) | ins3_type_of(t)) || !--t->tail) && !slicer_busy(t)) {
+    else if ((!(ul_trk_tail[(uint32_t)(t - trk) % NTRK] ? (ul_trk_tail[(uint32_t)(t - trk) % NTRK]--) : (t->tail ? (t->tail--) : 0u)) || !(t->p[P_DIST] | t->p[P_ITYPE] | ins2_type_of(t) | ins3_type_of(t))) && !slicer_busy(t)) {
         slicer_track(t, 0, n);                          /* (the SLICER's step clock runs on) */
         if (t->ins_run && !(t->p[P_ITYPE] && ins2_type_of(t) && ins3_type_of(t)))
             ins_rest(t);                                /* TYPE OFF while silent: no fade-out left for the next note */
