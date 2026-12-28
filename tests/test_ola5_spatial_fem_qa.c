@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 FrankenLucca Unleashed Contributors
+ *
+ * Ola 5 Spatial & 3D FEM Modal Cavities QA:
+ *   S1: FOA ACN/SN3D encode energy identity (x^2+y^2+z^2 == w^2)
+ *   S2: MagLS binaural stereo decode (L/R localization & finite output)
+ *   S3: 2D/3D VBAP equal-power norm (sum(g_i^2) == 1.0)
+ *   S4: 3D FEM Modal Cavities (6 cavities ring cleanly, scale shifts pitch, zero NaN)
+ */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../firmware/src/unleashed/ul_ambi_vbap.h"
+#include "../firmware/src/unleashed/ul_fem_cavity3d.h"
+
+int main(void)
+{
+    int fails = 0;
+    printf("=== OLA 5 SPATIAL & 3D FEM CAVITIES QA ===\n");
+
+    /* S1: FOA SN3D identity */
+    {
+        int ok = 1;
+        for (int a = 0; a < 8; a++) {
+            float az = (float)a * 0.785398f;
+            float el = -0.5f + (float)(a % 3) * 0.5f;
+            ul_foa_t f = ul_foa_encode(0.8f, az, el);
+            float r2 = f.x*f.x + f.y*f.y + f.z*f.z;
+            if (fabsf(r2 - f.w*f.w) > 1e-4f) ok = 0;
+        }
+        if (!ok) fails++;
+        printf("  [%s] S1_FOA_ACN_SN3D_IDENTITY\n", ok ? "PASS" : "FAIL");
+    }
+
+    /* S2: MagLS binaural stereo localization (left source -> L louder than R) */
+    {
+        ul_magls_state_t st;
+        memset(&st, 0, sizeof st);
+        float el_sum = 0.0f, er_sum = 0.0f;
+        for (int i = 0; i < 1024; i++) {
+            float m = sinf(6.2831853f * 440.0f * (float)i / 44100.0f);
+            ul_foa_t f = ul_foa_encode(m, 1.5707963f, 0.0f); /* +90 deg = full LEFT */
+            float l = 0.0f, r = 0.0f;
+            ul_foa_decode_magls_stereo(&f, &st, &l, &r);
+            el_sum += l * l; er_sum += r * r;
+        }
+        int ok = (el_sum > er_sum * 2.0f && isfinite(el_sum) && isfinite(er_sum));
+        if (!ok) fails++;
+        printf("  [%s] S2_MAGLS_BINAURAL el=%.2f er=%.2f\n", ok ? "PASS" : "FAIL", el_sum, er_sum);
+    }
+
+    /* S3: VBAP 2D & 3D equal-power norm */
+    {
+        float g1 = 0.0f, g2 = 0.0f;
+        int ok2 = ul_vbap_2d(0.7071f, 0.7071f, 0.866f, 0.5f, 0.0f, 1.0f, &g1, &g2);
+        float p2 = g1*g1 + g2*g2;
+        const float p[3] = {0.4f, 0.4f, 0.8246f};
+        const float l1[3] = {1.0f, 0.0f, 0.0f};
+        const float l2[3] = {0.0f, 1.0f, 0.0f};
+        const float l3[3] = {0.0f, 0.0f, 1.0f};
+        float g3[3] = {0.0f, 0.0f, 0.0f};
+        int ok3 = ul_vbap_3d(p, l1, l2, l3, g3);
+        float p3 = g3[0]*g3[0] + g3[1]*g3[1] + g3[2]*g3[2];
+        int ok = (ok2 && ok3 && fabsf(p2 - 1.0f) < 1e-4f && fabsf(p3 - 1.0f) < 1e-4f);
+        if (!ok) fails++;
+        printf("  [%s] S3_VBAP_2D_3D p2=%.4f p3=%.4f\n", ok ? "PASS" : "FAIL", p2, p3);
+    }
+
+    /* S4: All 6 FEM 3D Cavities ring cleanly & scale shifts response */
+    {
+        float imp[256], out[256], out_big[256];
+        memset(imp, 0, sizeof imp); imp[0] = 1.0f;
+        int all_ok = 1;
+        for (uint32_t c = 0u; c < UL_FEM_CAVITIES; c++) {
+            ul_fem_cavity_state_t st;
+            ul_fem_cavity_reset(&st);
+            ul_fem_cavity_cfg(&st, c, 1.0f, 1.0f, 44100.0f);
+            ul_fem_cavity_process_f32(&st, imp, out, 256u);
+            float e = 0.0f;
+            for (int i = 0; i < 256; i++) {
+                if (!isfinite(out[i])) all_ok = 0;
+                e += out[i] * out[i];
+            }
+            if (e < 1e-4f || e > 500.0f) all_ok = 0;
+        }
+        ul_fem_cavity_state_t s1, s2;
+        ul_fem_cavity_reset(&s1); ul_fem_cavity_cfg(&s1, UL_CAV_BELL, 1.0f, 1.0f, 44100.0f);
+        ul_fem_cavity_process_f32(&s1, imp, out, 256u);
+        ul_fem_cavity_reset(&s2); ul_fem_cavity_cfg(&s2, UL_CAV_BELL, 2.0f, 1.0f, 44100.0f);
+        ul_fem_cavity_process_f32(&s2, imp, out_big, 256u);
+        float diff = 0.0f;
+        for (int i = 0; i < 256; i++) diff += fabsf(out[i] - out_big[i]);
+        int ok = (all_ok && diff > 0.1f);
+        if (!ok) fails++;
+        printf("  [%s] S4_FEM_CAVITY3D_6BANKS diff=%.3f\n", ok ? "PASS" : "FAIL", diff);
+    }
+
+    printf("OLA5_SPATIAL_FEM_QA: total_failures=%d\n", fails);
+    return fails ? 1 : 0;
+}

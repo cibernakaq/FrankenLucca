@@ -107,3 +107,16 @@
 
 ### 2027+ Next Horizon — Physical ARM64 SBC & DIY Hardware Stage Synth
 - **Hardware Port (`docs/SBC-ARM64-PORT-2027.md`):** Deferred solely until target ARM64 SBC test hardware (`Raspberry Pi 5 / CM5` + rotary encoder/LCD carrier) is on the bench — building directly atop the invariant `FIXED CORE NAV` Geometry A cockpit already proven across Android `5.1.0` and native C++ DAW `v5.10`.
+
+## 4. `v5.45` / `Studio 5.4.6` — "Swiss Army Knife of Classic, Modern & Frontier Synthesis" (Shipped Checkpoint)
+- **Positioning:** FrankenLucca Unleashed is an open-source **Swiss Army Knife of sound synthesis** spanning classic analog/FM/VA, physical modeling, bioacoustic/spectral/cellular frontier engines, full Linear MIDI + `1024`-step sequencing, sandboxed `FL-AUTO` automation, spatial FOA/VBAP, and dual-vendor NPU graceful degradation — running across Android tablets, native DAW plugins (`VST3`/`CLAP`/`LV2`), WebAssembly `/demo/`, and ARM64 Linux SBCs.
+- **Completed Across Olas 1–6 (`v5.45` / `Studio 5.4.6`, `code = 67`):**
+  - `MIDI LIB` `256` songs, live add/delete rescan, scrollbar, `PG UP`/`PG DN`/`RESCAN`, `PLAY/PAUSE`/`STOP` sync, `SPLIT -> SONG CHAIN` (`op 92 sub 27`).
+  - `PHRASES` `PRST±` non-jump fix + `▲/▼` + Custom `USR` Phrases (`/data/phrases/*.fpt`, 64 KiB cache, `SV->USR`).
+  - `CLEAN ALL` Step Sequencer (`op 94 sub 30 cmd 9`, 2-tap armed Studio confirmation) & `#32 P5` `57/57` noclick pass.
+  - Clean `#48 POLY-600` preset names (`255` slot prefixes stripped) + **Surge XT-style Preset Taxonomy v2** (`12` top × `54` subcats × `24` tags, `KEEP OPEN` browser toggle).
+  - Automated `A4` screenshot pipeline (`render_fb800.c --manifest`, `render_manual_screens.py --fb800`, `StudioDocPreviews.kt`).
+  - **`FL-AUTO` (`ul_auto_vm.h/.c`, `op 94 sub 45`, `"AUTO"` TLV):** 8 no-code rules + sandboxed bytecode VM (`128`-op fuel limit, SPSC queue, zero OS/FS/heap).
+  - **Academic-Verified DSP (Ola 4, `op 94 sub 46..49`):** `P0` WaveScan (`#55 HYPER8`, `#61 VITALIS`), clean-room `TUBE RACK` (ADAA1/ADAA2 + PSU sag + 4 macros `ABYSS/WARP/FRACTURE/SPYRAL`), `DUELL VA` (`k=4.02` self-oscillation, ADAA1 sine wavefold, `BASS GUARD`, `4×/5×` unison), `P1` Hi-Density Additive (`256/512` partials NEON).
+  - **Spatial, FEM & Audits (Ola 5):** `P2` Ambisonics FOA (ACN/SN3D + MagLS binaural) & 2D/3D VBAP (`ul_ambi_vbap.h`), `P3` 3D FEM Modal Cavities (`ul_fem_cavity3d.h`, 6 cavities × 16 modes NEON), `P3b/P3c` `docs/ENV_LFO_FX_ACADEMIC_AUDIT.md`.
+  - **Frontier NPU & Docs (Ola 6):** `P4` `#68 MOSAIC v2` 16-dim embedding cosine index (`ul_mosaic_embed.h`), `P5/P6` `docs/NPU_STUDIO_FORGE_GO_NOGO.md` (conditional GO via SAF user models), and **4-part Zero-to-Expert Sequencer Guide** (`docs/tutorials/seq_01..seq_04_*.md`).
