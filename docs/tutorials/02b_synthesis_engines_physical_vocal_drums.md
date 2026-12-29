@@ -36,7 +36,7 @@ Part 2 completes the consolidated **`69`-engine (`8` families, `NENGINES = 85`)*
 
 | # | Engine | Poly | Signature Architecture & Sound-Design Highlights |
 | --- | --- | --- | --- |
-| **67** | **`NEURAL`** | 16 | **Real-Time Neural DDSP & Timbre Waveshaper (`RTNeural::ModelT` + Hexagon NPU):** Dual harmonic DDSP + `RTNeural` static MLP waveshaper synced with Android's on-device **Hexagon NPU latent morph vector (`L0..L3`)** across 8 models (`CELLO`, `SAX`, `FLUTE`, `TRUMPET`, `VOCAL`, `BASS`, `BELL`, `LEAD`), 24 presets. |
+| **67** | **`NEURAL`** | 16 | **Real-Time Neural DDSP & Timbre Waveshaper (`RTNeural::ModelT` + On-Device Latent Bridge):** Dual harmonic DDSP + `RTNeural` static MLP waveshaper synced with Android's on-device **GPU/CPU latent morph vector (`L0..L3`)** (hardware NPU inactive by default under `GPL-3.0-only`) across 8 models (`CELLO`, `SAX`, `FLUTE`, `TRUMPET`, `VOCAL`, `BASS`, `BELL`, `LEAD`), 24 presets. |
 | **65** | **`PULSAR`** | 16 | **Pulsar / FOF / VOSIM Time-Grain Synthesis:** Formant-modulated pulsar trains (`DUTY`, `FORMANT`, `MASK` burst patterns, jitter, stereo `SPREAD`, `ADAA2` drive) across 5 pulse windows (`SINE`, `GAUSS`, `DUAL-F`, `VOSIM`, `GLOTT`), 24 presets. |
 | **64** | **`NOISE PRO`** | 32 | **Procedural Noise Synthesizer:** **8 algorithms** (`VELVET`, `PERLIN`, `WDF-NZ`, `RESO-3` 3-band Foley bank, `SHPRD`, `CRACKL`, `BITGLCH`, `DUST3D`) across **24 presets**. |
 | **63** | **`USER DSP`** | 32 | **Programmable Micro-DSP:** 8 built-in topologies (`VA-FOLD`..`NOISRES`), ZDF SVF + `tanh` drive, 16 presets, & embedded **`UserDspWasm` (`wasm3` v0.5.0) 3-ABI runtime** (`fl_dsp_*`, Plugdata `hvcc`, Faust `.wasm`) across Core, DAW & Android. |

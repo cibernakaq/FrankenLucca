@@ -2,7 +2,7 @@
 
 > **Prev:** [33a — Native `800×600` LCD Pages & `SMAT 40` Bridges](33a_core_800x600_lcd_pages_and_smat_bridges.md) | **Hub:** [MANUAL.md](../MANUAL.md) | **Next →** [33c — Spatial `FOA`/`VBAP` & FDN8 DAW Bus](33c_spatial_foa_vbap_and_daw_bus.md)
 
-**`NPU Studio Forge`** inside **`DECK > DSP/AI`** turns your tablet's NPU coprocessor into an **offline sound generator** that renders custom one-shots (`P5`) and neural singing stems (`P6`) straight to `44.1 kHz` `.wav` files — then **atomically loads them** into **`#4 SAMPLE PRO`**, **`#50 GRNSM`**, **`#13 SLICE`**, or **`#68 MOSAIC v2`**.
+**`STUDIO FORGE (AI · GPU/NPU)`** inside **`DECK > DSP/AI`** uses your tablet's **GPU via LiteRT 2.4.1 ML Drift** (**Adreno GPU** on Snapdragon tablets, **Mali / Immortalis GPU** on MediaTek tablets) backed by **XNNPACK ARM64 NEON CPU** as an **offline sound generator** that renders custom one-shots (`P5`) and neural singing stems (`P6`) straight to `44.1 kHz` `.wav` files — then **atomically loads them** into **`#4 SAMPLE PRO`**, **`#50 GRNSM`**, **`#13 SLICE`**, or **`#68 MOSAIC v2`**. *(Hardware NPU execution is **inactive by default** under `GPL-3.0-only`.)*
 
 ---
 
@@ -68,7 +68,7 @@ Every model pack folder (or `.zip` archive root) requires a valid **`manifest.js
 
 Forge runs in **`GPU → opportunistic NPU → CPU`** order by default and degrades gracefully on any Android 10+ (`arm64-v8a`) device:
 
-- **Primary Hardware Path (`ML Drift GPU` + `XNNPACK CPU`):** Executes **`FP16`/`FP32`** natively at **`1–2 ms`** on Snapdragon 8 Elite (`SM8850P`) starter packs (`0–1 ms` on XNNPACK CPU), avoiding destructive `INT8` quantization noise and requiring zero per-SoC AOT compilation.
+- **Primary Hardware Path (`ML Drift GPU` + `XNNPACK CPU` — NPU Inactive by Default):** Executes **`FP16`/`FP32`** natively on **Qualcomm Adreno GPU** (Snapdragon tablets) or **ARM Mali / Immortalis GPU** (MediaTek tablets) at **`1–2 ms`** on Snapdragon 8 Elite (`SM8850P`) starter packs (`0–1 ms` on XNNPACK CPU), avoiding destructive `INT8` quantization noise and requiring zero per-SoC AOT compilation. Hardware NPU execution is **inactive by default**.
 - **Why Direct Qualcomm Hexagon HTP NPU Is Not Bundled (`GPL-3.0-only`):** Android Bionic linker namespaces block third-party apps from `dlopen()`-ing `/vendor/lib64/libQnnHtp.so`; Google's `litert-npu-runtime-qualcomm` (Apache-2.0) ships only the dispatch/compiler bridge without QNN; bundling proprietary `com.qualcomm.qti:qnn-runtime` (`~50 MB`) is incompatible with `GPL-3.0-only` APK redistribution; and Android 10+ SELinux W^X prohibits sideloading `.so` files.
 - **Opportunistic NPU Probing (`PROBE SILICON`):** Devices/OS builds exposing public vendor NPU dispatch libs (Qualcomm Hexagon HTP / MediaTek NeuroPilot APU) remain probed inside **`STUDIO FORGE (AI · GPU/NPU)` → `PROBE SILICON`**, which runs a dual **`probe_int8.tflite` (`1.2 KB`) + `FP32`** test, captures post-NPU **`NativeLog`** lines immediately after the NPU attempt, and exports a full **`COPY REPORT`**.
 - **Thermal Guard:** Blocks new renders when Android thermal status reaches **`SEVERE` (`3+`)**.

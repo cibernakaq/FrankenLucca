@@ -66,4 +66,4 @@ WaveScan morphs seamlessly across up to **8 wavetable frames** with band-limited
 
 `ul_mosaic_embed.h` adds a lock-free 16-dimension normalized cosine similarity corpus index (`128` slots) inside `#68 MOSAIC v2`:
 - **`SPEC` (`0`):** Classical spectral descriptor k-NN matching (default, zero NPU required).
-- **`NPU` (`1`):** When populated by LiteRT Hexagon HTP (Qualcomm) or NeuroPilot APU (MediaTek) (`npu_ready == 1`), `mosaic_knn_pick()` queries cosine similarity in real time — and **gracefully falls back** to classical spectral descriptors whenever `npu_ready == 0`.
+- **`GPU/CPU` (`1`):** When populated by LiteRT ML Drift GPU (**Adreno** on Snapdragon / **Mali & Immortalis** on MediaTek) or **XNNPACK CPU** (`npu_ready == 1`; hardware NPU execution is inactive by default under `GPL-3.0-only`), `mosaic_knn_pick()` queries cosine similarity in real time — and **gracefully falls back** to classical spectral descriptors whenever `npu_ready == 0`.

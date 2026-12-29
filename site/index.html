@@ -48,7 +48,7 @@
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
             Open Source (<code>GPL-3.0-only</code>) native <strong><code>800&times;600</code> HD</strong> (<code>185</code> pages / <code>157</code> <code>GR_*</code>), <strong>73 consolidated Flagship-First engines</strong> (<code>97</code> total across <code>8</code> families), featuring <strong>Seamless Sound Switching (<code>SSS</code>)</strong>, <strong><code>UPOLS</code> NEON Convolution (<code>USR1..USR4</code> <code>.wav</code> IRs)</strong>, <strong>Global Voice <code>FLAVOUR</code> &amp; <code>Per-Note Parameter Locks</code></strong>, <strong>Live Modulation Rings + <code>Tap-to-Map</code> + Touch <code>MSEG</code></strong>, and <strong>61 active FX inserts (62 slots, incl. <code>#60 DISPR</code>, <code>#61 DYNEQ</code> &amp; 4&times; FIR True-Peak)</strong> with <strong>3,473 calibrated ALL-CAPS EN factory presets</strong> + <strong>420 Showcase rigs</strong>.
-            Runs natively on Android Tablets via <strong>FrankenLucca Studio 5.5.7</strong> (<strong>1-tap GitHub downloads</strong> for official <code>P4</code>/<code>P5</code>/<code>P6</code> <code>.tflite</code> AI packs, automatic Bluetooth A2DP routing, customizable 10-slot OLED rails, engine-aware <code>XYZ 3D</code> + <code>Z:BAR</code>, Hexagon HTP / MediaTek NeuroPilot NPU w/ clean CPU fallback),
+            Runs natively on Android Tablets via <strong>FrankenLucca Studio 5.5.7</strong> (<strong>1-tap GitHub downloads</strong> for official <code>P4</code>/<code>P5</code>/<code>P6</code> <code>.tflite</code> AI packs, automatic Bluetooth A2DP routing, customizable 10-slot OLED rails, engine-aware <code>XYZ 3D</code> + <code>Z:BAR</code>, LiteRT 2.4.1 GPU acceleration (Adreno GPU on Snapdragon &amp; Mali/Immortalis GPU on MediaTek + XNNPACK CPU; NPU inactive under GPL-3.0)),
             in any browser at <a href="demo/"><strong><code>800&times;600</code> <code>/demo/</code></strong></a>, and on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>).
           </p>
           <div class="hero-actions">
@@ -222,7 +222,7 @@
           </figure>
           <figure class="shot" data-cat="studio">
             <img src="assets/img/tablet_ai_seq.png" alt="DSP/AI UserDspWasm Floating Popup Drawer on Android tablet" loading="lazy" />
-            <figcaption><strong>DSP/AI Floating Studio Drawer</strong><span>Full-Height UserDspWasm (wasm3 1V&ndash;16V, MPE, CC/LRN) + Hexagon NPU</span></figcaption>
+            <figcaption><strong>DSP/AI Floating Studio Drawer</strong><span>Full-Height UserDspWasm (wasm3 1V&ndash;16V, MPE, CC/LRN) + Studio Forge AI (Adreno/Mali GPU &amp; CPU; NPU inactive)</span></figcaption>
           </figure>
           <figure class="shot" data-cat="studio">
             <img src="assets/img/tablet_xyz_3d.png" alt="Capacitive XYZ 3D Surface and 8-track UI on Android tablet" loading="lazy" />
@@ -329,8 +329,8 @@
             <figcaption><strong>#66 SCANNED</strong><span>64-Node 2D Mass-Spring Membrane &amp; Touch-to-Pluck</span></figcaption>
           </figure>
           <figure class="shot" data-cat="engines">
-            <img src="assets/img/fw_neural.png" alt="NEURAL RTNeural DDSP and Hexagon NPU screen" loading="lazy" />
-            <figcaption><strong>#67 NEURAL</strong><span>RTNeural::ModelT DDSP &amp; Hexagon NPU Latent Bridge</span></figcaption>
+            <img src="assets/img/fw_neural.png" alt="NEURAL RTNeural DDSP and On-Device Latent Bridge screen" loading="lazy" />
+            <figcaption><strong>#67 NEURAL</strong><span>RTNeural::ModelT DDSP &amp; On-Device Latent Bridge (GPU/CPU)</span></figcaption>
           </figure>
           <figure class="shot" data-cat="fx">
             <img src="assets/img/fx_vocod_480.png" alt="20-band float32 Vocoder with WAV/MP3/FLAC/OGG and Mic" loading="lazy" />
@@ -505,7 +505,7 @@
               <span class="doc-meta">5.5.7</span>
             </div>
             <h3>Android Host Release Notes (5.5.7)</h3>
-            <p>FrankenLucca Studio 5.5.7 (<code>code 78</code>): consolidates <strong>GPU-first LiteRT 2.4.1 (ML Drift) + CPU (XNNPACK NEON)</strong> as the 100% GPL-3.0-compliant primary AI path, moves <code>NativeLog</code> capture immediately after the NPU probe, and clarifies proprietary <code>qnn-runtime</code> exclusion.</p>
+            <p>FrankenLucca Studio 5.5.7 (<code>code 78</code>): consolidates <strong>GPU-first LiteRT 2.4.1 ML Drift (Adreno on Snapdragon / Mali&ndash;Immortalis on MediaTek) + XNNPACK CPU</strong> as the 100% GPL-3.0-compliant AI path (<strong>hardware NPU inactive</strong>), moves <code>NativeLog</code> capture right after the NPU probe, and clarifies proprietary <code>qnn-runtime</code> exclusion.</p>
             <span class="doc-link-hint">FrankenLucca-Studio/docs/RELEASE-NOTES-v5.5.7.md &nearr;</span>
           </a>
 
@@ -632,10 +632,10 @@
           <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/33b_npu_studio_forge_offline_ai_packs.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--tutorial">Tutorial 33b</span>
-              <span class="doc-meta">AI / NPU</span>
+              <span class="doc-meta">AI / GPU</span>
             </div>
-            <h3>NPU Studio Forge Offline AI Packs</h3>
-            <p>SAF <code>manifest.json</code> v1 packs, GPL-3.0 compliance, Hexagon HTP / NeuroPilot guards, sequential <code>P5</code>/<code>P6</code> runs &amp; atomic WAV auto-load (<code>op 94 sub 54</code>).</p>
+            <h3>Studio Forge Offline AI Packs (GPU/CPU)</h3>
+            <p>SAF <code>manifest.json</code> v1 packs, GPL-3.0 compliance, <strong>Adreno (Snapdragon) / Mali&ndash;Immortalis (MediaTek) GPU</strong> + XNNPACK CPU (<strong>NPU inactive</strong>), sequential <code>P5</code>/<code>P6</code> runs &amp; WAV auto-load (<code>op 94 sub 54</code>).</p>
             <span class="doc-link-hint">docs/tutorials/33b_npu_studio_forge_offline_ai_packs.md &nearr;</span>
           </a>
 
@@ -833,10 +833,10 @@
           <a class="doc-card" data-docs-cat="tutorials android-daw" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/13_hexagon_npu_neural_inr_ai_guide.md" target="_blank" rel="noopener">
             <div class="doc-card-top">
               <span class="doc-badge doc-badge--tutorial">Tutorial 13</span>
-              <span class="doc-meta">Hexagon NPU</span>
+              <span class="doc-meta">AI &middot; GPU/CPU</span>
             </div>
-            <h3>Hexagon NPU, Neural-INR, <code>RAVE-AI</code> &amp; <code>AI SEQ</code></h3>
-            <p>Run <code>LiteRT</code> Qualcomm QNN HTP inference, stream 32-node wavetables to <code>#67 NEURAL</code>, inject <code>#84 RAVE-AI</code> latents &amp; stack 5 neural amp curves.</p>
+            <h3>On-Device AI, Neural-INR, <code>RAVE-AI</code> &amp; <code>AI SEQ</code></h3>
+            <p>Run <code>LiteRT</code> GPU (<strong>Adreno</strong> on Snapdragon / <strong>Mali</strong> on MediaTek) &amp; CPU XNNPACK inference (<strong>NPU inactive under GPL-3.0</strong>), stream 32-node wavetables to <code>#67 NEURAL</code>, inject <code>#84 RAVE-AI</code> latents &amp; stack 5 neural amp curves.</p>
             <span class="doc-link-hint">13_hexagon_npu_neural_inr_ai_guide.md &nearr;</span>
           </a>
 

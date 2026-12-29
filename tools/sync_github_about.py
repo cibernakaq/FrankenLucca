@@ -389,7 +389,7 @@ def build_host_about_description(cap: RepoCapabilities, host_cap: HostCapabiliti
     if host_cap.has_display_scale:
         extras.append("DisplayScale UI")
     if host_cap.has_hexagon_ai:
-        extras.append("Hexagon NPU AI")
+        extras.append("LiteRT GPU AI")
     if host_cap.has_user_dsp_wasm:
         extras.append("User DSP .wasm")
     extra_str = ", ".join(extras[:-1]) + (" & " + extras[-1] if len(extras) > 1 else (extras[0] if extras else ""))

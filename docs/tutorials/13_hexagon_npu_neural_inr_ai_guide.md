@@ -1,16 +1,20 @@
-# Tutorial 13 — Hexagon NPU AI, `Neural-INR` Wavetables & `NN-AMP`
+# Tutorial 13 — On-Device AI (GPU/CPU), `Neural-INR` Wavetables & `NN-AMP`
 
 Prev: [12 — 20-Band Vocoder (`MIC`, `WAV/MP3/FLAC/OGG` & Sidechain)](12_vocoder_wav_mp3_mic_sidechain_guide.md) | [Manual Hub](../MANUAL.md) | Next: [14 — `#68 MOSAIC`, `#69 ATTRACTOR`, `#70 SPECTRA` & Visual Renovation](14_mosaic_attractor_spectra_engines_guide.md)
 
-*Run hardware-accelerated `Google AI Edge LiteRT` + `Qualcomm QNN Hexagon HTP` NPU wavetable, latent timbre, groove, and DDSP inference right inside **FrankenLucca Studio `4.0.0`**, stream custom 32-node `Neural-INR` waves live into `#67 NEURAL`, steer `#84 RAVE-AI`, and drive 5 zero-latency `NN-AMP` tonal stages.*
+*Run hardware-accelerated `Google AI Edge LiteRT 2.4.1` (**Adreno GPU** on Snapdragon / **Mali & Immortalis GPU** on MediaTek + **XNNPACK CPU / `LOCAL Q8`**) wavetable, latent timbre, groove, and DDSP inference inside **FrankenLucca Studio**, stream custom 32-node `Neural-INR` waves live into `#67 NEURAL`, steer `#84 RAVE-AI`, and drive 5 zero-latency `NN-AMP` tonal stages.*
+
+> [!NOTE]
+> **Hardware NPU Status (Inactive by Default under `GPL-3.0-only`):** Qualcomm Hexagon HTP and MediaTek NeuroPilot NPU execution are **not active** in standard `GPL-3.0-only` FrankenLucca Studio APKs because vendor NPU runtimes (such as `com.qualcomm.qti:qnn-runtime`, ~50 MB) are proprietary, Android Bionic linker namespaces block `/vendor/lib64/libQnnHtp.so`, and Android 10+ SELinux W^X blocks sideloaded `.so` execution. All `.tflite` AI models run on your tablet's **GPU** (**Adreno** on Snapdragon, **Mali / Immortalis** on MediaTek) via **LiteRT ML Drift** (`1–2 ms` verified on `SM8850P`) with instant **XNNPACK CPU** (`0–1 ms`) / `LOCAL Q8` fallback.
 
 ---
 
-## Architecture: Zero-Click Hardware Acceleration in Standard APK
+## Architecture: Zero-Click GPU-First Acceleration in Standard APK
 
-FrankenLucca Studio embeds `litert:2.4.1`, `litert-api:2.4.1`, and `litert-npu-runtime-qualcomm:2.4.1` alongside the quantized `neural_inr_q8.tflite` model (`assets/neural_inr_q8.tflite`):
-- **Supported Snapdragon Hexagon HTP Tablets (`QNN HTP`):** Automatically executes INT8 `Neural-INR` wavetable & 24-mode DDSP inference on the Hexagon NPU in `HIGH_PERFORMANCE` mode via `HexagonQnnRunner`.
-- **Non-Hexagon Devices (`GPU` → `CPU` → `LOCAL Q8`):** Gracefully falls back across LiteRT GPU, LiteRT CPU, or the zero-dependency INT8 SIREN + DDSP modal kernel (`LOCAL Q8`) — never stalling or silencing the audio thread.
+FrankenLucca Studio embeds `litert:2.4.1`, `litert-api:2.4.1`, `litert-gpu:2.4.1`, and Apache-2.0 bridge packages (`litert-npu-runtime-qualcomm:2.4.1` / `litert-npu-runtime-mediatek:2.4.1`) alongside the quantized `neural_inr_q8.tflite` model (`assets/neural_inr_q8.tflite`):
+- **Snapdragon Tablets (`Adreno GPU` / ML Drift):** Runs FP16/FP32 inference natively on the Adreno GPU (`1–2 ms` on `SM8850P`).
+- **MediaTek Tablets (`Mali / Immortalis GPU` / ML Drift):** Runs GPU inference via the same open-source `litert-gpu` OpenCL/GL backend.
+- **Fallback (`CPU XNNPACK` → `LOCAL Q8`):** Zero-stutter fallback across XNNPACK ARM64 NEON or the zero-dependency INT8 SIREN + DDSP modal kernel (`LOCAL Q8`) — never stalling or silencing the audio thread.
 
 ![Neural Synthesizer & RTNeural DDSP](../images/fw_neural.png)
 

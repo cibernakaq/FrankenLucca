@@ -11,12 +11,12 @@ This guide covers the complete **end-to-end frontier audio pipeline**: perceptua
 In **`DECK` → `MUTATE / SEQ`**, find the **`MOSAIC`** control row (`Ola4DspDeckCard`):
 
 - Tap **`INDEX MOSAIC (64)`** to run off-main-thread indexing. Studio inspects the newest `.wav` in `data/samples/` (or falls back to the built-in 64-atom tonal/percussive perceptual corpus), computes **L2-normalized 16-dim vectors** (`8` log-band MFCCs, `4` pitch-class chroma quadrants, centroid, flatness, flux, and RMS), and uploads all 64 slots via **`ED_CRV op 94 sub 52 mode 2`**.
-- If you place a compatible `.tflite` embedder inside `data/ai_models/mosaic_embed/`, Studio probes **`GPU → opportunistic NPU → CPU`** automatically (honestly disabling auto-fallback so the status label reflects the real accelerator used; ML Drift GPU runs immediately with zero wasted failed NPU compile attempts).
+- If you place a compatible `.tflite` embedder inside `data/ai_models/mosaic_embed/`, Studio probes **`GPU → opportunistic NPU → CPU`** automatically — running on **Adreno GPU (Snapdragon)** or **Mali / Immortalis GPU (MediaTek)** via ML Drift, with **hardware NPU inactive by default** under `GPL-3.0-only` (and honestly disabling auto-fallback so the status label reflects the real accelerator used).
 - Core `#68 MOSAIC v2` queries the exact same 16D basis via **`ul_mosaic_embed_topk()`** (`k ≤ 6` cosine ranking with round-robin repetition avoidance). Tap **`CLR`** at any time to return to classic Euclidean spectral matching.
 
 ---
 
-## 2. Generate One-Shots & Singing Voices with `NPU Studio Forge v2`
+## 2. Generate One-Shots & Singing Voices with `Studio Forge v2` (GPU/CPU)
 
 Open **`DECK` → `DSP / AI` → `STUDIO FORGE (AI · GPU/NPU)`** (pinned at the very top of the drawer, `op 94 sub 54` auto-load):
 
@@ -26,7 +26,7 @@ Open **`DECK` → `DSP / AI` → `STUDIO FORGE (AI · GPU/NPU)`** (pinned at the
 - Generated WAVs are peak-normalized (`-1.5 dBFS`), mirrored to your active SAF workspace if enabled, and **auto-loaded** straight into `SAMPLE`, `GRNSM`, `SLICE`, or `MOSAIC` slots `1–4`.
 - **1-Tap `PROBE SILICON` & `COPY REPORT` (`Studio 5.5.7`):** Tests `NPU`, `GPU`, and `CPU` strictly with `disableAutoFallbackToCpu()` using the embedded pure-**`INT8` `probe_int8.tflite` (`1,248 B`)** first plus an **`FP32:`** comparison (`microflow_oneshot_v2.tflite` or `probe_identity.tflite`), captures **`NativeLog:`** immediately after the NPU attempt (before GPU/CPU logs rotate the ring tail), and displays a clear note explaining why **ML Drift GPU (`1–2 ms` on `SM8850P`)** is the active `GPL-3.0-only` primary hardware path (proprietary `com.qualcomm.qti:qnn-runtime` is intentionally excluded).
 
-> **Hardware honesty:** Devices without a Qualcomm Hexagon / MediaTek APU delegate cleanly fall back to GPU or CPU and display the active delegate label—no silent fake `"NPU"` claims and no audio xruns.
+> **Hardware honesty (NPU inactive by default):** Hardware NPU execution (Hexagon HTP / MediaTek NeuroPilot APU) is **inactive by default** in `GPL-3.0-only` APKs because vendor NPU runtimes (`com.qualcomm.qti:qnn-runtime`) are proprietary. Models execute on **Adreno GPU (Snapdragon)** or **Mali / Immortalis GPU (MediaTek)** via LiteRT 2.4.1 ML Drift (`1–2 ms` on `SM8850P`) + **XNNPACK CPU** (`0–1 ms`) with zero audio xruns.
 
 ---
 
