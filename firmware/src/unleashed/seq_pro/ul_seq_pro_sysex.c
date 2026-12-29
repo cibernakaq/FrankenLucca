@@ -374,14 +374,19 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
     if (sub_grp == 55u) { /* v5.55 Aksak, FS2002 Swing, Step Gate, Motion Smooth, MIDI Clock/Note Out, Canon Drift, Metric Mod */
         uint32_t act = n >= 1u ? (uint32_t)(a[0] & 0x7Fu) : 0u;
         uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
-        if (act == 1u && n >= 7u) { /* [94, 55, 1, ti, aksak, adaptive_sw, motion_smooth, clk_out, midi_out_mask] */
-            ul_aksak_mode[ti] = (uint8_t)(a[2] % UL_AKSAK_COUNT);
-            ul_swing_adaptive[ti] = a[3] ? 1u : 0u;
-            ul_motion_smooth[ti] = a[4] ? 1u : 0u;
-            for (uint32_t ln = 0u; ln < UL_MLANES; ln++)
-                ul_mlane_cfg[ti].smooth[ln] = ul_motion_smooth[ti] ? 35u : 0u;
-            ul_midi_clk_out = a[5] ? 1u : 0u;
-            ul_seq_midi_out_mask = (uint8_t)(a[6] & 0xFFu);
+        if (act == 1u && n >= 7u) { /* [94, 55, 1, ti, aksak, adaptive_sw, motion_smooth, clk_out, midi_out_lo7, (midi_out_hi1)]; 0x7F = keep unchanged */
+            if (a[2] != 0x7Fu) ul_aksak_mode[ti] = (uint8_t)(a[2] % UL_AKSAK_COUNT);
+            if (a[3] != 0x7Fu) ul_swing_adaptive[ti] = a[3] ? 1u : 0u;
+            if (a[4] != 0x7Fu) {
+                ul_motion_smooth[ti] = a[4] ? 1u : 0u;
+                for (uint32_t ln = 0u; ln < UL_MLANES; ln++)
+                    ul_mlane_cfg[ti].smooth[ln] = ul_motion_smooth[ti] ? 35u : 0u;
+            }
+            if (a[5] != 0x7Fu) ul_midi_clk_out = a[5] ? 1u : 0u;
+            if (a[6] != 0x7Fu) {
+                uint32_t hi = (n >= 8u) ? ((uint32_t)(a[7] & 1u) << 7) : 0u;
+                ul_seq_midi_out_mask = (uint8_t)((a[6] & 0x7Fu) | hi);
+            }
             ui.force = 1;
         } else if (act == 2u && n >= 5u) { /* SET_STEP_GATE [94, 55, 2, ti, lo7, hi3, gate(0..127, 127=TIE128)] */
             uint32_t si = (((uint32_t)a[3] & 7u) << 7) | (a[2] & 127u);

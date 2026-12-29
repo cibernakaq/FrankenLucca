@@ -6240,18 +6240,25 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
             return 1;
         }
         if (act == 3u && n >= 20u) {
+            uint32_t bstep = (n >= 22u) ? ((uint32_t)(a[20] + (a[21] << 7)) % NSTEP) : 0u;
             for (uint32_t s = 0u; s < 16u; s++) {
                 int32_t v = ((int32_t)(a[4u + s] & 127u) * 2) - 100;
                 if (v > 100) v = 100; else if (v < -100) v = -100;
-                ul_mlane_val[ti][ln][s] = (int8_t)v;
+                ul_mlane_val[ti][ln][(bstep + s) % NSTEP] = (int8_t)v;
             }
-            if (mc->len[ln] < 16u) mc->len[ln] = 16u;
+            if (mc->len[ln] < bstep + 16u)
+                mc->len[ln] = (uint16_t)((bstep + 16u <= NSTEP) ? (bstep + 16u) : NSTEP);
             ui.force = 1;
             ed_b(58u); ed_b(3u); ed_b((uint8_t)ti); ed_b((uint8_t)ln); ed_b(1u);
             return 1;
         }
         if (act == 4u) {
-            for (uint32_t s = 0u; s < 16u; s++) ul_mlane_val[ti][ln][s] = 0;
+            if (n >= 6u) {
+                uint32_t bstep = ((uint32_t)(a[4] + (a[5] << 7)) % NSTEP);
+                for (uint32_t s = 0u; s < 16u; s++) ul_mlane_val[ti][ln][(bstep + s) % NSTEP] = 0;
+            } else {
+                for (uint32_t s = 0u; s < NSTEP; s++) ul_mlane_val[ti][ln][s] = 0;
+            }
             ui.force = 1;
             ed_b(58u); ed_b(4u); ed_b((uint8_t)ti); ed_b((uint8_t)ln); ed_b(1u);
             return 1;

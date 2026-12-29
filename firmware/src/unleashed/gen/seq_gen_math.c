@@ -22,6 +22,7 @@ enum {
 };
 
 enum { SV_OP_OR = 0, SV_OP_AND, SV_OP_XOR, SV_OP_DIFF, SV_OP_N };
+enum { SV_ORD_RAND = 0, SV_ORD_Z_ASC, SV_ORD_Z_DESC, SV_ORD_Z_PEND, SV_ORD_N };
 enum { MS_CONTOUR_UPDN = 0, MS_CONTOUR_BIRD, MS_CONTOUR_CHORD, MS_CONTOUR_SYMM, MS_CONTOUR_N };
 enum { VL_PROG_IVI = 0, VL_PROG_IIVI, VL_PROG_IBVI, VL_PROG_COLTRANE, VL_PROG_DORIAN, VL_PROG_SUS4, VL_PROG_N };
 
@@ -52,6 +53,7 @@ typedef struct {
     uint8_t sv_op;      /* 0=OR, 1=AND, 2=XOR, 3=DIFF */
     uint8_t sv_oct;     /* 1..3 octave span */
     uint8_t sv_seed;    /* 1..127 */
+    uint8_t sv_order;   /* 0=RAND (legacy), 1=Z_ASC, 2=Z_DESC, 3=Z_PEND */
     /* MESSIAEN */
     uint8_t ms_mode;    /* 0..6 */
     uint8_t ms_transp;  /* 0..11 */
@@ -89,6 +91,7 @@ static void sgen_ma_ensure_defaults(void)
         sgen_ma.sv_op = SV_OP_OR;
         sgen_ma.sv_oct = 2u;
         sgen_ma.sv_seed = 1u;
+        sgen_ma.sv_order = SV_ORD_RAND;
 
         sgen_ma.ms_mode = 1u;
         sgen_ma.ms_transp = 0u;
@@ -261,6 +264,25 @@ static void sgen_run_sieves(track_t *t, step_t *dst_steps, uint32_t max_steps)
         pcs[npc++] = (uint8_t)(s1 % 12u);
     }
 
+    uint32_t sv_ord = (uint32_t)(sgen_ma.sv_order % SV_ORD_N);
+    uint8_t zset[36];
+    uint32_t nz = 0u;
+    if (sv_ord != SV_ORD_RAND) {
+        /* True Xenakis ordered integer sieve S in [0, 12 * oct_span) preserving lcm(m1, m2) periodicity */
+        uint32_t zmax = (uint32_t)oct_span * 12u;
+        if (zmax > 36u) zmax = 36u;
+        for (uint32_t z = 0u; z < zmax; z++) {
+            int h1 = sgen_sv_cong(z, m1, s1);
+            int h2 = sgen_sv_cong(z, m2, s2);
+            if (sgen_sv_op_eval(h1, h2, op)) {
+                zset[nz++] = (uint8_t)z;
+            }
+        }
+        if (nz == 0u) {
+            zset[nz++] = (uint8_t)(s1 % 12u);
+        }
+    }
+
     for (i = 0u; i < 32u; i++) sgen_sv_mask[i] = 0u;
 
     uint32_t note_idx = 0u;
@@ -283,6 +305,27 @@ static void sgen_run_sieves(track_t *t, step_t *dst_steps, uint32_t max_steps)
                 s->hit = hit;
                 if (u_hit && (i & 3u) == 0u) s->acc = (uint8_t)(hit & 0x0Fu);
                 s->vel = (uint8_t)(u_hit ? 116u : 92u);
+            } else if (sv_ord != SV_ORD_RAND) {
+                uint32_t pos = 0u;
+                if (sv_ord == SV_ORD_Z_ASC) {
+                    pos = note_idx % nz;
+                } else if (sv_ord == SV_ORD_Z_DESC) {
+                    pos = (nz - 1u) - (note_idx % nz);
+                } else { /* SV_ORD_Z_PEND: triangle wave over 0..nz-1 */
+                    if (nz <= 1u) {
+                        pos = 0u;
+                    } else {
+                        uint32_t period = (nz - 1u) * 2u;
+                        uint32_t ph = note_idx % period;
+                        pos = (ph < nz) ? ph : (period - ph);
+                    }
+                }
+                int32_t semi = (int32_t)root + 36 + (int32_t)zset[pos];
+                s->n = 1u;
+                s->note[0] = (uint8_t)sgen_ma_clamp(semi, 24, 108);
+                s->vel = (uint8_t)sgen_ma_clamp(88 + (u_hit ? 26 : 0), 70, 127);
+                if (u_hit) s->flags |= SF_ACCENT;
+                note_idx++;
             } else {
                 uint32_t pick = (note_idx + (sgen_ma_xorshift(&rng) % npc)) % npc;
                 int32_t oct_off = (int32_t)((sgen_ma_xorshift(&rng) + (uint32_t)(u_hit ? 1u : 0u)) % (uint32_t)oct_span);

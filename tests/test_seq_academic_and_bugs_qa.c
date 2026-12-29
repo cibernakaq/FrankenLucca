@@ -595,6 +595,96 @@ int main(void)
         CHECK(ok, "Wave 4A: Schillinger 4:3 minor resultant hits steps {0,3,4,6,8,9}");
     }
 
+    /* 5. v5.56 P2: SGEN_SIEVES ordered Z traversal (lcm periodicity), op 58 pagination, sub 55 sentinel */
+    {
+        sgen_ma_ensure_defaults();
+        sgen_ma.sv_expr = SV_EXPR_DENSE;
+        sgen_ma.sv_m1 = 5u; sgen_ma.sv_s1 = 0u;
+        sgen_ma.sv_m2 = 7u; sgen_ma.sv_s2 = 0u;
+        sgen_ma.sv_op = SV_OP_OR;
+        sgen_ma.sv_oct = 3u; /* [0, 36) > lcm(5,7)=35 */
+        trk[0].p[P_ROOT] = 0;
+        trk[0].p[P_SLEN] = 16;
+
+        /* Ascending Z order */
+        sgen_ma.sv_order = SV_ORD_Z_ASC;
+        sgen_run_sieves(&trk[0], NULL, 0u);
+        int asc_ok = 1, n_asc = 0;
+        int prev_n = -1;
+        uint8_t asc_notes[16];
+        for (uint32_t i = 0u; i < 16u; i++) {
+            if (trk[0].step[i].time == ST_NOTE && trk[0].step[i].n > 0u) {
+                int cur = (int)trk[0].step[i].note[0];
+                asc_notes[n_asc++] = (uint8_t)cur;
+                if (prev_n >= 0 && cur <= prev_n) asc_ok = 0;
+                prev_n = cur;
+            }
+        }
+        /* True Z sieve 5_0 | 7_0 in [0,36) starts {0, 5, 7, 10, 14, 15, 20, 21, ...} + 36 => non-octave */
+        int z_lcm_ok = (n_asc >= 6 && asc_notes[0] == 36 && asc_notes[1] == 41 && asc_notes[2] == 43 &&
+                        asc_notes[3] == 46 && asc_notes[4] == 50 && asc_notes[5] == 51);
+        CHECK(asc_ok && z_lcm_ok, "v5.56 P2: SGEN_SIEVES SV_ORD_Z_ASC produces monotonic Z sieve preserving non-octave lcm(5,7)");
+
+        /* Descending Z order */
+        sgen_ma.sv_order = SV_ORD_Z_DESC;
+        sgen_run_sieves(&trk[0], NULL, 0u);
+        int desc_ok = 1, n_desc = 0;
+        prev_n = 999;
+        for (uint32_t i = 0u; i < 16u; i++) {
+            if (trk[0].step[i].time == ST_NOTE && trk[0].step[i].n > 0u) {
+                int cur = (int)trk[0].step[i].note[0];
+                if (cur >= prev_n) desc_ok = 0;
+                prev_n = cur;
+                n_desc++;
+            }
+        }
+        CHECK(desc_ok && n_desc == n_asc, "v5.56 P2: SGEN_SIEVES SV_ORD_Z_DESC strictly descending");
+
+        /* Pendular Z order with smaller lcm (only 2+ steps) */
+        sgen_ma.sv_m1 = 11u; sgen_ma.sv_m2 = 13u; sgen_ma.sv_oct = 2u; /* z={0,11,13,22} */
+        sgen_ma.sv_order = SV_ORD_Z_PEND;
+        sgen_run_sieves(&trk[0], NULL, 0u);
+        uint8_t pend_notes[16]; int n_pend = 0;
+        for (uint32_t i = 0u; i < 16u; i++)
+            if (trk[0].step[i].time == ST_NOTE && trk[0].step[i].n > 0u)
+                pend_notes[n_pend++] = trk[0].step[i].note[0];
+        CHECK(n_pend >= 6 && pend_notes[0] == 36 && pend_notes[1] == 47 && pend_notes[2] == 49 &&
+              pend_notes[3] == 58 && pend_notes[4] == 49 && pend_notes[5] == 47,
+              "v5.56 P2: SGEN_SIEVES SV_ORD_Z_PEND reverses cleanly across sieve extrema");
+
+        /* Motion Lane op 58 act=3/act=4 pagination (page 3 => baseStep=32) */
+        ul_mlane_val[0][0][0] = 55;
+        uint8_t wr[22];
+        wr[0] = 58u; wr[1] = 3u; wr[2] = 0u; wr[3] = 0u;
+        for (uint32_t s = 0u; s < 16u; s++) wr[4u + s] = (uint8_t)(s == 2u ? 100u : 50u);
+        wr[20] = 32u; wr[21] = 0u;
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, wr, 22u);
+        CHECK(ul_mlane_val[0][0][0] == 55 && ul_mlane_val[0][0][34] == 100 && ul_mlane_cfg[0].len[0] >= 48u,
+              "v5.56 P2: op 58 act=3 writes page offset baseStep=32 without clobbering step 0");
+        uint8_t clr[6] = { 58u, 4u, 0u, 0u, 32u, 0u };
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, clr, 6u);
+        CHECK(ul_mlane_val[0][0][0] == 55 && ul_mlane_val[0][0][34] == 0,
+              "v5.56 P2: op 58 act=4 clears only target 16-step page");
+
+        /* op 94 sub 55 act=1 sentinel 0x7F non-clobbering + 8-bit midiOutMask */
+        uint8_t c1[9] = { 94u, 55u, 1u, 0u, 3u, 1u, 0x7Fu, 1u, 0x05u };
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, c1, 9u);
+        uint8_t c2[9] = { 94u, 55u, 1u, 0u, 0x7Fu, 0x7Fu, 1u, 0x7Fu, 0x7Fu };
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, c2, 9u);
+        CHECK(ul_aksak_mode[0] == 3u && ul_swing_adaptive[0] == 1u && ul_motion_smooth[0] == 1u &&
+              ul_midi_clk_out == 1u && ul_seq_midi_out_mask == 0x05u,
+              "v5.56 P2: op 94 sub 55 sentinel 0x7F preserves independent flags");
+        uint8_t c3[10] = { 94u, 55u, 1u, 0u, 0x7Fu, 0x7Fu, 0x7Fu, 0x7Fu, 0x01u, 0x01u };
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, c3, 10u);
+        CHECK(ul_seq_midi_out_mask == 0x81u,
+              "v5.56 P2: op 94 sub 55 reconstructs full 8-bit midiOutMask incl. Track 8");
+    }
+
     printf("=== SEQ ACADEMIC & BUGS QA: %d passed, %d failed ===\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

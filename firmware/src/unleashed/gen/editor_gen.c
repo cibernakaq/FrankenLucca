@@ -28,7 +28,7 @@ static int ed_gen_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         case SGEN_TONNETZ:  ed_b(sgen_th.tn_root); ed_b(sgen_th.tn_rule); ed_b(sgen_th.tn_voicing); ed_b(sgen_th.tn_oct); ed_b(sgen_th.tn_seed); break;
         case SGEN_LSYS:     ed_b(sgen_th.ls_axiom); ed_b(sgen_th.ls_gen); ed_b(sgen_th.ls_angle); ed_b(sgen_th.ls_dens); ed_b(sgen_th.ls_seed); break;
         case SGEN_TINTIN:   ed_b(sgen_th.tt_mode); ed_b(sgen_th.tt_m_dir); ed_b(sgen_th.tt_t_chord); ed_b(sgen_th.tt_dens); ed_b(sgen_th.tt_seed); break;
-        case SGEN_SIEVES:   ed_b(sgen_ma.sv_expr); ed_b(sgen_ma.sv_m1); ed_b(sgen_ma.sv_m2); ed_b(sgen_ma.sv_op); ed_b(sgen_ma.sv_seed); break;
+        case SGEN_SIEVES:   ed_b(sgen_ma.sv_expr); ed_b(sgen_ma.sv_m1); ed_b(sgen_ma.sv_m2); ed_b(sgen_ma.sv_op); ed_b(sgen_ma.sv_seed); ed_b(sgen_ma.sv_order); break;
         case SGEN_MESSIAEN: ed_b(sgen_ma.ms_mode); ed_b(sgen_ma.ms_transp); ed_b(sgen_ma.ms_palin); ed_b(sgen_ma.ms_dens); ed_b(sgen_ma.ms_seed); break;
         case SGEN_VOICELDR: ed_b(sgen_ma.vl_prog); ed_b(sgen_ma.vl_orn); ed_b(sgen_ma.vl_bass); ed_b(sgen_ma.vl_dens); ed_b(sgen_ma.vl_seed); break;
         case SGEN_LIFE2D:   ed_b(sgen_sp.l2_preset); ed_b(sgen_sp.l2_rule); ed_b(sgen_sp.l2_gens); ed_b(sgen_sp.l2_dens); ed_b(sgen_sp.l2_seed); break;
@@ -127,6 +127,7 @@ static int ed_gen_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 sgen_ma.sv_m2 = (uint8_t)clamp((int32_t)a[5], 2, 13);
                 sgen_ma.sv_op = (uint8_t)(a[6] % SV_OP_N);
                 sgen_ma.sv_seed = a[7] ? a[7] : 1u;
+                if (n >= 9u) sgen_ma.sv_order = (uint8_t)(a[8] % SV_ORD_N);
                 break;
             case SGEN_MESSIAEN:
                 sgen_ma.ms_mode = (uint8_t)(a[3] % 7u);
