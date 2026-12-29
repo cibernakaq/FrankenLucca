@@ -40,12 +40,16 @@
 #if (defined(__clang__) || defined(__GNUC__)) && !defined(__PI32V2__)
 #define RAVE_FENCE_REL() __atomic_thread_fence(__ATOMIC_RELEASE)
 #define RAVE_FENCE_ACQ() __atomic_thread_fence(__ATOMIC_ACQUIRE)
+#define RAVE_SEQ_LOAD(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#define RAVE_SEQ_STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
 #else
 #ifndef RING_PUBLISH
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 #endif
 #define RAVE_FENCE_REL() RING_PUBLISH()
 #define RAVE_FENCE_ACQ() RING_PUBLISH()
+#define RAVE_SEQ_LOAD(p) (*(p))
+#define RAVE_SEQ_STORE(p, v) do { *(p) = (v); } while (0)
 #endif
 
 #define RAVE_MODELS        12u
@@ -95,8 +99,8 @@ static void ul_rave_inject_spectral64(uint32_t track, const float *h64, const fl
 {
     uint32_t ti = track % NTRK;
     ul_rave_ext_slot_t *slot = &ul_rave_ext[ti];
-    uint32_t s = slot->seq, k;
-    slot->seq = s + 1u;
+    uint32_t s = RAVE_SEQ_LOAD(&slot->seq), k;
+    RAVE_SEQ_STORE(&slot->seq, s + 1u);
     RAVE_FENCE_REL();
     if (!h64) {
         slot->npu_64h_active = 0u;
@@ -114,18 +118,18 @@ static void ul_rave_inject_spectral64(uint32_t track, const float *h64, const fl
         slot->disp64 = (disp >= 0.0f && disp <= 1.0f) ? disp : 0.25f;
         slot->npu_64h_active = 1u;
     }
-    RING_PUBLISH();
-    slot->seq = s + 2u;
+    RAVE_FENCE_REL();
+    RAVE_SEQ_STORE(&slot->seq, s + 2u);
 }
 
 static void ul_rave_inject_latent(uint32_t track, const float *z8, uint32_t dim)
 {
     uint32_t ti = track % NTRK;
     ul_rave_ext_slot_t *slot = &ul_rave_ext[ti];
-    uint32_t s = slot->seq;
+    uint32_t s = RAVE_SEQ_LOAD(&slot->seq);
     uint32_t k;
 
-    slot->seq = s + 1u; /* odd: writer active */
+    RAVE_SEQ_STORE(&slot->seq, s + 1u); /* odd: writer active */
     RAVE_FENCE_REL();
     if (!z8 || dim == 0u) {
         for (k = 0u; k < RAVE_LATENT_DIM; k++)
@@ -150,7 +154,7 @@ static void ul_rave_inject_latent(uint32_t track, const float *z8, uint32_t dim)
         slot->active = 1u;
     }
     RAVE_FENCE_REL();
-    slot->seq = s + 2u; /* even: committed */
+    RAVE_SEQ_STORE(&slot->seq, s + 2u); /* even: committed */
 }
 
 static uint32_t ul_rave_read_latent(uint32_t track, float *out_z8)
@@ -161,12 +165,12 @@ static uint32_t ul_rave_read_latent(uint32_t track, float *out_z8)
     float tmp[RAVE_LATENT_DIM];
 
     do {
-        s1 = slot->seq;
+        s1 = RAVE_SEQ_LOAD(&slot->seq);
         RAVE_FENCE_ACQ();
         for (k = 0u; k < RAVE_LATENT_DIM; k++)
             tmp[k] = slot->z[k];
         RAVE_FENCE_ACQ();
-        s2 = slot->seq;
+        s2 = RAVE_SEQ_LOAD(&slot->seq);
         tries++;
     } while (((s1 != s2) || (s1 & 1u)) && tries < 8u);
 

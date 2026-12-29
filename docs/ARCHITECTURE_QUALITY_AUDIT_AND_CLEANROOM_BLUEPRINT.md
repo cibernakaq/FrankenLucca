@@ -90,7 +90,7 @@ This document preserves our full software-engineering audit and establishes the 
 
 | Wave | Scope | Risk / Cost | Status |
 |---|---|---|---|
-| **Wave 1 (P0)** | Surgical RT-safety, ARM64 barriers, DAW LV2/CLAP/VST3/X11/Win32 bugs, JNI null-checks/locks, BLE MIDI, `MainActivity` lifecycle/I/O, parser & `userdsp_wasm` bounds. | Low / `1×` | Planned (Stage 1) |
+| **Wave 1 (P0)** | Surgical RT-safety, ARM64 barriers, DAW LV2/CLAP/VST3/X11/Win32 bugs, JNI null-checks/locks, BLE MIDI, `MainActivity` lifecycle/I/O, parser & `userdsp_wasm` bounds. | Low / `1×` | **Shipped (`v5.60` / `5.5.14`, `code 85`)** |
 | **Wave 2 (P1)** | Unified LiteRT + `onTrimMemory()`, Compose `drawWithCache`/`derivedStateOf`/`@Immutable`, single `wasm3`, ASan/UBSan CI, Android CI, R8. | Low–Med / `1.5–2×` | Planned (Stage 2) |
 | **Wave 3A (P2)** | Incremental splits of `FaceplateState.kt` / `ed_crv_handle()` when modified. | Medium / `2–3×` | Opportunistic |
 | **Wave 3B (Total Core Refactor)** | Remove unity-build & encapsulate `~844` globals into `fl_core_t*`. | Very High / `8–15×` | **Deferred to Clean-Room (Horizon 4)** |

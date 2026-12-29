@@ -72,9 +72,30 @@ static int          fl_mc_big_pinned_workers;
 static uint64_t     fl_mc_jobs_submitted;
 static uint64_t     fl_mc_wait_calls;
 
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+static void fl_mc_enable_ftz(void)
+{
+    uint64_t fpcr = 0u;
+    __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
+    if ((fpcr & (1ull << 24)) == 0u) {
+        uint64_t next = fpcr | (1ull << 24);
+        __asm__ __volatile__("msr fpcr, %0" : : "r"(next));
+    }
+}
+#elif defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#include <xmmintrin.h>
+static void fl_mc_enable_ftz(void)
+{
+    _mm_setcsr(_mm_getcsr() | 0x8040u);
+}
+#else
+static void fl_mc_enable_ftz(void) {}
+#endif
+
 static DWORD WINAPI fl_mc_worker_win32(LPVOID arg_ptr)
 {
     fl_mc_slot_t *s = (fl_mc_slot_t *)arg_ptr;
+    fl_mc_enable_ftz();
     for (;;) {
         void (*fn)(uintptr_t);
         uintptr_t arg;
@@ -396,6 +417,23 @@ static void fl_probe_cpu_topology(uint32_t *out_workers, int *out_big_cores)
 static void *fl_mc_worker(void *arg_ptr)
 {
     fl_mc_slot_t *s = (fl_mc_slot_t *)arg_ptr;
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+    {
+        uint64_t fpcr = 0u;
+        __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
+        if ((fpcr & (1ull << 24)) == 0u) {
+            uint64_t next = fpcr | (1ull << 24);
+            __asm__ __volatile__("msr fpcr, %0" : : "r"(next));
+        }
+    }
+#elif defined(__SSE2__)
+    {
+        unsigned int mxcsr = 0u;
+        __asm__ __volatile__("stmxcsr %0" : "=m"(mxcsr));
+        mxcsr |= 0x8040u;
+        __asm__ __volatile__("ldmxcsr %0" : : "m"(mxcsr));
+    }
+#endif
 #if defined(__linux__) || defined(__ANDROID__)
     {
         char tname[16];
@@ -784,10 +822,15 @@ static void fl_adpf_ensure(uint32_t block_frames)
         fl_adpf_target_ns = target;
 }
 
+void fl_adpf_init(uint32_t block_frames)
+{
+    /* Phase 1A RT-safety: probe libandroid.so / APerformanceHint off the audio thread. */
+    fl_adpf_ensure(block_frames);
+}
+
 void fl_adpf_report_ns(int64_t elapsed_ns, uint32_t block_frames)
 {
     int64_t target;
-    fl_adpf_ensure(block_frames);
     if (!fl_adpf_session || !fl_adpf_report || elapsed_ns <= 0)
         return;
     target = (int64_t)((((uint64_t)(block_frames ? block_frames : 128u)) * 1000000000ull) / 44100ull);
@@ -818,6 +861,11 @@ int32_t fl_mc_adpf_active(void)
 }
 
 #else
+
+void fl_adpf_init(uint32_t block_frames)
+{
+    (void)block_frames;
+}
 
 void fl_adpf_report_ns(int64_t elapsed_ns, uint32_t block_frames)
 {

@@ -26,16 +26,31 @@ typedef struct {
 
 _Static_assert(sizeof(ul_rt_notes_t) == UL_RT_NOTES_WORDS * sizeof(uint32_t), "ul_rt_notes_t must be 36 bytes");
 
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__) && !defined(__PI32V2__) && !defined(__cplusplus)
+#include <stdatomic.h>
+#define UL_RT_IDX_TYPE _Atomic uint32_t
+#define UL_RT_IDX_LOAD(p) atomic_load_explicit((p), memory_order_acquire)
+#define UL_RT_IDX_STORE(p, v) atomic_store_explicit((p), (v), memory_order_release)
+#elif (defined(__GNUC__) || defined(__clang__)) && !defined(__PI32V2__)
+#define UL_RT_IDX_TYPE volatile uint32_t
+#define UL_RT_IDX_LOAD(p) __atomic_load_n((p), __ATOMIC_ACQUIRE)
+#define UL_RT_IDX_STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
+#else
+#define UL_RT_IDX_TYPE volatile uint32_t
+#define UL_RT_IDX_LOAD(p) (*(p))
+#define UL_RT_IDX_STORE(p, v) do { *(p) = (v); } while (0)
+#endif
+
 static ul_rt_telem_t ul_rt_telem_buf[2] __attribute__((section(".pool")));
-static volatile uint32_t ul_rt_telem_idx;
+static UL_RT_IDX_TYPE ul_rt_telem_idx;
 
 static ul_rt_notes_t ul_rt_notes_buf[2] __attribute__((section(".pool")));
-static volatile uint32_t ul_rt_notes_idx;
+static UL_RT_IDX_TYPE ul_rt_notes_idx;
 
 static inline void ul_rt_telem_read_f32(float *out48)
 {
     if (!out48) return;
-    uint32_t rd = ul_rt_telem_idx & 1u;
+    uint32_t rd = UL_RT_IDX_LOAD(&ul_rt_telem_idx) & 1u;
     const float *src = (const float *)&ul_rt_telem_buf[rd];
     uint32_t i;
     for (i = 0u; i < UL_RT_TELEM_FLOATS; i++)
@@ -44,19 +59,20 @@ static inline void ul_rt_telem_read_f32(float *out48)
 
 static inline void ul_rt_telem_write_begin(ul_rt_telem_t **out_ptr)
 {
-    uint32_t wr = (ul_rt_telem_idx ^ 1u) & 1u;
+    uint32_t wr = (UL_RT_IDX_LOAD(&ul_rt_telem_idx) ^ 1u) & 1u;
     *out_ptr = &ul_rt_telem_buf[wr];
 }
 
 static inline void ul_rt_telem_write_commit(void)
 {
-    ul_rt_telem_idx ^= 1u;
+    uint32_t next = (UL_RT_IDX_LOAD(&ul_rt_telem_idx) ^ 1u) & 1u;
+    UL_RT_IDX_STORE(&ul_rt_telem_idx, next);
 }
 
 static inline void ul_rt_notes_read_u32(uint32_t *out9)
 {
     if (!out9) return;
-    uint32_t rd = ul_rt_notes_idx & 1u;
+    uint32_t rd = UL_RT_IDX_LOAD(&ul_rt_notes_idx) & 1u;
     const uint32_t *src = (const uint32_t *)&ul_rt_notes_buf[rd];
     uint32_t i;
     for (i = 0u; i < UL_RT_NOTES_WORDS; i++)
@@ -65,13 +81,14 @@ static inline void ul_rt_notes_read_u32(uint32_t *out9)
 
 static inline void ul_rt_notes_write_begin(ul_rt_notes_t **out_ptr)
 {
-    uint32_t wr = (ul_rt_notes_idx ^ 1u) & 1u;
+    uint32_t wr = (UL_RT_IDX_LOAD(&ul_rt_notes_idx) ^ 1u) & 1u;
     *out_ptr = &ul_rt_notes_buf[wr];
 }
 
 static inline void ul_rt_notes_write_commit(void)
 {
-    ul_rt_notes_idx ^= 1u;
+    uint32_t next = (UL_RT_IDX_LOAD(&ul_rt_notes_idx) ^ 1u) & 1u;
+    UL_RT_IDX_STORE(&ul_rt_notes_idx, next);
 }
 
 #endif /* UNLEASHED_UL_RT_TELEM_H */

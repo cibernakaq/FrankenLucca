@@ -110,7 +110,7 @@
 #  define FELUCCA_ID "FM-1_918"
 #endif
 #ifndef FELUCCA_VERSION
-#  define FELUCCA_VERSION "v1.00"
+#  define FELUCCA_VERSION "v5.60"
 #endif
 #ifndef FL_IN
 #  define FL_IN(o, n, lo, hi) ((o) >= (lo) && (o) <= (hi) && (n) <= (hi) - (o))
@@ -418,6 +418,7 @@ struct fl_daw_ctx {
     int      resamp_primed;
     uint8_t  fb_requested;
     uint8_t  fb_dirty;
+    uint8_t  audio_clock_seen;
     /* Outgoing SysEx message queue */
     uint8_t  sx_msgs[DAW_SYSEX_SLOTS][DAW_SYSEX_MAX];
     uint32_t sx_lens[DAW_SYSEX_SLOTS];
@@ -431,7 +432,11 @@ struct fl_daw_ctx {
 };
 
 static struct fl_daw_ctx g_daw_singleton;
-static int g_daw_in_use = 0;
+#ifdef _WIN32
+static volatile LONG g_daw_in_use = 0;
+#else
+static volatile int g_daw_in_use = 0;
+#endif
 static int g_daw_mc_refs = 0;
 
 static void daw_lock_init(fl_daw_t *ctx)
@@ -674,9 +679,14 @@ static void daw_boot_firmware(fl_daw_t *ctx)
 
 fl_daw_t *fl_daw_create(double host_sample_rate)
 {
-    if (g_daw_in_use)
+#ifdef _WIN32
+    if (InterlockedCompareExchange(&g_daw_in_use, 1, 0) != 0)
         return NULL;
-    g_daw_in_use = 1;
+#else
+    int expected = 0;
+    if (!__atomic_compare_exchange_n(&g_daw_in_use, &expected, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return NULL;
+#endif
     if (g_daw_mc_refs++ == 0)
         fl_mc_init();
     memset(&g_daw_singleton, 0, sizeof g_daw_singleton);
@@ -702,27 +712,37 @@ void fl_daw_destroy(fl_daw_t *ctx)
     ul_mts_esp_clear();
     daw_unlock(ctx);
     daw_lock_destroy(ctx);
-    g_daw_in_use = 0;
     if (g_daw_mc_refs > 0 && --g_daw_mc_refs == 0)
         fl_mc_shutdown();
+#ifdef _WIN32
+    InterlockedExchange(&g_daw_in_use, 0);
+#else
+    __atomic_store_n(&g_daw_in_use, 0, __ATOMIC_RELEASE);
+#endif
 }
 
 void fl_daw_activate(fl_daw_t *ctx, double host_sample_rate)
 {
     if (!ctx)
         return;
+    daw_lock(ctx);
     ctx->host_sr = (host_sample_rate > 1000.0) ? host_sample_rate : (double)FS;
     ctx->active = 1u;
+    ctx->audio_clock_seen = 0u;
     ctx->resamp_phase = 0.0;
     ctx->ain_resamp_phase = 0.0;
     ctx->resamp_primed = 0;
+    daw_unlock(ctx);
 }
 
 void fl_daw_deactivate(fl_daw_t *ctx)
 {
     if (!ctx)
         return;
+    daw_lock(ctx);
     ctx->active = 0u;
+    ctx->audio_clock_seen = 0u;
+    daw_unlock(ctx);
 }
 
 void fl_daw_reset(fl_daw_t *ctx)
@@ -730,6 +750,7 @@ void fl_daw_reset(fl_daw_t *ctx)
     uint32_t i;
     if (!ctx)
         return;
+    daw_lock(ctx);
     for (i = 0; i < NTRK; i++)
         trk_all_off(&trk[i]);
     panic_req = (1u << NTRK) - 1u;
@@ -738,6 +759,7 @@ void fl_daw_reset(fl_daw_t *ctx)
     ctx->resamp_phase = 0.0;
     ctx->ain_resamp_phase = 0.0;
     ctx->resamp_primed = 0;
+    daw_unlock(ctx);
 }
 
 static inline float daw_ain_mono(const float *in_l, const float *in_r, uint32_t idx)
@@ -832,6 +854,7 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
         daw_unlock(ctx);
         return;
     }
+    ctx->audio_clock_seen = 1u;
     if (ctx->mts_client && MTS_HasMaster(ctx->mts_client)) {
         uint32_t nt;
         for (nt = 0u; nt < 128u; nt++) {
@@ -974,30 +997,45 @@ void fl_daw_sysex_in(fl_daw_t *ctx, const uint8_t *data, uint32_t len)
 
 uint32_t fl_daw_pop_sysex(fl_daw_t *ctx, uint8_t *out_buf, uint32_t max_len)
 {
-    if (!ctx || !out_buf || ctx->sx_r == ctx->sx_w)
+    if (!ctx || !out_buf)
         return 0u;
+    daw_lock(ctx);
+    if (ctx->sx_r == ctx->sx_w) {
+        daw_unlock(ctx);
+        return 0u;
+    }
     uint32_t slot = ctx->sx_r % DAW_SYSEX_SLOTS;
     uint32_t n = ctx->sx_lens[slot];
-    if (n > max_len)
+    if (n > max_len) {
+        daw_unlock(ctx);
         return 0u;
+    }
     ctx->sx_r++;
     memcpy(out_buf, ctx->sx_msgs[slot], n);
+    daw_unlock(ctx);
     return n;
 }
 
 double fl_daw_get_param(const fl_daw_t *ctx, uint32_t id)
 {
-    uint32_t ti = song.sel % NTRK;
-    (void)ctx;
-    if (id <= FL_DAW_PARAM_MACRO7)
-        return (double)ul_mac_v[ti][id];
-    switch (id) {
-    case FL_DAW_PARAM_TRACK:  return (double)(song.sel % NTRK);
-    case FL_DAW_PARAM_ENGINE: return (double)(trk[ti].eng_req % NENGINES);
-    case FL_DAW_PARAM_MASTER: return (double)daw_master_adc;
-    case FL_DAW_PARAM_BPM:    return (double)clamp(song.g[G_BPM], 40, 240);
-    default:                  return 0.0;
+    uint32_t ti;
+    double val = 0.0;
+    if (!ctx) return 0.0;
+    daw_lock((fl_daw_t *)ctx);
+    ti = song.sel % NTRK;
+    if (id <= FL_DAW_PARAM_MACRO7) {
+        val = (double)ul_mac_v[ti][id];
+    } else {
+        switch (id) {
+        case FL_DAW_PARAM_TRACK:  val = (double)(song.sel % NTRK); break;
+        case FL_DAW_PARAM_ENGINE: val = (double)(trk[ti].eng_req % NENGINES); break;
+        case FL_DAW_PARAM_MASTER: val = (double)daw_master_adc; break;
+        case FL_DAW_PARAM_BPM:    val = (double)clamp(song.g[G_BPM], 40, 240); break;
+        default:                  val = 0.0; break;
+        }
     }
+    daw_unlock((fl_daw_t *)ctx);
+    return val;
 }
 
 void fl_daw_set_param(fl_daw_t *ctx, uint32_t id, double val)
@@ -1107,19 +1145,25 @@ uint32_t fl_daw_state_save_f11(fl_daw_t *ctx, uint8_t *out_buf, uint32_t cap)
     fl_daw_state_hdr_t hdr;
     if (!ctx || !out_buf)
         return 0u;
+    daw_lock(ctx);
     project_capture(&proj_scratch);
     str_cpy(proj_scratch.name, "DAW", PROJ_NAME_LEN);
-    if (!proj_pack(&proj_wire, &proj_scratch))
+    if (!proj_pack(&proj_wire, &proj_scratch)) {
+        daw_unlock(ctx);
         return 0u;
+    }
     f11_len = proj_store_bytes(&proj_wire);
-    if ((uint32_t)sizeof(hdr) + f11_len > cap)
+    if ((uint32_t)sizeof(hdr) + f11_len > cap) {
+        daw_unlock(ctx);
         return 0u;
+    }
     memcpy(hdr.magic, "F11D", 4u);
     hdr.f11_bytes = f11_len;
     memcpy(hdr.mac, ul_mac_v, sizeof hdr.mac);
     hdr.master_adc = daw_master_adc;
     memcpy(out_buf, &hdr, sizeof hdr);
     memcpy(out_buf + sizeof hdr, &proj_wire, f11_len);
+    daw_unlock(ctx);
     return (uint32_t)sizeof(hdr) + f11_len;
 }
 
@@ -1128,26 +1172,33 @@ int fl_daw_state_load_f11(fl_daw_t *ctx, const uint8_t *buf, uint32_t len)
     fl_daw_state_hdr_t hdr;
     if (!ctx || !buf || len < 16u)
         return 0;
+    daw_lock(ctx);
     if (len >= sizeof(hdr) && memcmp(buf, "F11D", 4u) == 0) {
         memcpy(&hdr, buf, sizeof hdr);
-        if (hdr.f11_bytes == 0u || sizeof(hdr) + hdr.f11_bytes > len)
+        if (hdr.f11_bytes == 0u || sizeof(hdr) + hdr.f11_bytes > len) {
+            daw_unlock(ctx);
             return 0;
-        if (!proj_import(&proj_scratch, buf + sizeof hdr, (int)hdr.f11_bytes))
+        }
+        if (!proj_import(&proj_scratch, buf + sizeof hdr, (int)hdr.f11_bytes) ||
+            project_restore_runtime(&proj_scratch) != 0) {
+            daw_unlock(ctx);
             return 0;
-        if (project_restore_runtime(&proj_scratch) != 0)
-            return 0;
+        }
         memcpy(ul_mac_v, hdr.mac, sizeof ul_mac_v);
         daw_master_adc = hdr.master_adc <= 1023u ? hdr.master_adc : 700u;
         master_boot();
         ui.force = 1;
+        daw_unlock(ctx);
         return 1;
     }
     /* Also accept raw FUNB (.f11) bytes directly */
-    if (!proj_import(&proj_scratch, buf, (int)len))
+    if (!proj_import(&proj_scratch, buf, (int)len) ||
+        project_restore_runtime(&proj_scratch) != 0) {
+        daw_unlock(ctx);
         return 0;
-    if (project_restore_runtime(&proj_scratch) != 0)
-        return 0;
+    }
     ui.force = 1;
+    daw_unlock(ctx);
     return 1;
 }
 
@@ -1157,7 +1208,9 @@ uint32_t fl_daw_preset_save_u1p(fl_daw_t *ctx, const char *name, uint8_t *out_bu
     uint32_t n;
     if (!ctx || !out_buf || cap < sizeof rec)
         return 0u;
+    daw_lock(ctx);
     n = ul_ulp1_pack(TSEL, name ? name : "DAWPRESET", &rec);
+    daw_unlock(ctx);
     if (n > cap)
         return 0u;
     memcpy(out_buf, &rec, n);
@@ -1167,10 +1220,14 @@ uint32_t fl_daw_preset_save_u1p(fl_daw_t *ctx, const char *name, uint8_t *out_bu
 int fl_daw_preset_load_u1p(fl_daw_t *ctx, const uint8_t *buf, uint32_t len)
 {
     ul_ulp1_rec_t rec;
+    int ok;
     if (!ctx || !buf || len < sizeof rec)
         return 0;
     memcpy(&rec, buf, sizeof rec);
-    return ul_ulp1_apply(TSEL, &rec);
+    daw_lock(ctx);
+    ok = ul_ulp1_apply(TSEL, &rec);
+    daw_unlock(ctx);
+    return ok;
 }
 
 int fl_daw_render_fb(fl_daw_t *ctx, int width, int height, uint16_t *out_rgb565)
@@ -1233,32 +1290,44 @@ static uint32_t daw_userdsp_slot(const fl_daw_t *ctx)
 
 int fl_daw_userdsp_load(fl_daw_t *ctx, const char *path, char *err, uint32_t err_cap)
 {
+    uint32_t slot;
+    int sr, ok;
     if (!ctx) return 0;
-    uint32_t slot = daw_userdsp_slot(ctx);
-    int sr = (eng_idx(trk[slot % NTRK].eng_req) == ENGI_USERDSP)
+    daw_lock(ctx);
+    slot = daw_userdsp_slot(ctx);
+    sr = (eng_idx(trk[slot % NTRK].eng_req) == ENGI_USERDSP)
         ? (int)FS
         : (int)llround(ctx->host_sr > 1000.0 ? ctx->host_sr : (double)FS);
     fl_userdsp_wasm_set_sample_rate(slot, sr);
-    return fl_userdsp_wasm_load_file(slot, path, err, err_cap);
+    ok = fl_userdsp_wasm_load_file(slot, path, err, err_cap);
+    daw_unlock(ctx);
+    return ok;
 }
 
 int fl_daw_userdsp_load_bytes(fl_daw_t *ctx, const uint8_t *bytes, uint32_t len,
                               const char *label, const char *meta_json,
                               char *err, uint32_t err_cap)
 {
+    uint32_t slot;
+    int sr, ok;
     if (!ctx) return 0;
-    uint32_t slot = daw_userdsp_slot(ctx);
-    int sr = (eng_idx(trk[slot % NTRK].eng_req) == ENGI_USERDSP)
+    daw_lock(ctx);
+    slot = daw_userdsp_slot(ctx);
+    sr = (eng_idx(trk[slot % NTRK].eng_req) == ENGI_USERDSP)
         ? (int)FS
         : (int)llround(ctx->host_sr > 1000.0 ? ctx->host_sr : (double)FS);
     fl_userdsp_wasm_set_sample_rate(slot, sr);
-    return fl_userdsp_wasm_load_bytes(slot, bytes, len, label, meta_json, err, err_cap);
+    ok = fl_userdsp_wasm_load_bytes(slot, bytes, len, label, meta_json, err, err_cap);
+    daw_unlock(ctx);
+    return ok;
 }
 
 void fl_daw_userdsp_unload(fl_daw_t *ctx)
 {
     if (!ctx) return;
+    daw_lock(ctx);
     fl_userdsp_wasm_unload(daw_userdsp_slot(ctx));
+    daw_unlock(ctx);
 }
 
 int fl_daw_userdsp_is_loaded(const fl_daw_t *ctx)
@@ -1411,8 +1480,12 @@ void fl_daw_ui_tick(fl_daw_t *ctx, uint32_t dt_ms)
     if (!ctx) return;
     daw_lock(ctx);
     if (dt_ms == 0u) dt_ms = 16u;
-    fm1_ms += dt_ms;
-    daw_ticks += dt_ms * 1000u * FM1_TICKS_PER_US;
+    /* Phase 1B fix: avoid double-clocking fm1_ms/daw_ticks while audio thread is running. */
+    if (!ctx->audio_clock_seen) {
+        fm1_ms += dt_ms;
+        daw_ticks += dt_ms * 1000u * FM1_TICKS_PER_US;
+    }
+    ctx->audio_clock_seen = 0u;
     fs1_poll_tick();
     master_poll();
     settings_poll();

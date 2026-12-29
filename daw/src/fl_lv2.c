@@ -55,6 +55,7 @@ typedef struct {
     LV2_URID                urid_atom_seq;
     LV2_URID                urid_atom_chunk;
     LV2_URID                urid_state_key;
+    uint8_t                 sx_buf[8192];
 } fl_lv2_t;
 
 static LV2_Handle fl_lv2_instantiate(const LV2_Descriptor *desc, double sample_rate,
@@ -180,20 +181,19 @@ static void fl_lv2_run(LV2_Handle handle, uint32_t sample_count)
         if (cap >= sizeof(LV2_Atom_Sequence_Body)) {
             uint8_t *base = (uint8_t *)&inst->midi_out->body;
             uint32_t pos = sizeof(LV2_Atom_Sequence_Body);
-            uint8_t sx_buf[8192];
             uint32_t sx_len;
             inst->midi_out->atom.type = inst->urid_atom_seq;
             inst->midi_out->body.unit = 0;
             inst->midi_out->body.pad = 0;
-            while ((sx_len = fl_daw_pop_sysex(inst->core, sx_buf, sizeof sx_buf)) > 0u) {
+            while ((sx_len = fl_daw_pop_sysex(inst->core, inst->sx_buf, sizeof inst->sx_buf)) > 0u) {
                 uint32_t need = (uint32_t)sizeof(LV2_Atom_Event) + lv2_atom_pad_size(sx_len);
-                if (pos + need > cap + sizeof(LV2_Atom_Sequence_Body))
+                if (pos > cap || need > cap - pos)
                     break;
                 LV2_Atom_Event *aev = (LV2_Atom_Event *)(base + pos);
                 aev->time.frames = 0;
                 aev->body.size = sx_len;
                 aev->body.type = inst->urid_midi_event;
-                memcpy(aev + 1, sx_buf, sx_len);
+                memcpy(aev + 1, inst->sx_buf, sx_len);
                 pos += need;
             }
             inst->midi_out->atom.size = pos;

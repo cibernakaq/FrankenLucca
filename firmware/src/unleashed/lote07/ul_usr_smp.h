@@ -162,6 +162,7 @@ static int ul_usr_import_wav(uint32_t slot, const uint8_t *buf, uint32_t len, co
             if (fmt_tag == 3u) {
                 float fv = 0.0f;
                 memcpy(&fv, sp, 4u);
+                if (!(fv == fv)) fv = 0.0f;
                 if (fv > 1.0f) fv = 1.0f;
                 else if (fv < -1.0f) fv = -1.0f;
                 sv = (int32_t)(fv * 32767.0f);
@@ -229,6 +230,8 @@ static uint32_t ul_usr_export_wav(uint32_t slot, uint8_t *dst, uint32_t cap)
     sr = m->sr_hz ? m->sr_hz : FS;
     has_smpl = (m->loop_on || m->root16 != 60 * 16) ? 1u : 0u;
     smpl_chunk_sz = has_smpl ? (8u + (m->loop_on ? 60u : 36u)) : 0u;
+    if (cap <= 44u + smpl_chunk_sz)
+        return 0u;
     uint32_t max_frames = (cap - 44u - smpl_chunk_sz) >> 1;
     n = m->len <= max_frames ? m->len : max_frames;
     if (n < 32u)

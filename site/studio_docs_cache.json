@@ -1,5 +1,5 @@
 {
-  "max_doc_ts": 1798578101,
+  "max_doc_ts": 1798578102,
   "docs": [
     {
       "rel": "docs/WORKSTATION-MANUAL.md",
@@ -7,7 +7,7 @@
       "hint": "FrankenLucca-Studio/docs/WORKSTATION-MANUAL.md",
       "badge": "Core Manual",
       "badge_class": "doc-badge--manual",
-      "meta": "Android 5.5.13",
+      "meta": "Android 5.5.14",
       "title": "Tablet Workstation Manual",
       "summary": "FrankenLucca Studio guide: <code>WS</code>-only faceplate (<code>1.50&times;</code> scale + Channel Aftertouch), WS-synced <code>DECK</code> themes, enlarged Engine/Preset browsers, <code>DRAWERS &nearr;</code> modal, <code>LINEAR MIDI</code>, and MIDI Learn.",
       "cats": [
@@ -31,12 +31,29 @@
         "manuals",
         "android-daw"
       ],
-      "commit_ts": 1798578101,
+      "commit_ts": 1798578102,
       "date": "2026-12-29",
       "is_latest_rn": false
     }
   ],
   "release_notes": [
+    {
+      "rel": "docs/RELEASE-NOTES-v5.5.14.md",
+      "href": "https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v5.5.14.md",
+      "hint": "FrankenLucca-Studio/docs/RELEASE-NOTES-v5.5.14.md",
+      "badge": "Release Notes",
+      "badge_class": "doc-badge--android",
+      "meta": "5.5.14",
+      "title": "Android Host Release Notes (5.5.14)",
+      "summary": "<strong>Core Pairing:</strong> <code>FrankenLucca Unleashed v5.60</code> (zero DSP duplication in Kotlin; portable C11/C++17 core).",
+      "cats": [
+        "manuals",
+        "android-daw"
+      ],
+      "commit_ts": 1798578102,
+      "date": "working",
+      "is_latest_rn": true
+    },
     {
       "rel": "docs/RELEASE-NOTES-v5.5.13.md",
       "href": "https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v5.5.13.md",
@@ -52,7 +69,7 @@
       ],
       "commit_ts": 1798578101,
       "date": "2026-12-29",
-      "is_latest_rn": true
+      "is_latest_rn": false
     },
     {
       "rel": "docs/RELEASE-NOTES-v5.5.12.md",
@@ -68,23 +85,6 @@
         "android-daw"
       ],
       "commit_ts": 1798573672,
-      "date": "2026-12-29",
-      "is_latest_rn": false
-    },
-    {
-      "rel": "docs/RELEASE-NOTES-v5.5.11.md",
-      "href": "https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v5.5.11.md",
-      "hint": "FrankenLucca-Studio/docs/RELEASE-NOTES-v5.5.11.md",
-      "badge": "Release Notes",
-      "badge_class": "doc-badge--android",
-      "meta": "5.5.11",
-      "title": "Android Host Release Notes (5.5.11)",
-      "summary": "<strong>Core Pairing:</strong> <code>FrankenLucca Unleashed v5.57</code> (zero DSP duplication in Kotlin; all algorithms, parsers, persistence, and rendering run in portable C11).",
-      "cats": [
-        "manuals",
-        "android-daw"
-      ],
-      "commit_ts": 1798568356,
       "date": "2026-12-29",
       "is_latest_rn": false
     }

@@ -3030,7 +3030,7 @@ static uint32_t mix_split(void)
 static void (*ul_midi_pc_tick_fn)(void);
 static void (*fx_lmid_tick_fn)(uint32_t nsamp);
 
-static void mix_block(int32_t *out, uint32_t n)
+static void mix_block_inner(int32_t *out, uint32_t n)
 {
     uint32_t i;
     int perf;
@@ -3509,5 +3509,16 @@ static void mix_block(int32_t *out, uint32_t n)
     }
 #if FELUCCA_UNLEASHED
     ul_fft_push_stereo(mix_l, mix_r, n);
+#endif
+}
+
+static void mix_block(int32_t *out, uint32_t n)
+{
+#ifdef FL_SIMD_H
+    fl_audio_ftz_state_t fl_ftz_st = fl_audio_ftz_enter();
+    mix_block_inner(out, n);
+    fl_audio_ftz_leave(fl_ftz_st);
+#else
+    mix_block_inner(out, n);
 #endif
 }

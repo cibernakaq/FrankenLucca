@@ -47,6 +47,7 @@ void     fl_mc_wait_all(void);
 
 /* Runtime telemetry & optional Android ADPF helpers */
 int32_t  fl_mc_adpf_active(void);
+void     fl_adpf_init(uint32_t block_frames);
 void     fl_adpf_report_ns(int64_t elapsed_ns, uint32_t block_frames);
 void     fl_adpf_shutdown(void);
 int      fl_mc_is_online(void);

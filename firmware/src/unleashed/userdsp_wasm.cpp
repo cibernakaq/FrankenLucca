@@ -1226,7 +1226,9 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
                 if (m3_Call(fnAlloc, 1, args) == nullptr) {
                     uint32_t ptr = 0;
                     const void *rets[1] = {&ptr};
-                    if (m3_GetResults(fnAlloc, 1, rets) == nullptr && ptr >= 64 && ptr + scratchTotal <= memBytes) {
+                    if (m3_GetResults(fnAlloc, 1, rets) == nullptr &&
+                        ptr >= 64u && (ptr & 7u) == 0u &&
+                        (uint64_t)ptr + (uint64_t)scratchTotal <= (uint64_t)memBytes) {
                         scratchBase = ptr;
                     }
                 }
@@ -1251,6 +1253,11 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
                 }
             }
         }
+        if (dspSize == 0u || dspSize > (16u * 1024u * 1024u)) {
+            writeErr(err, errCap, "invalid Faust DSP size");
+            delete next;
+            return false;
+        }
         dspSize = (dspSize + 15u) & ~15u;
         next->faustDspSize = dspSize;
 
@@ -1268,19 +1275,34 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
         if (faustBind.faustFixedZeroBase) {
             voiceBase = 0u;
         }
+        constexpr uint64_t kMaxSandboxBytes = 64ull * 1024ull * 1024ull;
         int allocVoices = polyCapable ? kMaxPolyVoices : 1;
-        uint32_t needBytes = voiceBase + (uint32_t)allocVoices * dspSize + scratchTotal;
-        if (needBytes > memBytes) {
-            const uint32_t needPages = (needBytes + d_m3MemPageSize - 1u) / d_m3MemPageSize;
-            if (ResizeMemory(next->rt, needPages) == nullptr) {
+        uint64_t needBytes64 = (uint64_t)voiceBase + (uint64_t)allocVoices * (uint64_t)dspSize + (uint64_t)scratchTotal;
+        if (needBytes64 > kMaxSandboxBytes) {
+            while (allocVoices > 1 &&
+                   (uint64_t)voiceBase + (uint64_t)allocVoices * (uint64_t)dspSize + (uint64_t)scratchTotal > kMaxSandboxBytes) {
+                allocVoices--;
+            }
+            needBytes64 = (uint64_t)voiceBase + (uint64_t)allocVoices * (uint64_t)dspSize + (uint64_t)scratchTotal;
+        }
+        if (needBytes64 > kMaxSandboxBytes) {
+            writeErr(err, errCap, "Faust DSP exceeds 64 MiB sandbox limit");
+            delete next;
+            return false;
+        }
+        if (needBytes64 > (uint64_t)memBytes) {
+            const uint32_t needPages = (uint32_t)((needBytes64 + d_m3MemPageSize - 1ull) / d_m3MemPageSize);
+            if (needPages <= 1024u && ResizeMemory(next->rt, needPages) == nullptr) {
                 mem = m3_GetMemory(next->rt, &memBytes, 0);
             }
         }
-        while (allocVoices > 1 && voiceBase + (uint32_t)allocVoices * dspSize + scratchTotal > memBytes) {
+        while (allocVoices > 1 &&
+               (uint64_t)voiceBase + (uint64_t)allocVoices * (uint64_t)dspSize + (uint64_t)scratchTotal > (uint64_t)memBytes) {
             allocVoices--;
         }
-        if (voiceBase + (uint32_t)allocVoices * dspSize + scratchTotal > memBytes) {
-            if (mod->numDataSegments == 0 && (uint32_t)allocVoices * dspSize + scratchTotal <= memBytes) {
+        if ((uint64_t)voiceBase + (uint64_t)allocVoices * (uint64_t)dspSize + (uint64_t)scratchTotal > (uint64_t)memBytes) {
+            if (mod->numDataSegments == 0 &&
+                (uint64_t)allocVoices * (uint64_t)dspSize + (uint64_t)scratchTotal <= (uint64_t)memBytes) {
                 voiceBase = 0;
             } else {
                 writeErr(err, errCap, "insufficient wasm linear memory for Faust DSP");
@@ -1293,10 +1315,16 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
             ? std::clamp(polyVoices_.load(std::memory_order_relaxed), 1, allocVoices)
             : 1;
         for (int v = 0; v < allocVoices; v++) {
-            next->faustVoiceOff[v] = voiceBase + (uint32_t)v * dspSize;
+            uint64_t voff = (uint64_t)voiceBase + (uint64_t)v * (uint64_t)dspSize;
+            if (voff + (uint64_t)dspSize > (uint64_t)memBytes) {
+                writeErr(err, errCap, "Faust voice offset out of bounds");
+                delete next;
+                return false;
+            }
+            next->faustVoiceOff[v] = (uint32_t)voff;
             std::memset(mem + next->faustVoiceOff[v], 0, dspSize);
         }
-        scratchBase = voiceBase + (uint32_t)allocVoices * dspSize;
+        scratchBase = (uint32_t)((uint64_t)voiceBase + (uint64_t)allocVoices * (uint64_t)dspSize);
     }
 
     for (int ch = 0; ch < 16; ch++) {
@@ -1331,15 +1359,14 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
     }
 
     const int sr = sr_.load(std::memory_order_relaxed);
-    if (!applyInitAndParamsLocked(*next, sr)) {
-        writeErr(err, errCap, lastError_.empty() ? "dsp init failed" : lastError_.c_str());
-        delete next;
-        return false;
-    }
-
     Instance *old = nullptr;
     {
         std::lock_guard<std::mutex> lk(mu_);
+        if (!applyInitAndParamsLocked(*next, sr)) {
+            writeErr(err, errCap, lastError_.empty() ? "dsp init failed" : lastError_.c_str());
+            delete next;
+            return false;
+        }
         old = inst_;
         inst_ = next;
         abi_.store(next->abi, std::memory_order_relaxed);
@@ -2336,7 +2363,11 @@ bool UserDspWasm::process(float *L, float *R, uint32_t nframes)
                 return false;
             }
             mem = m3_GetMemory(inst.rt, &memBytes, 0);
-            if (!mem || inst.outROff + byteLen > memBytes) {
+            const uint32_t hvOutCh = inst.hvProcessInline ? (uint32_t)std::clamp(inst.hvNumOut, 1, 8) : 2u;
+            const bool hvBoundsOk = inst.hvProcessInline
+                ? ((uint64_t)inst.outLOff + (uint64_t)byteLen * (uint64_t)hvOutCh <= (uint64_t)memBytes)
+                : ((uint64_t)inst.outROff + (uint64_t)byteLen <= (uint64_t)memBytes);
+            if (!mem || !hvBoundsOk) {
                 trapped_.store(true, std::memory_order_relaxed);
                 trapCount_.fetch_add(1, std::memory_order_relaxed);
                 lastError_ = "wasm memory invalid post-call";
@@ -2344,7 +2375,7 @@ bool UserDspWasm::process(float *L, float *R, uint32_t nframes)
             }
             if (inst.hvProcessInline) {
                 const auto *outInter = reinterpret_cast<const float *>(mem + inst.outLOff);
-                const int ch = std::max(1, inst.hvNumOut);
+                const int ch = (int)hvOutCh;
                 if (ch == 1) {
                     for (uint32_t i = 0; i < k; i++) {
                         accL[i] = outInter[i];

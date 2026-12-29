@@ -11,6 +11,21 @@
 #include "fl_daw_gui.h"
 
 #define FL_CLAP_ID "org.hugelton.frankenlucca"
+#define FL_CLAP_MAX_SX_OUT 8u
+
+#if defined(__linux__)
+#ifndef CLAP_EXT_TIMER_SUPPORT
+#define CLAP_EXT_TIMER_SUPPORT "clap.timer-support"
+typedef uint32_t clap_id_timer;
+typedef struct clap_plugin_timer_support {
+    void (CLAP_ABI *on_timer)(const clap_plugin_t *plugin, clap_id_timer timer_id);
+} clap_plugin_timer_support_t;
+typedef struct clap_host_timer_support {
+    bool (CLAP_ABI *register_timer)(const clap_host_t *host, uint32_t period_ms, clap_id_timer *timer_id);
+    bool (CLAP_ABI *unregister_timer)(const clap_host_t *host, clap_id_timer timer_id);
+} clap_host_timer_support_t;
+#endif
+#endif
 
 typedef struct {
     clap_plugin_t     plugin;
@@ -18,6 +33,9 @@ typedef struct {
     fl_daw_t          *core;
     fl_daw_gui_t      *gui;
     double            sample_rate;
+    uint8_t           sx_tx_buf[FL_CLAP_MAX_SX_OUT][8192];
+    uint32_t          gui_timer_id;
+    int               gui_timer_active;
 } fl_clap_t;
 
 /* ---------- Audio Ports Extension ---------- */
@@ -338,6 +356,15 @@ static void CLAP_ABI fl_clap_gui_destroy(const clap_plugin_t *plugin)
 {
     fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
     if (!inst || !inst->gui) return;
+#if defined(__linux__)
+    if (inst->gui_timer_active && inst->host && inst->host->get_extension) {
+        const clap_host_timer_support_t *ts =
+            (const clap_host_timer_support_t *)inst->host->get_extension(inst->host, CLAP_EXT_TIMER_SUPPORT);
+        if (ts && ts->unregister_timer)
+            ts->unregister_timer(inst->host, inst->gui_timer_id);
+        inst->gui_timer_active = 0;
+    }
+#endif
     fl_daw_gui_destroy(inst->gui);
     inst->gui = NULL;
 }
@@ -431,6 +458,14 @@ static bool CLAP_ABI fl_clap_gui_show(const clap_plugin_t *plugin)
     fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
     if (!inst || !inst->gui) return false;
     fl_daw_gui_set_visible(inst->gui, 1);
+#if defined(__linux__)
+    if (!inst->gui_timer_active && inst->host && inst->host->get_extension) {
+        const clap_host_timer_support_t *ts =
+            (const clap_host_timer_support_t *)inst->host->get_extension(inst->host, CLAP_EXT_TIMER_SUPPORT);
+        if (ts && ts->register_timer && ts->register_timer(inst->host, 33u, &inst->gui_timer_id))
+            inst->gui_timer_active = 1;
+    }
+#endif
     return true;
 }
 
@@ -438,6 +473,15 @@ static bool CLAP_ABI fl_clap_gui_hide(const clap_plugin_t *plugin)
 {
     fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
     if (!inst || !inst->gui) return false;
+#if defined(__linux__)
+    if (inst->gui_timer_active && inst->host && inst->host->get_extension) {
+        const clap_host_timer_support_t *ts =
+            (const clap_host_timer_support_t *)inst->host->get_extension(inst->host, CLAP_EXT_TIMER_SUPPORT);
+        if (ts && ts->unregister_timer)
+            ts->unregister_timer(inst->host, inst->gui_timer_id);
+        inst->gui_timer_active = 0;
+    }
+#endif
     fl_daw_gui_set_visible(inst->gui, 0);
     return true;
 }
@@ -525,7 +569,6 @@ static void CLAP_ABI fl_clap_reset(const clap_plugin_t *plugin)
 static clap_process_status CLAP_ABI fl_clap_process(const clap_plugin_t *plugin, const clap_process_t *proc)
 {
     fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
-    uint8_t sx_buf[8192];
     if (!inst || !inst->core || !proc)
         return CLAP_PROCESS_ERROR;
     if (proc->transport && (proc->transport->flags & CLAP_TRANSPORT_HAS_TEMPO))
@@ -565,7 +608,9 @@ static clap_process_status CLAP_ABI fl_clap_process(const clap_plugin_t *plugin,
     }
     if (proc->out_events && proc->out_events->try_push) {
         uint32_t sx_len;
-        while ((sx_len = fl_daw_pop_sysex(inst->core, sx_buf, sizeof sx_buf)) > 0u) {
+        uint32_t sx_idx = 0u;
+        while (sx_idx < FL_CLAP_MAX_SX_OUT &&
+               (sx_len = fl_daw_pop_sysex(inst->core, inst->sx_tx_buf[sx_idx], sizeof inst->sx_tx_buf[sx_idx])) > 0u) {
             clap_event_midi_sysex_t ev;
             memset(&ev, 0, sizeof ev);
             ev.header.size = sizeof ev;
@@ -573,13 +618,24 @@ static clap_process_status CLAP_ABI fl_clap_process(const clap_plugin_t *plugin,
             ev.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
             ev.header.type = CLAP_EVENT_MIDI_SYSEX;
             ev.port_index = 0;
-            ev.buffer = sx_buf;
+            ev.buffer = inst->sx_tx_buf[sx_idx];
             ev.size = sx_len;
             (void)proc->out_events->try_push(proc->out_events, &ev.header);
+            sx_idx++;
         }
     }
     return CLAP_PROCESS_CONTINUE;
 }
+
+#if defined(__linux__)
+static void CLAP_ABI fl_clap_on_timer(const clap_plugin_t *plugin, clap_id_timer timer_id)
+{
+    fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
+    if (inst && inst->gui && inst->gui_timer_active && timer_id == inst->gui_timer_id)
+        fl_daw_gui_tick(inst->gui);
+}
+static const clap_plugin_timer_support_t g_clap_timer_support = { fl_clap_on_timer };
+#endif
 
 static const void *CLAP_ABI fl_clap_get_extension(const clap_plugin_t *plugin, const char *id)
 {
@@ -590,6 +646,9 @@ static const void *CLAP_ABI fl_clap_get_extension(const clap_plugin_t *plugin, c
     if (strcmp(id, CLAP_EXT_PARAMS) == 0)      return &g_clap_params;
     if (strcmp(id, CLAP_EXT_STATE) == 0)       return &g_clap_state;
     if (strcmp(id, CLAP_EXT_GUI) == 0)         return &g_clap_gui;
+#if defined(__linux__)
+    if (strcmp(id, CLAP_EXT_TIMER_SUPPORT) == 0) return &g_clap_timer_support;
+#endif
     return NULL;
 }
 
@@ -611,7 +670,7 @@ static const clap_plugin_descriptor_t g_clap_desc = {
     "https://cibernakaq.github.io/FrankenLucca/",
     "https://github.com/cibernakaq/FrankenLucca",
     "",
-    "2.1.0",
+    "5.60.0",
     "Multi-engine 4-part FM/VA/Physical/Wavetable workstation synthesizer",
     g_clap_features
 };

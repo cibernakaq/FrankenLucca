@@ -278,7 +278,9 @@ static void gui_paint_hwnd(fl_daw_gui_t *g)
     }
 
     if (g->hwnd_rt && g->renderer) {
-        g->hwnd_rt->Resize(D2D1::SizeU(UINT32(cw), UINT32(ch)));
+        D2D1_SIZE_U curSz = g->hwnd_rt->GetPixelSize();
+        if (curSz.width != UINT32(cw) || curSz.height != UINT32(ch))
+            g->hwnd_rt->Resize(D2D1::SizeU(UINT32(cw), UINT32(ch)));
         g->hwnd_rt->BeginDraw();
         float sx = float(cw) / float(FL_DAW_GUI_CANONICAL_W);
         float sy = float(ch) / float(FL_DAW_GUI_CANONICAL_H);
@@ -390,11 +392,14 @@ static void gui_register_class()
 {
     static bool registered = false;
     if (registered) return;
+    HMODULE hmod = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&gui_wnd_proc), &hmod);
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     wc.lpfnWndProc = gui_wnd_proc;
-    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hInstance = hmod ? hmod : GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     wc.lpszClassName = L"FrankenLuccaDawGuiWnd";
     RegisterClassExW(&wc);

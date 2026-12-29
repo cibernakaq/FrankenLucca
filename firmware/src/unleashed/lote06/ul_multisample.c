@@ -277,6 +277,7 @@ static int ul_sfz_load_wav_memory(uint32_t zone_idx, const uint8_t *wav_buf, uin
             if (fmt_tag == 3u) {
                 float fv = 0.0f;
                 memcpy(&fv, sp, 4u);
+                if (!(fv == fv)) fv = 0.0f;
                 if (fv > 1.0f) fv = 1.0f;
                 else if (fv < -1.0f) fv = -1.0f;
                 sv = (int32_t)(fv * 32767.0f);

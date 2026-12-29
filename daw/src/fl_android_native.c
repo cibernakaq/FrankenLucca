@@ -278,6 +278,7 @@ static int felucca_unleashed_sx_accept(const uint8_t *f, uint32_t n)
 static void fl_native_init(int demo)
 {
     fl_mc_init();
+    fl_adpf_init(128u);
     fm1core_fe_init(demo);
 #if FELUCCA_UNLEASHED
     mi_w3_bind_fx(&ul_w3_hooks);

@@ -4333,22 +4333,25 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
                     off += 2u;
                     if (off + 2u <= slen) {
                         uint16_t sz = ul_f12_rd16(sd + off); off += 2u;
+                        if (off + sz > slen) break;
 #ifdef UL_CHORD_COND_H
-                        if (sz == sizeof ul_ccond && off + sz <= slen) memcpy(&ul_ccond, sd + off, sz);
+                        if (sz == sizeof ul_ccond) memcpy(&ul_ccond, sd + off, sz);
 #endif
                         off += sz;
                     }
                     if (off + 2u <= slen) {
                         uint16_t sz = ul_f12_rd16(sd + off); off += 2u;
+                        if (off + sz > slen) break;
 #ifdef UL_CANON_H
-                        if (sz == sizeof ul_canon && off + sz <= slen) memcpy(ul_canon, sd + off, sz);
+                        if (sz == sizeof ul_canon) memcpy(ul_canon, sd + off, sz);
 #endif
                         off += sz;
                     }
                     if (off + 2u <= slen) {
                         uint16_t sz = ul_f12_rd16(sd + off); off += 2u;
+                        if (off + sz > slen) break;
 #ifdef UL_POLYRHYTHM_H
-                        if (sz == sizeof ul_poly_clk && off + sz <= slen) memcpy(ul_poly_clk, sd + off, sz);
+                        if (sz == sizeof ul_poly_clk) memcpy(ul_poly_clk, sd + off, sz);
 #endif
                         off += sz;
                     }

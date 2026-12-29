@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "vst3_abi.h"
 #include "fl_daw_core.h"
@@ -498,6 +499,12 @@ public:
     tresult VST3_API setupProcessing(ProcessSetup &setup) override
     {
         sampleRate_ = setup.sampleRate > 1000.0 ? setup.sampleRate : 44100.0;
+        const size_t maxBlk = (setup.maxSamplesPerBlock > 0) ? static_cast<size_t>(setup.maxSamplesPerBlock) : 4096u;
+        const size_t cap = maxBlk < 4096u ? 4096u : maxBlk;
+        tmpInL_.assign(cap, 0.0f);
+        tmpInR_.assign(cap, 0.0f);
+        tmpOutL_.assign(cap, 0.0f);
+        tmpOutR_.assign(cap, 0.0f);
         if (core_)
             fl_daw_activate(core_, sampleRate_);
         return kResultOk;
@@ -596,20 +603,22 @@ public:
                     if (inL || inR)
                         fl_daw_push_audio_in_f32(core_, inL, inR, ns);
                 } else if (data.symbolicSampleSize == kSample64 && data.inputs[0].channelBuffers64) {
-                    float *tmpL = static_cast<float *>(std::malloc(ns * sizeof(float)));
-                    float *tmpR = static_cast<float *>(std::malloc(ns * sizeof(float)));
-                    if (tmpL && tmpR) {
-                        const double *dL = data.inputs[0].channelBuffers64[0];
-                        const double *dR = (nch >= 2 && data.inputs[0].channelBuffers64[1])
-                                         ? data.inputs[0].channelBuffers64[1] : dL;
-                        for (uint32 k = 0; k < ns; ++k) {
-                            tmpL[k] = dL ? static_cast<float>(dL[k]) : 0.0f;
-                            tmpR[k] = dR ? static_cast<float>(dR[k]) : 0.0f;
+                    const double *dL = data.inputs[0].channelBuffers64[0];
+                    const double *dR = (nch >= 2 && data.inputs[0].channelBuffers64[1])
+                                     ? data.inputs[0].channelBuffers64[1] : dL;
+                    const uint32 cap = static_cast<uint32>(tmpInL_.size());
+                    if (cap > 0u) {
+                        uint32 off = 0u;
+                        while (off < ns) {
+                            const uint32 chunk = (ns - off < cap) ? (ns - off) : cap;
+                            for (uint32 k = 0; k < chunk; ++k) {
+                                tmpInL_[k] = dL ? static_cast<float>(dL[off + k]) : 0.0f;
+                                tmpInR_[k] = dR ? static_cast<float>(dR[off + k]) : 0.0f;
+                            }
+                            fl_daw_push_audio_in_f32(core_, tmpInL_.data(), tmpInR_.data(), chunk);
+                            off += chunk;
                         }
-                        fl_daw_push_audio_in_f32(core_, tmpL, tmpR, ns);
                     }
-                    std::free(tmpL);
-                    std::free(tmpR);
                 }
             }
         }
@@ -622,17 +631,19 @@ public:
                                data.outputs[0].channelBuffers32[1],
                                ns);
             } else if (data.symbolicSampleSize == kSample64 && data.outputs[0].channelBuffers64) {
-                float *tmpL = static_cast<float *>(std::malloc(ns * sizeof(float)));
-                float *tmpR = static_cast<float *>(std::malloc(ns * sizeof(float)));
-                if (tmpL && tmpR) {
-                    fl_daw_process(core_, tmpL, tmpR, ns);
-                    for (uint32 k = 0; k < ns; ++k) {
-                        data.outputs[0].channelBuffers64[0][k] = static_cast<double>(tmpL[k]);
-                        data.outputs[0].channelBuffers64[1][k] = static_cast<double>(tmpR[k]);
+                const uint32 cap = static_cast<uint32>(tmpOutL_.size());
+                if (cap > 0u) {
+                    uint32 off = 0u;
+                    while (off < ns) {
+                        const uint32 chunk = (ns - off < cap) ? (ns - off) : cap;
+                        fl_daw_process(core_, tmpOutL_.data(), tmpOutR_.data(), chunk);
+                        for (uint32 k = 0; k < chunk; ++k) {
+                            data.outputs[0].channelBuffers64[0][off + k] = static_cast<double>(tmpOutL_[k]);
+                            data.outputs[0].channelBuffers64[1][off + k] = static_cast<double>(tmpOutR_[k]);
+                        }
+                        off += chunk;
                     }
                 }
-                std::free(tmpL);
-                std::free(tmpR);
             }
             /* Optional Aux Bus 1: 4-channel FOA (ACN/SN3D) */
             if (data.numOutputs > 1 && data.outputs[1].numChannels >= 4 &&
@@ -800,6 +811,10 @@ private:
     IComponentHandler *handler_{nullptr};
     uint8 sxTxBuf_[kMaxSxOut][8192]{};
     uint32 sxTxCount_{0};
+    std::vector<float> tmpInL_{std::vector<float>(4096, 0.0f)};
+    std::vector<float> tmpInR_{std::vector<float>(4096, 0.0f)};
+    std::vector<float> tmpOutL_{std::vector<float>(4096, 0.0f)};
+    std::vector<float> tmpOutR_{std::vector<float>(4096, 0.0f)};
 };
 
 class FlVst3Factory final : public IPluginFactory3 {
@@ -859,7 +874,7 @@ public:
         info->classFlags = 1u; /* kDistributable */
         copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
         copyAsciiBounded(info->vendor, sizeof(info->vendor), "Hugelton Instruments / Felucca Unleashed");
-        copyAsciiBounded(info->version, sizeof(info->version), "5.33.0");
+        copyAsciiBounded(info->version, sizeof(info->version), "5.60.0");
         copyAsciiBounded(info->sdkVersion, sizeof(info->sdkVersion), "VST 3.7.9");
         return kResultOk;
     }
@@ -876,7 +891,7 @@ public:
         info->classFlags = 1u;
         copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
         copyAsciiTo16(info->vendor, PClassInfo2::kVendorSize, "Hugelton Instruments / Felucca Unleashed");
-        copyAsciiTo16(info->version, PClassInfo2::kVersionSize, "5.33.0");
+        copyAsciiTo16(info->version, PClassInfo2::kVersionSize, "5.60.0");
         copyAsciiTo16(info->sdkVersion, PClassInfo2::kVersionSize, "VST 3.7.9");
         return kResultOk;
     }

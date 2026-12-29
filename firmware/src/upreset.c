@@ -1274,8 +1274,10 @@ static int ulp3_apply(const uint8_t *buf, uint32_t len)
             {
                 int16_t vals[P_COUNT], defs[P_COUNT];
                 uint32_t cp_np = np < P_COUNT ? np : P_COUNT;
-                for (j = 0u; j < P_COUNT; j++)
+                for (j = 0u; j < P_COUNT; j++) {
                     defs[j] = param_desc_of(eng, j)->def;
+                    vals[j] = defs[j];
+                }
                 for (j = 0u; j < cp_np; j++)
                     vals[j] = (int16_t)ul_f12_rd16(data + o + j * 2u);
                 if (np == P_COUNT) {

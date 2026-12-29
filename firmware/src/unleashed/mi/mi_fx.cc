@@ -1533,6 +1533,13 @@ static void w3_vocoder_f32(uint32_t ti, const float *carrier, const float *modul
 
 extern "C" void mi_w3_bind_fx(ul_w3_hooks_t *h) {
   if (!h) return;
+  /* Phase 1A RT-safety: eagerly allocate/precompute FDN & convolution IR buffers
+   * on the init thread so zero heap allocations happen inside audio callbacks. */
+  if (!w3_fdn_rev.ready) w3_fdn_rev.init();
+  w3_convl_bank.build_factory_irs();
+  for (uint32_t t = 0u; t < static_cast<uint32_t>(W3ConvolverBank::kMaxTracks); ++t) {
+    w3_convl_bank.ensure_track(t);
+  }
   h->fdn_rev_f32 = w3_fdn_rev_f32;
   h->convl_f32 = w3_convl_f32;
   h->wdf_tube_f32 = w3_wdf_tube_f32;

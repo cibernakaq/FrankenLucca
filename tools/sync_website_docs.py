@@ -117,7 +117,11 @@ def load_config() -> dict[str, Any]:
 
 
 def git_doc_dates(repo_dir: Path, paths: list[str]) -> dict[str, tuple[int, str]]:
-    """Return {posix_rel_path: (unix_ts, YYYY-MM-DD)} from one batched git log call."""
+    """Return {posix_rel_path: (unix_ts, YYYY-MM-DD)} from one batched git log call.
+
+    Dirty (untracked/modified/added) doc files are assigned max_ts + 1 so pre-commit
+    sync_website_docs.py matches post-commit CI byte-for-byte on the Recently Updated set.
+    """
     out: dict[str, tuple[int, str]] = {}
     if not (repo_dir / ".git").exists():
         return out
@@ -141,6 +145,26 @@ def git_doc_dates(repo_dir: Path, paths: list[str]) -> dict[str, tuple[int, str]
                 cur_date = parts[2]
         elif cur_ts and line not in out:
             out[line.replace("\\", "/")] = (cur_ts, cur_date)
+    # Promote uncommitted/new markdown docs deterministically ahead of prior HEAD docs
+    max_ts = max((ts for ts, _ in out.values()), default=0)
+    try:
+        st = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain", "--", *paths],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        )
+        if st.returncode == 0:
+            for sline in st.stdout.splitlines():
+                if len(sline) < 4:
+                    continue
+                code = sline[:2].strip()
+                if code and "D" not in code:
+                    rel = sline[3:].strip().strip('"').replace("\\", "/")
+                    if " -> " in rel:
+                        rel = rel.split(" -> ", 1)[1].strip('"')
+                    if rel.endswith(".md"):
+                        out[rel] = (max(max_ts, 1) + 1, out.get(rel, (0, ""))[1] or "working")
+    except Exception:
+        pass
     return out
 
 
