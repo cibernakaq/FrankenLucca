@@ -749,6 +749,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--shots", type=Path, help="Optional JSON manifest of ScreenShotSpec entries.")
     ap.add_argument("--convert-ppm", type=Path, help="Directory of existing .ppm files to convert into PNGs.")
     ap.add_argument("--fb800", action="store_true", help="Invoke build/host/render_fb800 to capture 800x600 HD screens (with optional --shots manifest).")
+    ap.add_argument("--build-fb800", action="store_true", help="Compile tools/render_fb800.c into build/host/render_fb800(.exe) before running --fb800.")
     ap.add_argument("--fb800-bin", type=Path, help="Explicit path to render_fb800(.exe).")
     ap.add_argument("--tablet-capture", help="Capture live Android screen via `android screen capture` with slug.")
     ap.add_argument("--tablet-annotate", action="store_true", help="Pass --annotate to `android screen capture`.")
@@ -769,6 +770,32 @@ def main(argv: list[str] | None = None) -> int:
             return run_self_test(args.out)
 
         did_work = False
+
+        if args.build_fb800:
+            sys.path.insert(0, str(REPO_ROOT / "tools"))
+            import run_qa  # type: ignore
+            if os.name == "nt":
+                vc, cl, _cm, _ct = run_qa._find_windows_tools()
+            else:
+                vc, cl = None, shutil.which("clang")
+            ok_mi, msg_mi = run_qa.ensure_mi_lib(False)
+            if not ok_mi:
+                raise RenderScreenError(f"mi_dsp_lib failed: {msg_mi}")
+            ok_b, built_exe, msg_b, _dt = run_qa.compile_c_target(
+                "render_fb800",
+                ["tools/render_fb800.c", "daw/third_party/mts_esp/libMTSClient.cpp"],
+                extra_flags=["-Idaw/include", "-Idaw/third_party/mts_esp"],
+                link_mi=True,
+                force_compile=False,
+                core_mtime=max(run_qa._latest_core_mtime(), (REPO_ROOT / "tools" / "render_fb800.c").stat().st_mtime),
+                vcvars=vc,
+                clang=cl,
+            )
+            if not ok_b:
+                raise RenderScreenError(f"render_fb800 compile failed: {msg_b}")
+            args.fb800_bin = built_exe
+            args.fb800 = True
+            print(f"[BUILD] render_fb800 -> {built_exe}")
 
         if args.fb800:
             exe = args.fb800_bin

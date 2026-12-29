@@ -7,6 +7,9 @@ Whenever a generative engine needs precise symbolic input—a Xenakis sieve form
 - How to sculpt **`FL-GRID`** (`QUAD 4×4` & `LIFE 16×16`) live.
 - How to edit all 6 **`FL-TABLE`** arrays (`ROW12`, `AWAKE A/B`, `POLY`, `PIECE`, `USER 12T`).
 
+![FL-GEN-EDIT Code Parser 800x600 LCD](../images/fw_gen_edit_code.png)
+![FL-GEN-EDIT Grid Matrix 800x600 LCD](../images/fw_gen_edit_grid.png)
+
 ## 1. `FL-CODE` — Formal Language & Formula Editor
 Select the target parser, enter your expression, and tap **`COMPILE → CORE`** (Core validates and returns `{ok, err_code, err_col, hits}` via `ED_CRV op 94 sub 57 act 2`):
 

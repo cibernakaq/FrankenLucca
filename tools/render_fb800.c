@@ -154,6 +154,71 @@ static void capture_named_slug(fl_daw_t *ctx, const char *out_dir, const char *s
         go_exact_title(ctx, "MIDI>SEQ"); write_ppm(out_dir, slug);
     } else if (strcmp(slug, "fw_phrases") == 0) {
         go_exact_title(ctx, "PHRASES"); write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_gen_lab_pro") == 0) {
+        (void)ul_gen_apply_unified(&trk[0], 0u, SGEN_SIEVES, UGRUN_PRINT);
+        ul_gen_trk[0].engine = SGEN_SIEVES;
+        ul_gen_trk[0].run_mode = UGRUN_PRINT;
+        ul_gen_trk[0].active = 1u;
+        go_exact_title(ctx, "GEN");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_tessera_generate") == 0) {
+        ts_cfg.lf.gen_style = 0u; /* AUTUMN */
+        ts_cfg.meter_mode = 2u;   /* AKSAK */
+        ts_cfg.dur_mode = 1u;     /* LOOP 16 */
+        ts_cfg.speac_en = 1u;
+        ts_generate_piece();
+        go_exact_title(ctx, "GENERATE");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_tessera_cords32") == 0) {
+        ts_ensure_defaults();
+        ts_cfg.cords[0].on = 1u; ts_cfg.cords[0].src = TS_CS_TIDE1; ts_cfg.cords[0].dst = TS_CD_CUT; ts_cfg.cords[0].amt = 48;
+        ts_cfg.cords[1].on = 1u; ts_cfg.cords[1].src = TS_CS_SWARM1; ts_cfg.cords[1].dst = TS_CD_REV; ts_cfg.cords[1].amt = -28;
+        ts_cfg.cords[16].on = 1u; ts_cfg.cords[16].src = TS_CS_TIDE2; ts_cfg.cords[16].dst = TS_CD_CUT; ts_cfg.cords[16].amt = 36;
+        ts_cfg.cords[20].on = 1u; ts_cfg.cords[20].src = TS_CS_SWARM4; ts_cfg.cords[20].dst = TS_CD_LEVEL; ts_cfg.cords[20].amt = 24;
+        ts_cfg.cords[24].on = 1u; ts_cfg.cords[24].src = TS_CS_TIDE3; ts_cfg.cords[24].dst = TS_CD_ENV_FLT; ts_cfg.cords[24].amt = -32;
+        ts_cfg.cords[29].on = 1u; ts_cfg.cords[29].src = TS_CS_SWARM2; ts_cfg.cords[29].dst = TS_CD_CUT; ts_cfg.cords[29].amt = 40;
+        ts_ui_cord_sel = 16u; /* show bank 17..32 */
+        go_exact_title(ctx, "CORDS");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_tessera_tide_swm") == 0) {
+        ts_ensure_defaults();
+        ts_ui_sublayer = 0u;
+        go_exact_title(ctx, "TIDE SWM");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_gen_edit_code") == 0) {
+        const char *expr = "3@0 & (4@1 | !5@2)";
+        (void)ul_gedit_compile_code(0u, SGEN_SIEVES, expr, (uint32_t)strlen(expr));
+        ul_gen_trk[0].engine = SGEN_SIEVES;
+        ul_gen_trk[0].edit_tab = 0u;
+        go_exact_title(ctx, "GEN EDIT");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_gen_edit_grid") == 0) {
+        uint32_t r, c;
+        for (r = 0u; r < 16u; r++)
+            for (c = 0u; c < 16u; c++)
+                ul_gen_life16[0][r][c] = (uint8_t)(((r + c) % 3u == 0u || (r == 7u && c >= 5u && c <= 10u)) ? 1u : 0u);
+        ul_gen_quad[0][0][0] = 12u; ul_gen_quad[0][1][2] = 9u; ul_gen_quad[0][2][1] = 14u; ul_gen_quad[0][3][3] = 7u;
+        ul_gen_trk[0].engine = SGEN_LIFE2D;
+        ul_gen_trk[0].edit_tab = 1u;
+        go_exact_title(ctx, "GEN EDIT");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_flav_lock") == 0) {
+        ul_flavour_set_amt(0u, 65u);
+        ul_notelock_set(0u, 0u, 1, 24, -12, -20, 18);
+        ul_notelock_set(0u, 4u, 1, -18, 16, 12, -8);
+        ul_notelock_set(0u, 7u, 1, 32, 8, 28, 24);
+        go_exact_title(ctx, "FLAV LOCK");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_fm6_dx7_bank") == 0) {
+        pick_engine(ctx, ENGI_FM6);
+        go_exact_title(ctx, "DX7 BANK");
+        write_ppm(out_dir, slug);
+    } else if (strcmp(slug, "fw_arp_pro") == 0) {
+        trk[0].p[P_AMODE] = AM_NEUCLID;
+        trk[0].p[P_ARATE] = 2;
+        trk[0].p[P_AGATE] = 75;
+        go_exact_title(ctx, "ARP PRO");
+        write_ppm(out_dir, slug);
     } else if (strcmp(slug, "menu_800") == 0) {
         ui.home = 0u; ui.menu = 1u; ui.menu_sel = 0u; step_ms(ctx, 30u);
         write_ppm(out_dir, slug); ui.menu = 0u;

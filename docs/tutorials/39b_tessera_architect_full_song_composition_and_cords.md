@@ -7,6 +7,10 @@
 - How **Temporal Structure**, **Duration**, and **`SPEAC + ITPRA`** shape long-form energy and turnaround fills.
 - How to patch **`CORDS 32`** (`TIDE` Sprott RK4 attractors + $\varphi$-scaled `SWARM` LFOs) into synth **and** generator parameters.
 
+![TESSERA ARCHITECT Generate 800x600 LCD](../images/fw_tessera_generate.png)
+![TESSERA 32 Live Cords Web 800x600 LCD](../images/fw_tessera_cords32.png)
+![TESSERA TIDE RK4 & SWARM 800x600 LCD](../images/fw_tessera_tide_swm.png)
+
 ## 1. Generating & Swapping Full 8-Track Pieces
 1. Open **`DECK → TESSERA`** in Studio (or **`GENERATE`** on the Core LCD).
 2. Choose one of the **15 curated styles**: `AUTUMN`, `SHORE`, `WOZZA`, `ORBIT`, `LOOPS`, `HALO`, `MIRROR`, `INTERLK`, `CRATE`, `COSMIC`, `STATIC`, `FORGE`, `CHAOS`, `FRACTUR`, or `WILD`.

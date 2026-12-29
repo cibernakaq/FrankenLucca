@@ -10,6 +10,9 @@ A tight, non-quantized 7/8 Balkan groove driving both internal voices and extern
 
 ---
 
+![SEQ STEP 800x600 Interface](../images/fw_seq_step.png)
+![ARP PRO Euclidean & Snapshots 800x600](../images/fw_arp_pro.png)
+
 ## 1. Non-Destructive Step & Drum Editing (`SEQ STUDIO`)
 Open **DECK → SEQ STUDIO** and choose the **STEP & P-LOCK** or **DRUM & GROOVE** tab:
 - Tapping a drum pad toggles only that lane's hit bit without wiping the other 7 lanes on the same step.

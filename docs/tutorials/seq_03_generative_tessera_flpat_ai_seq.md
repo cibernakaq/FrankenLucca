@@ -1,5 +1,9 @@
 # Zero-to-Expert Sequencer Guide — Part 3: Generative, Tessera, FL-PAT & AI SEQ
 
+![GEN LAB PRO 800x600 LCD](../images/fw_gen_lab_pro.png)
+![TESSERA ARCHITECT Generate 800x600 LCD](../images/fw_tessera_generate.png)
+![TESSERA 32 Live Cords 800x600 LCD](../images/fw_tessera_cords32.png)
+
 ## 1. Generative Engines (`GEN LAB`)
 - **Grids / Euclidean:** Instant rhythmic density & rotation patterns across percussive or melodic parts.
 - **Marbles / Turing Shift:** Controlled randomness with lock/bias for evolving basslines and arpeggios.

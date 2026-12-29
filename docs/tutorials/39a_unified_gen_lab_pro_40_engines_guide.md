@@ -7,6 +7,9 @@ Starting in `v5.57`, `GEN LAB` and Tessera's real-time algorithmic engines live 
 - When to choose **`PRINT`**, **`LIVE`**, or **`AUTO-S`** per track.
 - How legacy Tessera aliases map cleanly without duplicate menus.
 
+![Unified GEN LAB PRO 800x600 LCD](../images/fw_gen_lab_pro.png)
+![FM6-Only DX7 User Bank 800x600 LCD](../images/fw_fm6_dx7_bank.png)
+
 ## 1. The 6 Categories
 | Category | Engines | Best For |
 |---|---|---|

@@ -14,6 +14,8 @@ FrankenLucca combines three complementary generative engines — all running nat
 
 ---
 
+![GEN LAB PRO 800x600 HD Interface](../images/fw_gen_lab_pro.png)
+
 ## 1. Browsing the 4 `GEN LAB` Families
 Open **Sound Lab → GEN LAB** (or **Core LCD `SEQ > GEN`**):
 - Use the family filter bar (`ALL 31`, `CLASSIC`, `THEORY`, `ACADEMIC`, `FRONTIER`).

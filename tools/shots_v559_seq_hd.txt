@@ -1,0 +1,11 @@
+# Headless 800x600 HD documentation capture manifest (FrankenLucca Unleashed v5.59)
+# Usage: python tools/render_manual_screens.py --build-fb800 --shots tools/shots_v559_seq_hd.txt --out-dir docs/images
+fw_gen_lab_pro
+fw_tessera_generate
+fw_tessera_cords32
+fw_tessera_tide_swm
+fw_gen_edit_code
+fw_gen_edit_grid
+fw_flav_lock
+fw_fm6_dx7_bank
+fw_arp_pro
