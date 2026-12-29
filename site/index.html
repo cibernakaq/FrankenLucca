@@ -5,7 +5,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>FrankenLucca Unleashed — Open-Source Multi-Engine Workstation</title>
-  <meta name="description" content="Flagship Open Source (GPL-3.0-only) 800x600 HD 73-engine (97 total, 8 Flagship-First families), 3,473-preset (+641 Surge XT Base), 420 Showcase rigs, 32-voice, 8-track, 1024-step synthesizer workstation featuring Seamless Sound Switching (SSS), UPOLS NEON Convolution (USR1..USR4 IRs), Global Voice FLAVOUR & Per-Note Locks, Live Mod Rings, Tap-to-Map, Touch MSEG, 1-tap official P4/P5/P6 AI packs, 185 LCD pages (157 GR_*), 59 active FX, and FrankenLucca Studio 5.5.2." />
+  <meta name="description" content="Flagship Open Source (GPL-3.0-only) 800x600 HD 73-engine (97 total, 8 Flagship-First families), 3,473-preset (+641 Surge XT Base), 420 Showcase rigs, 32-voice, 8-track, 1024-step synthesizer workstation featuring Seamless Sound Switching (SSS), UPOLS NEON Convolution (USR1..USR4 IRs), Global Voice FLAVOUR & Per-Note Locks, Live Mod Rings, Tap-to-Map, Touch MSEG, 1-tap official P4/P5/P6 AI packs, 185 LCD pages (157 GR_*), 61 active FX (DISPR, DYNEQ, 4x FIR True-Peak), and FrankenLucca Studio 5.5.2." />
   <meta name="theme-color" content="#11141B" />
   <link rel="icon" type="image/svg+xml" href="assets/frankenlucca-icon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
@@ -47,7 +47,7 @@
           </div>
           <h1>Flagship Multi-Engine Workstation.<br /><span>Zero Gatekeeping.</span></h1>
           <p class="lead">
-            Open Source (<code>GPL-3.0-only</code>) native <strong><code>800&times;600</code> HD</strong> (<code>185</code> pages / <code>157</code> <code>GR_*</code>), <strong>73 consolidated Flagship-First engines</strong> (<code>97</code> total across <code>8</code> families), featuring <strong>Seamless Sound Switching (<code>SSS</code>)</strong>, <strong><code>UPOLS</code> NEON Convolution (<code>USR1..USR4</code> <code>.wav</code> IRs)</strong>, <strong>Global Voice <code>FLAVOUR</code> &amp; <code>Per-Note Parameter Locks</code></strong>, <strong>Live Modulation Rings + <code>Tap-to-Map</code> + Touch <code>MSEG</code></strong>, and <strong>59 active FX inserts (60 slots)</strong> with <strong>3,473 calibrated ALL-CAPS EN factory presets</strong> + <strong>420 Showcase rigs</strong>.
+            Open Source (<code>GPL-3.0-only</code>) native <strong><code>800&times;600</code> HD</strong> (<code>185</code> pages / <code>157</code> <code>GR_*</code>), <strong>73 consolidated Flagship-First engines</strong> (<code>97</code> total across <code>8</code> families), featuring <strong>Seamless Sound Switching (<code>SSS</code>)</strong>, <strong><code>UPOLS</code> NEON Convolution (<code>USR1..USR4</code> <code>.wav</code> IRs)</strong>, <strong>Global Voice <code>FLAVOUR</code> &amp; <code>Per-Note Parameter Locks</code></strong>, <strong>Live Modulation Rings + <code>Tap-to-Map</code> + Touch <code>MSEG</code></strong>, and <strong>61 active FX inserts (62 slots, incl. <code>#60 DISPR</code>, <code>#61 DYNEQ</code> &amp; 4&times; FIR True-Peak)</strong> with <strong>3,473 calibrated ALL-CAPS EN factory presets</strong> + <strong>420 Showcase rigs</strong>.
             Runs natively on Android Tablets via <strong>FrankenLucca Studio 5.5.2</strong> (<strong>1-tap GitHub downloads</strong> for official <code>P4</code>/<code>P5</code>/<code>P6</code> <code>.tflite</code> AI packs, automatic Bluetooth A2DP routing, customizable 10-slot OLED rails, engine-aware <code>XYZ 3D</code> + <code>Z:BAR</code>, Hexagon HTP / MediaTek NeuroPilot NPU w/ clean CPU fallback),
             in any browser at <a href="demo/"><strong><code>800&times;600</code> <code>/demo/</code></strong></a>, and on Windows &amp; Linux DAWs (<code>VST3</code> / <code>CLAP</code> / <code>LV2</code>).
           </p>
@@ -68,7 +68,7 @@
           <dl class="hero-metrics" aria-label="Verified Workstation Metrics">
             <div><dt>73</dt><dd>Consolidated Engines (97 Total)</dd></div>
             <div><dt>3,473</dt><dd>Audited Factory Presets</dd></div>
-            <div><dt>59 FX</dt><dd>Active Inserts (62 Slots)</dd></div>
+            <div><dt>61 FX</dt><dd>Active Inserts (62 Slots)</dd></div>
             <div><dt>420</dt><dd>Showcase Rigs (incl. Rock &amp; Xen)</dd></div>
           </dl>
         </div>
@@ -495,7 +495,7 @@
               <span class="doc-meta">v5.51</span>
             </div>
             <h3>Core Bundle Release Notes (v5.51)</h3>
-            <p>Fixes the <code>v5.49</code> SSS ghost-tail capture bug (<code>ui.c:2353</code> live-voice gate), resolving all 3 pre-existing <code>--profile dsp</code> subtests (<code>IT_FFB914_914FB</code>, <code>S3_FRICATIVES</code>, <code>G4_MRD_IMPACT_PP</code> &rarr; <strong><code>28/28 PASS</code></strong>) with <code>0/73</code> regressions + updated <code>ROADMAP.md</code>.</p>
+            <p>Upgrades the Master Limiter to an <strong>ITU-R BS.1770-4 Annex 2 49-tap 4&times; polyphase FIR True-Peak detector</strong> (<code>-0.04 dB</code> @ <code>fs/4</code>), adds <strong><code>#60 IT_DISPR</code></strong> (allpass phase disperser) &amp; <strong><code>#61 IT_DYNEQ</code></strong> (zero-latency 8-band SIMD dynamic EQ), and fixes Linux CI <code>master_qc --strict</code> (<code>hot_pre=0</code>).</p>
             <span class="doc-link-hint">docs/RELEASE-NOTES-v5.51.md &nearr;</span>
           </a>
 
@@ -505,7 +505,7 @@
               <span class="doc-meta">5.5.2</span>
             </div>
             <h3>Android Host Release Notes (5.5.2)</h3>
-            <p>FrankenLucca Studio 5.5.2 (<code>code 72</code>): fixes <code>4 &middot; MOD</code> tab ellipsis in <code>DECK</code>, adds LiteRT 2.4.1 NPU library dirs + <code>litert-gpu:2.4.1</code> ML Drift GPU backend &amp; paired <code>v5.51</code> Core.</p>
+            <p>FrankenLucca Studio 5.5.2 (<code>code 73</code>): widens <code>fxRackSetIns</code> &amp; <code>INS #</code> selector to <code>0..61</code>, adds <strong><code>#60 DISPR</code></strong> / <strong><code>#61 DYNEQ</code></strong> rack buttons &amp; labels, pins AI pack fallback to <code>v5.51</code>, and embeds paired <code>v5.51</code> Core.</p>
             <span class="doc-link-hint">FrankenLucca-Studio/docs/RELEASE-NOTES-v5.5.2.md &nearr;</span>
           </a>
 
@@ -527,6 +527,16 @@
             <h3>Android Host Release Notes (5.5.0)</h3>
             <p>FrankenLucca Studio 5.5.0 (<code>code 71</code>): 1-tap GitHub AI pack downloader (<code>P4</code>/<code>P5</code>/<code>P6</code>), live Modulation Rings + <code>Tap-to-Map</code> + Touch <code>MSEG</code>, <code>CONVL IR</code> SAF loader, <code>FLAVOUR</code> / <code>Per-Note Locks</code> card &amp; paired <code>v5.49</code> Core.</p>
             <span class="doc-link-hint">FrankenLucca-Studio/docs/RELEASE-NOTES-v5.5.0.md &nearr;</span>
+          </a>
+
+          <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/36_phase_dispersion_dynamic_eq_and_true_peak_mastering.md" target="_blank" rel="noopener">
+            <div class="doc-card-top">
+              <span class="doc-badge doc-badge--tutorial">Tutorial 36</span>
+              <span class="doc-meta">FX &amp; Master</span>
+            </div>
+            <h3>DISPR, DYNEQ &amp; 4&times; FIR True-Peak Mastering</h3>
+            <p>Cascaded allpass phase dispersion (<code>#60 IT_DISPR</code>), zero-latency 8-band SIMD dynamic EQ (<code>#61 IT_DYNEQ</code>) &amp; ITU-R BS.1770-4 49-tap 4&times; FIR <code>-1.0 dBTP</code> limiting.</p>
+            <span class="doc-link-hint">docs/tutorials/36_phase_dispersion_dynamic_eq_and_true_peak_mastering.md &nearr;</span>
           </a>
 
           <a class="doc-card" data-docs-cat="tutorials" href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/35a_seamless_sound_switching_and_convolution_ir.md" target="_blank" rel="noopener">
@@ -654,7 +664,7 @@
               <span class="doc-badge doc-badge--manual">Audit</span>
               <span class="doc-meta">Academic Audit</span>
             </div>
-            <h3>ENV, LFO &amp; 59 FX Academic Conformance Audit</h3>
+            <h3>ENV, LFO &amp; 61 FX Academic Conformance Audit</h3>
             <p>Peer-reviewed verification matrix across DAHDSR, Poly LFO, ZDF/WDF, FDN, BBD, OTT3B, and <code>fx.c:2297</code> tail-gating fix.</p>
             <span class="doc-link-hint">docs/ENV_LFO_FX_ACADEMIC_AUDIT.md &nearr;</span>
           </a>
@@ -1096,7 +1106,7 @@
               <span class="doc-meta">Fundamentals</span>
             </div>
             <h3>Workstation Fundamentals Series</h3>
-            <p>4-part onboarding covering signal flow, 8 tracks, 73 engines, <code>SMAT 40</code>, 59 active FX, 77 scales, sequencing, ARP &amp; live performance.</p>
+            <p>4-part onboarding covering signal flow, 8 tracks, 73 engines, <code>SMAT 40</code>, 61 active FX, 77 scales, sequencing, ARP &amp; live performance.</p>
             <span class="doc-link-hint">00a..00d_workstation_fundamentals_*.md &nearr;</span>
           </a>
 
@@ -1321,7 +1331,7 @@
         <div class="deploy-grid">
           <div class="card deploy-card">
             <h3>1. Android Tablet Workstation</h3>
-            <p>Install <strong>FrankenLucca Studio 5.5.2</strong> (embedding the <code>v5.51</code> <code>800&times;600</code> HD float32 ARM64 NEON core w/ <code>73</code> engines, <code>185</code> LCD pages / <code>157</code> <code>GR_*</code>, <code>SSS</code>, <code>UPOLS</code> NEON Convolution + <code>USR1..USR4</code> IRs, Voice <code>FLAVOUR</code> &amp; <code>Per-Note Locks</code>, live Modulation Rings + <code>Tap-to-Map</code> + Touch <code>MSEG</code>, <code>SMAT 40</code> <code>117</code> dests, <code>3,473</code> factory + <code>641</code> Surge Base = <code>4,114</code> in-app presets, <code>59</code> active FX, and <strong>1-tap GitHub downloads for official <code>P4</code>/<code>P5</code>/<code>P6</code> <code>.tflite</code> AI packs</strong>), then optionally grab the <code>29 MiB</code> Full Expansion (3,563 patches + 1,097 <code>.wt</code>) or SoundFont CC0 Pack (<a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a>).</p>
+            <p>Install <strong>FrankenLucca Studio 5.5.2</strong> (embedding the <code>v5.51</code> <code>800&times;600</code> HD float32 ARM64 NEON core w/ <code>73</code> engines, <code>185</code> LCD pages / <code>157</code> <code>GR_*</code>, <code>SSS</code>, <code>UPOLS</code> NEON Convolution + <code>USR1..USR4</code> IRs, Voice <code>FLAVOUR</code> &amp; <code>Per-Note Locks</code>, live Modulation Rings + <code>Tap-to-Map</code> + Touch <code>MSEG</code>, <code>SMAT 40</code> <code>117</code> dests, <code>3,473</code> factory + <code>641</code> Surge Base = <code>4,114</code> in-app presets, <code>61</code> active FX incl. <code>DISPR</code>/<code>DYNEQ</code>/4&times; FIR True-Peak, and <strong>1-tap GitHub downloads for official <code>P4</code>/<code>P5</code>/<code>P6</code> <code>.tflite</code> AI packs</strong>), then optionally grab the <code>29 MiB</code> Full Expansion (3,563 patches + 1,097 <code>.wt</code>) or SoundFont CC0 Pack (<a href="https://github.com/cibernakaq/FrankenLucca/blob/main/docs/tutorials/11_installation_setup_order_guide.md" target="_blank" rel="noopener">Tutorial 11</a>).</p>
             <div class="link-stack">
               <a class="btn btn-primary" href="https://github.com/cibernakaq/FrankenLucca-Studio/releases" target="_blank" rel="noopener">
                 FrankenLucca Studio APK Releases
