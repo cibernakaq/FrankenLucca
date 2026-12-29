@@ -64,8 +64,11 @@
 - Community **DIY MIDI Hardware Workstation** bill of materials and 3D-printable enclosure designs.
 - *(Local PC Deferred)* Tier B/C structural folder/repo rename (`Felucca Unleashed` / `RemoteFM1Android`) when working directly at the desktop PC.
 
-### Horizon 4 — Far Horizon: macOS Universal2 & Audio Unit (`AUv2`) *(Post-SBC)*
+### Horizon 4 — Far Horizon: macOS/AUv2 & Clean-Room Sustainable Licensing *(Post-SBC)*
 - Deferred behind Raspberry Pi 5 SBC work: `daw/gui/fl_daw_gui_macos.mm`, clean-room `AUv2` wrapper (`FrankenLucca.component`), and `macos-15` Universal2 CI (`CTest` + `auval`).
+- **Clean-Room Re-Implementation & Sustainable Open-Source / Dual-Licensing Strategy:** Evaluate a long-term clean-room re-implementation replacing inherited `GPL-3.0-only` upstream components (`Felucca 1.8.4` core/UI skeleton, `Quixotic7/RemoteFM1Android` / `FM1VST` host plumbing, and GPL-only third-party code) with 100% original code (retaining permissive MIT/BSD/Apache-2.0/MPL-2.0 libraries where suitable). Goals:
+  1. Enable legal integration with proprietary hardware NPU SDKs (e.g., Qualcomm QNN / MediaTek NeuroPilot) when open-source equivalents do not exist.
+  2. Unlock sustainable long-term project funding via either **permissive open core (`Apache-2.0` / `MPL-2.0`) + paid Pro/NPU/commercial editions** or **owner-held Dual Licensing (`GPLv3`/`AGPLv3` community edition + paid Commercial License** with a CLA for external contributions, similar to JUCE/Qt).
 
 ---
 
