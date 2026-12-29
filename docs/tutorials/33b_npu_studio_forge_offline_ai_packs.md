@@ -18,7 +18,7 @@ Large diffusion and singing-voice weights often carry non-commercial or communit
 
 ## 1b. 1-Tap Official Open-Source Packs (GitHub Releases)
 
-Just like the Surge XT expansion pack, **FrankenLucca Studio** ships three lightweight, **OSI-licensed** official companion packs hosted directly on GitHub Releases (`cibernakaq/FrankenLucca`, pinned to `v5.50` in `Studio 5.5.1+`) so the APK stays clean and minimal. Runtime inference uses **LiteRT 2.4.1** in **`GPU → opportunistic NPU → CPU`** order — **ML Drift GPU (`litert-gpu:2.4.1`, `libLiteRtClGlAccelerator.so`, `1–2 ms` on Snapdragon 8 Elite `SM8850P`)** is the 100% `GPL-3.0-only` primary hardware accelerator, backed by instant **XNNPACK CPU** (`0–1 ms`):
+Just like the Surge XT expansion pack, **FrankenLucca Studio** (`5.5.8`) ships three lightweight, **OSI-licensed** official companion packs hosted directly on GitHub Releases (`cibernakaq/FrankenLucca`) so the APK stays clean and minimal. Runtime inference uses **LiteRT 2.4.1** in **`GPU → opportunistic NPU → CPU`** order — **ML Drift GPU (`litert-gpu:2.4.1`, `libLiteRtClGlAccelerator.so`, `1–2 ms` on Snapdragon 8 Elite `SM8850P`)** is the 100% `GPL-3.0-only` primary hardware accelerator, backed by instant **XNNPACK CPU** (`0–1 ms`):
 
 | Pack | License | Archive Name | One-Tap Button |
 | :--- | :--- | :--- | :--- |

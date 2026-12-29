@@ -1,6 +1,6 @@
 # Tutorial 29 — Flagship Sequencing, Polyrhythm, Canon & FL-PAT (Unified `SEQ` Architecture)
 
-Welcome to the unified **Sequencing Architecture** (with native `SEQ > UTIL` via `OCT+`) shared identically across **FrankenLucca Unleashed** (Core C11, DAW plugins, WebAssembly `/demo/`, Linux ARM64 SBC) and **FrankenLucca Studio** (`5.3.5`).
+Welcome to the unified **Sequencing Architecture** (with native `SEQ > UTIL` via `OCT+`) shared identically across **FrankenLucca Unleashed** (`v5.54`, Core C11, DAW plugins, WebAssembly `/demo/`, Linux ARM64 SBC) and **FrankenLucca Studio** (`5.5.8`).
 
 ---
 

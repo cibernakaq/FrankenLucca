@@ -1,4 +1,4 @@
-# FrankenLucca Unleashed — Complete 73-Engine Specification & Sound-Design Guide (`v5.50`)
+# FrankenLucca Unleashed — Complete 73-Engine Specification & Sound-Design Guide (`v5.54`)
 
 > **Academic Literature & Technical Critiques:** See [`docs/ENGINE_ACADEMIC_REFERENCES.md`](ENGINE_ACADEMIC_REFERENCES.md) for verified peer-reviewed citations across all 73 engines.
 

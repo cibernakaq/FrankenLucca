@@ -1,5 +1,48 @@
 // SPDX-License-Identifier: GPL-3.0-only
 (() => {
+  const THEME_KEY = "fl-site-theme";
+  const themeBtn = document.getElementById("theme-toggle");
+  const themeLabel = document.getElementById("theme-toggle-label");
+  const themeMeta = document.getElementById("theme-color-meta");
+
+  function applyTheme(theme, persist) {
+    const next = theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    if (themeMeta) {
+      themeMeta.setAttribute("content", next === "light" ? "#f6f8fb" : "#11141B");
+    }
+    if (themeBtn) {
+      const isLight = next === "light";
+      themeBtn.setAttribute("aria-pressed", isLight ? "true" : "false");
+      themeBtn.setAttribute("aria-label", isLight ? "Switch to dark theme" : "Switch to light theme");
+      if (themeLabel) themeLabel.textContent = isLight ? "Dark" : "Light";
+    }
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch (_) {}
+    }
+  }
+
+  applyTheme(document.documentElement.dataset.theme || "dark", false);
+
+  themeBtn?.addEventListener("click", () => {
+    const cur = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    applyTheme(cur === "light" ? "dark" : "light", true);
+  });
+
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onSchemeChange = (e) => {
+      try {
+        if (localStorage.getItem(THEME_KEY)) return;
+      } catch (_) {}
+      applyTheme(e.matches ? "light" : "dark", false);
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onSchemeChange);
+    else if (mq.addListener) mq.addListener(onSchemeChange);
+  }
+
   const heroImg = document.getElementById("hero-img");
   const heroCap = document.getElementById("hero-caption");
   const stageTabs = document.querySelectorAll(".stage-tab");
