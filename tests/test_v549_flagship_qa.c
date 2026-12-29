@@ -409,6 +409,141 @@ int main(void)
         CHECK(1, "crv_ins_draw_right_hd rendered IT_DISPR & IT_DYNEQ cleanly");
     }
 
+    /* 8. v5.53 ED_CRV op 112 sub 15 (PERF_QUAD: BPM, per-engine CUT/RES + crv_filt fallback, lock & audio sweep) */
+    {
+        int16_t orig_bpm = song.g[G_BPM];
+        uint32_t orig_prefs = ui_prefs;
+        uint8_t orig_sel = song.sel;
+
+        /* Use engine #0 (SVF-ANALOG / ANALOG) which exposes native CUT and RES */
+        track_select(0u);
+        set_engine(0u);
+        track_select(1u);
+        set_engine(0u);
+        song.sel = 0u;
+        song.g[G_BPM] = 120;
+        ui_prefs &= ~PREF_BPM_LOCK;
+
+        const engine_t *en0 = ENGINES[trk[0].eng_req % NENGINES];
+        uint32_t cut_pid = 0xFFu, res_pid = 0xFFu;
+        for (uint32_t ek = 0u; ek < 8u && en0; ek++) {
+            const param_desc_t *pd = &en0->edit[ek];
+            if (!pd->label) continue;
+            if (cut_pid == 0xFFu && (pd->fmt == F_CUTOFF || strcmp(pd->label, "CUT") == 0)) cut_pid = P_E0 + ek;
+            if (res_pid == 0xFFu && (strcmp(pd->label, "RES") == 0 || strcmp(pd->label, "RESO") == 0)) res_pid = P_E0 + ek;
+        }
+        CHECK(cut_pid != 0xFFu && res_pid != 0xFFu, "Engine #0 exposes native CUT and RES slots");
+        trk[0].p[cut_pid] = 100; trk[0].p[res_pid] = 20;
+        trk[1].p[cut_pid] = 40;  trk[1].p[res_pid] = 80;
+
+        /* act=0 query */
+        uint8_t q[4] = { 112u, 15u, 0u, 64u };
+        ed_n = 0u;
+        int hq = ed_crv_handle(ED_CRV, q, 4u);
+        uint32_t q_bpm = (uint32_t)ed_out[3] | ((uint32_t)ed_out[4] << 7);
+        CHECK(hq == 1 && ed_n >= 11u && ed_out[0] == 112u && ed_out[1] == 15u &&
+              ed_out[2] == 0u && q_bpm == 120u && ed_out[5] == 100u && ed_out[6] == 20u &&
+              ed_out[7] <= 127u && ed_out[8] <= 127u && ed_out[9] == 0u && ed_out[10] == 1u,
+              "op 112 sub 15 act=0 returns BPM, CUT, RES, mod & lock");
+
+        /* act=1 BPM +5, -5, and BPM LOCK guard */
+        uint8_t bp[4] = { 112u, 15u, 1u, 69u };
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, bp, 4u);
+        CHECK(song.g[G_BPM] == 125 && ed_out[10] == 1u, "op 112 sub 15 act=1 BPM +5");
+        uint8_t bm[4] = { 112u, 15u, 1u, 59u };
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, bm, 4u);
+        CHECK(song.g[G_BPM] == 120 && ed_out[10] == 1u, "op 112 sub 15 act=1 BPM -5");
+        ui_prefs |= PREF_BPM_LOCK;
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, bp, 4u);
+        CHECK(song.g[G_BPM] == 120 && ed_out[9] == 1u && ed_out[10] == 0u,
+              "op 112 sub 15 act=1 respects PREF_BPM_LOCK");
+        ui_prefs &= ~PREF_BPM_LOCK;
+
+        /* act=2/3 CUTOFF & RESO clamp + track isolation */
+        uint8_t cu[4] = { 112u, 15u, 2u, 114u }; /* +50 -> clamp 127 */
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, cu, 4u);
+        uint8_t ru[4] = { 112u, 15u, 3u, 14u };  /* -50 -> clamp 0 */
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, ru, 4u);
+        CHECK(trk[0].p[cut_pid] == 127 && trk[0].p[res_pid] == 0 &&
+              trk[1].p[cut_pid] == 40 && trk[1].p[res_pid] == 80,
+              "op 112 sub 15 act=2/3 clamp [0..127] and isolate T0 from T1");
+
+        /* Audio sweep check: CUT 120 vs 20 attenuates HF energy via mix_block */
+        ul_sss_reset_all();
+        song.master_q12 = MASTER_FULL;
+        ul_mc.g13 = 8192;
+        ul_duck_gain = 32768;
+        ul_blk_id = 1u;
+        for (uint32_t tk = 1u; tk < NTRK; tk++) trk[tk].p[P_LEVEL] = 0;
+        trk_init_sound(&trk[0], 0u, 0u);
+        trk[0].engine = trk[0].eng_req;
+        trk[0].p[P_LEVEL] = 110; trk[0].p[P_ATK] = 0; trk[0].p[P_DEC] = 60;
+        trk[0].p[P_SUS] = 127;   trk[0].p[P_REL] = 20;
+        trk[0].p[P_ED_FLT] = 0;  trk[0].p[P_LD_FLT] = 0;
+        trk[0].p[P_REV] = 0;     trk[0].p[P_DLY] = 0;
+        trk[0].p[P_MUTE] = 0;    trk[0].p[res_pid] = 10;
+        trk[0].p[cut_pid] = 120;
+        trk[0].p[P_ITYPE] = 0;
+        panic_req = 0u;
+        int32_t lr[CTL * 2];
+        for (int w = 0; w < 4; w++) { ul_blk_id++; mix_block(lr, CTL); }
+        trk_note_on(&trk[0], 48u, 110u);
+        float hi_e = 0.0f, lo_e = 0.0f;
+        for (int blk = 0; blk < 200; blk++) {
+            ul_blk_id++;
+            mix_block(lr, CTL);
+            if (blk >= 40) {
+                for (int i = 1; i < CTL; i++) {
+                    float d = (float)(lr[i * 2] - lr[(i - 1) * 2]) / 32768.0f;
+                    hi_e += d * d;
+                }
+            }
+        }
+        trk_note_off(&trk[0], 48u);
+        for (int blk = 0; blk < 200; blk++) { ul_blk_id++; mix_block(lr, CTL); }
+
+        uint8_t c_dn[4] = { 112u, 15u, 2u, 1u }; /* -63 twice */
+        trk[0].p[cut_pid] = 120;
+        ed_crv_handle(ED_CRV, c_dn, 4u);
+        ed_crv_handle(ED_CRV, c_dn, 4u);
+        CHECK(trk[0].p[cut_pid] == 0, "op 112 sub 15 sweeps native CUT to 0");
+        trk[0].p[cut_pid] = 20;
+        trk_note_on(&trk[0], 48u, 110u);
+        for (int blk = 0; blk < 200; blk++) {
+            ul_blk_id++;
+            mix_block(lr, CTL);
+            if (blk >= 40) {
+                for (int i = 1; i < CTL; i++) {
+                    float d = (float)(lr[i * 2] - lr[(i - 1) * 2]) / 32768.0f;
+                    lo_e += d * d;
+                }
+            }
+        }
+        trk_note_off(&trk[0], 48u);
+        if (!(hi_e > 0.01f && hi_e > lo_e * 1.15f))
+            printf("    DEBUG: hi_e=%.6f lo_e=%.6f\n", hi_e, lo_e);
+        CHECK(hi_e > 0.01f && hi_e > lo_e * 1.15f, "op 112 sub 15 CUT sweep audibly attenuates HF content");
+
+        /* Fallback test on engine #12 (FM6): CUTOFF falls back cleanly to crv_filt[ti] */
+        song.sel = 0u;
+        set_engine(12u);
+        crv_filt[0] = 0;
+        uint8_t f_dn[4] = { 112u, 15u, 2u, 44u }; /* -20 */
+        ed_n = 0u;
+        ed_crv_handle(ED_CRV, f_dn, 4u);
+        CHECK(crv_filt[0] == -20 && ed_out[5] == 44u, "op 112 sub 15 falls back to crv_filt on FM6");
+        crv_filt[0] = 0;
+
+        song.g[G_BPM] = orig_bpm;
+        ui_prefs = orig_prefs;
+        song.sel = orig_sel;
+    }
+
     printf("=== Result: %d PASS, %d FAIL ===\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

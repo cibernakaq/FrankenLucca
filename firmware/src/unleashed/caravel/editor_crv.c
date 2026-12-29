@@ -380,6 +380,86 @@ static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
         rc = 1u;
         break;
     }
+    case 15u: { /* v5.53 PERF_QUAD: act=0 QUERY, 1 BPM_DELTA, 2 CUT_DELTA, 3 RES_DELTA; a[3]=delta+64 */
+        uint32_t act = (n >= 3u) ? (a[2] & 3u) : 0u;
+        int32_t delta = (n >= 4u) ? ((int32_t)(a[3] & 127u) - 64) : 0;
+        uint32_t t_i = song.sel % NTRK;
+        track_t *t = &trk[t_i];
+        const engine_t *en = ENGINES[t->eng_req % NENGINES];
+        uint32_t cut_pid = 0xFFu, res_pid = 0xFFu, ek;
+        uint8_t ok = 1u;
+        uint32_t bpm_out;
+        int32_t cut_out, res_out;
+        uint8_t cut_mod = 64u, res_mod = 64u;
+        if (en) {
+            for (ek = 0u; ek < 8u; ek++) {
+                const param_desc_t *pd = &en->edit[ek];
+                const char *lb = pd->label;
+                if (!lb || lb[0] == '\0' || lb[0] == '-') continue;
+                if (cut_pid == 0xFFu && (pd->fmt == F_CUTOFF ||
+                    strcmp(lb, "CUT") == 0 || strcmp(lb, "CUTOFF") == 0 ||
+                    strcmp(lb, "LPF") == 0 || strcmp(lb, "FILT") == 0)) {
+                    cut_pid = P_E0 + ek;
+                }
+                if (res_pid == 0xFFu && (
+                    strcmp(lb, "RES") == 0 || strcmp(lb, "RESO") == 0 ||
+                    strcmp(lb, "Q") == 0 || strcmp(lb, "EMPH") == 0)) {
+                    res_pid = P_E0 + ek;
+                }
+            }
+        }
+        if (act == 1u && delta != 0) {
+            if (ui_prefs & PREF_BPM_LOCK) {
+                ok = 0u;
+                ui_message("BPM LOCKED");
+            } else {
+                song.g[G_BPM] = (int16_t)clamp((int32_t)song.g[G_BPM] + delta, GP[G_BPM].min, GP[G_BPM].max);
+                ui.bpm_t = 40;
+                ui.force = 1;
+            }
+        } else if (act == 2u && delta != 0) {
+            if (cut_pid != 0xFFu) {
+                t->p[cut_pid] = (int16_t)clamp((int32_t)t->p[cut_pid] + delta, 0, 127);
+            } else {
+                crv_filt[t_i] = (int8_t)clamp((int32_t)crv_filt[t_i] + delta, -64, 63);
+            }
+            ul_ws_telem.dirty = 1u;
+            ui.force = 1;
+        } else if (act == 3u && delta != 0) {
+            if (res_pid != 0xFFu) {
+                t->p[res_pid] = (int16_t)clamp((int32_t)t->p[res_pid] + delta, 0, 127);
+                ul_ws_telem.dirty = 1u;
+                ui.force = 1;
+            } else {
+                ok = 0u;
+            }
+        }
+        bpm_out = (uint32_t)clamp(song.g[G_BPM], 40, 240);
+        if (cut_pid != 0xFFu) {
+            cut_out = clamp((int32_t)t->p[cut_pid], 0, 127);
+            cut_mod = ed_crv_v090_mod_delta(t_i, cut_pid);
+        } else {
+            cut_out = clamp((int32_t)crv_filt[t_i] + 64, 0, 127);
+        }
+        if (res_pid != 0xFFu) {
+            res_out = clamp((int32_t)t->p[res_pid], 0, 127);
+            res_mod = ed_crv_v090_mod_delta(t_i, res_pid);
+        } else {
+            res_out = 0;
+        }
+        ed_b(112u);
+        ed_b(15u);
+        ed_b((uint8_t)(t_i & 7u));
+        ed_b((uint8_t)(bpm_out & 127u));
+        ed_b((uint8_t)((bpm_out >> 7) & 127u));
+        ed_b((uint8_t)cut_out);
+        ed_b((uint8_t)res_out);
+        ed_b(cut_mod);
+        ed_b(res_mod);
+        ed_b((uint8_t)((ui_prefs & PREF_BPM_LOCK) ? 1u : 0u));
+        ed_b(ok);
+        return 1;
+    }
     default:
         rc = 1u;
         break;
