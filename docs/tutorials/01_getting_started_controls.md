@@ -17,13 +17,13 @@ Welcome to **FrankenLucca Unleashed**, a **32-voice**, **8 disableable multitimb
 
 Every button group follows the left-to-right audio signal chain (`Osc / Source ─▶ Sub / Dual ─▶ Mix ─▶ Filter / ZDF / AudioFM ─▶ Envelopes ─▶ LFO / Matrices ─▶ Sends / Inserts ─▶ Chorus / Delay / Reverb / After ─▶ Master ─▶ Out`):
 
-1. **`SELECT` & `GLO + SELECT`:** Turn **`SELECT`** to step smoothly across pages inside the active button group; hold **`GLO` + `SELECT`** anywhere to adjust global **`BPM`** (`40..240`).
+1. **`SELECT` / `PAGE -/+` & `BPM`:** On Core/hardware `800×600`, turn **`SELECT`** to step across pages inside the active button group (and hold **`GLO` + `SELECT`** for global **`BPM`** `40..240`). In **FrankenLucca Studio `WS`**, use **`PAGE -/+`**, **`JUMP`**, and the direct **`BPM`** knob inside the **Live Performance Quad** (`MASTER · BPM · CUTOFF · RESO`).
 2. **Native `800×600` HD Widescreen & `PARAM 8` (`KN1..K8`):**
    - Lists (`PRESETS`, `USER`, `PHRASES`, `AUTOMATION`) display across the full `800×600` canvas with crisp **Inter Tight HD (`AF_S=16`, `AF_M=21`, `AF_L=38`)** typography, **32-char factory preset names**, **24-char `UPNM` user preset names**, and a simultaneous **8-track `T1..T8` `HOME` console**.
    - **`KN1..K4`** control Row 1 (`K1..K4`), while **`KN5..K8`** control companion Row 2 (`K5..K8`, hardware `[ARP] + K1..K4`), or switch seamlessly to **`MACROS 1–8` (`CC 56..63`)**.
 3. **Unified `WS`-Only Workstation Strip & `STUDIO DECK` (`ED_CRV ops 112–118`):**
    - Switch engines with **`< ENG | ENGINE | ENG >`** or the **69-engine / 8-family picker**, and tap **`T1..T8`** (`4+4` banked track strip — tapping a disabled `T5..T8` track auto-enables it cleanly; long-press toggles ON/OFF).
-   - Use **`SEL - / +`** and **`VAL - / +`** for tactile 1-step precision, toggle **`STEP-1`** (locking `SELECT`/`PRESETS` knobs into exact `1-by-1` detents), or tap the left/right **OLED side rails** (**`PAGE -/+`**, **`PRST -/+`**, **`VOC MIC`**, **`AUD FILE`**, **`FINE`**, **`HOLD`**, **`SNAP`**).
+   - Use **`SEL - / +`** and **`VAL - / +`** for tactile 1-step precision, toggle **`STEP-1`** (`1-by-1` rotary detents across the **Live Performance Quad** `MASTER · BPM · CUTOFF · RESO` and under-LCD knobs), or tap the customizable **OLED side rails** (**`PAGE -/+`**, **`PRST -/+`**, **`FAV ★`**, **`XYZ 3D`**, **`MUTE`**, **`CLICK`**, **`CMP A/B`**, **`VOC`**).
    - Use **`LATCH`**, **`TAP`**, **`MUTATE` (`⚙`)**, **`UNDO`**, **`Compare A/B`**, or **`RST`** (`[ENV] + [HOME]`) to reset the active page, family, or track back to its captured preset baseline (`op 116`).
    - Tap **`DECK`** (beside `HIDE KB`) or **`LAB`** (`op 118`) to open the **Edge-to-Edge 6-Tab Animated Hardware Studio Deck** (`MANUAL`, `Q1–Q4`, `TAKEOVER`, `VOICE ALLOC`, `VITALIS WT`, `DRAW FLT`, `PRESET FX`, `LINEAR MIDI`, `DSP/AI` `UserDspWasm`, `AUDIO→MIDI`, and `AI SEQ`).
 4. **Low-Glare Display Calibration (`MENU > DISPLAY > TONE` & `SOFT SLATE`):**

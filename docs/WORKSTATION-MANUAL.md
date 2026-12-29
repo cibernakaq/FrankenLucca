@@ -29,7 +29,7 @@ FrankenLucca Studio adapts automatically to four form factors (`PAD_LANDSCAPE`, 
 - **Link / Mode Chip:** Displays the active host mode (`NATIVE MC` or `NATIVE <N>C` when running adaptive multi-core native ARM64 `float32`, or `FM-1 linked` / `FM-1 in use` over USB) with a live status dot.
 - **Stereo VU & Proportional `Cxx% Ryy%` Health Pill (`VuHealthPill`) + In-App Update Pill (`⬆ v<ver>`):** Displays vertical `L|R` stereo output meters alongside two strictly proportional horizontal resource bars (**`CPU`** and process **`RAM`**) and crisp percentage readout (`C14% R08%`, never inflated past the bar edge), plus audio underrun alerts. When a newer release exists on GitHub Releases, an automatic launch dialog notifies the user immediately and a clickable amber **`⬆ v<ver>`** pill remains beside `VuHealthPill` whenever dismissed for later.
 - **Sheet Grabber:** Tap or swipe down on the centered handle to open the pull-down **Controls / Firmware / MIDI & audio / Settings** sheet.
-- **Knob Precision Pill (`1×` / `FINE` / `SFINE` / `STEP-1`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`, **`STEP-1`**); long-press to toggle directly. **`STEP-1`** locks rotary drags on `SELECT` and `PRESETS` into crisp single-step increments (`1-by-1` page and preset browsing) alongside hold-to-repeat **`PAGE -/+`** and **`PRST -/+`** OLED rail buttons.
+- **Knob Precision Pill (`1×` / `FINE` / `SFINE` / `STEP-1`):** Tap to cycle rotary precision (`1×`, `FINE`, `SFINE`, **`STEP-1`**); long-press to toggle directly. **`STEP-1`** locks rotary drags into crisp single-step increments (`1-by-1` BPM, cutoff/reso, and parameter adjustments) alongside hold-to-repeat **`PAGE -/+`** and **`PRST -/+`** OLED rail buttons.
 - **Firmware Wordmark:** Shows the active core name (e.g., `FRANKENLUCCA`). Tap to jump straight to the **Firmware** page.
 
 ### `4:3` (`800×600`) HD Interactive LCD (`touch1`)
@@ -46,15 +46,15 @@ FrankenLucca Studio adapts automatically to four form factors (`PAD_LANDSCAPE`, 
 
 - Supports direct `touch1` (`rfm1_touch`) canvas interaction: tap tabs, drag sliders, scrub waveforms, draw `VITALIS` curves/harmonics directly on the LCD, and trigger controls across every engine view.
 
-### 4 Navigation Knobs (`MASTER`, `SELECT`, `PRESETS`, `ALGORITHM`)
-Positioned beside the LCD in the `WS` faceplate so core navigation remains available regardless of the under-LCD knob bank:
+### Live Performance Quad (`MASTER` · `BPM` · `CUTOFF` · `RESO`, `ED_CRV op 112 sub 15`)
+Positioned beside the LCD in the `WS` faceplate (`2×2` on tablets, `row4` on compact viewports) so core live performance controls stay immediately reachable regardless of the under-LCD knob bank:
 - **`MASTER`:** Global output level (`0..1023`). Also syncs cleanly with learned hardware pots (with soft-pickup indicator).
-- **`SELECT`:** Navigates pages, lists, and parameter cursors.
-- **`PRESETS`:** Browses presets, banks, engines, and values (`VAL`).
-- **`ALGORITHM`:** Adjusts active engine mode, algorithm, or secondary macro parameter.
+- **`BPM`:** Direct global tempo (`40..240 BPM`) displaying the live value (`BPM 120` or `BPM 🔒` when `PREF_BPM_LOCK` is enabled).
+- **`CUTOFF`:** Per-track live filter cutoff with outer cyan modulation arc; targets the active engine's native `CUT`/`LPF`/`FILT` slot (`P_E0..P_E7`) and automatically falls back to the real per-track DJ filter (`crv_filt`) on engines without a native cutoff (e.g. `#12 FM6`).
+- **`RESO`:** Per-track live filter resonance (`RES`/`RESO`/`Q`/`EMPH`) with outer cyan modulation arc. *(Legacy `SELECT`, `PRESETS`, and `ALGORITHM` MIDI targets remain intact in the background for external physical MIDI controllers.)*
 
 ### Enlarged Stepper Bar, `2×3` Utility Deck & Active OLED Side Rails
-- **Enlarged `SEL -/+` & `VAL -/+` (`QuickNav`):** Dedicated full-height, wide touch-target steppers positioned cleanly over the `MASTER`/`SELECT` bay for comfortable `1-by-1` page and preset navigation without knob overshoot.
+- **Enlarged `SEL -/+` & `VAL -/+` (`QuickNav`):** Dedicated full-height, wide touch-target steppers positioned cleanly over the Live Performance Quad bay for comfortable `1-by-1` page and preset navigation without knob overshoot.
 - **`2×3` Utility Deck (`MST %`, `CMP`, `MOD`, `RST`, `LAB`):** Placed cleanly below `SEL`/`SAVE`/`GLO` alongside a compact **`OCT -/+`** pair:
   - **`MST %`:** Drag pill for `MASTER` level (`0..1023`).
   - **`CMP` (`ED_CRV op 114`):** Hardware Compare A/B toggle (long-press to capture fresh Snapshot A).
