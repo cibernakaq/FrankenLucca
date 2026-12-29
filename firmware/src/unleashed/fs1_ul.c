@@ -2785,7 +2785,7 @@ static void fs1_on_read_done(int rc, uint32_t bytes)
     ui.force = 1;
 }
 
-/* v5.45: User Pattern Phrases (/data/phrases/*.fpt) cached for instant USR preview & load */
+/* v5.45: User Pattern Phrases (/data/phrases/<name>.fpt) cached for instant USR preview & load */
 #define UL_USR_PHR_MAX   64u
 #define UL_USR_PHR_ARENA 65536u
 static uint8_t  ul_usr_phr_arena[UL_USR_PHR_ARENA] __attribute__((section(".pool")));

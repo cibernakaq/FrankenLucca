@@ -604,6 +604,8 @@ def main() -> int:
             ("test_add512_qa", "test_add512_qa", ["tests/test_add512_qa.c"], None, [], False),
             ("test_v548_parity_qa", "test_v548_parity_qa", ["tests/test_v548_parity_qa.c"], None, [], False),
             ("test_v549_flagship_qa", "test_v549_flagship_qa", ["tests/test_v549_flagship_qa.c"], None, [], False),
+            ("test_v554_fx_smat_sss_stability", "test_v554_fx_smat_sss_stability", ["tests/test_v554_fx_smat_sss_stability.c"], None, [], False),
+            ("test_v554_f12_seq_integrity", "test_v554_f12_seq_integrity", ["tests/test_v554_f12_seq_integrity.c"], None, [], False),
         ])
 
     if want_quick_dsp or want_dsp:

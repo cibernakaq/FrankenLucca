@@ -2427,7 +2427,7 @@ static const preset_t FAUNA_PRESETS[94] = {
     { "BELUGA WHALE", { FNA_SP_DOLPHIN,    FNA_PLAY_BIOCALL, 82, 58, 72, 58, 52,  98 }, {  8, 90, 116, 72 }, 16, 0, FX(0, 28, 36, 76), PAT(5)  },
     { "COYOTE YIP",     { FNA_SP_COYOTE,     FNA_PLAY_BIOCALL, 86, 78, 58, 76, 44, 100 }, {  2, 86, 112, 52 }, 18, 0, FX(0, 18, 28, 60), PAT(6)  },
     { "PUMA SCREAM",     { FNA_SP_BARN_OWL,   FNA_PLAY_BIOCALL, 92, 74, 72, 54, 48,  96 }, {  4, 88, 114, 58 }, 20, 1, FX(4, 20, 32, 66), PAT(5)  },
-    { "RATTLESNAKE",       { FNA_SP_SERPENT,    FNA_PLAY_BIOCALL, 88, 72, 64, 78, 46, 116 }, {  0, 84, 112, 48 }, 16, 0, FX(0, 16, 26, 56), PAT(7)  },
+    { "RATTLESNAKE",       { FNA_SP_SERPENT,    FNA_PLAY_BIOCALL, 88, 72, 64, 54, 46,  92 }, {  0, 84, 112, 48 }, 16, 0, FX(0, 16, 26, 56), PAT(7)  },
     { "MYTHOS:CERBERUS", { FNA_SP_CANID_BARK, FNA_PLAY_BIOCALL, 96, 76, 86, 58, 68,  84 }, {  4, 90, 116, 60 }, 24, 1, FX(6, 24, 30, 66), PAT(2)  },
     { "MYTHOS:BASILISK",{ FNA_SP_SERPENT,   FNA_PLAY_BIOCALL, 92, 74, 76, 66, 56, 108 }, {  2, 88, 114, 58 }, 20, 0, FX(4, 22, 32, 68), PAT(6)  },
     { "MYTHOS:WENDIGO", { FNA_SP_WOLF,       FNA_PLAY_BIOCALL, 90, 76, 74, 50, 58,  92 }, { 12, 92, 116, 74 }, 18, 0, FX(4, 28, 38, 76), PAT(5)  },

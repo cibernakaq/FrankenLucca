@@ -253,7 +253,7 @@ static uint8_t ul_smf_engine_to_gm(uint8_t eng, uint8_t preset)
     uint32_t e = eng_idx(eng);
     if (e == ENGI_DRUM || e == ENGI_DRUMX || e == ENGI_HEX) return 0u;
     if (e == ENGI_SAMPLE) {
-        if (preset == 2u || preset >= 58u && preset <= 61u) return 73u; /* Flute */
+        if (preset == 2u || (preset >= 58u && preset <= 61u)) return 73u; /* Flute */
         if (preset == 3u || preset == 63u || preset == 64u) return 65u; /* Alto Sax */
         if (preset == 5u || preset == 11u || preset == 72u || preset == 73u) return 33u; /* Bass */
         return 0u; /* Acoustic Grand Piano */

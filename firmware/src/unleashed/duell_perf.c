@@ -197,7 +197,7 @@ static void duell_macro_begin(track_t *t)
     if (m2) {
         if (cut_id != 0xFFu) duell_mac_add(t, sv, cut_id, m2, 100);
         if (!dt->f2_link)
-            ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + ((m2 * 127 << 8) / 100), -127 << 8, 127 << 8);
+            ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + ((m2 * 127 * 256) / 100), -(127 << 8), (127 << 8));
         duell_mac_add(t, sv, P_ED_FLT, m2, -30);
         dt->f2_ktrk = (uint8_t)clamp((int32_t)dt->f2_ktrk + (m2 * 30 * 127) / 10000, 0, 127);
         if (res_id != 0xFFu) duell_mac_add(t, sv, res_id, m2, -15);

@@ -468,9 +468,9 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
             if (a[1] == 1u) motion_set_enabled(t, a[2]);
             else if (a[1] == 2u) { load_begin(t, UNDO_PAT); motion_clear(t); load_end(t); }
             else if (a[1] == 3u) rc = motion_set_event(t, a[2], a[3], (int16_t)ed_rv(a + 4));
-            else if (a[1] == 4u && a[2] < NSTEP && motion_param(a[3])) motion_delete_event(t, a[2], a[3]);
+            else if (a[1] == 4u && (uint32_t)a[2] < NSTEP && motion_param(a[3])) motion_delete_event(t, a[2], a[3]);
             else if (a[1] == 5u) rc = motion_set_lock(t, a[2], a[3], (int16_t)ed_rv(a + 4));
-            else if (a[1] == 6u && (a[2] < NSTEP || a[2] == 127u)) (void)motion_clear_locks(t, a[2]);
+            else if (a[1] == 6u && ((uint32_t)a[2] < NSTEP || a[2] == 127u)) (void)motion_clear_locks(t, a[2]);
             else rc = 1;
             ui.force = 1;
         }
@@ -560,7 +560,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
     case ED_STEP_GET:
     case ED_STEP_SET: {
         step_t *st;
-        if (na < 1u || a[0] >= NSTEP)
+        if (na < 1u || (uint32_t)a[0] >= NSTEP)
             return;
         st = &TSEL->step[a[0]];
         if (cmd == ED_STEP_SET && na >= 9u && !chain_busy()) {
@@ -843,7 +843,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         break;
     case ED_TRACK_STEP: {                                  /* track, index [, step] -> track, index, step (as STEP_GET) */
         step_t *st;
-        if (na < 2u || a[0] >= NTRK || a[1] >= NSTEP)
+        if (na < 2u || a[0] >= NTRK || (uint32_t)a[1] >= NSTEP)
             return;
         st = &trk[a[0]].step[a[1]];
         if (na >= 10u && !chain_busy())

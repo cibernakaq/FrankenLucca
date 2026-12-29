@@ -511,14 +511,8 @@ struct GuiState {
             double v = std::clamp(fl_daw_get_param(core, FL_DAW_PARAM_MASTER) + delta * 24.0, 0.0, 1023.0);
             fl_daw_set_param(core, FL_DAW_PARAM_MASTER, v);
             notifyParam(FL_DAW_PARAM_MASTER, v);
-        } else if (idx == 1) {
-            fl_daw_encoder(core, FL_DAW_ENC_SELECT, delta);
-        } else if (idx == 2) {
-            fl_daw_step_preset(core, delta > 0 ? 1 : -1);
-        } else if (idx == 3) {
-            int next_trk = (int(telem.active_track) + (delta > 0 ? 1 : -1) + 8) % 8;
-            fl_daw_select_track(core, uint32_t(next_trk));
-            notifyParam(FL_DAW_PARAM_TRACK, double(next_trk));
+        } else if (idx >= 1 && idx <= 3) {
+            fl_daw_perf_quad_adjust(core, idx, delta);
         }
     }
 
@@ -1219,14 +1213,16 @@ struct GuiState {
         drawButton(d, rectLeftMutCfg(), fl_daw_mut_sect_name(telem.mut_sect), mut_cfg_open, pal::AMBER, telem.mut_wild ? "WILD" : "SMART");
 
         {
-            char vbuf[16];
+            char vbuf[20];
             std::snprintf(vbuf, sizeof vbuf, "%d%%", int(telem.master_adc * 100 / 1023));
             drawKnob(d, rectRailEnc(0), "MASTER", vbuf, float(telem.master_adc) / 1023.0f, pal::CYAN, 16.0f);
-            std::snprintf(vbuf, sizeof vbuf, "%d", int(telem.bpm));
-            drawKnob(d, rectRailEnc(1), "SELECT", vbuf, float(telem.bpm - 40) / 200.0f, pal::AMBER, 16.0f);
-            drawKnob(d, rectRailEnc(2), "PRESETS", telem.preset_name, 0.5f, pal::CYAN, 16.0f);
-            std::snprintf(vbuf, sizeof vbuf, "TRK %u", unsigned(telem.active_track + 1));
-            drawKnob(d, rectRailEnc(3), "ALGO", vbuf, float(telem.active_track) / 7.0f, pal::CYAN, 16.0f);
+            std::snprintf(vbuf, sizeof vbuf, telem.bpm_locked ? "%d LCK" : "%d", int(telem.bpm));
+            drawKnob(d, rectRailEnc(1), "BPM", vbuf, std::clamp(float(telem.bpm - 40) / 200.0f, 0.0f, 1.0f),
+                     telem.bpm_locked ? pal::RED : pal::AMBER, 16.0f);
+            std::snprintf(vbuf, sizeof vbuf, "%u", unsigned(telem.perf_cut));
+            drawKnob(d, rectRailEnc(2), "CUTOFF", vbuf, float(telem.perf_cut) / 127.0f, pal::CYAN, 16.0f);
+            std::snprintf(vbuf, sizeof vbuf, "%u", unsigned(telem.perf_res));
+            drawKnob(d, rectRailEnc(3), "RESO", vbuf, float(telem.perf_res) / 127.0f, pal::AMBER, 16.0f);
         }
 
         {
@@ -1711,7 +1707,21 @@ struct GuiState {
                 d.drawPolyline(pts, 3, lc, (ms.src && ms.dst) ? 2.2f : 1.0f);
             }
         } else if (deck_tab == 4) {
-            d.drawText({plot.x + 12, plot.y + 6, 320, 18}, "STEREO LUFS BUS METERS & DELAY TAP PROFILE", secCol, 10.0f, TextAlign::Left, true);
+            d.drawText({plot.x + 12, plot.y + 6, 420, 18}, "STEREO LUFS BUS METERS · 4x FIR TP · DISPR / DYNEQ", secCol, 10.0f, TextAlign::Left, true);
+            {
+                char sbuf[40];
+                drawDeckTabKey(d, {plot.x + plot.w - 368.0f, plot.y + 6.0f, 110.0f, 20.0f},
+                               telem.ins_has_dispr ? "#60 DISPR ON" : "#60 DISPR", telem.ins_has_dispr != 0, pal::CYAN);
+                if (telem.ins_has_dyneq)
+                    std::snprintf(sbuf, sizeof sbuf, "DYNEQ %.1fdB", double(telem.dyneq_gr_db));
+                else
+                    std::snprintf(sbuf, sizeof sbuf, "#61 DYNEQ");
+                drawDeckTabKey(d, {plot.x + plot.w - 252.0f, plot.y + 6.0f, 124.0f, 20.0f},
+                               sbuf, telem.ins_has_dyneq != 0, pal::AMBER);
+                std::snprintf(sbuf, sizeof sbuf, "TP4x %.1f", double(telem.true_peak_db));
+                drawDeckTabKey(d, {plot.x + plot.w - 122.0f, plot.y + 6.0f, 110.0f, 20.0f},
+                               sbuf, telem.true_peak_db > -1.2f, telem.true_peak_db > -1.0f ? pal::RED : pal::GREEN);
+            }
             float l_db = std::clamp(telem.rms_l * 3.0f, 0.04f, 1.0f);
             float r_db = std::clamp(telem.rms_r * 3.0f, 0.04f, 1.0f);
             d.fillRect({plot.x + 30, plot.y + 54, (plot.w * 0.45f) * l_db, 24}, secCol, 3.0f);

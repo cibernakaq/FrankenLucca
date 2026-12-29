@@ -7458,7 +7458,7 @@ static void draw_graph_pats_right_hd(const track_t *t, int32_t h)
     int32_t pw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t px0 = 12, iw = pw - 24;
     uint32_t n = pat_filt_count();
-    int32_t by = h - 56, bh = 42, bgap = 8, bw = (iw - 2 * bgap) / 3;
+    int32_t by = h - 56, bh = 42;
     int32_t gx = px0, gy = 78, gw = iw, gh = by - gy - 12;
     if (gh < 60) gh = 60;
     if (n == 0u) {

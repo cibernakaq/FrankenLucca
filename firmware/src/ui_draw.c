@@ -930,12 +930,10 @@ static void draw_column_tall(uint32_t c, const char *label, const char *val, con
                   vc == T_ACCENT || vc == T_DIM ? vc : T_KEY, T_INK, T_SURF);
     } else if (val[0]) {
         uint32_t f = tall_face(val), fs = sp->fn ? span_face(c, sp, label) : 0u;
-        int why;
         if (fs > f)
             f = fs;                                     /* (the value's own where it needs a smaller one) */
         vf = f == 0u ? &AF_L : f == 1u ? &AF_M : &AF_S;
-        why = f == 2u ? 3 : f == 1u ? (!large_face_has(val) ? 1 : 2) : 0;
-        LARGE_HOOK(val, why);
+        LARGE_HOOK(val, f == 2u ? 3 : f == 1u ? (!large_face_has(val) ? 1 : 2) : 0);
         vy = vf == &AF_L ? LG_VB - AF_L_CAP_Y : vf == &AF_M ? LG_VB + HALF_UP(AF_L_CAP_H - AF_M_CAP_H) - AF_M_CAP_Y
                                                           : LG_VB + HALF_UP(AF_L_CAP_H - AF_S_CAP_H) - AF_S_CAP_Y;
         if (vf == &AF_S && ink_w(vf, val) > COL_W - 4) {   /* (a value always fits: the lint reports one cut) */

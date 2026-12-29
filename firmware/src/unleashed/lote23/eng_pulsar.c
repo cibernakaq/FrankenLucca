@@ -532,8 +532,8 @@ static void pulsar_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
             float g_l = 0.0f, g_r = 0.0f;
             switch (mode) {
             case PLS_FOF: {
-                float skirt = (u < 0.10f) ? (0.5f - 0.5f * fm_cosf(FM_PI * (u / 0.10f))) : 1.0f;
-                float tail = (u > 0.90f) ? (0.5f + 0.5f * fm_cosf(FM_PI * ((u - 0.90f) / 0.10f))) : 1.0f;
+                float skirt = (u < 0.10f) ? (0.5f - 0.5f * fm_sin_turns(0.25f + 5.0f * u)) : 1.0f;
+                float tail = (u > 0.90f) ? (0.5f + 0.5f * fm_sin_turns(0.25f + 5.0f * (u - 0.90f))) : 1.0f;
                 float env_fof = skirt * tail * fm_expf(-(1.6f + 3.2f * (1.0f - shape01)) * u);
                 float fof_g = 2.05f + 0.70f * (1.0f - shape01);
                 float c_l = pulsar_carrier(sl->fph_l, f_dt_l, shape01, drive01, u);
@@ -586,8 +586,8 @@ static void pulsar_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
                 float aa2 = (f2_dt > 0.34f) ? pulsar_clampf((0.45f - f2_dt) / 0.11f, 0.0f, 1.0f) : 1.0f;
                 float aa3 = (f3_dt > 0.34f) ? pulsar_clampf((0.45f - f3_dt) / 0.11f, 0.0f, 1.0f) : 1.0f;
 
-                float skirt = (u < 0.09f) ? (0.5f - 0.5f * fm_cosf(FM_PI * (u / 0.09f))) : 1.0f;
-                float tail  = (u > 0.90f) ? (0.5f + 0.5f * fm_cosf(FM_PI * ((u - 0.90f) / 0.10f))) : 1.0f;
+                float skirt = (u < 0.09f) ? (0.5f - 0.5f * fm_sin_turns(0.25f + (0.5f / 0.09f) * u)) : 1.0f;
+                float tail  = (u > 0.90f) ? (0.5f + 0.5f * fm_sin_turns(0.25f + 5.0f * (u - 0.90f))) : 1.0f;
                 float dec_b = 1.6f + 1.8f * (1.0f - shape01);
                 float env1 = skirt * tail * fm_expf(-dec_b * u);
                 float env2 = skirt * tail * fm_expf(-(dec_b * 1.35f) * u);
@@ -646,7 +646,7 @@ static void pulsar_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
             sl->fph_r = has_stereo ? pulsar_wrap01(sl->fph_r + f_dt_r) : sl->fph_l;
 
             float eff_span = pulsar_clampf(sl->span, 0.10f, 1.55f);
-            float rms_mk = 1.0f / fm_powf(eff_span, 0.50f);
+            float rms_mk = fm_rsqrtf(eff_span);
             if (rms_mk > 2.45f) rms_mk = 2.45f;
             float mask_mk = (mode == PLS_BURST_SUB) ? 1.0f : (1.0f + 0.30f * mask01);
             float mk_scale = 0.84f * rms_mk * mask_mk;

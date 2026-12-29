@@ -301,6 +301,7 @@ static const param_desc_t TP[P_COUNT] = {
 
 /* the INSERT's A B C as its TYPE means them (TP's ranges and defaults): the drives DRIVE TONE LEVEL, CRUSH BITS RATE
  * LPF, the swept ones RATE DEPTH FDBK; OFF TP's own */
+#undef PU
 #define PU(l, f, df, n, u) {l, f, 0, 127, df, n, u}
 static const param_desc_t INS_DESC[][3] = {
     {PU("DRIVE", F_PCT, 64, 0, 0), PU("TONE", F_CUTOFF, 96, 0, 0), PU("LEVEL", F_DB, 96, 0, 0)},

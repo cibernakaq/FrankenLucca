@@ -406,7 +406,6 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
     /* For GRAY-RD, step reaction-diffusion once per control block and prepare phasor rotation */
     float tgt_harm[16];
     float h_eff[16];
-    float cos_dt = 1.0f, sin_dt = 0.0f;
     if (sys == ATT_GRAY_RD) {
         uint32_t k;
         att_step_gray_rd(vs, tgt_chaos, tgt_couple, tgt_bifurc, tgt_damp, sync01, tgt_harm);
@@ -416,8 +415,6 @@ static void attractor_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, c
             float aa = (h_dt >= 0.46f) ? 0.0f : ((h_dt > 0.34f) ? ((0.46f - h_dt) / 0.12f) : 1.0f);
             h_eff[k] = vs->harm_cur[k] * aa;
         }
-        cos_dt = fm_cosf(FM_TWO_PI * dt_base);
-        sin_dt = fm_sin_turns(dt_base);
     }
 
     float ph = vs->ph;

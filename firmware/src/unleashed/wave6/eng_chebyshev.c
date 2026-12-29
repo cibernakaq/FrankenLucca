@@ -315,14 +315,15 @@ static void chebyshev_render_f32(track_t *t, voice_t *v, float *out_l, float *ou
     uint32_t i;
 
     for (i = 0u; i < n; i++) {
-        /* Per-sample smooth control & harmonic weight update (zero 11 kHz zipper) */
-        {
+        /* 4-sample control decimation for smoothers, pre-sat & Chebyshev weights (~4x fewer exp2/pow/tanh) */
+        if ((i & 3u) == 0u) {
             float env_s = ch_clampf(env_cur, 0.0f, 1.0f);
-            env_cur += d_env;
-            float morph_cur = ch_clampf(ul_tpt_smooth_step(&vs->sm_morph, morph_tgt, g_sm), 0.0f, 1.0f);
-            float drv_cur   = ch_clampf(ul_tpt_smooth_step(&vs->sm_drv, drv_tgt, g_sm), 0.0f, 1.25f);
-            float oe_cur    = ch_clampf(ul_tpt_smooth_step(&vs->sm_oe, oe_tgt, g_sm), -1.0f, 1.0f);
-            float tilt_cur  = ch_clampf(ul_tpt_smooth_step(&vs->sm_tilt, tilt_tgt, g_sm), -1.0f, 1.0f);
+            env_cur += d_env * 4.0f;
+            float g_sm4 = ch_clampf(g_sm * 4.0f, 0.0f, 0.99f);
+            float morph_cur = ch_clampf(ul_tpt_smooth_step(&vs->sm_morph, morph_tgt, g_sm4), 0.0f, 1.0f);
+            float drv_cur   = ch_clampf(ul_tpt_smooth_step(&vs->sm_drv, drv_tgt, g_sm4), 0.0f, 1.25f);
+            float oe_cur    = ch_clampf(ul_tpt_smooth_step(&vs->sm_oe, oe_tgt, g_sm4), -1.0f, 1.0f);
+            float tilt_cur  = ch_clampf(ul_tpt_smooth_step(&vs->sm_tilt, tilt_tgt, g_sm4), -1.0f, 1.0f);
 
             float drv_eff = ch_clampf(drv_cur + env_drv * (env_s * (0.65f + 0.35f * vs->vel01) - 0.12f), 0.02f, 1.35f);
             pre_sat = 0.55f + 2.35f * drv_eff * drv_eff;

@@ -383,7 +383,11 @@ int main(int argc, char **argv)
                 double d = sqrt(sq);
                 d_sum += d;
                 if (d < d_min) d_min = d;
-                if (d < 0.18) ndup++;
+                if (d < 0.18) {
+                    ndup++;
+                    printf("    [NDUP] #%u %s: [%u] <-> [%u] d=%.4f\n",
+                           (unsigned)e, N_ENGNAME[e], (unsigned)a, (unsigned)b, d);
+                }
                 pairs++;
             }
         }

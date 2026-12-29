@@ -2206,7 +2206,7 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
     int32_t gw = (int32_t)(cv_w ? cv_w : 240u);
     int32_t gh = (int32_t)graph_h();
     int32_t hd_y = (gh >= 280), hd_w = (gw >= 340);
-    int32_t top = ts_top(gh), bot = gh - 6, mid = (top + bot) / 2;
+    int32_t top = ts_top(gh), bot = gh - 6;
     const ts_trk_cfg_t *cfg = &ts_cfg.trk[ti];
     const ts_trk_run_t *run = &ts_run[ti];
 

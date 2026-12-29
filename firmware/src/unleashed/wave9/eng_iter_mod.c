@@ -80,7 +80,7 @@ static inline float itm_sample(uint32_t mode, float ph, float mph, float r_idx, 
         return fm_sin_turns(ph + 0.25f) * (0.65f * env + 0.35f * env2);
     }
     case 2u: { /* DAFx 24-25 Wavelet-Packet Phase Modulation */
-        float win = 0.5f - 0.5f * fm_cosf(FM_TWO_PI * ph);
+        float win = 0.5f - 0.5f * fm_sin_turns(ph + 0.25f);
         float w1 = fm_sin_turns(ph * (1.0f + (float)iters) + r_idx * 0.45f * m);
         float w2 = fm_sin_turns(mph + asym * 0.5f * w1);
         return (w1 * win + 0.45f * w2 * (1.0f - win)) * 0.95f;
@@ -137,13 +137,19 @@ static void iter_mod_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     float dclx = vs->dc_lx, dcly = vs->dc_ly, dcrx = vs->dc_rx, dcry = vs->dc_ry;
     float lpl = vs->lp_l, lpr = vs->lp_r;
     uint32_t i, os;
+    int mono_fast = (spread <= 1e-4f);
     for (i = 0u; i < n; i++) {
         float sl = 0.0f, sr = 0.0f;
         for (os = 0u; os < 4u; os++) {
             float xl = itm_sample(mode, ph, mph, r_idx, iters, asym) * drv_g;
-            float xr = itm_sample(mode, ph, mph + spread * 0.12f, r_idx, iters, asym) * drv_g;
-            sl += fm_tanh_adaa2(xl, &vs->adaa_l);
-            sr += fm_tanh_adaa2(xr, &vs->adaa_r);
+            float yl_os = fm_tanh_adaa2(xl, &vs->adaa_l);
+            sl += yl_os;
+            if (mono_fast) {
+                sr += yl_os;
+            } else {
+                float xr = itm_sample(mode, ph, mph + spread * 0.12f, r_idx, iters, asym) * drv_g;
+                sr += fm_tanh_adaa2(xr, &vs->adaa_r);
+            }
             ph += dt_os; if (ph >= 1.0f) ph -= 1.0f;
             mph += mdt_os; if (mph >= 1.0f) mph -= 1.0f;
         }

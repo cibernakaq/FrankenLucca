@@ -164,6 +164,14 @@ typedef struct {
     float    rms_r;
     float    scope[64];
     fl_daw_knob_telem_t knobs[8];
+    /* v5.54 Live Performance Quad & FX/True-Peak telemetry (appended to preserve ABI offsets) */
+    uint8_t  perf_cut;
+    uint8_t  perf_res;
+    uint8_t  bpm_locked;
+    uint8_t  ins_has_dispr;
+    uint8_t  ins_has_dyneq;
+    float    true_peak_db;
+    float    dyneq_gr_db;
 } fl_daw_telemetry_t;
 
 typedef struct {
@@ -208,6 +216,7 @@ void      fl_daw_set_page_nav(fl_daw_t *ctx, int nav_cmd);
 void      fl_daw_set_mod_wheel(fl_daw_t *ctx, uint8_t val7);
 void      fl_daw_set_pitch_bend(fl_daw_t *ctx, uint16_t pb14);
 void      fl_daw_set_octave(fl_daw_t *ctx, int delta);
+void      fl_daw_perf_quad_adjust(fl_daw_t *ctx, int knob_idx, int delta); /* 1=BPM, 2=CUTOFF, 3=RESO */
 
 uint32_t  fl_daw_shown_engine_count(void);
 uint32_t  fl_daw_shown_engine_id(uint32_t shown_idx);

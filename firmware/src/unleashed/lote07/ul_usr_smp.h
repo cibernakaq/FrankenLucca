@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
- * Lote 07 (v0.24): User Sample Loading (/data/samples/*.wav) for #50 GRNSM (USR1..USR4)
+ * Lote 07 (v0.24): User Sample Loading (/data/samples/<name>.wav) for #50 GRNSM (USR1..USR4)
  *   - Supports PCM 8/16/24/32-bit, IEEE Float 32-bit, WAVE_FORMAT_EXTENSIBLE (mono/stereo/N-ch)
  *   - Preserves sample rate pitch compensation and RIFF 'smpl' MIDI unity note + sustain loop
- *   - Exports 16-bit mono PCM WAV (+ optional 'smpl' chunk) back to /data/samples/*.wav */
+ *   - Exports 16-bit mono PCM WAV (+ optional 'smpl' chunk) back to /data/samples/<name>.wav */
 #ifndef UNLEASHED_UL_USR_SMP_H
 #define UNLEASHED_UL_USR_SMP_H
 

@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Felucca Unleashed Contributors
  * Lote L6 (v0.38): Standard Huygens-Fokker Scala (.scl) microtuning importer & exporter.
  * Stores up to UL_SCALA_SLOTS (16) external .scl tunings in .pool SRAM, loaded via
- * SYNC ALL (/data/tunings/*.scl) or FILES > TUNE > LOAD.
+ * SYNC ALL (/data/tunings/<name>.scl) or FILES > TUNE > LOAD.
  */
 #ifndef UNLEASHED_UL_SCALA_C
 #define UNLEASHED_UL_SCALA_C

@@ -307,14 +307,12 @@ static void tzfm_lpg_render_f32(track_t *t, voice_t *v, float *out_l, float *out
 
         /* 2x oversampled TZFM + Multi-Stage Buchla Wavefolder */
         float os_out[2];
-        float os_mod_last = 0.0f;
         uint32_t s;
         for (s = 0u; s < 2u; s++) {
             ph_m += dt_m_os;
             if (ph_m >= 1.0f)
                 ph_m -= fm_floorf(ph_m);
             float mod_sig = tzfm_osc_morph(ph_m, dt_m_os, morph01);
-            os_mod_last = mod_sig;
 
             float exp_mul = is_exp ? (fm_exp2f(exp_idx * mod_sig) * exp_comp) : 1.0f;
             float dt_inst = dt_c_os * exp_mul * (1.0f + lin_idx * mod_sig);

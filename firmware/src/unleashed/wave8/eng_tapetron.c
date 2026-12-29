@@ -278,9 +278,46 @@ static void tt_build_strip_coef(const tt_strip_spec_t *sp, float fs, float inv_f
     }
 }
 
+typedef struct {
+    float swell_e, swell_r;
+    float dec_e,   dec_r;
+    float br_e,    br_r;
+    float chf_e,   chf_r;
+} tt_strip_env_t;
+
+static inline void tt_strip_env_init(tt_strip_env_t *e, const tt_strip_spec_t *sp, float note_t, float inv_fs)
+{
+    if (sp->swell_tau > 1e-4f) {
+        e->swell_e = fm_expf(-note_t / sp->swell_tau);
+        e->swell_r = fm_expf(-inv_fs / sp->swell_tau);
+    } else {
+        e->swell_e = 0.0f;
+        e->swell_r = 0.0f;
+    }
+    if (sp->decay_tau > 1e-4f) {
+        e->dec_e = fm_expf(-note_t / sp->decay_tau);
+        e->dec_r = fm_expf(-inv_fs / sp->decay_tau);
+        e->br_e  = fm_expf(-note_t / 0.14f);
+        e->br_r  = fm_expf(-inv_fs / 0.14f);
+    } else {
+        e->dec_e = 1.0f;
+        e->dec_r = 1.0f;
+        e->br_e  = 0.0f;
+        e->br_r  = 0.0f;
+    }
+    if (sp->chiff_tau > 1e-4f) {
+        e->chf_e = fm_expf(-note_t / sp->chiff_tau);
+        e->chf_r = fm_expf(-inv_fs / sp->chiff_tau);
+    } else {
+        e->chf_e = 0.0f;
+        e->chf_r = 0.0f;
+    }
+}
+
 static float tt_eval_strip_sample(
     const tt_strip_spec_t *sp,
     const tt_strip_coef_t *sc,
+    tt_strip_env_t *ev,
     float *ph,
     float svf[3][2],
     float noise_svf[2],
@@ -294,13 +331,14 @@ static float tt_eval_strip_sample(
     uint32_t k;
     float osc = 0.0f;
     float side_osc = 0.0f;
-    float swell = 1.0f;
-    float env_dec = 1.0f;
-
-    if (sp->swell_tau > 1e-4f)
-        swell = 0.62f + 0.38f * (1.0f - fm_expf(-note_t / sp->swell_tau));
-    if (sp->decay_tau > 1e-4f)
-        env_dec = fm_expf(-note_t / sp->decay_tau);
+    float swell = (sp->swell_tau > 1e-4f) ? (0.62f + 0.38f * (1.0f - ev->swell_e)) : 1.0f;
+    float env_dec = (sp->decay_tau > 1e-4f) ? ev->dec_e : 1.0f;
+    float bright_env = (sp->decay_tau > 1e-4f) ? (0.28f + 0.72f * ev->br_e) : swell;
+    float chf_env = (sp->chiff_tau > 1e-4f) ? ev->chf_e : 0.0f;
+    ev->swell_e *= ev->swell_r;
+    ev->dec_e   *= ev->dec_r;
+    ev->br_e    *= ev->br_r;
+    ev->chf_e   *= ev->chf_r;
 
     if (sp->is_mallet) {
         /* v5.28: 4-lane SIMD Vibes / Celesta damped harmonic partials: 1.0, 2.0, 3.0, 4.0 */
@@ -329,9 +367,6 @@ static float tt_eval_strip_sample(
         osc *= (1.0f - sp->trem_depth * (0.5f + 0.5f * trem_lfo));
     } else {
         float norm = (sp->layers == 3u) ? 0.54f : ((sp->layers == 2u) ? 0.66f : 0.92f);
-        float bright_env = (sp->decay_tau > 1e-4f)
-            ? (0.28f + 0.72f * fm_expf(-note_t / 0.14f))
-            : swell;
         for (k = 0u; k < sp->layers; k++) {
             float mul = 1.0f + sp->det_st[k];
             if (k == 2u && sp->is_oct_up)
@@ -356,7 +391,6 @@ static float tt_eval_strip_sample(
     }
 
     /* Chiff / Rosin / Plectrum exciter noise SVF */
-    float chf_env = (sp->chiff_tau > 1e-4f) ? fm_expf(-note_t / sp->chiff_tau) : 0.0f;
     float chf_lvl = (sp->chiff_amt * (0.35f + 0.65f * mech_chf) * chf_env + sp->air_amt) * env_dec;
     float n_v3 = wn - noise_svf[1];
     float n_v1 = sc->n_a1 * noise_svf[0] + sc->n_a2 * n_v3;
@@ -584,6 +618,9 @@ static void tapetron_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     float tape_pos_s = vs->tape_pos_s;
     float tape_gain = vs->tape_gain;
     float note_t = vs->note_elapsed_s;
+    tt_strip_env_t eva, evb;
+    tt_strip_env_init(&eva, sa, note_t + inv_fs, inv_fs);
+    tt_strip_env_init(&evb, sb, note_t + inv_fs, inv_fs);
     uint32_t i;
 
     for (i = 0u; i < n; i++) {
@@ -650,14 +687,14 @@ static void tapetron_render_f32(track_t *t, voice_t *v, float *out_l, float *out
         float sig_a = 0.0f, sig_b = 0.0f;
 
         if (mix_cur < 0.999f)
-            sig_a = tt_eval_strip_sample(sa, &ca, vs->ph_a, vs->svf_a, vs->noise_svf_a,
+            sig_a = tt_eval_strip_sample(sa, &ca, &eva, vs->ph_a, vs->svf_a, vs->noise_svf_a,
                                          dt_mod, note_t, wn, mech01, trem_lfo, &side_a);
         if (mix_cur > 0.001f) {
             if (strip_b == strip_a && mix_cur < 0.999f) {
                 sig_b = sig_a;
                 side_b = side_a;
             } else {
-                sig_b = tt_eval_strip_sample(sb, &cb, vs->ph_b, vs->svf_b, vs->noise_svf_b,
+                sig_b = tt_eval_strip_sample(sb, &cb, &evb, vs->ph_b, vs->svf_b, vs->noise_svf_b,
                                              dt_mod, note_t, wn, mech01, trem_lfo, &side_b);
             }
         }

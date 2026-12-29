@@ -832,7 +832,7 @@ static void ul_v230_draw_mixer_bus_card(int32_t x, int32_t y, int32_t w, int32_t
     int32_t bar_x = x + (hd_w ? 40 : 28);
     int32_t bar_w = clamp(bdg_x - bar_x - 10, 40, w);
     int32_t bdg_h = hd_f ? clamp(row_step - 5, 18, 24) : clamp(row_step - 2, 11, 14);
-    uint32_t row, i;
+    uint32_t row;
 
     if (w < 160 || h < 92)
         return;

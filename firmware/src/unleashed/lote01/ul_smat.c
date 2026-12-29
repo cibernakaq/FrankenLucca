@@ -312,7 +312,7 @@ static void sm_apply_block_dest(track_t *t, uint32_t ti, uint8_t dst, uint8_t po
         return;
     }
     if (dst == SM_DST_CUT2) {
-        ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + (o >> 1), -127 << 8, 127 << 8);
+        ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + (o >> 1), -(127 << 8), (127 << 8));
         return;
     }
     if (dst == SM_DST_RES2) {

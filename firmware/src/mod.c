@@ -298,7 +298,7 @@ static inline __attribute__((always_inline)) void mod_slot(track_t *t, modw_t *m
         uint32_t ti = (uint32_t)(t - trk) % NTRK;
         int32_t x = mod_tsrc(t, s, lfo);
         if (d == MD_CUT2)
-            ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + ((x * a) >> 7), -127 << 8, 127 << 8);
+            ul_f2_mod_cut[ti] = (int16_t)clamp((int32_t)ul_f2_mod_cut[ti] + ((x * a) >> 7), -(127 << 8), (127 << 8));
         else if (d == MD_RES2)
             ul_f2_mod_res[ti] = (int16_t)clamp((int32_t)ul_f2_mod_res[ti] + (((x * a) >> 14) / 1), -127, 127);
         else if (d == MD_MRPH)

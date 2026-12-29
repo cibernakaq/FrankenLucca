@@ -4024,6 +4024,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         static uint8_t pad_inited __attribute__((section(".pool")));
         static uint16_t ul_fx_pad_mask;
         static uint8_t ul_fx_pad_pressure;
+        (void)ul_fx_pad_pressure;
         static int8_t ul_fx_pad_prev_k2;
         static uint8_t ul_fx_pad_throw_by_pat;
         static struct {

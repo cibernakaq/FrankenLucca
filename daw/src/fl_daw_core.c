@@ -1864,6 +1864,36 @@ void fl_daw_get_telemetry(fl_daw_t *ctx, fl_daw_telemetry_t *out)
             out->knobs[i].ratio_1000 = 0;
         }
     }
+    /* v5.54 Live Performance Quad (via ED_CRV op 112 sub 15) + FX/True-Peak status */
+    {
+        uint8_t q[4] = { 112u, 15u, 0u, 64u };
+        ed_n = 0u;
+        if (ed_crv_handle(ED_CRV, q, 4u) && ed_n >= 11u && ed_out[0] == 112u && ed_out[1] == 15u) {
+            out->perf_cut = ed_out[5];
+            out->perf_res = ed_out[6];
+            out->bpm_locked = ed_out[9] ? 1u : 0u;
+        } else {
+            out->perf_cut = 64u;
+            out->perf_res = 64u;
+            out->bpm_locked = (ui_prefs & PREF_BPM_LOCK) ? 1u : 0u;
+        }
+        out->ins_has_dispr = (trk[ti].p[P_ITYPE] == IT_DISPR ||
+                              ul_ext.ins2[ti].type == IT_DISPR ||
+                              ul_ins3[ti].type == IT_DISPR) ? 1u : 0u;
+        out->ins_has_dyneq = (trk[ti].p[P_ITYPE] == IT_DYNEQ ||
+                              ul_ext.ins2[ti].type == IT_DYNEQ ||
+                              ul_ins3[ti].type == IT_DYNEQ) ? 1u : 0u;
+        out->true_peak_db = ul_lufs_master.true_peak_db;
+        float min_gr = 0.0f;
+        for (uint32_t s = 0u; s < 3u; s++) {
+            uint32_t slot = s * UL_DYNEQ_NTRK + (ti % UL_DYNEQ_NTRK);
+            for (uint32_t b = 0u; b < UL_DYNEQ_BANDS; b++) {
+                float g = ul_dyneq_pool[slot].gain_db[b];
+                if (g < min_gr) min_gr = g;
+            }
+        }
+        out->dyneq_gr_db = min_gr;
+    }
     daw_unlock(ctx);
 }
 
@@ -2106,6 +2136,17 @@ void fl_daw_get_foa_block(const fl_daw_t *ctx, float *w, float *y, float *z, flo
         if (x) x[i] = 0.0f;
     }
 #endif
+}
+
+void fl_daw_perf_quad_adjust(fl_daw_t *ctx, int knob_idx, int delta)
+{
+    if (!ctx || delta == 0 || knob_idx < 1 || knob_idx > 3) return;
+    daw_lock(ctx);
+    int32_t d_clamped = clamp(delta, -63, 63);
+    uint8_t msg[4] = { 112u, 15u, (uint8_t)knob_idx, (uint8_t)(64 + d_clamped) };
+    ed_n = 0u;
+    (void)ed_crv_handle(ED_CRV, msg, 4u);
+    daw_unlock(ctx);
 }
 
 void fl_daw_get_hoa2_block(const fl_daw_t *ctx, float *ch_out[9], uint32_t n)

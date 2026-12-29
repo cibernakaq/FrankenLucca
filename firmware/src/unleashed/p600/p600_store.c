@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* P600 imported programs flash store (OBJ_P600, A/B 0x88000 / 0x89000) and
- * /data/p600/*.syx binary SysEx file bridge via fs1_ul.c. */
+ * /data/p600/<name>.syx binary SysEx file bridge via fs1_ul.c. */
 #define P6ST_STORE 1
 _Static_assert(sizeof(p6st_t) <= ST_SINGLE_MAX, "P600 imports fit a single flash sector");
 static uint8_t p6st_ok = 1u;
