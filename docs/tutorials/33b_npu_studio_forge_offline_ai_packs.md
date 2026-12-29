@@ -18,7 +18,7 @@ Large diffusion and singing-voice weights often carry non-commercial or communit
 
 ## 1b. 1-Tap Official Open-Source Packs (GitHub Releases)
 
-Just like the Surge XT expansion pack, **FrankenLucca Studio** ships three lightweight, **OSI-licensed** official companion packs hosted directly on GitHub Releases (`cibernakaq/FrankenLucca`, pinned to `v5.50` in `Studio 5.5.1`) so the APK stays clean and minimal. Runtime inference uses **LiteRT 2.4.1** with explicit `Environment.Option.DispatchLibraryDir` / `CompilerPluginLibraryDir` NPU paths **plus ML Drift GPU (`litert-gpu:2.4.1`, `libLiteRtClGlAccelerator.so`)** and clean CPU fallback:
+Just like the Surge XT expansion pack, **FrankenLucca Studio** ships three lightweight, **OSI-licensed** official companion packs hosted directly on GitHub Releases (`cibernakaq/FrankenLucca`, pinned to `v5.50` in `Studio 5.5.1+`) so the APK stays clean and minimal. Runtime inference uses **LiteRT 2.4.1** in **`GPU → opportunistic NPU → CPU`** order — **ML Drift GPU (`litert-gpu:2.4.1`, `libLiteRtClGlAccelerator.so`, `1–2 ms` on Snapdragon 8 Elite `SM8850P`)** is the 100% `GPL-3.0-only` primary hardware accelerator, backed by instant **XNNPACK CPU** (`0–1 ms`):
 
 | Pack | License | Archive Name | One-Tap Button |
 | :--- | :--- | :--- | :--- |
@@ -64,12 +64,13 @@ Every model pack folder (or `.zip` archive root) requires a valid **`manifest.js
 
 ---
 
-## 3. Dual-Vendor NPU Acceleration & Safety Guards
+## 3. GPU-First LiteRT Acceleration, Opportunistic NPU & Safety Guards
 
-Forge automatically probes hardware acceleration and degrades gracefully on devices without an NPU:
+Forge runs in **`GPU → opportunistic NPU → CPU`** order by default and degrades gracefully on any Android 10+ (`arm64-v8a`) device:
 
-- **Supported NPU Backends:** Qualcomm **Hexagon HTP** (`QnnDelegate`) and MediaTek **NeuroPilot APU**.
-- **Graceful Degradation:** Devices without NPU headroom display **`"NPU REQUIRED — OFF"`** inside **`DECK > DSP/AI`** with zero crashes or audio xruns (optional CPU/GPU fallback stays available for imported packs).
+- **Primary Hardware Path (`ML Drift GPU` + `XNNPACK CPU`):** Executes **`FP16`/`FP32`** natively at **`1–2 ms`** on Snapdragon 8 Elite (`SM8850P`) starter packs (`0–1 ms` on XNNPACK CPU), avoiding destructive `INT8` quantization noise and requiring zero per-SoC AOT compilation.
+- **Why Direct Qualcomm Hexagon HTP NPU Is Not Bundled (`GPL-3.0-only`):** Android Bionic linker namespaces block third-party apps from `dlopen()`-ing `/vendor/lib64/libQnnHtp.so`; Google's `litert-npu-runtime-qualcomm` (Apache-2.0) ships only the dispatch/compiler bridge without QNN; bundling proprietary `com.qualcomm.qti:qnn-runtime` (`~50 MB`) is incompatible with `GPL-3.0-only` APK redistribution; and Android 10+ SELinux W^X prohibits sideloading `.so` files.
+- **Opportunistic NPU Probing (`PROBE SILICON`):** Devices/OS builds exposing public vendor NPU dispatch libs (Qualcomm Hexagon HTP / MediaTek NeuroPilot APU) remain probed inside **`STUDIO FORGE (AI · GPU/NPU)` → `PROBE SILICON`**, which runs a dual **`probe_int8.tflite` (`1.2 KB`) + `FP32`** test, captures post-NPU **`NativeLog`** lines immediately after the NPU attempt, and exports a full **`COPY REPORT`**.
 - **Thermal Guard:** Blocks new renders when Android thermal status reaches **`SEVERE` (`3+`)**.
 - **RAM Headroom Guard:** Requires **`availMem >= estimatedPeakRamMb + 512 MB`** before starting.
 - **Audio Auto-Pause:** Automatically pauses live playback whenever `estimatedPeakRamMb >= 500 MB`.
@@ -90,7 +91,7 @@ When rendering completes, `ForgeWavExporter`:
 ## 5. Try This Right Now
 
 ### Recipe A — Generate & Chop a One-Shot in `#13 SLICE`
-1. Open **`DECK > DSP/AI`**, scroll to **`NPU STUDIO FORGE`**, and tap **`Import .zip`** to load a `P5_ONESHOT` pack.
+1. Open **`DECK > DSP/AI`** — **`STUDIO FORGE (AI · GPU/NPU)`** sits right at the **very top** (no scrolling needed) — and tap **`IMPORT .ZIP (SAF)`** (or **`DL P5 (GITHUB)`**) to load a `P5_ONESHOT` pack.
 2. Acknowledge the license prompt, select **`4` steps**, set target to **`#13 SLICE`**, and tap **`GENERATE`**.
 3. Once auto-loaded, switch to **`PADS`** (`SMPL` mode) or **`#13 SLICE`** to pitch, reverse, or chop your new texture live.
 
