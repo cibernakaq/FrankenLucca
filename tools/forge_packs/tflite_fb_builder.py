@@ -21,6 +21,8 @@ from typing import List, Sequence, Tuple
 
 # Official TFLite schema_v3.fbs enums
 TENSOR_FLOAT32 = 0
+TENSOR_INT32 = 2
+TENSOR_INT8 = 9
 BUILTIN_ADD = 0
 BUILTIN_FULLY_CONNECTED = 9
 BUILTIN_MUL = 18
@@ -81,10 +83,8 @@ class FlatBufferBuilder:
         self._write_raw_reversed(struct.pack("<I", rel))
 
     def create_byte_vector(self, data: bytes, align: int = 1) -> int:
-        self._prep(max(4, align), len(data) + 4)
-        self._pad(0)
-        # Ensure data itself ends aligned to `align` from end of finished buffer
         pad_after = (align - (len(data) % align)) % align
+        self._prep(max(4, align), len(data) + pad_after)
         self._pad(pad_after)
         self._write_raw_reversed(data)
         self._write_raw_reversed(struct.pack("<I", len(data)))
@@ -101,6 +101,20 @@ class FlatBufferBuilder:
         self._prep(4, len(vals) * 4)
         for v in reversed(vals):
             self._write_raw_reversed(struct.pack("<i", v))
+        self._write_raw_reversed(struct.pack("<I", len(vals)))
+        return len(self._buf)
+
+    def create_float32_vector(self, vals: Sequence[float]) -> int:
+        self._prep(4, len(vals) * 4)
+        for v in reversed(vals):
+            self._write_raw_reversed(struct.pack("<f", v))
+        self._write_raw_reversed(struct.pack("<I", len(vals)))
+        return len(self._buf)
+
+    def create_int64_vector(self, vals: Sequence[int]) -> int:
+        self._prep(8, len(vals) * 8)
+        for v in reversed(vals):
+            self._write_raw_reversed(struct.pack("<q", v))
         self._write_raw_reversed(struct.pack("<I", len(vals)))
         return len(self._buf)
 
@@ -175,11 +189,22 @@ def pack_f32(values: Sequence[float]) -> bytes:
     return struct.pack(f"<{len(values)}f", *values)
 
 
+def pack_i8(values: Sequence[int]) -> bytes:
+    return struct.pack(f"<{len(values)}b", *values)
+
+
+def pack_i32(values: Sequence[int]) -> bytes:
+    return struct.pack(f"<{len(values)}i", *values)
+
+
 @dataclass
 class TensorDef:
     name: str
     shape: List[int]
     data: bytes = b""  # empty for dynamic tensors
+    dtype: int = TENSOR_FLOAT32
+    scale: float | None = None
+    zero_point: int | None = None
 
 
 @dataclass
@@ -202,6 +227,50 @@ class TFLiteModelBuilder:
         raw = pack_f32(float_data) if float_data is not None else b""
         idx = len(self.tensors)
         self.tensors.append(TensorDef(name=name, shape=list(shape), data=raw))
+        return idx
+
+    def add_int8_tensor(
+        self,
+        name: str,
+        shape: Sequence[int],
+        scale: float,
+        zero_point: int = 0,
+        int8_data: Sequence[int] | None = None,
+    ) -> int:
+        raw = pack_i8(int8_data) if int8_data is not None else b""
+        idx = len(self.tensors)
+        self.tensors.append(
+            TensorDef(
+                name=name,
+                shape=list(shape),
+                data=raw,
+                dtype=TENSOR_INT8,
+                scale=scale,
+                zero_point=zero_point,
+            )
+        )
+        return idx
+
+    def add_int32_tensor(
+        self,
+        name: str,
+        shape: Sequence[int],
+        scale: float,
+        zero_point: int = 0,
+        int32_data: Sequence[int] | None = None,
+    ) -> int:
+        raw = pack_i32(int32_data) if int32_data is not None else b""
+        idx = len(self.tensors)
+        self.tensors.append(
+            TensorDef(
+                name=name,
+                shape=list(shape),
+                data=raw,
+                dtype=TENSOR_INT32,
+                scale=scale,
+                zero_point=zero_point,
+            )
+        )
         return idx
 
     def add_fc(self, inp: int, weight: int, bias: int, out: int, activation: int = ACT_NONE) -> None:
@@ -241,33 +310,46 @@ class TFLiteModelBuilder:
         buffers_vec = fbb.create_offset_vector(buf_offsets)
 
         # 2. OperatorCodes (schema_v3: deprecated_builtin_code=0(i8/u8), version=2(i32), builtin_code=3(i32))
+        has_int8 = any(t.dtype == TENSOR_INT8 for t in self.tensors)
         op_code_offsets = []
         for code in used_codes:
+            ver = 4 if (has_int8 and code == BUILTIN_FULLY_CONNECTED) else 1
             oc_off = fbb.create_table(
                 4,
                 [
                     (0, "u8", code & 0x7F),
-                    (2, "i32", 1),
+                    (2, "i32", ver),
                     (3, "i32", code),
                 ],
             )
             op_code_offsets.append(oc_off)
         op_codes_vec = fbb.create_offset_vector(op_code_offsets)
 
-        # 3. Tensors (schema_v3: shape=0, type=1(u8), buffer=2(u32), name=3(str))
+        # 3. Tensors (schema_v3: shape=0, type=1(u8), buffer=2(u32), name=3(str), quantization=4(off))
         tensor_offsets = []
         for idx, t in enumerate(self.tensors):
             shape_off = fbb.create_int32_vector(t.shape)
             name_off = fbb.create_string(t.name)
-            t_off = fbb.create_table(
-                8,
-                [
-                    (0, "off", shape_off),
-                    (1, "u8", TENSOR_FLOAT32),
-                    (2, "u32", tensor_buf_indices[idx]),
-                    (3, "off", name_off),
-                ],
-            )
+            t_fields: List[Tuple[int, str, int]] = [
+                (0, "off", shape_off),
+                (1, "u8", t.dtype),
+                (2, "u32", tensor_buf_indices[idx]),
+                (3, "off", name_off),
+            ]
+            if t.scale is not None:
+                zp = 0 if t.zero_point is None else t.zero_point
+                scale_vec = fbb.create_float32_vector([float(t.scale)])
+                zp_vec = fbb.create_int64_vector([int(zp)])
+                q_off = fbb.create_table(
+                    7,
+                    [
+                        (2, "off", scale_vec),
+                        (3, "off", zp_vec),
+                        (6, "i32", 0),
+                    ],
+                )
+                t_fields.append((4, "off", q_off))
+            t_off = fbb.create_table(8, t_fields)
             tensor_offsets.append(t_off)
         tensors_vec = fbb.create_offset_vector(tensor_offsets)
 
