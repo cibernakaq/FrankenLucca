@@ -35,6 +35,8 @@ A pure allpass cascade passes every frequency at **exact unity magnitude (`|H(e^
 | **`STAG`** | `4 – 32` stages | Number of cascaded 2nd-order allpass stages (pure series, zero comb notches) |
 | **`MIX`** | `0 – 100%` | `100%` = pure flat-magnitude dispersion; `~50%` = phaser-comb notch textures |
 
+> **Live Group-Delay Readout & Quick-Jump:** Both Core **`800×600` LCD** (`FX > INS`, all `61` insert labels wired) and Studio **`DECK › 5 · FX / BUS`** draw the live analytical **group-delay curve** $\tau(\omega)$ (`ED_CRV op 112 sub 13`). Jump straight to **`#60 DISPR`** from any screen via **`JUMP`** in the `DECK` header (`op 112 sub 14`).
+
 ### Try This Right Now
 1. **Laser Sub-Bass Punch (`#59 BS-MONO`):**
    - Load **`#60 DISPR`** in **`DECK › 5 · FX / BUS`** (`INS 1`).
@@ -59,6 +61,8 @@ When no band is peaking — or when **`DPTH = 0`** — every filter sits at exac
 | **`SHRP`** | `Q = 2.5 – 9.0` | Band selectivity — lower for broad warmth control, higher for surgical whistling |
 | **`MIX`** | `0 – 100%` | Linear dry/wet blend for parallel tonal smoothing |
 
+> **Live 8-Band GR Meter:** Both Core **`800×600` LCD** (`FX > INS`) and Studio **`DECK › 5 · FX / BUS`** render live **8-band hanging gain-reduction bars** (`0..-12 dB`) and the active suppressed-band count (`ED_CRV op 112 sub 13`).
+
 ### Try This Right Now
 1. **Tame Screaming Filter Sweeps (`#56 VA PRO`):**
    - Put **`#61 DYNEQ`** in `INS 2` after your drive/filter stage.
@@ -79,7 +83,7 @@ Digital sample peaks can look safe at `-0.5 dBFS` while the reconstructed analog
 
 ### 3-Step Clean Loudness Check
 1. Open **`FX > MASTER`** (or **`DECK › 5 · FX / BUS`**) and play your loudest 8-track section.
-2. Check **`FX > FFT SPEC`** and the live **`LUFS` / `TP`** telemetry while balancing track levels.
+2. Check **`FX > FFT SPEC`** on the Core LCD and the persistent **`4× FIR TRUE-PEAK`** (`dBTP` / `LUFS M` / `GR`) strip in **`DECK › 5 · FX / BUS`** (`ED_CRV op 112 sub 13`) while balancing track levels.
 3. Aim for dynamic headroom rather than pinning the limiter — use **`#61 DYNEQ`** on individual harsh tracks instead of crushing the whole master bus.
 
 ---

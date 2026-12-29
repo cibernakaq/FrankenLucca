@@ -159,7 +159,7 @@ Turning **`SELECT`** steps smoothly through pages inside the active button group
 
 - **Contextual Help (`GLO + EDIT`):** Opens a 3-tab `800×600` overlay (`1:ENGINE`, `2:FX CHAIN`, `3:PAGE & KEYS`) summarizing the active engine, FX routing, and current page controls.
 - **`ED_CRV` Workstation SysEx (`cmd 99`):**
-  - `op 112`: Row-2 knobs `K5..K8`, `< ENG | ENGINE | ENG >` + direct engine picker, `T1..T4` selection, `ARP LATCH`, Smart `MUTATE`/`UNDO`, `TAP TEMPO`.
+  - `op 112`: Row-2 knobs `K5..K8`, `< ENG | ENGINE | ENG >` + direct engine picker, `T1..T4` selection, `ARP LATCH`, Smart `MUTATE`/`UNDO`, `TAP TEMPO`, live Modulation Rings (`sub 12`), live FX/Master telemetry (`sub 13`: `DISPR` group delay, `DYNEQ` 8-band GR, `4× FIR` dBTP/LUFS/GR), and Universal Quick-Jump & visible Core page listing (`sub 14`).
   - `op 113`: Bidirectional 8-slot active knob label/value telemetry + `ARP LATCH` & `Compare A/B` flags (`ul_ws_telem_t`).
   - `op 114`: Per-track `Compare A/B` snapshot save, glitch-free toggle, and discard.
   - `op 115`: Bulk `SMAT 40` read/write/clear/meta across all 40 Super-Matrix slots.

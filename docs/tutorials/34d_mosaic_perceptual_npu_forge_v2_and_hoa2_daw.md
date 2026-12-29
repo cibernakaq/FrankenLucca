@@ -24,6 +24,7 @@ Open **`DECK` → `DSP / AI` → `NPU STUDIO FORGE`** (`op 94 sub 54` auto-load)
   - **`ONE-SHOT (P5)`:** Enter a **`Prompt`**, roll a deterministic **`SEED`**, choose **`2 / 4 / 6 / 8` steps**, and run Rectified-Flow Euler integration (`x_{k+1} = x_k + Δt · g · v_θ(x_k, t_k, c)`) from a Box-Muller Gaussian latent.
   - **`SINGING (P6)`:** Enter EN/ES **`Lyrics`**, pick a base MIDI note (`N:48..72`) and **`BPM`**. A built-in rule-based G2P encoder generates phoneme IDs, durations, and vibrato F0 contours. The acoustic model closes strictly **before** the vocoder opens to keep tablet RAM bounded.
 - Generated WAVs are peak-normalized (`-1.5 dBFS`), mirrored to your active SAF workspace if enabled, and **auto-loaded** straight into `SAMPLE`, `GRNSM`, `SLICE`, or `MOSAIC` slots `1–4`.
+- **1-Tap `PROBE SILICON` & `COPY REPORT` (`Studio 5.5.3`):** Tests `NPU`, `GPU`, and `CPU` strictly with `disableAutoFallbackToCpu()` against the embedded `probe_identity.tflite` model (`33.5 KB`) and copies a concise delegate/latency report to the clipboard for real-hardware troubleshooting.
 
 > **Hardware honesty:** Devices without a Qualcomm Hexagon / MediaTek APU delegate cleanly fall back to GPU or CPU and display the active delegate label—no silent fake `"NPU"` claims and no audio xruns.
 
