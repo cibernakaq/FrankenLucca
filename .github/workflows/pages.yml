@@ -6,6 +6,10 @@ on:
       - main
     paths:
       - 'site/**'
+      - 'docs/**'
+      - 'README.md'
+      - 'versions.lock.json'
+      - 'tools/sync_website_docs.py'
       - 'web/emu/**'
       - 'tools/build_web_emu.py'
       - '.github/workflows/pages.yml'
@@ -73,6 +77,7 @@ jobs:
           rm -rf site_dist
           mkdir -p site_dist
           cp -R site/. site_dist/
+          python3 tools/sync_website_docs.py --output site_dist/index.html
           if [ -d build/emu ]; then
             mkdir -p site_dist/demo/fonts
             cp build/emu/felucca.wasm site_dist/demo/

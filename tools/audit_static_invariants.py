@@ -326,6 +326,24 @@ def check_ed_crv_no_opcode_hijack() -> None:
     ok("ED_CRV op 90..93 free of ul_modpro_sysex hijack (HYPER8/MUTATE/LMID/FAUNA reachable)")
 
 
+def check_website_docs_sync() -> None:
+    """Check 12: site/index.html auto-synced documentation cards match docs/ tree."""
+    import importlib.util
+    mod_path = ROOT / "tools" / "sync_website_docs.py"
+    if not mod_path.is_file():
+        return
+    spec = importlib.util.spec_from_file_location("sync_website_docs", mod_path)
+    if spec is None or spec.loader is None:
+        return
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    is_ok, msg = mod.check_sync()
+    if is_ok:
+        ok(msg)
+    else:
+        fail(msg)
+
+
 def main() -> int:
     check_header_leaks()
     check_fx_parity()
@@ -338,6 +356,7 @@ def main() -> int:
     check_sequencer_parity()
     check_v536_fx_env_lfo_arp_parity()
     check_ed_crv_no_opcode_hijack()
+    check_website_docs_sync()
     if FAILS:
         print(f"\nAUDIT FAILED: {len(FAILS)} issue(s)")
         return 1

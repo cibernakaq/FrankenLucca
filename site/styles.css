@@ -362,6 +362,16 @@ td strong { color: var(--text); }
   border: 1px solid var(--badge-android-border);
   color: var(--badge-android-text);
 }
+.doc-card-meta-wrap {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+}
+.doc-recent-tag {
+  display: inline-block; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.04em;
+  text-transform: uppercase; padding: 0.12rem 0.44rem; border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-hi);
+}
 .doc-meta {
   font-size: 0.74rem; font-weight: 600; color: var(--muted);
 }

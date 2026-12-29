@@ -1,0 +1,107 @@
+{
+  "exclude": [
+    "docs/trs-uart-events.md",
+    "docs/A1-DEVICE-TEST.md"
+  ],
+  "release_notes_limit": 3,
+  "recent_window_days": 3,
+  "recent_max_cards": 16,
+  "overrides": {
+    "docs/MANUAL.md": {
+      "badge": "Core Manual",
+      "badge_class": "doc-badge--manual",
+      "meta": "Firmware {core_ver}",
+      "title": "Complete Firmware User Manual",
+      "summary": "Full reference for the <code>800&times;600</code> HD UI, all {n_engines} consolidated engines, <strong>40 <code>GEN LAB PRO</code></strong>, <strong><code>TESSERA ARCHITECT</code></strong> (<code>32</code> cords), <strong><code>FL-GEN-EDIT</code></strong>, {n_fx_active} active FX, Pure Native DAW GUI, and <code>UserDspWasm</code> 3-ABI.",
+      "cats": ["manuals"]
+    },
+    "docs/WORKSTATION-MANUAL.md": {
+      "badge": "Core Manual",
+      "badge_class": "doc-badge--manual",
+      "meta": "Workstation",
+      "title": "Core Workstation &amp; Studio Deck Guide",
+      "summary": "Quick reference covering <code>WS</code>-only faceplate, Geometry A <code>4:3</code> Center-LCD 6-tab <code>DECK</code>, Floating Popup Deep Drawers, Pure Native C++ DAW GUI, <code>1024</code>-step SEQ, Genopatch &amp; Smart <code>MUTATE</code>.",
+      "cats": ["manuals", "android-daw"]
+    },
+    "Studio:docs/WORKSTATION-MANUAL.md": {
+      "badge": "Core Manual",
+      "badge_class": "doc-badge--manual",
+      "meta": "Android {studio_ver}",
+      "title": "Tablet Workstation Manual",
+      "summary": "FrankenLucca Studio guide: <code>WS</code>-only faceplate (<code>1.50&times;</code> scale + Channel Aftertouch), WS-synced <code>DECK</code> themes, enlarged Engine/Preset browsers, <code>DRAWERS &nearr;</code> modal, <code>LINEAR MIDI</code>, and MIDI Learn.",
+      "cats": ["manuals", "android-daw"]
+    },
+    "README.md": {
+      "badge": "Core Manual",
+      "badge_class": "doc-badge--manual",
+      "meta": "Architecture",
+      "title": "Core README &amp; Architecture",
+      "summary": "Project overview, native <code>NATIVE MC</code> &amp; SBC architecture, visual tour, and cross-platform build guide.",
+      "cats": ["manuals"]
+    },
+    "Studio:README.md": {
+      "badge": "Core Manual",
+      "badge_class": "doc-badge--manual",
+      "meta": "Android Host",
+      "title": "Android Host README &amp; Install Guide",
+      "summary": "APK setup, SAF <code>/data/</code> storage mapping, Studio hardware palettes, and Android tablet compatibility guide.",
+      "cats": ["manuals", "android-daw"]
+    },
+    "docs/ENGINE_ACADEMIC_REFERENCES.md": {
+      "badge": "Academic Ref",
+      "badge_class": "doc-badge--manual",
+      "meta": "{n_engines} / 97 Engines",
+      "title": "Engine Academic References",
+      "summary": "Peer-reviewed DSP equations (IEEE, DAFx, JASA, CMJ, AES), CFL/stability bounds, published critiques, and equation-to-code correspondence across all {n_engines} consolidated (97 total) synthesis engines.",
+      "cats": ["manuals"]
+    },
+    "docs/ENV_LFO_FX_ACADEMIC_AUDIT.md": {
+      "badge": "Academic Ref",
+      "badge_class": "doc-badge--manual",
+      "meta": "ENV / LFO / {n_fx_active} FX",
+      "title": "ENV / LFO / FX Academic Audit",
+      "summary": "Peer-reviewed mathematical audit of envelope generators, chaos/synced LFOs, ZDF/WDF filters, and all {n_fx_active} active FX inserts (incl. <code>DISPR</code>, <code>DYNEQ</code>, <code>UPOLS</code> IRs &amp; 4&times; FIR True-Peak).",
+      "cats": ["manuals"]
+    },
+    "docs/SEQUENCER_ACADEMIC_REFERENCES.md": {
+      "badge": "Academic Ref",
+      "badge_class": "doc-badge--manual",
+      "meta": "40 GEN LAB PRO",
+      "title": "Sequencer Academic References",
+      "summary": "Peer-reviewed bibliography, governing equations, and code correspondence for all <strong>40 <code>GEN LAB PRO</code> engines</strong>, <strong><code>TESSERA ARCHITECT</code></strong> (HSMM/SPEAC/ITPRA, RK4/&phi;), <strong><code>FL-GEN-EDIT</code></strong>, <code>FL-PAT v2</code>, and <code>MTS-ESP</code>.",
+      "cats": ["manuals"]
+    },
+    "docs/ENGINE-SPEC-GUIDE.md": {
+      "badge": "Specification",
+      "badge_class": "doc-badge--manual",
+      "meta": "{n_engines} Engines",
+      "title": "Engine Spec &amp; Instrument Guide",
+      "summary": "Detailed synthesis topology, polyphony, strengths, and recommended acoustic/electronic instrument roles across all 8 families.",
+      "cats": ["manuals"]
+    },
+    "docs/ROADMAP.md": {
+      "badge": "Roadmap",
+      "badge_class": "doc-badge--manual",
+      "meta": "{core_ver} / {studio_ver}",
+      "title": "Strategic Architecture Roadmap",
+      "summary": "North Star portability ledger covering the shipped {core_ver} / {studio_ver} 10-Pillar Scorecard and upcoming 2027+ Raspberry Pi 5 SBC &amp; clean-room licensing horizons.",
+      "cats": ["manuals"]
+    },
+    "docs/DESIGN_GUIDELINES.md": {
+      "badge": "Architecture",
+      "badge_class": "doc-badge--manual",
+      "meta": "Spec",
+      "title": "Design Guidelines &amp; UX Spec",
+      "summary": "Normative engineering specification for DSP, <code>800&times;600</code> HD layout geometry, MIDI routing, presets, and Studio UX.",
+      "cats": ["manuals", "android-daw"]
+    },
+    "docs/signed-audio-arithmetic.md": {
+      "badge": "DSP Notes",
+      "badge_class": "doc-badge--manual",
+      "meta": "Core",
+      "title": "Signed Audio Arithmetic &amp; Phase",
+      "summary": "Signed audio scaling, phase wrapping, and fixed/float headroom guarantees across the core synthesis pipeline.",
+      "cats": ["manuals"]
+    }
+  }
+}
