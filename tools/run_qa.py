@@ -607,6 +607,7 @@ def main() -> int:
             ("test_v554_fx_smat_sss_stability", "test_v554_fx_smat_sss_stability", ["tests/test_v554_fx_smat_sss_stability.c"], None, [], False),
             ("test_v554_f12_seq_integrity", "test_v554_f12_seq_integrity", ["tests/test_v554_f12_seq_integrity.c"], None, [], False),
             ("test_seq_academic_and_bugs_qa", "test_seq_academic_and_bugs_qa", ["tests/test_seq_academic_and_bugs_qa.c"], None, [], False),
+            ("test_unified_gen_architect_qa", "test_unified_gen_architect_qa", ["tests/test_unified_gen_architect_qa.c"], None, [], False),
         ])
 
     if want_quick_dsp or want_dsp:
@@ -616,6 +617,7 @@ def main() -> int:
     if want_quick_dsp:
         c_jobs.append(("test_multicore_voice_safety", "test_multicore_voice_safety", ["tests/test_multicore_voice_safety.c", "platform/fl_mc_posix.c"], None, [], True))
         c_jobs.append(("test_seq_academic_and_bugs_qa", "test_seq_academic_and_bugs_qa", ["tests/test_seq_academic_and_bugs_qa.c"], None, [], False))
+        c_jobs.append(("test_unified_gen_architect_qa", "test_unified_gen_architect_qa", ["tests/test_unified_gen_architect_qa.c"], None, [], False))
     if want_quick_dsp or want_dsp:
         c_jobs.append(("test_p5_noclick_release", "test_p5_noclick_release", ["tests/test_p5_noclick_release.c"], None, [], True))
 

@@ -458,6 +458,88 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
         return 1;
     }
 
+    if (sub_grp == 57u) { /* v5.57 Unified GEN LAB PRO (40 eng), FL-GEN-EDIT & TESSERA ARCHITECT */
+        uint32_t act = n >= 1u ? (uint32_t)(a[0] & 0x7Fu) : 0u;
+        uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
+        ts_ensure_defaults();
+        ul_gen_unified_ensure_defaults();
+        if (act == 1u && n >= 4u) { /* GEN_TRK: [94, 57, 1, ti, eng(0..39), run_mode(0..2), (p0..p3)] */
+            uint32_t eng = a[2] < SGEN_N ? a[2] : 0u;
+            uint32_t rm = a[3] % UGRUN_N;
+            if (n >= 8u) {
+                ul_gen_trk[ti].p[0] = a[4];
+                ul_gen_trk[ti].p[1] = a[5];
+                ul_gen_trk[ti].p[2] = a[6];
+                ul_gen_trk[ti].p[3] = a[7];
+            }
+            uint32_t ts_m = ul_gen_apply_unified(&trk[ti], ti, eng, rm);
+            if (rm == UGRUN_LIVE && ts_m) {
+                ts_cfg.trk[ti].mode = (uint8_t)ts_m;
+                ts_reset_track_seed(ti);
+            } else if (rm != UGRUN_LIVE && eng >= UL_GEN_LIVE_BASE) {
+                ts_cfg.trk[ti].mode = (uint8_t)ts_m;
+                (void)ts_commit_to_steps(ti, 1u, TS_PRT_OVR);
+            } else if (rm == UGRUN_PRINT) {
+                ts_cfg.trk[ti].mode = TS_ENG_OFF;
+            }
+            ui.force = 1;
+        } else if (act == 2u && n >= 4u) { /* FL_CODE: [94, 57, 2, ti, eng, len, bytes...] */
+            uint32_t eng = a[2] & 0x7Fu;
+            uint32_t len = a[3];
+            char buf[UL_GEN_EXPR_MAX];
+            if (len > UL_GEN_EXPR_MAX - 1u) len = UL_GEN_EXPR_MAX - 1u;
+            if (4u + len > n) len = n - 4u;
+            for (uint32_t i = 0u; i < len; i++) buf[i] = (char)(a[4u + i] & 0x7Fu);
+            buf[len] = 0;
+            ul_gedit_res_t r = ul_gedit_compile_code(ti, eng, buf, len);
+            ui.force = 1;
+            ed_b(94u); ed_b(57u); ed_b(2u); ed_b(ti);
+            ed_b(r.ok ? 1u : 0u); ed_b(r.err_code & 127u); ed_b(r.err_col & 127u); ed_b(r.hits & 127u);
+            return 1;
+        } else if (act == 3u && n >= 6u) { /* FL_GRID: [94, 57, 3, ti, kind(0=QUAD,1=LIFE), x, y, val] */
+            ul_gedit_set_grid(ti, a[2], a[3], a[4], a[5]);
+            ui.force = 1;
+        } else if (act == 4u && n >= 5u) { /* FL_TABLE: [94, 57, 4, ti, kind, idx, val] */
+            ul_gedit_set_table(ti, a[2], a[3], a[4]);
+            ui.force = 1;
+        } else if (act == 5u && n >= 6u) { /* ARCHITECT: [94, 57, 5, sub_op, ...] */
+            uint32_t sub_op = a[1] & 127u; /* 0=set+generate, 1=swap, 2=commit, 3=undo, 4=set only */
+            uint32_t cur_ti = song.sel % NTRK;
+            if (sub_op == 1u) ts_generate_swap();
+            else if (sub_op == 2u) (void)ts_commit_to_steps(a[2] % NTRK, (a[3] ? (uint32_t)clamp(a[3], 1, 64) : 1u), a[4] % 3u);
+            else if (sub_op == 3u) (void)ts_undo_commit(a[2] % NTRK);
+            else {
+                ts_cfg.lf.gen_style = (uint8_t)(a[2] % 15u);
+                ts_cfg.meter_mode = (uint8_t)(a[3] & 3u);
+                ts_cfg.dur_mode = (uint8_t)(a[4] & 3u);
+                ts_cfg.speac_en = (uint8_t)(a[5] ? 1u : 0u);
+                if (n >= 7u && a[6]) ts_cfg.lf.gen_seed = (uint16_t)(a[6] * 17u + 13u);
+                if (sub_op == 0u) ts_generate_piece();
+            }
+            ti = cur_ti;
+            ui.force = 1;
+        } else if (act == 6u && n >= 7u) { /* CORDS32: [94, 57, 6, idx(0..31), on, src, dst, amt_biased64, src_trk, dst_trk] */
+            uint32_t ci = a[1] % TS_CORD_LIVE;
+            ts_cfg.cords[ci].on = a[2] ? 1u : 0u;
+            ts_cfg.cords[ci].src = (uint8_t)(a[3] < TS_CS_N ? a[3] : 0u);
+            ts_cfg.cords[ci].dst = (uint8_t)(a[4] < TS_CD_N ? a[4] : 0u);
+            ts_cfg.cords[ci].amt = (int8_t)clamp((int32_t)a[5] - 64, -100, 100);
+            ts_cfg.cords[ci].src_trk = (uint8_t)(a[6] % NTRK);
+            if (n >= 8u) ts_cfg.cords[ci].dst_trk = (uint8_t)(a[7] % NTRK);
+            ui.force = 1;
+        }
+        ed_b(94u); ed_b(57u); ed_b(act); ed_b(ti);
+        ed_b(ul_gen_trk[ti].engine & 63u);
+        ed_b(ul_gen_trk[ti].run_mode & 3u);
+        ed_b(ts_cfg.lf.gen_style & 15u);
+        ed_b(ts_cfg.meter_mode & 3u);
+        ed_b(ts_cfg.dur_mode & 3u);
+        ed_b(ts_cfg.speac_en & 1u);
+        ed_b(ts_rt.speac_state & 7u);
+        ed_b(ts_rt.auto_fill & 1u);
+        return 1;
+    }
+
     return 0;
 }
 

@@ -117,7 +117,7 @@ static void boot_leds(void)
 static void fm1_main(void)
 {
     uint32_t ms;
-#if FELUCCA_CPU2
+#if FELUCCA_FM1_CPU1
     uint8_t c1_told = 0;                                /* 2ND CORE MISREAD shown (and ON cleared) */
 #endif
     persist_boot();
@@ -151,7 +151,7 @@ static void fm1_main(void)
     felucca_init();
     master_boot();
     kb_boot_hold = 1;                         /* #137: no notes from the keys before the UI (seq.c keyboard_block) */
-#if FELUCCA_CPU2
+#if FELUCCA_FM1_CPU1
     if (!bootguard.failed && (ui_prefs2 & (PREF_CPU2_ON >> 16))) {
         /* the second core (felucca-bsp chip/fm1_cpu1.h; fx.c mix_block hands it parts), at power-on, before the
          * audio and the timers (started later it never reaches its entry). It starts in the chip's ROM: fm1_cpu1_start
@@ -194,7 +194,7 @@ static void fm1_main(void)
             bootguard.pending = 0;
             bootguard.failed = 0;
         }
-#if FELUCCA_CPU2
+#if FELUCCA_FM1_CPU1
         if (*(volatile uint8_t *)&fm1_cpu1_gave_up && !c1_told) {   /* (the ISR's) */
             c1_told = 1;                                /* (once: ON set again afterwards stays, for the next power-on) */
             if (ui_prefs2 & (PREF_CPU2_ON >> 16)) {
@@ -300,7 +300,7 @@ static void fm1_main(void)
 void fm1_cstart(void)
 {
     uint32_t *s, *d, p3, src, wdt;
-#if FELUCCA_CPU2
+#if FELUCCA_FM1_CPU1
     fm1_cpu1_stop();                           /* (after Jangada, X0X): a second core still running from before
                                                 * this reset (a watchdog, a fault, another firmware) would read the RAM
                                                 * cleared below */

@@ -33,7 +33,7 @@ static void ts_reset_track_seed(uint32_t ti)
     ts_trk_run_t *r = &ts_run[ti];
     uint32_t sd = c->seed ? c->seed : (uint32_t)(101u + ti * 37u);
     r->rng = sd * 2654435761u + 1u;
-    r->reg = (uint16_t)((ts_hash(sd, ti) & 0xFFFFu) | 1u);
+    r->reg = (ts_hash(sd, ti) | 1u);
     r->step_idx = 0u;
     r->pos_a = r->pos_b = 0u;
     r->poly_idx = 0u;
@@ -53,8 +53,16 @@ static uint8_t ts_deg_to_note(const track_t *t, int32_t deg, int32_t base_oct)
     uint32_t ti = trk_index(t);
     uint32_t ms = ts_cfg.trk[ti].micro_scl;
     if (ms >= 1u && ms <= TS_MICRO_COUNT) {
-        /* Microtonal scales address degrees relative to C4=60 */
-        return (uint8_t)clamp(60 + (base_oct - 4) * (int32_t)TS_MICRO_SCALE[ms - 1u].count + deg, 24, 108);
+        /* Built-in microtonal scales address degrees relative to C4=60 */
+        int32_t cnt = (int32_t)(TS_MICRO_SCALE[ms - 1u].count ? TS_MICRO_SCALE[ms - 1u].count : 12u);
+        return (uint8_t)clamp(60 + (base_oct - 4) * cnt + deg, 24, 108);
+    }
+    if (ms >= TS_MICRO_COUNT + 2u) {
+        uint32_t sslot = ms - (TS_MICRO_COUNT + 2u);
+        if (sslot < ul_scala_count() && ul_scala_bank[sslot].valid && ul_scala_bank[sslot].count) {
+            int32_t cnt = (int32_t)ul_scala_bank[sslot].count;
+            return (uint8_t)clamp(60 + (base_oct - 4) * cnt + deg, 24, 108);
+        }
     }
     uint32_t mask = scale_mask(t), i, c = 0u;
     uint8_t pcs[12];
@@ -75,9 +83,9 @@ static void ts_learn_source(uint32_t ti)
     ts_trk_run_t *r = &ts_run[ti];
     uint32_t i, cnt = 0u, st;
     if (!c->sd_src) { r->src_len = 0u; return; }
-    if (c->sd_src == NTRK + 1u || (NTRK == 4u && c->sd_src == 5u)) {
-        /* KEYS capture uses ts_run[ti].an_note buffer */
-        cnt = r->an_n > 16u ? 16u : r->an_n;
+    if (c->sd_src == NTRK + 1u) {
+        /* KEYS capture uses ts_run[ti].an_note 64-note buffer */
+        cnt = r->an_n > 64u ? 64u : r->an_n;
         for (i = 0; i < cnt; i++) r->src_notes[i] = r->an_note[i];
         r->src_len = (uint8_t)cnt;
     } else {
@@ -85,7 +93,7 @@ static void ts_learn_source(uint32_t ti)
         const track_t *st_trk = &trk[src_ti];
         uint32_t plen = st_trk->p[P_SLEN] > 0 ? (uint32_t)st_trk->p[P_SLEN] : 16u;
         if (plen > NSTEP) plen = NSTEP;
-        for (i = 0; i < plen && cnt < 16u; i++) {
+        for (i = 0; i < plen && cnt < 64u; i++) {
             if (st_trk->step[i].time == ST_NOTE && st_trk->step[i].n)
                 r->src_notes[cnt++] = st_trk->step[i].note[0];
         }
@@ -160,6 +168,18 @@ static uint8_t ts_clamp_oct_note(const track_t *t, uint8_t note, int32_t base_oc
         while (n > hi && n - cnt >= lo) n -= cnt;
         return (uint8_t)clamp(n, 24, 108);
     }
+    if (ms >= TS_MICRO_COUNT + 2u) {
+        uint32_t sslot = ms - (TS_MICRO_COUNT + 2u);
+        if (sslot < ul_scala_count() && ul_scala_bank[sslot].valid && ul_scala_bank[sslot].count) {
+            int32_t cnt = (int32_t)ul_scala_bank[sslot].count;
+            int32_t lo = clamp(60 + (base_oct - 4) * cnt, 24, 108);
+            int32_t hi = clamp(lo + oct_span * cnt - 1, lo, 108);
+            int32_t n = (int32_t)note;
+            while (n < lo && n + cnt <= hi) n += cnt;
+            while (n > hi && n - cnt >= lo) n -= cnt;
+            return (uint8_t)clamp(n, 24, 108);
+        }
+    }
     int32_t root = t->p[P_ROOT] + t->p[P_TRANS];
     int32_t lo = clamp(root + (base_oct + 1) * 12, 24, 108);
     int32_t hi = clamp(lo + oct_span * 12 - 1, lo, 108);
@@ -186,19 +206,19 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
 
     switch (c->mode) {
     case TS_ENG_TURING: {
-        uint32_t len = clamp(c->tur_len, 2, 16);
+        uint32_t len = (uint32_t)ts_cord_gen_val(ti, TS_CD_TUR_LEN, (int32_t)clamp(c->tur_len, 2, 32), 2, 32);
+        uint32_t prob = (uint32_t)ts_cord_gen_val(ti, TS_CD_TUR_PROB, (int32_t)c->tur_prob, 0, 100);
         int32_t span = (c->tur_span && c->tur_span != 2u) ? clamp((int32_t)c->tur_span, 1, 4) : oct_span;
+        uint32_t mask = (len >= 32u) ? 0xFFFFFFFFu : ((1u << len) - 1u);
         uint32_t lsb = (r->reg >> (len - 1u)) & 1u;
-        /* Canonical Music Thing Turing Machine: 0% = locked loop, 50% = max entropy, 100% = 2x inverted loop */
-        if (c->tur_prob >= 100u || (c->tur_prob > 0u && (ts_rng(&r->rng) % 100u) < c->tur_prob))
+        /* Canonical Music Thing Turing Machine (32-bit Whitwell 2012): 0%=locked, 50%=max entropy, 100%=2x inverted */
+        if (prob >= 100u || (prob > 0u && (ts_rng(&r->rng) % 100u) < prob))
             lsb ^= 1u;
-        r->reg = (uint16_t)(((r->reg << 1) | lsb) & ((1u << len) - 1u));
+        r->reg = ((r->reg << 1) | lsb) & mask;
         r->step_idx = (uint8_t)((r->step_idx + 1u) % len);
-        /* Continuous 8-bit DAC readout decoupled from gate bit bias */
         uint32_t dac8 = (uint32_t)((r->reg ^ (r->reg >> 1)) & 0xFFu);
         r->cv_q7 = (uint8_t)(dac8 >> 1);
         if (r->reg & 1u) {
-            /* Unbiased fixed-point scale mapping (eliminates 32 % (7*span) modulo bias) */
             int32_t deg = (int32_t)((dac8 * (uint32_t)(7 * span)) >> 8);
             uint8_t nt = ts_deg_to_note(t, deg, base_oct);
             if (c->sd_src && r->src_len && (c->sd_keep == TS_KEEP_PITCH || (ts_rng(&r->rng) % 100u) < c->sd_gravity))
@@ -210,7 +230,9 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     }
     case TS_ENG_EUCLID: {
         uint32_t steps = clamp(c->euc_steps, 1, 32);
-        int hit = ts_euclid_hit(r->step_idx, steps, c->euc_pulses, c->euc_rot);
+        uint32_t pulses = (uint32_t)ts_cord_gen_val(ti, TS_CD_EUC_PULSES, (int32_t)c->euc_pulses, 0, (int32_t)steps);
+        uint32_t rot = (uint32_t)ts_cord_gen_val(ti, TS_CD_EUC_ROT, (int32_t)c->euc_rot, 0, (int32_t)steps);
+        int hit = ts_euclid_hit(r->step_idx, steps, pulses, rot);
         if (c->sd_src && r->src_len && c->sd_keep == TS_KEEP_RHY) {
             const track_t *st = &trk[(c->sd_src - 1u) % NTRK];
             hit = (st->step[step_idx % (uint32_t)clamp(st->p[P_SLEN], 1, (int32_t)NSTEP)].time == ST_NOTE);
@@ -227,14 +249,15 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         break;
     }
     case TS_ENG_MARKOV: {
-        uint32_t dens = clamp(c->mkv_dens, 5, 100);
+        uint32_t dens = (uint32_t)ts_cord_gen_val(ti, TS_CD_MKV_DENS, (int32_t)clamp(c->mkv_dens, 5, 100), 5, 100);
+        uint32_t leap = (uint32_t)ts_cord_gen_val(ti, TS_CD_MKV_LEAP, (int32_t)c->mkv_leap, 0, 100);
         int32_t span = (c->mkv_span && c->mkv_span != 2u) ? clamp((int32_t)c->mkv_span, 1, 4) : oct_span;
         if ((ts_rng(&r->rng) % 100u) < dens) {
             uint32_t st = (uint32_t)clamp((int32_t)r->cur_state, 0, 7 * span - 1), nxt;
-            if (c->sd_src && r->src_len >= 2u && (ts_rng(&r->rng) % 100u) >= c->mkv_leap / 2u) {
+            if (c->sd_src && r->src_len >= 2u && (ts_rng(&r->rng) % 100u) >= leap / 2u) {
                 nxt = r->mk_hist[st & 7u][ts_rng(&r->rng) & 3u] % (uint32_t)(7 * span);
             } else {
-                int32_t max_j = 1 + (int32_t)(c->mkv_leap * 6u / 100u);
+                int32_t max_j = 1 + (int32_t)(leap * 6u / 100u);
                 int32_t delta = (int32_t)(ts_rng(&r->rng) % (uint32_t)(2 * max_j + 1)) - max_j;
                 nxt = (uint32_t)clamp((int32_t)st + delta, 0, 7 * span - 1);
             }
@@ -247,12 +270,36 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         break;
     }
     case TS_ENG_MORPH: {
+        /* Toussaint (2005/2013) deterministic 1D Optimal Transport / Necklace Swap-Distance Morph */
         uint16_t ma = TS_MORPH_PATS[c->mrp_a & 7u], mb = TS_MORPH_PATS[c->mrp_b & 7u];
         uint32_t bit = r->step_idx & 15u;
+        int32_t pos = ts_cord_gen_val(ti, TS_CD_MRP_POS, (int32_t)c->mrp_pos, 0, 127);
         int32_t span = (c->mrp_span && c->mrp_span != 2u) ? clamp((int32_t)c->mrp_span, 1, 4) : oct_span;
-        int ha = (ma >> (15u - bit)) & 1u, hb = (mb >> (15u - bit)) & 1u;
-        int hit = (ha && hb) ? 1 : (!ha && !hb) ? 0 : ((ts_rng(&r->rng) & 127u) < c->mrp_pos ? hb : ha);
-        if (hit) {
+        uint8_t pa[16], pb[16];
+        uint32_t na = 0u, nb = 0u, k;
+        uint16_t mcur = 0u;
+        for (k = 0u; k < 16u; k++) {
+            if ((ma >> (15u - k)) & 1u) pa[na++] = (uint8_t)k;
+            if ((mb >> (15u - k)) & 1u) pb[nb++] = (uint8_t)k;
+        }
+        if (na == 0u && nb == 0u) mcur = 0u;
+        else if (na == 0u) mcur = (pos >= 64) ? mb : 0u;
+        else if (nb == 0u) mcur = (pos <= 64) ? ma : 0u;
+        else {
+            uint32_t nmax = na > nb ? na : nb;
+            for (k = 0u; k < nmax; k++) {
+                int32_t ia = (int32_t)pa[(k * na) / nmax];
+                int32_t ib = (int32_t)pb[(k * nb) / nmax];
+                int32_t d = ib - ia;
+                if (d > 8) d -= 16;
+                if (d < -8) d += 16;
+                int32_t ik = (ia + ((d * pos + 63) / 127) + 16) & 15;
+                if (k < na && k < nb) mcur |= (uint16_t)(1u << (15u - (uint32_t)ik));
+                else if (k < na && pos < 64) mcur |= (uint16_t)(1u << (15u - (uint32_t)ik));
+                else if (k < nb && pos >= 64) mcur |= (uint16_t)(1u << (15u - (uint32_t)ik));
+            }
+        }
+        if ((mcur >> (15u - bit)) & 1u) {
             int32_t deg = (int32_t)(bit % (uint32_t)(7 * span));
             out->note[0] = ts_deg_to_note(t, deg, base_oct);
             out->n = 1u; out->time = ST_NOTE;
@@ -264,12 +311,14 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     case TS_ENG_ATLAS: {
         /* Grids 5x5 topographic map (DG_MAP) + 4th near-miss TOMS lane */
         uint32_t st = r->step_idx & 31u;
-        /* Full 5x5 traversal: grd_x/y 0..127 maps cleanly across 0..1020 (ix in 0..3, fx in 0..255) */
-        uint32_t gx = (uint32_t)c->grd_x * 8u, gy = (uint32_t)c->grd_y * 8u;
+        uint32_t gx = (uint32_t)ts_cord_gen_val(ti, TS_CD_GRD_X, (int32_t)c->grd_x, 0, 127) * 8u;
+        uint32_t gy = (uint32_t)ts_cord_gen_val(ti, TS_CD_GRD_Y, (int32_t)c->grd_y, 0, 127) * 8u;
+        uint32_t gd = (uint32_t)ts_cord_gen_val(ti, TS_CD_GRD_DENS, (int32_t)c->grd_dens, 0, 100);
+        uint32_t gt = (uint32_t)ts_cord_gen_val(ti, TS_CD_GRD_TOMS, (int32_t)c->grd_toms, 0, 127);
         uint32_t ix = (uint32_t)clamp((int32_t)(gx >> 8), 0, 3);
         uint32_t iy = (uint32_t)clamp((int32_t)(gy >> 8), 0, 3);
         uint32_t fx = gx & 255u, fy = gy & 255u;
-        uint32_t thr = 255u - (uint32_t)c->grd_dens * 255u / 100u, p;
+        uint32_t thr = 255u - gd * 255u / 100u, p;
         uint32_t hit_mask = 0u, acc_mask = 0u;
         uint32_t miss_best = 255u;
         uint32_t i00 = DG_MAP[ix][iy], i10 = DG_MAP[ix + 1u][iy];
@@ -282,15 +331,15 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
             uint32_t d = DG_NODE[i01][off], e = DG_NODE[i11][off];
             uint32_t t0 = a + (((b - a) * fx) >> 8), t1 = d + (((e - d) * fx) >> 8);
             uint32_t lv = (uint32_t)clamp((int32_t)(t0 + (((t1 - t0) * fy) >> 8)) + r->grd_perturb[p] - (int32_t)c->grd_thin[p] * 2, 0, 255);
-            if (lv > thr && c->grd_dens > 0u) {
+            if (lv > thr && gd > 0u) {
                 hit_mask |= (1u << p);
                 if (lv > 210u) acc_mask |= (1u << p);
             } else if (p < 2u && thr > lv && (thr - lv) < miss_best) {
                 miss_best = thr - lv;
             }
         }
-        /* 4th part: TOMS triggers on kick/snare near-misses within c->grd_toms range */
-        if (c->grd_toms > 0u && miss_best <= (uint32_t)c->grd_toms && !(hit_mask & 3u)) {
+        /* 4th part: TOMS triggers on kick/snare near-misses within gt range */
+        if (gt > 0u && miss_best <= gt && !(hit_mask & 3u)) {
             static const uint8_t P4_LANE[5] = {5u, 2u, 4u, 6u, 7u}; /* TOM, CLAP, HATOP, RIM, BELL */
             hit_mask |= 1u << P4_LANE[c->grd_part4 % 5u];
         }
@@ -307,11 +356,12 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     }
     case TS_ENG_BOUNCE: {
         uint32_t balls = clamp(c->bnc_balls, 1, 5);
-        uint32_t spd = clamp(c->bnc_speed, 1, 64);
+        uint32_t spd = (uint32_t)ts_cord_gen_val(ti, TS_CD_BNC_SPD, (int32_t)clamp(c->bnc_speed, 1, 64), 1, 64);
+        int32_t bang = ts_cord_gen_val(ti, TS_CD_BNC_ANG, (int32_t)c->bnc_angle, 5, 85);
         r->bnc_hit = 0u;
         if (balls == 5u) {
             /* FALL mode: 8 swaying leaves landing at bottom play notes */
-            if (c->bnc_angle > 45u && (ts_rng(&r->rng) % 64u) == 0u) r->gust = 8u;
+            if (bang > 45 && (ts_rng(&r->rng) % 64u) == 0u) r->gust = 8u;
             for (i = 0; i < 8u && out->n < 4u; i++) {
                 if (!r->lv[i]) {
                     r->lx[i] = (uint8_t)(ts_rng(&r->rng) & 255u);
@@ -320,7 +370,7 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
                 }
                 if (r->lt[i]) { r->lt[i]--; continue; }
                 uint32_t drop = r->lv[i] + (r->gust ? spd / 2u : 0u);
-                int32_t wind = ((int32_t)c->bnc_angle - 45) / 6;
+                int32_t wind = (bang - 45) / 6;
                 r->lx[i] = (uint8_t)clamp((int32_t)r->lx[i] + wind + ((int32_t)(ts_rng(&r->rng) % 7u) - 3), 0, 255);
                 if (r->ly[i] <= drop) {
                     int32_t deg = (int32_t)(r->lx[i] >> 4) % (7 * oct_span);
@@ -336,23 +386,26 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
             }
             if (r->gust) r->gust--;
         } else {
+            /* Tabachnikov (2005) continuous float32 elastic Euclidean billiard (zero L1 speed loss) */
             for (i = 0; i < balls && out->n < 4u; i++) {
-                if (!r->bx[i] && !r->by[i]) {
-                    r->bx[i] = (uint8_t)(40u + i * 47u);
-                    r->by[i] = (uint8_t)(60u + i * 33u);
+                if (r->bvx[i] == 0.0f && r->bvy[i] == 0.0f) {
+                    float rad = (float)clamp(bang + (int32_t)i * 17, 5, 85) * (3.14159265f / 180.0f);
+                    r->bfx[i] = 40.0f + (float)i * 47.0f;
+                    r->bfy[i] = 60.0f + (float)i * 33.0f;
+                    r->bvx[i] = fm_cosf(rad);
+                    r->bvy[i] = fm_sinf(rad);
                 }
-                int32_t ang = clamp((int32_t)c->bnc_angle + (int32_t)i * 17, 5, 85);
-                int32_t vx = (int32_t)spd * (90 - ang) / 90 + 1;
-                int32_t vy = (int32_t)spd * ang / 90 + 1;
-                int32_t nx = (int32_t)r->bx[i] + (((r->bdir >> (i * 2u)) & 1u) ? -vx : vx);
-                int32_t ny = (int32_t)r->by[i] + (((r->bdir >> (i * 2u + 1u)) & 1u) ? -vy : vy);
+                float nx = r->bfx[i] + r->bvx[i] * (float)spd;
+                float ny = r->bfy[i] + r->bvy[i] * (float)spd;
                 int hit = 0;
-                if (nx <= 0)   { nx = -nx; r->bdir &= (uint8_t)~(1u << (i * 2u)); hit = 1; r->bnc_hit |= 4u; }
-                if (nx >= 255) { nx = 510 - nx; r->bdir |= (uint8_t)(1u << (i * 2u)); hit = 1; r->bnc_hit |= 8u; }
-                if (ny <= 0)   { ny = -ny; r->bdir &= (uint8_t)~(1u << (i * 2u + 1u)); hit = 1; r->bnc_hit |= 1u; }
-                if (ny >= 255) { ny = 510 - ny; r->bdir |= (uint8_t)(1u << (i * 2u + 1u)); hit = 1; r->bnc_hit |= 2u; }
-                r->bx[i] = (uint8_t)clamp(nx, 0, 255);
-                r->by[i] = (uint8_t)clamp(ny, 0, 255);
+                if (nx <= 0.0f)   { nx = -nx; r->bvx[i] = -r->bvx[i]; hit = 1; r->bnc_hit |= 4u; }
+                if (nx >= 255.0f) { nx = 510.0f - nx; r->bvx[i] = -r->bvx[i]; hit = 1; r->bnc_hit |= 8u; }
+                if (ny <= 0.0f)   { ny = -ny; r->bvy[i] = -r->bvy[i]; hit = 1; r->bnc_hit |= 1u; }
+                if (ny >= 255.0f) { ny = 510.0f - ny; r->bvy[i] = -r->bvy[i]; hit = 1; r->bnc_hit |= 2u; }
+                if (nx < 0.0f) nx = 0.0f; else if (nx > 255.0f) nx = 255.0f;
+                if (ny < 0.0f) ny = 0.0f; else if (ny > 255.0f) ny = 255.0f;
+                r->bfx[i] = nx; r->bfy[i] = ny;
+                r->bx[i] = (uint8_t)nx; r->by[i] = (uint8_t)ny;
                 if (hit) {
                     int32_t deg = (int32_t)(r->bx[i] >> 4) % (7 * oct_span);
                     out->note[out->n++] = ts_deg_to_note(t, deg, base_oct);
@@ -380,16 +433,21 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         break;
     }
     case TS_ENG_POLY: {
+        /* Pressing (1983) / London (2004): true 4-voice polyphonic coincidence emission */
         uint32_t fires = 0u, k;
         int32_t span = (c->poly_span && c->poly_span != 2u) ? clamp((int32_t)c->poly_span, 1, 4) : oct_span;
         r->poly_step++;
-        for (k = 0; k < 4u; k++)
-            if (c->poly_div[k] && (r->poly_step % c->poly_div[k]) == 0u) fires++;
+        for (k = 0; k < 4u; k++) {
+            if (c->poly_div[k] && (r->poly_step % c->poly_div[k]) == 0u) {
+                int32_t deg = c->poly_pitch[k];
+                int32_t oct_off = (int32_t)(k % (uint32_t)span);
+                uint8_t nt = ts_clamp_oct_note(t, ts_deg_to_note(t, deg, base_oct + oct_off), base_oct, span);
+                if (out->n < 4u) out->note[out->n++] = nt;
+                fires++;
+            }
+        }
         if (fires) {
-            int32_t deg = c->poly_pitch[r->poly_idx & 3u];
-            int32_t oct_off = (int32_t)(r->poly_idx % (uint32_t)span);
-            out->note[0] = ts_clamp_oct_note(t, ts_deg_to_note(t, deg, base_oct + oct_off), base_oct, span);
-            out->n = 1u; out->time = ST_NOTE;
+            out->time = ST_NOTE;
             step_set_vel(out, clamp(75 + (int32_t)fires * 18, 60, 127));
             r->poly_idx = (uint8_t)((r->poly_idx + 1u) & 3u);
         }
@@ -397,16 +455,17 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     }
     case TS_ENG_QUAD: {
         uint32_t pos = (ts_quad.pos[ti] + ts_cfg.qcol[ti]) & 3u;
+        uint32_t qrow = ts_cfg.qcol[ti] & 3u;
         if ((ts_rng(&r->rng) % 100u) < c->qd_prob) {
             int32_t qspan = (c->qd_range == 1u) ? 1 : oct_span;
             int32_t qbase = (c->qd_range == 2u) ? clamp(base_oct - 1, 1, 6) : base_oct;
             int32_t oct = (c->qd_range == 1u) ? qbase : (qbase + (int32_t)(pos % (uint32_t)qspan));
-            int32_t deg = (int32_t)(ts_quad.grid[ti][pos] % (uint8_t)(7 * qspan));
+            uint8_t qcell = ul_gen_unified_inited ? ul_gen_quad[ti][qrow][pos] : ts_quad.grid[ti][pos];
+            int32_t deg = (int32_t)(qcell % (uint8_t)(7 * qspan));
             out->note[0] = ts_clamp_oct_note(t, ts_deg_to_note(t, deg, oct), qbase, qspan);
             out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, 95u);
         }
-        /* Advance own row and any linked rows */
         pos = ts_quad.pos[ti] & 3u;
         if (c->qd_dir == 3u) ts_quad.pos[ti] = (uint8_t)(ts_rng(&r->rng) & 3u);
         else if (c->qd_dir == 1u) ts_quad.pos[ti] = (uint8_t)((pos + 3u) & 3u);
@@ -424,10 +483,31 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         break;
     }
     case TS_ENG_CONSTEL: {
-        uint32_t y0 = (uint32_t)clamp((int32_t)c->cs_y, 0, 14), sz = (uint32_t)clamp((int32_t)c->cs_size, 0, 7);
-        uint32_t len = (uint32_t)clamp((int32_t)c->cs_len, 1, 16), col = step_idx & 63u;
+        uint32_t y0 = (uint32_t)ts_cord_gen_val(ti, TS_CD_CS_Y, (int32_t)clamp((int32_t)c->cs_y, 0, 14), 0, 14);
+        uint32_t sz = (uint32_t)ts_cord_gen_val(ti, TS_CD_CS_SIZE, (int32_t)clamp((int32_t)c->cs_size, 0, 7), 0, 7);
+        uint32_t cdens = (uint32_t)ts_cord_gen_val(ti, TS_CD_CS_DENS, (int32_t)c->cs_dens, 0, 100);
+        uint32_t len = (uint32_t)clamp((int32_t)c->cs_len, 1, 64), col = step_idx & 63u;
         uint8_t hit_row = 255u;
-        if (c->cs_auto) {
+        if (c->cs_auto == 2u) {
+            /* John Whitney (1980) Digital Harmony: differential polar harmonic orbits */
+            for (i = 0u; i < 8u && out->n < 4u; i++) {
+                float prev_ph = r->orb_ph[i];
+                float omg = 0.0625f * (float)(i + 1u) * (1.0f + (float)sz * 0.08f);
+                r->orb_ph[i] += omg;
+                if (r->orb_ph[i] >= 1.0f) r->orb_ph[i] -= 1.0f;
+                if (r->orb_ph[i] < prev_ph && (ts_hash(c->seed + i, col) % 100u) < cdens) {
+                    int32_t deg = (int32_t)(i + y0) % (7 * oct_span);
+                    out->note[out->n++] = ts_deg_to_note(t, deg, base_oct);
+                    out->time = ST_NOTE;
+                    step_set_vel(out, 88u + (uint8_t)((i * 5u) & 31u));
+                }
+            }
+            r->cs_trail_y[r->cs_trail_n & 15u] = (uint8_t)y0;
+            if (r->cs_trail_n < 16u) r->cs_trail_n++;
+            r->cs_pos = (uint8_t)((r->cs_pos + 1u) % len);
+            break;
+        }
+        if (c->cs_auto == 1u) {
             if ((col & 3u) == 0u) r->cs_auto_y = (uint8_t)(ts_hash(c->seed, col) % 15u);
             y0 = clamp((int32_t)r->cs_auto_y, 0, 14);
         } else {
@@ -437,7 +517,7 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         if (r->cs_trail_n < 16u) r->cs_trail_n++;
         for (i = 0; i < 15u; i++) {
             uint32_t d = i > y0 ? i - y0 : y0 - i;
-            if (d <= sz && (ts_hash(c->seed + i * 19u, col) % 100u) < c->cs_dens) {
+            if (d <= sz && (ts_hash(c->seed + i * 19u, col) % 100u) < cdens) {
                 hit_row = (uint8_t)i;
                 break;
             }
@@ -445,7 +525,7 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         if (hit_row < 15u && (!c->cs_lock || r->cs_cap_n < len)) {
             int32_t deg = (int32_t)hit_row % (7 * oct_span);
             uint8_t nt = ts_deg_to_note(t, deg, base_oct);
-            if (r->cs_cap_n < 16u) r->cs_cap[r->cs_cap_n++] = nt;
+            if (r->cs_cap_n < 64u) r->cs_cap[r->cs_cap_n++] = nt;
             else                   r->cs_cap[r->cs_pos % len] = nt;
             out->note[0] = nt; out->n = 1u; out->time = ST_NOTE;
             step_set_vel(out, 98u);
@@ -458,11 +538,32 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         break;
     }
     case TS_ENG_SERIES: {
+        if (c->sr_start >= 64u) {
+            /* Mode 1 (Lerdahl 1988): 12-tone P/R/I/RI serialism from ul_gen_row12[ti], scale-quantized */
+            ul_gen_unified_ensure_defaults();
+            uint32_t xform = (uint32_t)(c->sr_start - 64u) & 3u; /* 0=P, 1=R, 2=I, 3=RI */
+            uint32_t lp = c->sr_loop ? (uint32_t)clamp((int32_t)c->sr_loop, 1, 12) : 12u;
+            uint32_t k = r->sr_n % lp;
+            uint32_t ri = (xform & 1u) ? ((11u - k) % 12u) : k;
+            int32_t pc = (int32_t)ul_gen_row12[ti][ri];
+            if (xform & 2u) pc = (12 - pc) % 12; /* Inversion */
+            int32_t raw_nt = (base_oct + 1) * 12 + (int32_t)t->p[P_ROOT] + pc;
+            out->note[0] = ts_snap_to_scale(t, ts_clamp_oct_note(t, (uint8_t)clamp(raw_nt, 24, 108), base_oct, oct_span));
+            out->n = 1u; out->time = ST_NOTE;
+            step_set_vel(out, (r->sr_n & 3u) == 0u ? 112u : 94u);
+            r->sr_n++;
+            break;
+        }
         uint32_t lp = c->sr_loop ? clamp(c->sr_loop, 1, 16) : 65536u;
         uint32_t idx = (uint32_t)c->sr_start + (r->sr_n % lp);
         int32_t val = ts_infinity_series(idx) * (int32_t)clamp(c->sr_intv, 1, 7);
         int32_t span_deg = 7 * oct_span;
-        int32_t deg = ((val % span_deg) + span_deg) % span_deg;
+        /* Centered reflective mirror fold preserving Per Norgard OEIS A004718 symmetry around 0 */
+        int32_t center = span_deg / 2;
+        int32_t raw = center + val;
+        int32_t period = 2 * span_deg;
+        int32_t m = ((raw % period) + period) % period;
+        int32_t deg = (m >= span_deg) ? (period - 1 - m) : m;
         out->note[0] = ts_deg_to_note(t, deg, base_oct);
         out->n = 1u; out->time = ST_NOTE;
         step_set_vel(out, (r->sr_n & 3u) == 0u ? 112u : 94u);
@@ -512,6 +613,7 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         break;
     }
     case TS_ENG_ANSWER: {
+        uint32_t vary = (uint32_t)ts_cord_gen_val(ti, TS_CD_AN_VARY, (int32_t)c->an_vary, 0, 100);
         if (c->an_mode == 1u) {
             uint32_t any_act = 0u;
             /* ANSWER BEND: 16-tap step-delay MIDI repeats with VARY drift and BREAK glitches */
@@ -524,7 +626,7 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
                     uint8_t nt = ts_bend[ti][i].note;
                     if (base_oct != 4)
                         nt = (uint8_t)clamp((int32_t)nt + (base_oct - 4) * 12, 24, 108);
-                    if (c->an_vary && (ts_rng(&r->rng) % 100u) < c->an_vary)
+                    if (vary && (ts_rng(&r->rng) % 100u) < vary)
                         nt = (uint8_t)clamp((int32_t)nt + (int32_t)(ts_rng(&r->rng) % 5u) - 2, 24, 108);
                     if (c->an_brk && (ts_rng(&r->rng) % 100u) < c->an_brk) {
                         if (ts_rng(&r->rng) & 1u) nt = (uint8_t)clamp((int32_t)nt + 12, 24, 108);
@@ -540,16 +642,38 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
                 }
             }
             r->an_status = any_act ? 2u : 0u;
+        } else if (c->an_mode == 2u && r->an_n >= 2u) {
+            /* Pachet (2003) Continuator / Assayag & Dubnov (2004) Factor Oracle suffix-jump reply */
+            uint32_t cur = r->an_step % r->an_n;
+            uint8_t last_pc = r->an_note[cur] % 12u;
+            uint32_t next_i = (cur + 1u) % r->an_n;
+            if ((ts_rng(&r->rng) % 100u) < vary) {
+                for (i = 0u; i < r->an_n; i++) {
+                    if (i != cur && (r->an_note[i] % 12u) == last_pc) {
+                        next_i = (i + 1u) % r->an_n;
+                        break;
+                    }
+                }
+            }
+            uint8_t nt = ts_clamp_oct_note(t, r->an_note[next_i], base_oct, oct_span);
+            out->note[0] = nt; out->n = 1u; out->time = ST_NOTE;
+            step_set_vel(out, (uint8_t)clamp((int32_t)r->an_vel[next_i], 45, 124));
+            r->an_step = (uint8_t)next_i;
+            r->an_status = 4u;
         } else if (r->an_n) {
-            /* ANSWER REPLY / Eno Loops */
+            /* ANSWER REPLY / Eno (1978) Music for Airports: 8 distinct prime tape lengths */
             if (!r->an_playing) {
                 r->an_status = 1u;
                 if (r->an_wait_silence < 16u) r->an_wait_silence++;
                 else { r->an_playing = 1u; r->an_pass = 0u; r->an_step = 0u; }
             }
             if (r->an_playing) {
-                static const uint8_t AN_ENO[3][4] = {{5,7,11,13}, {13,17,23,29}, {23,29,31,37}};
-                uint32_t len = (c->an_fade >= 100u) ? AN_ENO[c->an_len % 3u][ti & 3u] : 16u;
+                static const uint8_t AN_ENO[3][8] = {
+                    {5, 7, 11, 13, 17, 19, 23, 29},
+                    {13, 17, 19, 23, 29, 31, 37, 41},
+                    {23, 29, 31, 37, 41, 43, 47, 53}
+                };
+                uint32_t len = (c->an_fade >= 100u) ? AN_ENO[c->an_len % 3u][ti & 7u] : 16u;
                 r->an_status = (c->an_fade >= 100u) ? 3u : 2u;
                 for (i = 0; i < r->an_n && out->n < 4u; i++) {
                     uint32_t src_i = (c->an_order == 1u) ? (r->an_n - 1u - i)
@@ -560,7 +684,7 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
                         uint8_t nt = r->an_note[src_i];
                         if (base_oct != 4)
                             nt = (uint8_t)clamp((int32_t)nt + (base_oct - 4) * 12, 24, 108);
-                        if (c->an_vary && (ts_rng(&r->rng) % 100u) < c->an_vary)
+                        if (vary && (ts_rng(&r->rng) % 100u) < vary)
                             nt = (uint8_t)clamp((int32_t)nt + ((int32_t)(ts_rng(&r->rng) % 5u) - 2), 24, 108);
                         if (c->an_shift && (r->an_pass & 1u))
                             nt = (uint8_t)clamp((int32_t)nt + (int32_t)c->an_shift, 24, 108);
@@ -634,20 +758,20 @@ static void ts_note_in(uint32_t ti, uint8_t note, uint8_t vel)
         }
         return;
     }
-    if (c->mode == TS_ENG_ANSWER || c->sd_src == 5u) {
-        if (r->an_n < 16u) {
+    if (c->mode == TS_ENG_ANSWER || c->sd_src == NTRK + 1u) {
+        if (r->an_n < 64u) {
             r->an_note[r->an_n] = note;
             r->an_vel[r->an_n] = vel;
-            r->an_at[r->an_n] = (uint8_t)(r->step_cnt & 15u);
+            r->an_at[r->an_n] = (uint8_t)(r->step_cnt & 63u);
             r->an_n++;
         } else {
-            uint32_t idx = r->step_cnt & 15u;
+            uint32_t idx = r->step_cnt & 63u;
             r->an_note[idx] = note;
             r->an_vel[idx] = vel;
             r->an_at[idx] = (uint8_t)idx;
         }
         r->an_wait_silence = 0u;
-        if (c->sd_src == 5u) ts_learn_source(ti);
+        if (c->sd_src == NTRK + 1u) ts_learn_source(ti);
     }
 }
 
@@ -682,32 +806,35 @@ static void ts_step_post_process(track_t *t, uint32_t ti, uint32_t idx, step_t *
         ts_acc_cur[ti][idx % NSTEP] = (uint8_t)((cur + 1u) & 15u);
     }
 
-    /* STEP EVOLVE: non-destructive DRIFT / ORNAMENT / SERIAL mutations */
+    /* STEP EVOLVE: non-destructive DRIFT / ORNAMENT / SERIAL mutations (active on BOTH live gen & step tracks) */
     uint8_t ev_ev = c->mode ? c->ev_every : c->se_every;
-    if (!c->mode && c->se_amount && (ev_ev <= 1u || ((r->step_cnt / 16u) % ev_ev) == 0u) &&
-        (ts_rng(&r->rng) % 100u) >= c->se_lock) {
-        if ((ts_rng(&r->rng) % 100u) < c->se_amount) {
-            if (c->se_how == TS_SEVO_DRIFT && s->time == ST_NOTE && s->n) {
+    uint8_t ev_amt = c->mode ? c->ev_amount : c->se_amount;
+    uint8_t ev_lck = c->mode ? c->ev_lock : c->se_lock;
+    uint8_t ev_hw = c->mode ? c->ev_how : c->se_how;
+    if (ev_amt && (ev_ev <= 1u || ((r->step_cnt / 16u) % ev_ev) == 0u) &&
+        (ts_rng(&r->rng) % 100u) >= ev_lck) {
+        if ((ts_rng(&r->rng) % 100u) < ev_amt) {
+            if (ev_hw == TS_SEVO_DRIFT && s->time == ST_NOTE && s->n) {
                 int32_t d = (int32_t)(ts_rng(&r->rng) % 5u) - 2;
                 s->note[0] = (uint8_t)clamp((int32_t)s->note[0] + d, 24, 108);
-            } else if (c->se_how == TS_SEVO_ORN && s->time == ST_REST) {
+            } else if (ev_hw == TS_SEVO_ORN && s->time == ST_REST) {
                 int32_t boct = c->base_oct ? clamp((int32_t)c->base_oct, 1, 6) : 4;
                 s->note[0] = ts_deg_to_note(t, (int32_t)(ts_rng(&r->rng) & 7u), boct);
                 s->n = 1u; s->time = ST_NOTE;
                 step_set_vel(s, 68u);
-            } else if (c->se_how >= TS_SEVO_SER_RET && s->time == ST_NOTE && s->n) {
+            } else if (ev_hw >= TS_SEVO_SER_RET && s->time == ST_NOTE && s->n) {
                 /* SERIAL: Retrograde, Invert, Rotate, Augment */
-                if (c->se_how == TS_SEVO_SER_INV)
+                if (ev_hw == TS_SEVO_SER_INV)
                     s->note[0] = (uint8_t)clamp(120 - (int32_t)s->note[0], 24, 108);
-                else if (c->se_how == TS_SEVO_SER_RET) {
+                else if (ev_hw == TS_SEVO_SER_RET) {
                     uint32_t len_s = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
                     const step_t *rs = &seq_eff_steps(t)[(len_s - 1u - (idx % len_s))];
                     if (rs->time == ST_NOTE && rs->n) s->note[0] = rs->note[0];
-                } else if (c->se_how == TS_SEVO_SER_ROT) {
+                } else if (ev_hw == TS_SEVO_SER_ROT) {
                     uint32_t len_s = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
                     const step_t *rs = &seq_eff_steps(t)[(idx + (r->step_cnt / 16u)) % len_s];
                     if (rs->time == ST_NOTE && rs->n) s->note[0] = rs->note[0];
-                } else if (c->se_how == TS_SEVO_SER_AUG) {
+                } else if (ev_hw == TS_SEVO_SER_AUG) {
                     if (idx & 1u) { s->time = ST_REST; }
                     else {
                         uint32_t len_s = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
@@ -761,14 +888,34 @@ static void ts_step_post_process(track_t *t, uint32_t ti, uint32_t idx, step_t *
         else if (!a) { s->time = ST_NOTE; s->n = 1u; s->note[0] = ts_deg_to_note(t, 0, 4); step_set_vel(s, 90u); }
     }
 
-    /* Conditional trigger (LOGIC page COND: ALWAYS, 1/2, 1/4, FILL, !FILL) */
+    /* Conditional trigger (LOGIC page COND: ALWAYS, 1/2, 1/4, FILL, !FILL) incl. ITPRA auto_fill */
     {
         uint8_t cond = ts_cfg.tw_cond[ti];
-        int fill_now = (ts_rt.cord_fill || seq_fill) ? 1 : 0;
+        int fill_now = (ts_rt.cord_fill || ts_rt.auto_fill || seq_fill) ? 1 : 0;
         if (cond == 1u && (r->step_cnt & 1u)) { r->gate_on = 0u; r->step_cnt++; s->time = ST_REST; return; }
         if (cond == 2u && (r->step_cnt & 3u)) { r->gate_on = 0u; r->step_cnt++; s->time = ST_REST; return; }
         if (cond == 3u && !fill_now)          { r->gate_on = 0u; r->step_cnt++; s->time = ST_REST; return; }
         if (cond == 4u && fill_now)           { r->gate_on = 0u; r->step_cnt++; s->time = ST_REST; return; }
+    }
+
+    /* TWEAK humanize velocity + timing telemetry */
+    if ((c->tw_human || ts_cfg.sub_human[ti]) && s->time == ST_NOTE) {
+        int32_t hm = (int32_t)ts_cord_gen_val(ti, TS_CD_SUB_HUM, (int32_t)(c->tw_human ? c->tw_human : ts_cfg.sub_human[ti]), 0, 100);
+        int32_t dv = (((int32_t)(ts_rng(&r->rng) & 31u) - 16) * hm) / 100;
+        uint8_t nv = (uint8_t)clamp((int32_t)(step_vel(s) ? step_vel(s) : 96u) + dv, 16, 127);
+        step_set_vel(s, nv);
+    }
+
+    /* TWEAK branch: probabilistic alternate-track jump/trigger hint */
+    if (c->tw_branch && s->time == ST_NOTE && c->tw_branch_dst && c->tw_branch_dst <= NTRK) {
+        int do_br = (c->tw_branch == TS_BR_COIN) ? ((ts_rng(&r->rng) & 1u) != 0u)
+                  : (c->tw_branch == TS_BR_TOG)  ? ((r->branch_tog ^= 1u) != 0u)
+                  : ((r->step_cnt & 7u) == 0u);
+        if (do_br) {
+            uint32_t dst_ti = (c->tw_branch_dst - 1u) % NTRK;
+            if (dst_ti != ti && ts_run[dst_ti].an_n < 64u)
+                ts_run[dst_ti].last_note = s->note[0];
+        }
     }
 
     /* Update Canon ring & telemetry (also keeps step_cnt/gate_on/last_note alive on STEP tracks) */
@@ -963,9 +1110,9 @@ static uint32_t ts_commit_to_steps(uint32_t ti, uint32_t bars, uint32_t prt_mode
     ts_ensure_defaults();
     if (!ts_cfg.trk[ti].mode && ts_cfg.trk[ti].lyr_mode != TS_LYR_ACCOMP) return 0u;
 
-    /* Snapshot current Skiff steps + extended masks for Undo */
-    memcpy(ts_undo_buf, t->step, sizeof ts_undo_buf);
-    memcpy(ts_undo_ext, sk_step[ti], sizeof ts_undo_ext);
+    /* Snapshot current Skiff steps + extended masks for per-track Undo */
+    memcpy(ts_undo_buf[ti], t->step, sizeof ts_undo_buf[ti]);
+    memcpy(ts_undo_ext[ti], sk_step[ti], sizeof ts_undo_ext[ti]);
     r->undo_plen = (uint16_t)clamp(t->p[P_SLEN], 1, (int32_t)NSTEP);
     r->undo_valid = 1u;
 
@@ -1027,8 +1174,8 @@ static int ts_undo_commit(uint32_t ti)
     track_t *t = &trk[ti];
     ts_trk_run_t *r = &ts_run[ti];
     if (!r->undo_valid) return 0;
-    memcpy(t->step, ts_undo_buf, sizeof ts_undo_buf);
-    memcpy(sk_step[ti], ts_undo_ext, sizeof ts_undo_ext);
+    memcpy(t->step, ts_undo_buf[ti], sizeof ts_undo_buf[ti]);
+    memcpy(sk_step[ti], ts_undo_ext[ti], sizeof ts_undo_ext[ti]);
     t->p[P_SLEN] = (int16_t)clamp(r->undo_plen, 1, (int32_t)NSTEP);
     r->undo_valid = 0u;
     return 1;

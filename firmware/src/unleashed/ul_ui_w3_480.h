@@ -595,27 +595,31 @@ static void ul_w3_draw_ts_cords_right(uint32_t g, uint32_t ti, uint16_t tc, int3
             sel_ci = midx;
     }
 
-    ul_w3_ts_right_header(g, g == GR_TS_MATRIX ? "MATRIX PATCH WEB" : "CORD ROUTING WEB", "16 CORDS", tc);
+    ul_w3_ts_right_header(g, g == GR_TS_MATRIX ? "MATRIX PATCH WEB" : "CORD ROUTING WEB", "32 CORDS", tc);
 
-    /* Visual Node-to-Node Routing Web (T1..T4 Left -> T1..T4 Right) */
+    /* Visual Node-to-Node Routing Web (T1..T8 Left -> T1..T8 Right) */
+    int32_t web_span_y = web_h - (hd ? 32 : 20);
+    int32_t web_pad_y = web_y + (hd ? 16 : 10);
+    int32_t ndiv = (int32_t)(NTRK > 1u ? NTRK - 1u : 1u);
+    int32_t nh8 = (NTRK > 4u && nh > 18) ? (hd ? 18 : 13) : nh;
     cv_rrect(box_x, web_y, box_w, web_h, hd ? 6 : 4, T_BG, T_SURF);
     for (i = 0u; i < TS_CORD_LIVE; i++) {
         const ts_cord_t *cd = &ts_cfg.cords[i];
         if (!cd->on || !cd->src || !cd->dst) continue;
-        int32_t sy = web_y + (hd ? 22 : 12) + (int32_t)(cd->src_trk % NTRK) * ((web_h - (hd ? 44 : 24)) / 3);
-        int32_t dy = web_y + (hd ? 22 : 12) + (int32_t)(cd->dst_trk % NTRK) * ((web_h - (hd ? 44 : 24)) / 3);
+        int32_t sy = web_pad_y + (int32_t)(cd->src_trk % NTRK) * web_span_y / ndiv;
+        int32_t dy = web_pad_y + (int32_t)(cd->dst_trk % NTRK) * web_span_y / ndiv;
         int sel = (i == sel_ci);
         uint16_t lc = sel ? T_ACCENT : ux_mix(T_BG, T_TRK(cd->src_trk % NTRK), 65);
         if (sel) cv_line_t(lx_node + nw + 2, sy, rx_node - 2, dy, lc, hd ? 3 : 2);
         else     cv_line(lx_node + nw + 2, sy, rx_node - 2, dy, lc);
     }
     for (i = 0u; i < NTRK; i++) {
-        int32_t ny = web_y + (hd ? 22 : 12) + (int32_t)i * ((web_h - (hd ? 44 : 24)) / 3);
+        int32_t ny = web_pad_y + (int32_t)i * web_span_y / ndiv;
         char tn[3] = {'T', (char)('1' + i), 0};
-        cv_rrect(lx_node, ny - nh / 2, nw, nh, 4, T_SURF, T_BG);
-        cv_text_in(lx_node, ny - nh / 2 + (hd ? CAP_IN(S, nh) : 2), nw, &AF_S, tn, T_TRK(i), T_SURF);
-        cv_rrect(rx_node, ny - nh / 2, nw, nh, 4, T_SURF, T_BG);
-        cv_text_in(rx_node, ny - nh / 2 + (hd ? CAP_IN(S, nh) : 2), nw, &AF_S, tn, T_TRK(i), T_SURF);
+        cv_rrect(lx_node, ny - nh8 / 2, nw, nh8, 4, T_SURF, T_BG);
+        cv_text_in(lx_node, ny - nh8 / 2 + (hd ? CAP_IN(S, nh8) : 1), nw, &AF_S, tn, T_TRK(i), T_SURF);
+        cv_rrect(rx_node, ny - nh8 / 2, nw, nh8, 4, T_SURF, T_BG);
+        cv_text_in(rx_node, ny - nh8 / 2 + (hd ? CAP_IN(S, nh8) : 1), nw, &AF_S, tn, T_TRK(i), T_SURF);
     }
 
     /* Live Modulation Depth Meters for Active Cords */
@@ -833,19 +837,21 @@ static void ul_w3_draw_tessera_right_480(uint32_t g, uint32_t ti, uint16_t tc, i
         cv_rrect(box_x + 8, ey + (hd ? 42 : 24), clamp(en_pct * eb_w / 100, 4, eb_w), hd ? 16 : 12, 3,
                  ts_rt.energy_rest ? T_DIM : T_ACCENT, T_RAISE);
 
-        for (i = 0u; i < 4u; i++) {
-            int32_t ry = (hd ? 132 : 82) + (int32_t)i * (hd ? 64 : 34);
-            int32_t rh = hd ? 54 : 28, bw_t = hd ? (box_w - 116) : 134;
+        for (i = 0u; i < NTRK; i++) {
+            int32_t row_pitch = (NTRK > 4u) ? (hd ? 30 : 18) : (hd ? 64 : 34);
+            int32_t ry = (hd ? 132 : 82) + (int32_t)i * row_pitch;
+            int32_t rh = (NTRK > 4u) ? (hd ? 26 : 15) : (hd ? 54 : 28);
+            int32_t bw_t = hd ? (box_w - 116) : 134;
             uint8_t dep = (ts_cfg.en_depth_set & (1u << i)) ? ts_cfg.lf.en_depth[i] : 100u;
             if (ry + rh > h - 4) break;
             cv_rrect(box_x, ry, box_w, rh, 4, T_BG, T_SURF);
             b[0] = 'T'; b[1] = (char)('1' + i); b[2] = 0;
-            cv_text_on(box_x + 8, ry + (hd ? CAP_IN(S, rh) : 8), &AF_S, b, T_TRK(i), T_BG);
-            cv_rrect(box_x + (hd ? 48 : 36), ry + (hd ? 20 : 9), bw_t, hd ? 14 : 10, 3, T_RAISE, T_BG);
-            cv_rrect(box_x + (hd ? 48 : 36), ry + (hd ? 20 : 9), clamp((int32_t)dep * bw_t / 100, 2, bw_t),
-                     hd ? 14 : 10, 3, T_TRK(i), T_RAISE);
+            cv_text_on(box_x + 8, ry + (hd ? CAP_IN(S, rh) : 2), &AF_S, b, T_TRK(i), T_BG);
+            cv_rrect(box_x + (hd ? 48 : 36), ry + (rh - (hd ? 12 : 8)) / 2, bw_t, hd ? 12 : 8, 3, T_RAISE, T_BG);
+            cv_rrect(box_x + (hd ? 48 : 36), ry + (rh - (hd ? 12 : 8)) / 2, clamp((int32_t)dep * bw_t / 100, 2, bw_t),
+                     hd ? 12 : 8, 3, T_TRK(i), T_RAISE);
             fmt_int(b, dep); str_cpy(b + str_len(b), "%", 2);
-            cv_text_r(box_x + box_w - 8, ry + (hd ? CAP_IN(S, rh) : 8), &AF_S, b, T_TEXT, T_BG);
+            cv_text_r(box_x + box_w - 8, ry + (hd ? CAP_IN(S, rh) : 2), &AF_S, b, T_TEXT, T_BG);
         }
         return;
     }
@@ -928,12 +934,14 @@ static void ul_w3_draw_tessera_right_480(uint32_t g, uint32_t ti, uint16_t tc, i
             int32_t cx = x_pad + (int32_t)((xq * (uint32_t)x_span) >> 16);
             cv_line(cx, py + (hd ? 38 : 22), cx, bot_y + 4, T_ACCENT);
         } else if (g == GR_TS_LONG) {
-            static const char *const RNM[4] = {"MEL", "HRM", "BAS", "RHY"};
-            for (i = 0u; i < 4u; i++) {
-                int32_t ry = py + (hd ? 22 : 10) + (int32_t)i * (hd ? 76 : 38);
+            static const char *const RNM[TS_ROLE_N] = {"AUT", "BAS", "RHY", "HRM", "MEL", "ANC"};
+            int32_t row_pitch = (NTRK > 4u) ? (hd ? 36 : 19) : (hd ? 76 : 38);
+            for (i = 0u; i < NTRK; i++) {
+                int32_t ry = py + (hd ? 14 : 6) + (int32_t)i * row_pitch;
                 int32_t bw_l = hd ? (box_w - 130) : 140;
                 int32_t fw = clamp((int32_t)ts_rt.ent_fade_q12[i] * bw_l / 4096, 2, bw_l);
-                cv_text_on(box_x + 10, ry, &AF_S, RNM[ts_guess_role(i) & 3u], T_TRK(i), T_BG);
+                if (ry + (hd ? 18 : 12) > h - 4) break;
+                cv_text_on(box_x + 10, ry, &AF_S, RNM[ts_guess_role(i) % TS_ROLE_N], T_TRK(i), T_BG);
                 cv_rrect(box_x + (hd ? 58 : 44), ry + (hd ? 3 : 2), bw_l, hd ? 14 : 10, 3, T_RAISE, T_BG);
                 cv_rrect(box_x + (hd ? 58 : 44), ry + (hd ? 3 : 2), fw, hd ? 14 : 10, 3,
                          ts_rt.ent_mute[i] ? T_DIM : T_TRK(i), T_RAISE);

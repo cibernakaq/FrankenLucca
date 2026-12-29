@@ -47,9 +47,9 @@ enum { TS_STYLE_CUT, TS_STYLE_FADE };
 enum { TS_PL_ARCH, TS_PL_RISE, TS_PL_FALL, TS_PL_PLAT, TS_PL_VALLEY, TS_PL_WAVES, TS_PL_BUILDS, TS_PL_STEPS, TS_PL_FLAT, TS_PL_USER, TS_PL_N };
 enum { TS_END_STOP, TS_END_LOOP, TS_END_NEW, TS_END_FREE, TS_END_N };
 
-/* Modular Cords */
+/* Modular Cords (all 32 saved slots unlocked live) */
 #define TS_CORD_MAX  32u
-#define TS_CORD_LIVE 16u
+#define TS_CORD_LIVE 32u
 
 enum {
     TS_CS_OFF = 0,
@@ -84,6 +84,8 @@ enum {
     TS_CD_M16_AMT = TS_CD_M1_AMT + 15,
     TS_CD_FILL, TS_CD_TEMPO, TS_CD_VELO, TS_CD_MOD_DEPTH,
     TS_CD_SEQ_DIR, TS_CD_SUB_HUM,
+    TS_CD_GEN_P0, TS_CD_GEN_P1, TS_CD_GEN_P2, TS_CD_GEN_P3,
+    TS_CD_GEN_DENS, TS_CD_GEN_SEED,
     TS_CD_N
 };
 
@@ -188,14 +190,19 @@ typedef struct {
     uint8_t ui_layer_mask;       /* reserved */
     uint8_t sub_div[NTRK];       /* TIMING: 0..7 -> 1..8 subdivisions */
     uint8_t nl_shape[NTRK];      /* LENGTH: 0=STEP, 1=FIXED, 2=GROW, 3=RAND, 4=STACC, 5=LEGATO */
+    /* v5.57 TESSERA ARCHITECT extensions (appended for legacy unversioned TESS load compat) */
+    uint8_t meter_mode;          /* 0=4/4, 1=POLY_3457, 2=AKSAK, 3=AMBIENT_ENO */
+    uint8_t dur_mode;            /* 0=LOOP_8, 1=LOOP_16, 2=LOOP_32, 3=PIECE_MINS */
+    uint8_t speac_en;            /* 0=off, 1=HSMM+SPEAC+ITPRA auto-fill enabled */
+    uint8_t rsv_v557;
 } ts_cfg_t;
 
 /* Runtime state (all large arrays cleanly in .pool) */
 static ts_cfg_t ts_cfg __attribute__((section(".pool")));
 static int8_t   ts_step_acc[NTRK][NSTEP] __attribute__((section(".pool")));
 static uint8_t  ts_acc_cur[NTRK][NSTEP] __attribute__((section(".pool"))); /* current pass climb state */
-static step_t   ts_undo_buf[NSTEP] __attribute__((section(".pool")));
-static uint16_t ts_undo_ext[NSTEP] __attribute__((section(".pool")));
+static step_t   ts_undo_buf[NTRK][NSTEP] __attribute__((section(".pool")));
+static uint16_t ts_undo_ext[NTRK][NSTEP] __attribute__((section(".pool")));
 static uint32_t ts_dx7_bank[32][32] __attribute__((section(".pool"))); /* 32x128B user DX7 bank (VMEM) */
 static uint32_t ts_dx7_used __attribute__((section(".pool")));
 static uint8_t  ts_dx7_sel[NTRK]; /* 0 = standard FM6 slot, 1..32 = user DX7 bank slot */
@@ -203,23 +210,25 @@ static uint8_t  ts_dx7_sel[NTRK]; /* 0 = standard FM6 slot, 1..32 = user DX7 ban
 /* Live generator runtime states */
 typedef struct {
     uint32_t rng;
-    uint16_t reg;
+    uint32_t reg; /* 32-bit Turing Machine shift register (Whitwell 2012) */
     uint8_t  step_idx, scale_deg, last_hit, cur_state, oct_cur;
     uint8_t  bx[4], by[4], bdir, lx[8], ly[8], lv[8], lt[8], gust;
+    float    bfx[4], bfy[4], bvx[4], bvy[4]; /* continuous float32 Tabachnikov billiard */
+    float    orb_ph[8];                      /* Whitney differential polar orbits */
     int8_t   boff[4];
     uint8_t  pos_a, pos_b;
     uint8_t  poly_idx;
     uint32_t poly_step;
-    uint8_t  cs_pos, cs_cap[16], cs_cap_n, cs_auto_y;
+    uint8_t  cs_pos, cs_cap[64], cs_cap_n, cs_auto_y;
     uint32_t sr_n;
     uint8_t  ch_idx, ch_bar, ch_cur_notes[4], ch_cur_n, ch_next_notes[4];
     uint32_t br_cnt[4];
     uint8_t  grd_perturb[3];
     /* Seeded phrase loop + keys capture + Markov learned matrix */
-    uint8_t  src_notes[16], src_len, src_pos;
+    uint8_t  src_notes[64], src_len, src_pos;
     uint8_t  mk_hist[8][4]; /* top-4 learned targets from source per state */
-    /* Answer state */
-    uint8_t  an_n, an_note[16], an_vel[16], an_at[16], an_hold[16];
+    /* Answer state (64-note Eno / Continuator buffer) */
+    uint8_t  an_n, an_note[64], an_vel[64], an_at[64], an_hold[64];
     uint8_t  an_playing, an_gap, an_pass, an_step, an_wait_silence;
     uint16_t an_rep_left;
     /* Sequence Dir / Canon / Branch / Evolve */
@@ -268,6 +277,7 @@ static ts_bend_tap_t ts_bend[NTRK][16] __attribute__((section(".pool")));
 /* Organic Sources + Cords Runtime + Buffers */
 static struct {
     float x[NTRK][3], y[NTRK][3], z[NTRK][3]; /* Sprott jerk circuits (TIDE 1..3) */
+    float sloth_due[NTRK][3];                 /* Deterministic RK4 accumulator (reset on play) */
     uint32_t ochd_ph[NTRK][8];
     uint32_t drift_ph[NTRK];
     int16_t  drift_a[NTRK], drift_b[NTRK];
@@ -287,6 +297,9 @@ static struct {
     int16_t  cord_velo[NTRK];
     int16_t  cord_tempo_q12;
     uint8_t  cord_fill;
+    uint8_t  auto_fill;     /* Huron (2006) ITPRA cadential turnaround fill on bar N-1 */
+    uint8_t  speac_state;   /* 0=STMT(A), 1=EXT(A'), 2=ANT(B), 3=CLMX(C), 4=CONS(A_end) */
+    uint8_t  gen_dirty_mask;/* tracks whose section auto-regen buffer needs refresh */
     /* Long-form live tracking */
     uint32_t lf_blk;
     uint32_t pl_blk;
@@ -345,7 +358,7 @@ static void ts_ensure_defaults(void)
         if (!c->base_oct) c->base_oct = 4u;
         if (!c->oct_span) c->oct_span = 2u;
         ts_run[i].rng = (uint32_t)c->seed * 2654435761u + 1u;
-        ts_run[i].reg = (uint16_t)(0xACE1u ^ (i * 0x1357u));
+        ts_run[i].reg = 0xACE13579u ^ (i * 0x13572468u);
         ts_rt.ent_fade_q12[i] = 4096;
         for (j = 0; j < 4u; j++)
             ts_quad.grid[i][j] = (uint8_t)((i * 2u + j * 3u) % 8u);

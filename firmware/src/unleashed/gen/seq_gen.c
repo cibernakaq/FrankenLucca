@@ -27,6 +27,9 @@ enum {
     SGEN_XRONOMORPH, SGEN_SCHILLINGER, SGEN_HAWKES, SGEN_XENAKIS_CLOUD, SGEN_PINK_1F,
     /* v5.55 Wave 4B Frontier Expansion (27..30) */
     SGEN_MAP_ELITES, SGEN_CHIMERA_SPIKE, SGEN_HILBERT_TONNETZ, SGEN_PETRI_NET,
+    /* v5.57 Unified GEN LAB PRO Live Engines (31..39, streamed via Tessera core) */
+    SGEN_TS_TURNG, SGEN_TS_BOUNC, SGEN_TS_CNSTL, SGEN_TS_SERIS, SGEN_TS_ANSWR,
+    SGEN_TS_MORPH, SGEN_TS_AWAKE, SGEN_TS_QUAD, SGEN_TS_POLY,
     SGEN_N
 };
 
@@ -35,7 +38,8 @@ static const char *const N_SGEN[SGEN_N] = {
     "TONNTZ", "L-SYS", "TINTN", "SIEVE", "MESSN", "V-LDR",
     "LIFE2", "PENDL", "BOIDS", "RUNGL", "GENET",
     "ORACL", "VITER", "PCFG", "WITEK", "XRONO", "SCHIL", "HAWKS", "XENAK", "1/F",
-    "MAPEL", "CHIMR", "HILBR", "PETRI"
+    "MAPEL", "CHIMR", "HILBR", "PETRI",
+    "TURNG", "BOUNC", "CNSTL", "SERIS", "ANSWR", "MORPH", "AWAKE", "QUAD", "POLY"
 };
 static const char *const N_HPROG[6] = {"DRONE", "SWAY", "DEEP", "EPIC", "POP", "MOOD"};
 static const uint8_t SGEN_CA_RULES[4] = {30u, 90u, 110u, 184u};
@@ -872,5 +876,8 @@ static void sgen_apply(track_t *t)
     default: break;
     }
 }
+
+#include "ul_gen_unified.c"
+#include "ul_gen_editor.c"
 
 #endif /* UNLEASHED_SEQ_GEN_H */

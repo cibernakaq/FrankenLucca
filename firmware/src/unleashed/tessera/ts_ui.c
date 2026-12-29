@@ -52,7 +52,8 @@ static const char *const TS_SRC_NAMES[TS_CS_N] = {
 
 static int ts_ui_page(uint32_t g)
 {
-    return (g >= GR_TS_GEN && g <= GR_TS_SCL) || (g >= GR_TS_FORM && g <= GR_TS_PERF);
+    return (g >= GR_TS_GEN && g <= GR_TS_SCL) || (g >= GR_TS_FORM && g <= GR_TS_PERF) ||
+           g == GR_FM6_DX7 || g == GR_GEN_EDIT;
 }
 
 static void ts_dst_label(uint32_t dst, char *out)
@@ -102,6 +103,12 @@ static void ts_dst_label(uint32_t dst, char *out)
     if (dst == TS_CD_MOD_DEPTH)   { str_cpy(out, "MDEP", 7); return; }
     if (dst == TS_CD_SEQ_DIR)     { str_cpy(out, "DIR", 7); return; }
     if (dst == TS_CD_SUB_HUM)     { str_cpy(out, "HUMAN", 7); return; }
+    if (dst == TS_CD_GEN_P0)      { str_cpy(out, "GENP0", 7); return; }
+    if (dst == TS_CD_GEN_P1)      { str_cpy(out, "GENP1", 7); return; }
+    if (dst == TS_CD_GEN_P2)      { str_cpy(out, "GENP2", 7); return; }
+    if (dst == TS_CD_GEN_P3)      { str_cpy(out, "GENP3", 7); return; }
+    if (dst == TS_CD_GEN_DENS)    { str_cpy(out, "GDENS", 7); return; }
+    if (dst == TS_CD_GEN_SEED)    { str_cpy(out, "GSEED", 7); return; }
     str_cpy(out, "DST", 7);
 }
 
@@ -755,14 +762,14 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
         uint32_t cnt = ts_mx_cell(ts_ui_mx_from, ts_ui_mx_to, ts_ui_mx_k, &midx);
         if (c == 0u) {
             *lb = "FROM";
-            val[0] = 'T'; val[1] = (char)('1' + (ts_ui_mx_from & 3u)); val[2] = 0;
-            *ratio = (int32_t)(ts_ui_mx_from & 3u) * 333;
+            val[0] = 'T'; val[1] = (char)('1' + (ts_ui_mx_from % NTRK)); val[2] = 0;
+            *ratio = (int32_t)(ts_ui_mx_from % NTRK) * 1000 / (int32_t)(NTRK > 1u ? NTRK - 1u : 1u);
             return 1;
         }
         if (c == 1u) {
             *lb = "TO";
-            val[0] = 'T'; val[1] = (char)('1' + (ts_ui_mx_to & 3u)); val[2] = 0;
-            *ratio = (int32_t)(ts_ui_mx_to & 3u) * 333;
+            val[0] = 'T'; val[1] = (char)('1' + (ts_ui_mx_to % NTRK)); val[2] = 0;
+            *ratio = (int32_t)(ts_ui_mx_to % NTRK) * 1000 / (int32_t)(NTRK > 1u ? NTRK - 1u : 1u);
             return 1;
         }
         if (c == 2u) {
@@ -789,13 +796,72 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
         if (c == 1u) { uint8_t r = tc->org_rate  ? tc->org_rate  : 50u; *lb = "SWRM RT"; fmt_int(val, r); *ratio = (int32_t)r * 10; return r != 50u; }
         if (c == 2u) {
             static const char *const BM[TS_BUS_N] = {"SUM", "MAX", "MIN", "DIFF"};
-            *lb = "BUS A"; str_cpy(val, BM[ts_cfg.bus[0].mode % TS_BUS_N], 7);
-            *ratio = (int32_t)ts_cfg.bus[0].mode * 1000 / 3; return ts_cfg.bus[0].mode != 0u;
+            uint32_t bi = ts_ui_sublayer & 1u;
+            *lb = bi ? "BUS B" : "BUS A";
+            str_cpy(val, BM[ts_cfg.bus[bi].mode % TS_BUS_N], 7);
+            *ratio = (int32_t)ts_cfg.bus[bi].mode * 1000 / 3;
+            return ts_cfg.bus[bi].mode != 0u;
         }
-        *lb = "A LAG";
-        fmt_int(val, ts_cfg.bus[0].lag);
-        *ratio = (int32_t)ts_cfg.bus[0].lag * 1000 / 12;
-        return ts_cfg.bus[0].lag > 0u;
+        {
+            uint32_t bi = ts_ui_sublayer & 1u;
+            *lb = bi ? "B LAG" : "A LAG";
+            fmt_int(val, ts_cfg.bus[bi].lag);
+            *ratio = (int32_t)ts_cfg.bus[bi].lag * 1000 / 12;
+            return ts_cfg.bus[bi].lag > 0u;
+        }
+
+    case GR_FM6_DX7:
+        if (c == 0u) {
+            *lb = "DX7USR";
+            if (!ts_dx7_sel[ti]) str_cpy(val, "OFF", 7);
+            else { val[0] = 'U'; fmt_int(val + 1, ts_dx7_sel[ti]); }
+            *ratio = (int32_t)ts_dx7_sel[ti] * 1000 / 32;
+            return ts_dx7_sel[ti] != 0u;
+        }
+        if (c == 1u) {
+            *lb = "USED";
+            uint32_t u = ts_dx7_used, cnt = 0u;
+            while (u) { cnt += u & 1u; u >>= 1; }
+            fmt_int(val, (int32_t)cnt); *unit = "/32";
+            *ratio = (int32_t)cnt * 1000 / 32;
+            return cnt > 0u;
+        }
+        if (c == 2u) {
+            *lb = "ACTION";
+            str_cpy(val, ts_dx7_sel[ti] ? "LOAD" : "BANK", 7);
+            *ratio = ts_dx7_sel[ti] ? 1000 : 0;
+            return ts_dx7_sel[ti] != 0u;
+        }
+        *lb = "ENGINE";
+        str_cpy(val, "FM6", 7);
+        *ratio = 1000;
+        return 1;
+
+    case GR_GEN_EDIT:
+        ul_gen_unified_ensure_defaults();
+        if (c == 0u) {
+            static const char *const ET[3] = {"CODE", "GRID", "TABLE"};
+            *lb = "TAB";
+            str_cpy(val, ET[ul_gen_trk[ti].edit_tab % 3u], 7);
+            *ratio = (int32_t)(ul_gen_trk[ti].edit_tab % 3u) * 500;
+            return 1;
+        }
+        if (c == 1u) {
+            *lb = "ENGINE";
+            str_cpy(val, N_SGEN[ul_gen_trk[ti].engine % SGEN_N], 7);
+            *ratio = (int32_t)(ul_gen_trk[ti].engine % SGEN_N) * 1000 / (int32_t)(SGEN_N - 1u);
+            return 1;
+        }
+        if (c == 2u) {
+            *lb = "MODE";
+            str_cpy(val, N_UGRUN[ul_gen_trk[ti].run_mode % UGRUN_N], 7);
+            *ratio = (int32_t)(ul_gen_trk[ti].run_mode % UGRUN_N) * 500;
+            return ul_gen_trk[ti].run_mode != 0u;
+        }
+        *lb = "STATUS";
+        str_cpy(val, ul_gedit_last[ti].ok ? "OK" : (ul_gedit_last[ti].err_code ? "ERR" : "READY"), 7);
+        *ratio = ul_gedit_last[ti].ok ? 1000 : 0;
+        return ul_gedit_last[ti].ok != 0;
 
     case GR_TS_SCL:
         if (c == 0u) {
@@ -809,11 +875,11 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
             return tc->micro_scl != 0u;
         }
         if (c == 1u) {
-            *lb = "DX7USR";
-            if (!ts_dx7_sel[ti]) str_cpy(val, "OFF", 7);
-            else { val[0] = 'U'; fmt_int(val + 1, ts_dx7_sel[ti]); }
-            *ratio = (int32_t)ts_dx7_sel[ti] * 1000 / 32;
-            return ts_dx7_sel[ti] != 0u;
+            *lb = "BANK";
+            fmt_int(val, (int32_t)(TS_MICRO_COUNT + ul_scala_count()));
+            *unit = "s";
+            *ratio = 1000;
+            return 1;
         }
         if (c == 2u) {
             *lb = "KEY";
@@ -934,10 +1000,10 @@ static int ts_ui_card(uint32_t g, uint32_t c, const char **lb, char *val, const 
         if (c == 1u) { *lb = "ENTRIE"; fmt_int(val, ts_cfg.lf.ent_amt); *unit = "%"; *ratio = (int32_t)ts_cfg.lf.ent_amt * 10; return ts_cfg.lf.ent_amt > 0u; }
         if (c == 2u) { *lb = "DWELL"; fmt_int(val, ts_cfg.lf.ent_dwell); *unit = "p"; *ratio = (int32_t)ts_cfg.lf.ent_dwell * 1000 / 8; return ts_cfg.lf.ent_dwell != 2u; }
         {
-            static const char *const EST[4] = {"FADE", "STEP", "GATE", "DRIFT"};
+            static const char *const EST[2] = {"CUT", "FADE"};
             *lb = "STYLE";
-            str_cpy(val, EST[ts_cfg.lf.ent_style & 3u], 7);
-            *ratio = (int32_t)(ts_cfg.lf.ent_style & 3u) * 333;
+            str_cpy(val, EST[ts_cfg.lf.ent_style & 1u], 7);
+            *ratio = (int32_t)(ts_cfg.lf.ent_style & 1u) * 1000;
             return ts_cfg.lf.ent_style > 0u;
         }
 
@@ -1287,8 +1353,24 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
     case GR_TS_ORG:
         if (c == 0u) { uint8_t v = tc->org_speed ? tc->org_speed : 50u; tc->org_speed = (uint8_t)clamp((int32_t)v + s * 2, 1, 100); }
         else if (c == 1u) { uint8_t v = tc->org_rate ? tc->org_rate : 50u; tc->org_rate = (uint8_t)clamp((int32_t)v + s * 2, 1, 100); }
-        else if (c == 2u) ts_cfg.bus[0].mode = (uint8_t)((ts_cfg.bus[0].mode + TS_BUS_N + step) % TS_BUS_N);
-        else ts_cfg.bus[0].lag = (uint8_t)clamp((int32_t)ts_cfg.bus[0].lag + step, 0, 12);
+        else if (c == 2u) { uint32_t bi = ts_ui_sublayer & 1u; ts_cfg.bus[bi].mode = (uint8_t)((ts_cfg.bus[bi].mode + TS_BUS_N + step) % TS_BUS_N); }
+        else { uint32_t bi = ts_ui_sublayer & 1u; ts_cfg.bus[bi].lag = (uint8_t)clamp((int32_t)ts_cfg.bus[bi].lag + step, 0, 12); }
+        break;
+
+    case GR_FM6_DX7:
+        if (c == 0u || c == 2u) {
+            uint8_t nx = (uint8_t)clamp((int32_t)ts_dx7_sel[ti] + step, 0, 32);
+            ts_dx7_sel[ti] = nx;
+            if (nx && (ts_dx7_used & (1u << (nx - 1u)))) fm6_load_dx7_user(ti, nx - 1u);
+        }
+        break;
+
+    case GR_GEN_EDIT:
+        ul_gen_unified_ensure_defaults();
+        if (c == 0u) ul_gen_trk[ti].edit_tab = (uint8_t)((ul_gen_trk[ti].edit_tab + 3u + step) % 3u);
+        else if (c == 1u) ul_gen_trk[ti].engine = (uint8_t)((ul_gen_trk[ti].engine + SGEN_N + step) % SGEN_N);
+        else if (c == 2u) ul_gen_trk[ti].run_mode = (uint8_t)((ul_gen_trk[ti].run_mode + UGRUN_N + step) % UGRUN_N);
+        else { (void)ul_gedit_compile_code(ti, ul_gen_trk[ti].engine, ul_gen_expr[ti], (uint32_t)str_len(ul_gen_expr[ti])); }
         break;
 
     case GR_TS_SCL:
@@ -1296,9 +1378,7 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
             uint32_t total = TS_MICRO_COUNT + 2u + ul_scala_count();
             tc->micro_scl = (uint8_t)((tc->micro_scl + total + step) % total);
         } else if (c == 1u) {
-            uint8_t nx = (uint8_t)clamp((int32_t)ts_dx7_sel[ti] + step, 0, 32);
-            ts_dx7_sel[ti] = nx;
-            if (nx && (ts_dx7_used & (1u << (nx - 1u)))) fm6_load_dx7_user(ti, nx - 1u);
+            tc->oct_span = (uint8_t)clamp((int32_t)(tc->oct_span ? tc->oct_span : 2u) + step, 1, 4);
         } else if (c == 2u) ts_ui_usr_deg = (uint8_t)((ts_ui_usr_deg + 12u + step) % 12u);
         else if (tc->micro_scl == TS_MICRO_COUNT + 1u) {
             ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] = (int16_t)clamp((int32_t)ts_cfg.user_scale_c10[ts_ui_usr_deg % 12u] + s * 50, -1000, 1000);
@@ -1342,7 +1422,7 @@ static void ts_ui_knob(uint32_t g, uint32_t c, int32_t s)
         if (c == 0u) ts_cfg.lf.ch_form = (uint8_t)((ts_cfg.lf.ch_form + TS_FORM_N + step) % TS_FORM_N);
         else if (c == 1u) ts_cfg.lf.ent_amt = (uint8_t)clamp((int32_t)ts_cfg.lf.ent_amt + s * 2, 0, 100);
         else if (c == 2u) ts_cfg.lf.ent_dwell = (uint8_t)clamp((int32_t)ts_cfg.lf.ent_dwell + step, 1, 8);
-        else ts_cfg.lf.ent_style = (uint8_t)((ts_cfg.lf.ent_style + 4u + step) % 4u);
+        else ts_cfg.lf.ent_style = (uint8_t)((ts_cfg.lf.ent_style + 2u + step) % 2u);
         break;
 
     case GR_TS_MAKE:
@@ -1748,8 +1828,8 @@ static void ts_draw_gen(int32_t gw, int32_t gh, uint32_t ti, uint16_t tc)
     }
 
     case TS_ENG_ANSWER: {
-        static const char *const ST[4] = {"PLAY KEYS TO FEED", "LISTENING...", "ANSWERING", "ENO LOOPS"};
-        const char *st = ST[run->an_status & 3u];
+        static const char *const ST[5] = {"PLAY KEYS TO FEED", "LISTENING...", "ANSWERING", "ENO LOOPS", "CONTINUATOR"};
+        const char *st = ST[run->an_status % 5u];
         int32_t bh_a = hd_y ? 26 : 20;
         cv_rrect(10, top + 2, gw - 20, bh_a, 3, T_SURF, T_BG);
         cv_text_in(12, top + 2 + CAP_IN(S, bh_a), gw - 24, &AF_S, st, run->an_status ? tc : T_MID, T_SURF);
@@ -1763,11 +1843,11 @@ static void ts_draw_gen(int32_t gw, int32_t gh, uint32_t ti, uint16_t tc)
                 cv_rrect(bx, py + ph - 4 - bh, (gw - 28) / 16 - 2, bh, 1, tc, T_SURF);
             }
         } else {
-            for (i = 0u; i < run->an_n && i < 16u; i++) {
-                int32_t bx = 14 + (int32_t)(run->an_at[i] & 15u) * (gw - 28) / 16;
+            for (i = 0u; i < run->an_n && i < 64u; i++) {
+                int32_t bx = 14 + (int32_t)(run->an_at[i] & 63u) * (gw - 28) / 64;
                 int32_t by = py + ph - 8 - clamp((int32_t)(run->an_note[i] - 36) * (ph - 14) / 48, 0, ph - 14);
-                int cur = ((run->an_step & 15u) == (run->an_at[i] & 15u));
-                ts_cv_disc(bx + 3, by, cur ? 5 : 3, cur ? T_TEXT : tc, T_SURF);
+                int cur = ((run->an_step & 63u) == (run->an_at[i] & 63u));
+                ts_cv_disc(bx + 2, by, cur ? 4 : 2, cur ? T_TEXT : tc, T_SURF);
             }
         }
         break;
@@ -1867,17 +1947,19 @@ static void ts_draw_cords(int32_t gw, int32_t gh, uint32_t ti)
         cv_text_r(gw - 12, scope_y + 4, &AF_S, KN[cd->kind % TS_CK_N], T_THEME, T_SURF);
     }
 
-    /* Bottom 16-cord patch route selector strip (matches ts_ui_touch hit coordinates) */
+    /* Bottom 16-cord patch route selector strip (paginated over TS_CORD_LIVE=32: bank 1..16 / 17..32) */
     int32_t py = top + sc_h + 4, pw = sc_w / 16;
+    uint32_t bank = (ci >> 4) * 16u;
     uint32_t i;
     for (i = 0u; i < 16u; i++) {
-        int sel = (i == ci);
-        int on = (ts_cfg.cords[i].on && ts_cfg.cords[i].src && ts_cfg.cords[i].dst);
+        uint32_t cidx = bank + i;
+        int sel = (cidx == ci);
+        int on = (ts_cfg.cords[cidx].on && ts_cfg.cords[cidx].src && ts_cfg.cords[cidx].dst);
         int32_t bx = 8 + (int32_t)i * pw;
-        uint16_t bg = sel ? T_THEME : on ? T_TRK(ts_cfg.cords[i].dst_trk % NTRK) : T_SURF;
+        uint16_t bg = sel ? T_THEME : on ? T_TRK(ts_cfg.cords[cidx].dst_trk % NTRK) : T_SURF;
         cv_rrect(bx + 1, py, pw - 2, pill_h, 2, bg, T_BG);
         if (sel) cv_frame(bx, py - 1, pw, pill_h + 2, T_TEXT);
-        char n[4]; fmt_int(n, (int32_t)i + 1);
+        char n[4]; fmt_int(n, (int32_t)cidx + 1);
         cv_text_in(bx + 1, py + CAP_IN(S, pill_h), pw - 2, &AF_S, n, sel ? T_INK : on ? T_TEXT : T_DIM, bg);
     }
 }
@@ -2676,6 +2758,60 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
     case GR_TS_MATRIX: ts_draw_matrix(gw, gh); break;
     case GR_TS_ORG: ts_draw_org(gw, gh, ti); break;
 
+    case GR_FM6_DX7: {
+        int32_t r, k, cw = (gw - 24) / 8, ch = (bot - top - 16) / 4;
+        for (r = 0; r < 4; r++) {
+            for (k = 0; k < 8; k++) {
+                uint32_t slot = (uint32_t)(r * 8 + k);
+                int has = (ts_dx7_used & (1u << slot)) != 0u;
+                int sel = (ts_dx7_sel[ti] == (uint8_t)(slot + 1u));
+                int32_t bx = 12 + k * cw, by = top + 8 + r * ch;
+                uint16_t bg = sel ? T_THEME : (has ? T_RAISE : T_SURF);
+                char nb[6];
+                cv_rrect(bx + 2, by + 2, cw - 4, ch - 4, 3, bg, T_BG);
+                nb[0] = 'U'; fmt_int(nb + 1, (int32_t)slot + 1);
+                cv_text_in(bx + 2, by + CAP_IN(S, ch), cw - 4, &AF_S, nb, sel ? T_INK : (has ? T_TEXT : T_DIM), bg);
+            }
+        }
+        break;
+    }
+
+    case GR_GEN_EDIT: {
+        ul_gen_unified_ensure_defaults();
+        uint32_t tab = ul_gen_trk[ti].edit_tab % 3u;
+        cv_rrect(8, top + 2, gw - 16, hd_y ? 26 : 18, 3, T_SURF, T_BG);
+        cv_text_on(14, top + 2 + CAP_IN(S, hd_y ? 26 : 18), &AF_S,
+                   tab == 0u ? "FL-CODE" : tab == 1u ? "FL-GRID" : "FL-TABLE", T_THEME, T_SURF);
+        cv_text_r(gw - 14, top + 2 + CAP_IN(S, hd_y ? 26 : 18), &AF_S,
+                  N_SGEN[ul_gen_trk[ti].engine % SGEN_N], tc, T_SURF);
+        if (tab == 0u) {
+            cv_rrect(8, top + 34, gw - 16, hd_y ? 48 : 30, 3, T_BG, T_SURF);
+            cv_text_fit(14, top + (hd_y ? 48 : 42), &AF_S, ul_gen_expr[ti], T_TEXT, T_BG, gw - 28);
+            cv_text_on(14, top + (hd_y ? 96 : 74), &AF_S,
+                       ul_gedit_last[ti].summary[0] ? ul_gedit_last[ti].summary : "READY (K4:COMPILE)",
+                       ul_gedit_last[ti].ok ? T_ACCENT : T_MID, T_BG);
+        } else if (tab == 1u) {
+            int32_t r, k, cw = (gw - 24) / 4, ch = (bot - top - 44) / 4;
+            for (r = 0; r < 4; r++) for (k = 0; k < 4; k++) {
+                int32_t bx = 12 + k * cw, by = top + 36 + r * ch;
+                char nb[4];
+                fmt_int(nb, (int32_t)ul_gen_quad[ti][r][k]);
+                cv_rrect(bx + 2, by + 2, cw - 4, ch - 4, 3, T_SURF, T_BG);
+                cv_text_in(bx + 2, by + CAP_IN(S, ch), cw - 4, &AF_S, nb, tc, T_SURF);
+            }
+        } else {
+            int32_t k, cw = (gw - 24) / 6, ch = (bot - top - 48) / 2;
+            for (k = 0; k < 12; k++) {
+                int32_t bx = 12 + (k % 6) * cw, by = top + 38 + (k / 6) * ch;
+                char nb[4];
+                fmt_int(nb, (int32_t)ul_gen_row12[ti][k]);
+                cv_rrect(bx + 2, by + 2, cw - 4, ch - 4, 3, T_SURF, T_BG);
+                cv_text_in(bx + 2, by + CAP_IN(S, ch), cw - 4, &AF_S, nb, T_TEXT, T_SURF);
+            }
+        }
+        break;
+    }
+
     case GR_TS_SCL: {
         uint32_t ms = cfg->micro_scl;
         uint32_t cnt = 12u, off_start = 0u, n_bars;
@@ -2835,11 +2971,11 @@ static void ts_ui_graph(uint32_t g, uint32_t c)
     case GR_TS_LONG: {
         int32_t lh = (bot - top - 8) / (int32_t)NTRK;
         int32_t bx0 = hd_w ? 52 : 38;
-        static const char *const RNM[4] = {"MEL", "HRM", "BAS", "RHY"};
+        static const char *const RNM[TS_ROLE_N] = {"AUT", "BAS", "RHY", "HRM", "MEL", "ANC"};
         for (i = 0u; i < NTRK; i++) {
             int32_t ly = top + 2 + (int32_t)i * lh;
             int32_t fw = (gw - bx0 - 14) * (int32_t)clamp(ts_rt.ent_fade_q12[i], 0, 4096) / 4096;
-            cv_text_on(8, ly + CAP_IN(S, lh), &AF_S, RNM[ts_guess_role(i) & 3u], T_TRK(i), T_BG);
+            cv_text_on(8, ly + CAP_IN(S, lh), &AF_S, RNM[ts_guess_role(i) % TS_ROLE_N], T_TRK(i), T_BG);
             cv_rrect(bx0, ly + 3, gw - (bx0 + 8), lh - 7, 2, T_SURF, T_BG);
             cv_rrect(bx0 + 2, ly + 5, fw, lh - 11, 2, ts_rt.ent_mute[i] ? T_DIM : T_TRK(i), T_SURF);
         }

@@ -4451,7 +4451,7 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         }
         if (sub >= 50u && sub <= 54u)
             return ul_ola5_sysex_handle(a, n);
-        if (sub == 55u || sub == 56u)
+        if (sub == 55u || sub == 56u || sub == 57u)
             return ed_crv_seq_pro(sub, n >= 2u ? a + 2u : a, n >= 2u ? n - 2u : 0u);
         if (sub >= 64u && sub <= 70u)
             return ul_v548_parity_sysex_handle(a, n);

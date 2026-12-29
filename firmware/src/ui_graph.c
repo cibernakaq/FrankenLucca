@@ -7892,6 +7892,8 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     case GR_TS_MAKE:
     case GR_TS_LAND:
     case GR_TS_SCL:
+    case GR_FM6_DX7:
+    case GR_GEN_EDIT:
     case GR_TS_FORM:
     case GR_TS_LEN:
     case GR_TS_TIMING:
@@ -8571,6 +8573,8 @@ static void draw_graph(void)
         case GR_TS_MAKE:
         case GR_TS_LAND:
         case GR_TS_SCL:
+        case GR_FM6_DX7:
+        case GR_GEN_EDIT:
         case GR_SMAT:
         case GR_SMGRID:
         case GR_OPQ:

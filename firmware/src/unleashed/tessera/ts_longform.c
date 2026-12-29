@@ -61,8 +61,8 @@ static uint32_t ts_lf_proj_seed(void)
 
 static uint32_t ts_lf_phrase_bars(void)
 {
-    static const uint8_t PB[3] = {4u, 8u, 16u};
-    return PB[ts_cfg.lf.ch_phrase % 3u];
+    static const uint8_t PB[5] = {4u, 8u, 16u, 32u, 64u};
+    return PB[ts_cfg.lf.ch_phrase % 5u];
 }
 
 static int ts_has_active_gen(uint32_t ti)
@@ -159,7 +159,9 @@ static uint32_t ts_guess_role(uint32_t ti)
     const track_t *t = &trk[ti];
     const ts_trk_cfg_t *c = &ts_cfg.trk[ti];
     if (c->mode == TS_ENG_CHORD || t->p[P_CHRD]) return TS_ROLE_HARM;
-    if (c->mode == TS_ENG_ATLAS || t->engine == ENGI_DRUM || t->engine == ENGI_DRUMX || t->engine == ENGI_NOISEPRO || t->engine == ENGI_HEX)
+    if (c->mode == TS_ENG_ATLAS || t->engine == ENGI_DRUM || t->engine == ENGI_DRUMX ||
+        t->engine == ENGI_NOISEPRO || t->engine == ENGI_HEX ||
+        t->engine == ENGI_PHISEM || t->engine == ENGI_PLATE_2D || t->engine == ENGI_COLLIDE_NL)
         return TS_ROLE_RHY;
     if (t->p[P_TRANS] <= -12 || (ts_run[ti].last_note && ts_run[ti].last_note < 48u))
         return TS_ROLE_BASS;
@@ -208,7 +210,7 @@ static void ts_entries_eval_phrase(uint32_t phrase_idx, int is_section_edge, uin
         for (uint32_t r = 0; r < 4u && out_now < max_out; r++) {
             uint32_t pick = (ts_lf_hash(seed, phrase_idx, 10u + r) % NTRK);
             for (uint32_t k = 0; k < NTRK && out_now < max_out; k++) {
-                uint32_t tr = (pick + k) & 7u;
+                uint32_t tr = (pick + k) % NTRK;
                 if (!(present & (1u << tr)) || (anchors & (1u << tr))) continue;
                 if (ts_guess_role(tr) == OUT_ORD[r]) {
                     ts_rt.ent_mute[tr] = 1u;
@@ -243,6 +245,9 @@ static void ts_longform_play(void)
     ts_rt.energy_ph = 0u;
     ts_rt.energy_rest = 0u;
     ts_rt.energy_q15 = 0;
+    ts_rt.auto_fill = 0u;
+    ts_rt.speac_state = 0u;
+    ts_rt.gen_dirty_mask = 0u;
     for (i = 0; i < NTRK; i++) {
         ts_rt.ent_mute[i] = 0u;
         ts_rt.ent_fade_q12[i] = 4096;
@@ -291,11 +296,16 @@ static void ts_longform_bar(uint32_t bar_idx)
     ts_ensure_defaults();
     for (ti = 0; ti < NTRK; ti++) ts_cord_hold_bar(ti);
 
+    /* Huron (2006) ITPRA cadential anticipation fill on final bar N-1 of each phrase */
+    ts_rt.auto_fill = (pbars >= 2u && ((bar_idx + 1u) % pbars) == 0u && ts_cfg.speac_en) ? 1u : 0u;
+
     if (bar_idx == 0u || (bar_idx % pbars) != 0u) return;
 
     uint32_t phrase_idx = bar_idx / pbars;
     int sec_moved = 0;
     uint32_t global_letter = 0u;
+    /* SPEAC (Cope 1987-2005) + HSMM dwell state tracking */
+    uint32_t speac_next = 0u;
 
     /* Project CHAIN progression */
     if (ts_cfg.lf.ch_form && ts_cfg.lf.ch_form < TS_FORM_N) {
@@ -306,18 +316,27 @@ static void ts_longform_bar(uint32_t bar_idx)
             ts_rt.ch_rep_cnt = 0u;
             sec_moved = 1;
             uint32_t xq = ts_pl_x_q16();
-            if (ts_pl_total_blocks() && xq >= 55705u) { /* last 15%: Return home to A */
+            if (ts_pl_total_blocks() && xq >= 55705u) { /* last 15%: Return home to A (CONS) */
                 ts_rt.ch_sec = 0u;
+                speac_next = 4u;
             } else if (ts_cfg.lf.ch_wander && (ts_lf_hash(ts_lf_proj_seed(), phrase_idx, 77u) % 100u) < ts_cfg.lf.ch_wander) {
                 ts_rt.ch_sec = (uint8_t)(ts_lf_hash(ts_lf_proj_seed(), phrase_idx, 88u) % flen);
+                speac_next = 2u; /* ANT */
             } else {
                 ts_rt.ch_sec = (uint8_t)((ts_rt.ch_sec + 1u) % flen);
+                speac_next = (ts_rt.ch_sec == 0u) ? 0u : (ts_rt.ch_sec == 1u ? 1u : (ts_rt.ch_sec == 2u ? 2u : 3u));
             }
+        } else {
+            speac_next = (ts_rt.ch_rep_cnt + 1u >= rep) ? 2u : 1u;
         }
         global_letter = TS_FORMS[ts_cfg.lf.ch_form][ts_rt.ch_sec % flen];
     } else if ((phrase_idx % 4u) == 0u) {
         sec_moved = 1;
+        speac_next = 0u;
     }
+    ts_rt.speac_state = (uint8_t)speac_next;
+    if (sec_moved)
+        ts_rt.gen_dirty_mask = (uint8_t)((1u << NTRK) - 1u);
 
     for (ti = 0; ti < NTRK; ti++) {
         ts_trk_cfg_t *c = &ts_cfg.trk[ti];
@@ -449,35 +468,39 @@ static void ts_generate_snapshot(void)
     }
 }
 
+static void set_engine_of(track_t *t, uint32_t ei);
+
+/* Zero-large-stack in-place swap (< 256 B stack; fixes previous ~94 KB stack overflow risk) */
+static void ts_mem_swap(void *a, void *b, uint32_t n)
+{
+    uint8_t *pa = (uint8_t *)a, *pb = (uint8_t *)b;
+    uint8_t buf[64];
+    while (n > 0u) {
+        uint32_t k = n > 64u ? 64u : n;
+        memcpy(buf, pa, k);
+        memcpy(pa, pb, k);
+        memcpy(pb, buf, k);
+        pa += k; pb += k; n -= k;
+    }
+}
+
 static void ts_generate_swap(void)
 {
     uint32_t i;
-    ts_gen_bak_t tmp;
     if (!ts_gen_bak.valid) return;
-    tmp.bpm = song.g[G_BPM];
-    tmp.g_swing = song.g[G_SWING];
-    memcpy(&tmp.cfg, &ts_cfg, sizeof ts_cfg);
-    song.g[G_BPM] = ts_gen_bak.bpm;
-    song.g[G_SWING] = ts_gen_bak.g_swing;
-    memcpy(&ts_cfg, &ts_gen_bak.cfg, sizeof ts_cfg);
+    { int16_t tb = song.g[G_BPM]; song.g[G_BPM] = ts_gen_bak.bpm; ts_gen_bak.bpm = tb; }
+    { int16_t ts = song.g[G_SWING]; song.g[G_SWING] = ts_gen_bak.g_swing; ts_gen_bak.g_swing = ts; }
+    ts_mem_swap(&ts_cfg, &ts_gen_bak.cfg, (uint32_t)sizeof ts_cfg);
     for (i = 0; i < NTRK; i++) {
-        tmp.engines[i] = trk[i].eng_req;
-        tmp.presets[i] = trk[i].preset;
-        memcpy(tmp.tp[i], trk[i].p, sizeof tmp.tp[i]);
-        memcpy(tmp.steps[i], trk[i].step, sizeof tmp.steps[i]);
+        uint8_t te = trk[i].eng_req, tp = trk[i].preset;
         trk[i].eng_req = ts_gen_bak.engines[i];
         trk[i].engine  = ts_gen_bak.engines[i];
         trk[i].preset  = ts_gen_bak.presets[i];
-        memcpy(trk[i].p, ts_gen_bak.tp[i], sizeof trk[i].p);
-        memcpy(trk[i].step, ts_gen_bak.steps[i], sizeof trk[i].step);
-        ts_gen_bak.engines[i] = tmp.engines[i];
-        ts_gen_bak.presets[i] = tmp.presets[i];
-        memcpy(ts_gen_bak.tp[i], tmp.tp[i], sizeof ts_gen_bak.tp[i]);
-        memcpy(ts_gen_bak.steps[i], tmp.steps[i], sizeof ts_gen_bak.steps[i]);
+        ts_gen_bak.engines[i] = te;
+        ts_gen_bak.presets[i] = tp;
+        ts_mem_swap(trk[i].p, ts_gen_bak.tp[i], (uint32_t)sizeof trk[i].p);
+        ts_mem_swap(trk[i].step, ts_gen_bak.steps[i], (uint32_t)sizeof trk[i].step);
     }
-    ts_gen_bak.bpm = tmp.bpm;
-    ts_gen_bak.g_swing = tmp.g_swing;
-    memcpy(&ts_gen_bak.cfg, &tmp.cfg, sizeof ts_cfg);
     ts_longform_play();
 }
 
@@ -524,17 +547,18 @@ static void ts_generate_piece(void)
     uint8_t scale = STYLE_SCALES[(TS_GRND()) % 5u];
     song.g[G_BPM] = (int16_t)TS_GRR(STYLE_BPM[style][0], STYLE_BPM[style][1]);
 
-    /* Configure tracks coherently with verified non-retired Unleashed engines & presets */
-    static const uint8_t ENG_POOL[4] = {ENGI_VAPRO, 0u /* ANALOG */, 12u /* FM6 */, ENGI_WAVE};
+    /* Configure all 8 tracks coherently via set_engine_of() so presets never carry garbage params */
+    static const uint8_t ENG_POOL[8] = {ENGI_DRUM, ENGI_VAPRO, 0u /* ANALOG */, 12u /* FM6 */, ENGI_WAVE, ENGI_PLAITS, ENGI_PHISEM, ENGI_VITALIS};
+    static const uint8_t POLY_SLEN[4] = {12u, 16u, 20u, 28u};
     for (i = 0; i < NTRK; i++) {
         uint8_t mode = STYLE_MODES[style][i & 7u];
-        uint8_t eng = (mode == TS_ENG_ATLAS) ? ENGI_DRUM : ENG_POOL[(i + style) & 3u];
+        uint8_t eng = (mode == TS_ENG_ATLAS) ? ENGI_DRUM : ENG_POOL[(i + style) & 7u];
         ts_trk_cfg_t *c = &ts_cfg.trk[i];
         memset(c, 0, sizeof *c);
         c->mode = mode;
         c->seed = (uint16_t)(1u + (TS_GRND() & 0x7FFFu));
         c->tur_len = 8u; c->tur_prob = (uint8_t)TS_GRR(15, 45); c->tur_span = 2u;
-        c->euc_steps = (uint8_t)(style == 4u ? (9u + i * 2u) : 16u);
+        c->euc_steps = (uint8_t)(ts_cfg.meter_mode == 1u ? POLY_SLEN[i & 3u] : (style == 4u ? (9u + i * 2u) : 16u));
         c->euc_pulses = (uint8_t)TS_GRR(3, 7);
         c->euc_rot = (uint8_t)TS_GRR(0, 7);
         c->mkv_leap = (uint8_t)TS_GRR(2, 5); c->mkv_dens = (uint8_t)TS_GRR(60, 88); c->mkv_span = 2u;
@@ -546,10 +570,10 @@ static void ts_generate_piece(void)
         c->poly_pitch[0] = 0u; c->poly_pitch[1] = 2u; c->poly_pitch[2] = 4u; c->poly_pitch[3] = 7u;
         c->poly_span = 2u;
         c->qd_dir = (uint8_t)TS_GRR(0, 3); c->qd_prob = 85u; c->qd_range = 2u;
-        c->cs_y = 7u; c->cs_size = 3u; c->cs_dens = 60u; c->cs_auto = 1u; c->cs_len = 8u;
+        c->cs_y = 7u; c->cs_size = 3u; c->cs_dens = 60u; c->cs_auto = (uint8_t)(ts_cfg.meter_mode == 3u ? 2u : 1u); c->cs_len = 8u;
         c->sr_start = (uint8_t)TS_GRR(0, 32); c->sr_intv = 1u; c->sr_loop = 8u;
         c->ch_prog = (uint8_t)TS_GRR(0, 7); c->ch_bars = 2u; c->ch_hit = 1u; c->ch_breath = (uint8_t)(i == 0u ? 0u : 2u);
-        c->an_mode = 1u; c->an_vary = 35u; c->an_time = 4u; c->an_len = 4u; c->an_fade = 4u;
+        c->an_mode = (uint8_t)(ts_cfg.meter_mode == 3u ? 0u : 1u); c->an_vary = 35u; c->an_time = 4u; c->an_len = 4u; c->an_fade = (uint8_t)(ts_cfg.meter_mode == 3u ? 100u : 4u);
         c->acc_lim = 7u;
         c->ev_every = 4u; c->ev_amount = (uint8_t)TS_GRR(10, 35); c->ev_lock = 40u;
         c->org_speed = (uint8_t)TS_GRR(35, 65); c->org_rate = (uint8_t)TS_GRR(35, 65);
@@ -557,23 +581,24 @@ static void ts_generate_piece(void)
         c->nl_mode = TS_NL_STEP; c->nl_len = 2u;
         c->form = TS_FORM_OFF; c->contrast = 45u; c->develop = 25u;
 
-        trk[i].eng_req = eng;
-        trk[i].engine  = eng;
+        set_engine_of(&trk[i], eng);
         trk[i].p[P_ROOT]  = (int16_t)root;
         trk[i].p[P_SCALE] = (int16_t)scale;
-        trk[i].p[P_TRANS] = (int16_t)(i == 0u ? -12 : i == 3u ? 12 : 0);
-        trk[i].p[P_LEVEL] = (int16_t)(i == 0u ? 92 : 82);
-        trk[i].p[P_PAN]   = (int16_t)(i == 1u ? -24 : i == 2u ? 24 : 0);
-        trk[i].p[P_DLY]   = (int16_t)(mode == TS_ENG_ATLAS ? 8 : TS_GRR(20, 52));
-        trk[i].p[P_REV]   = (int16_t)(mode == TS_ENG_ATLAS ? 18 : TS_GRR(35, 72));
-        trk[i].p[P_SDIV]  = (int16_t)(i == 2u ? 1 : 2); /* half / quarter / 16th feel */
+        trk[i].p[P_TRANS] = (int16_t)(i == 0u ? -12 : (i == 3u || i == 7u) ? 12 : 0);
+        trk[i].p[P_LEVEL] = (int16_t)(i == 0u ? 92 : 76);
+        trk[i].p[P_PAN]   = (int16_t)((i & 1u) ? -22 - (int32_t)(i * 3u) : 22 + (int32_t)(i * 3u));
+        trk[i].p[P_DLY]   = (int16_t)(mode == TS_ENG_ATLAS ? 8 : TS_GRR(18, 48));
+        trk[i].p[P_REV]   = (int16_t)(mode == TS_ENG_ATLAS ? 18 : TS_GRR(32, 68));
+        trk[i].p[P_SLEN]  = (int16_t)(ts_cfg.meter_mode == 1u ? POLY_SLEN[i & 3u] : 16);
+        trk[i].p[P_SDIV]  = (int16_t)(ts_cfg.meter_mode == 3u ? 0 : ((i == 2u || i == 6u) ? 1 : 2));
         trk[i].p[P_MUTE]  = 0;
+        ul_aksak_mode[i]  = (uint8_t)(ts_cfg.meter_mode == 2u ? (1u + (i % 4u)) : 0u);
         ts_reset_track_seed(i);
     }
 
-    /* Long-form architecture & Organic cords for living motion */
+    /* Long-form architecture & duration mode */
     ts_cfg.lf.ch_form   = (uint8_t)TS_GRR(1, 6);
-    ts_cfg.lf.ch_phrase = 1u; /* 8 bars */
+    ts_cfg.lf.ch_phrase = (uint8_t)(ts_cfg.dur_mode == 0u ? 0u : ts_cfg.dur_mode == 1u ? 1u : ts_cfg.dur_mode == 2u ? 2u : 1u);
     ts_cfg.lf.ch_wander = (uint8_t)TS_GRR(20, 55);
     ts_cfg.lf.ent_amt   = (uint8_t)TS_GRR(35, 70);
     ts_cfg.lf.ent_dwell = 2u;
@@ -581,14 +606,19 @@ static void ts_generate_piece(void)
     ts_cfg.lf.ent_fade  = 1u;
     ts_cfg.lf.en_arc    = (uint8_t)TS_GRR(30, 65);
     ts_cfg.lf.en_rests  = (uint8_t)(style == 1u || style == 5u ? 35u : 15u);
+    if (ts_cfg.dur_mode == 3u && !ts_cfg.lf.pl_len_idx) ts_cfg.lf.pl_len_idx = 5u; /* 5 min planned piece */
 
-    /* Wire 4 organic cords (TIDE/SWARM -> CUT/SHP/PAN/DLY) */
+    /* Wire 8 organic cords across all 8 tracks (TIDE/SWARM -> CUT/SHP/PAN/DLY/REV/GEN) */
     for (i = 0; i < TS_CORD_LIVE; i++) ts_cfg.cords[i].on = 0u;
-    for (i = 0; i < 4u; i++) {
+    for (i = 0; i < NTRK && i < TS_CORD_LIVE; i++) {
+        static const uint8_t CD_POOL[8] = {
+            TS_CD_CUT, TS_CD_SHP, TS_CD_PAN, TS_CD_DLY,
+            TS_CD_REV, TS_CD_LFO_RTE, TS_CD_CUT, TS_CD_PAN
+        };
         ts_cfg.cords[i].on = 1u;
-        ts_cfg.cords[i].src = (uint8_t)(TS_CS_TIDE1 + (i % 3u));
+        ts_cfg.cords[i].src = (uint8_t)(i < 3u ? (TS_CS_TIDE1 + i) : (TS_CS_SWARM1 + (i - 3u)));
         ts_cfg.cords[i].src_trk = (uint8_t)i;
-        ts_cfg.cords[i].dst = (uint8_t)(i == 0u ? TS_CD_CUT : i == 1u ? TS_CD_SHP : i == 2u ? TS_CD_PAN : TS_CD_DLY);
+        ts_cfg.cords[i].dst = CD_POOL[i & 7u];
         ts_cfg.cords[i].dst_trk = (uint8_t)i;
         ts_cfg.cords[i].kind = TS_CK_BI;
         ts_cfg.cords[i].amt = (int8_t)TS_GRR(22, 48);

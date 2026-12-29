@@ -507,7 +507,7 @@ int main(void)
     }
 
     /* ---- 4. Wave 4A + 4B: ALL 13 New GEN LAB Engines (18..30) ---- */
-    CHECK(SGEN_N == 31, "Wave 4: SGEN_N == 31 (18 classic/theory + 9 academic + 4 frontier)");
+    CHECK(SGEN_N == 40, "Wave 4: SGEN_N == 40 (18 classic/theory + 9 academic + 4 frontier + 9 live Tessera)");
 
     /* Seed track 1 with a reference motif so Factor Oracle & HMM Viterbi have rich input */
     for (uint32_t i = 0u; i < 16u; i++) {

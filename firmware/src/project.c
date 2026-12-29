@@ -3265,6 +3265,9 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
     {
         uint16_t n_acc = 0u;
         h_sub = ul_tlv_begin(&w, "TESS");
+        /* v5.57 versioned TSV2 header (legacy unversioned TESS still loaded cleanly below) */
+        ul_tlv_put_bytes(&w, "TSV2", 4u);
+        ul_tlv_put_u16(&w, (uint16_t)sizeof ts_cfg);
         ul_tlv_put_bytes(&w, &ts_cfg, sizeof ts_cfg);
         ul_tlv_put_u8(&w, (uint8_t)NTRK);
         for (t = 0u; t < NTRK; t++)
@@ -3278,6 +3281,18 @@ static uint32_t proj_save_f12(uint8_t *buf, uint32_t cap)
                     ul_tlv_put_u16(&w, (uint16_t)i);
                     ul_tlv_put_u8(&w, (uint8_t)ts_step_acc[t][i]);
                 }
+        ul_tlv_end(&w, h_sub);
+        /* v5.57 GLAB subchunk: unified 40-engine GEN LAB PRO + FL-GEN-EDIT + DX7 bank meta */
+        h_sub = ul_tlv_begin(&w, "GLAB");
+        ul_tlv_put_bytes(&w, "GLB1", 4u);
+        ul_tlv_put_u8(&w, (uint8_t)NTRK);
+        ul_tlv_put_bytes(&w, ul_gen_trk, sizeof ul_gen_trk);
+        ul_tlv_put_bytes(&w, ul_gen_expr, sizeof ul_gen_expr);
+        ul_tlv_put_bytes(&w, ul_gen_quad, sizeof ul_gen_quad);
+        ul_tlv_put_bytes(&w, ul_gen_row12, sizeof ul_gen_row12);
+        ul_tlv_put_bytes(&w, ul_gen_life16, sizeof ul_gen_life16);
+        ul_tlv_put_bytes(&w, ts_dx7_sel, sizeof ts_dx7_sel);
+        ul_tlv_put_u32(&w, ts_dx7_used);
         ul_tlv_end(&w, h_sub);
     }
     ul_tlv_write_chunk(&w, "ARPC", ul_arp_cfg, sizeof ul_arp_cfg);
@@ -4040,22 +4055,52 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
                     memset(&sgen, 0, sizeof sgen);
                     memcpy(&sgen, sd, slen);
                     sgen_ensure_defaults();
-                } else if (memcmp(stag, "TESS", 4u) == 0 && slen >= sizeof ts_cfg + 3u) {
-                    uint32_t off = (uint32_t)sizeof ts_cfg;
+                } else if (memcmp(stag, "TESS", 4u) == 0 && slen >= 7u) {
+                    uint32_t off = 0u, cfg_sz = (uint32_t)sizeof ts_cfg;
                     uint16_t n_acc;
-                    memcpy(&ts_cfg, sd, sizeof ts_cfg);
-                    off += 1u; /* ntrk */
-                    n_acc = ul_f12_rd16(sd + off);
-                    off += 2u;
-                    for (i = 0u; i < n_acc && off + 4u <= slen; i++) {
-                        uint8_t ti = sd[off];
-                        uint16_t si = ul_f12_rd16(sd + off + 1u);
-                        int8_t av = (int8_t)sd[off + 3u];
-                        off += 4u;
-                        if (ti < NTRK && si < NSTEP)
-                            ts_step_acc[ti][si] = av;
+                    if (slen >= 6u && memcmp(sd, "TSV2", 4u) == 0) {
+                        uint16_t saved_sz = ul_f12_rd16(sd + 4u);
+                        off = 6u;
+                        if (off + saved_sz + 3u <= slen) {
+                            memset(&ts_cfg, 0, sizeof ts_cfg);
+                            memcpy(&ts_cfg, sd + off, saved_sz < cfg_sz ? saved_sz : cfg_sz);
+                            off += saved_sz;
+                        }
+                    } else if (slen >= cfg_sz + 3u) {
+                        memcpy(&ts_cfg, sd, cfg_sz);
+                        off = cfg_sz;
+                    } else if (slen >= (cfg_sz - 4u) + 3u) {
+                        /* Legacy pre-v5.57 unversioned TESS chunk without 4-byte Architect tail */
+                        memset(&ts_cfg, 0, sizeof ts_cfg);
+                        memcpy(&ts_cfg, sd, cfg_sz - 4u);
+                        off = cfg_sz - 4u;
+                    }
+                    if (off > 0u && off + 3u <= slen) {
+                        off += 1u; /* ntrk */
+                        n_acc = ul_f12_rd16(sd + off);
+                        off += 2u;
+                        for (i = 0u; i < n_acc && off + 4u <= slen; i++) {
+                            uint8_t ti = sd[off];
+                            uint16_t si = ul_f12_rd16(sd + off + 1u);
+                            int8_t av = (int8_t)sd[off + 3u];
+                            off += 4u;
+                            if (ti < NTRK && si < NSTEP)
+                                ts_step_acc[ti][si] = av;
+                        }
                     }
                     ts_ensure_defaults();
+                } else if (memcmp(stag, "GLAB", 4u) == 0 && slen >= 5u && memcmp(sd, "GLB1", 4u) == 0) {
+                    uint32_t off = 5u; /* "GLB1" + ntrk */
+                    if (off + sizeof ul_gen_trk <= slen) { memcpy(ul_gen_trk, sd + off, sizeof ul_gen_trk); off += (uint32_t)sizeof ul_gen_trk; }
+                    if (off + sizeof ul_gen_expr <= slen) { memcpy(ul_gen_expr, sd + off, sizeof ul_gen_expr); off += (uint32_t)sizeof ul_gen_expr; }
+                    if (off + sizeof ul_gen_quad <= slen) { memcpy(ul_gen_quad, sd + off, sizeof ul_gen_quad); off += (uint32_t)sizeof ul_gen_quad; }
+                    if (off + sizeof ul_gen_row12 <= slen) { memcpy(ul_gen_row12, sd + off, sizeof ul_gen_row12); off += (uint32_t)sizeof ul_gen_row12; }
+                    if (off + sizeof ul_gen_life16 <= slen) { memcpy(ul_gen_life16, sd + off, sizeof ul_gen_life16); off += (uint32_t)sizeof ul_gen_life16; }
+                    if (off + sizeof ts_dx7_sel <= slen) { memcpy(ts_dx7_sel, sd + off, sizeof ts_dx7_sel); off += (uint32_t)sizeof ts_dx7_sel; }
+                    if (off + 4u <= slen) {
+                        ts_dx7_used = (uint32_t)sd[off] | ((uint32_t)sd[off+1u] << 8) | ((uint32_t)sd[off+2u] << 16) | ((uint32_t)sd[off+3u] << 24);
+                    }
+                    ul_gen_unified_inited = 1u;
                 } else if (memcmp(stag, "ARPC", 4u) == 0 && slen <= sizeof ul_arp_cfg) {
                     memcpy(ul_arp_cfg, sd, slen);
                 } else if (memcmp(stag, "MLAN", 4u) == 0 && slen >= sizeof ul_mlane_cfg + 4u) {

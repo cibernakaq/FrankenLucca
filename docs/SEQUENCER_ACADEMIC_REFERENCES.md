@@ -1,6 +1,6 @@
 # Sequencer Academic References & Mathematical Conformance
 
-This document records the authoritative peer-reviewed literature, governing equations, equation-to-code correspondences, and published critiques behind **FrankenLucca Unleashed**'s sequencing, rhythmic, microtonal, and generative subsystems (`v5.55` / `Studio 5.5.9`).
+This document records the authoritative peer-reviewed literature, governing equations, equation-to-code correspondences, and published critiques behind **FrankenLucca Unleashed**'s sequencing, rhythmic, microtonal, macro-composition, and generative subsystems (`v5.57` / `Studio 5.5.11`).
 
 All core sequencing engines live in portable C11 inside `firmware/src/` with zero heap allocation, zero locks, and deterministic seeding. External microtonal tuning (`MTS-ESP`) lives strictly inside the native DAW wrapper (`daw/`) to preserve zero platform-header leakage.
 
@@ -51,7 +51,7 @@ All core sequencing engines live in portable C11 inside `firmware/src/` with zer
 
 ---
 
-## 3. All 31 `GEN LAB` Generative Sequencer Engines
+## 3. All 40 `GEN LAB PRO` Generative Sequencer Engines
 
 ### 3.1 Classic & Foundational (`0..6`)
 | ID | Name | Primary Reference | Core File |
@@ -100,8 +100,52 @@ All core sequencing engines live in portable C11 inside `firmware/src/` with zer
 | 29 | `HILBR` | Hilbert, D. (1891) / Skilling (2004). Locality-preserving `d2xy(order, d)` curve mapping 1D step index across a 2D Tonnetz pitch × velocity/cutoff surface. |
 | 30 | `PETRI` | Haus, G., & Sametti, A. (1991), *SCORESYNTH*, Computer Music Journal 15(4). Concurrent 12-place token-passing Petri Net producing polyrhythmic interlocking phrases with stochastic transition firing. |
 
+### 3.5 Unified Live Stream Engines (`31..39`, `firmware/src/unleashed/tessera/ts_gen.c` & `ul_gen_unified.c`)
+All nine live generators keep deterministic seeds, run in `< 2 µs/step` with zero heap allocation, and are mapped to `GEN LAB PRO` IDs `31..39` alongside legacy Tessera aliases (`ATLAS -> GRIDS`, `EUCLID -> EUCMKV`, `MARKOV -> ORACL`, `CHORD -> VOICELDR`):
+
+| ID | `GEN LAB PRO` / Tessera | Primary Reference, Equation & v5.57 Fixes / Critiques |
+|---:|---|---|
+| 31 | `TURNG` / `TURING` | **Whitwell, T. (2012)**, *Music Thing Turing Machine*. Upgraded to a full **32-bit shift register** (`r->reg` `uint32_t`). Feedback probability `0%` = locked loop, `50%` = maximum entropy, `100%` = $2\times$ inverted cycle. Unbiased 8-bit DAC readout `(dac8 * 7 * span) >> 8` removes earlier modulo bias. |
+| 32 | `BOUNC` / `BOUNCE` | **Tabachnikov, S. (2005)**, *Geometry and Billiards*, AMS. Replaced integer $L_1$ velocity formula (which lost $29.3\%$ speed at $45^\circ$ and prevented ergodic orbits) with continuous `float32` unit-norm elastic billiards (`bvx = cosf(rad)`, `bvy = sinf(rad)`, $\|v\|_2 = 1.0$). |
+| 33 | `CNSTL` / `CONSTEL` | **Whitney, J. (1980)**, *Digital Harmony*, McGraw-Hill. Added **Mode 1 (`cs_auto == 2`)** differential polar harmonic orbits $\phi_k(n+1) = (\phi_k(n) + \omega_k) \bmod 1$ emitting notes on phase wrap, plus 64-note capture ring. |
+| 34 | `SERIS` / `SERIES` | **Nørgård, P. (1959)**, *Infinity Series* (*Uendelighedsrækken*, **OEIS A004718**: $a(0)=0,\; a(2n)=-a(n),\; a(2n+1)=a(n)+1$). Fixed negative modulo discontinuity via centered reflective mirror folding around `span_deg / 2`. Added **Mode 1 (`sr_start >= 64`)** 12-tone $P/R/I/RI$ matrix row quantized to scale per **Lerdahl, F. (1988)**, *Cognitive constraints on compositional systems*. |
+| 35 | `ANSWR` / `ANSWER` | **Eno, B. (1978)**, *Music for Airports* (expanded `AN_ENO[3][8]` distinct prime tape lengths across all 8 tracks: `{5,7,11,13,17,19,23,29}` up to `{23..53}`). Added **Mode 2 (`an_mode == 2`)**: live suffix-linked reply over a 64-note ring inspired by **Pachet, F. (2003)**, *The Continuator*, IEEE CGA, and **Assayag & Dubnov (2004)** Factor Oracle. |
+| 36 | `MORPH` / `MORPH` | **Toussaint, G. (2005/2013)**, *The Geometry of Musical Rhythm*, CRC Press. Replaced Bernoulli coin-flip interpolation (which broke onset density) with deterministic **1D Optimal Transport / Necklace Swap-Distance** interpolation between rhythmic onset indices. |
+| 37 | `AWAKE` / `AWAKE` | **Crabtree, B. (2018)**, *Monome Norns Awake*. Dual coprime phase loops (`awake_a`, `awake_b`, lengths `1..16`) exposed directly via `FL-TABLE` (`ul_gedit_set_table` kinds `1`/`2`). |
+| 38 | `QUAD` / `QUAD` | True **`4×4` matrix** (`ul_gen_quad[ti][row][col]`) with column rotation (`qcol`), directional modes (forward/back/pendulum/random), and cross-track link bitmask; row 0 mirrors to legacy `ts_quad.grid`. |
+| 39 | `POLY` / `POLY` | **Pressing, J. (1983)**, *Cognitive isomorphisms between pitch and rhythm in world musics*, Studies in Music; **London, J. (2004)**, *Hearing in Time*. Fixed mono round-robin collapse by emitting **up to 4 simultaneous polyphonic voices** on metric coincidences. |
+
 ---
 
-## 4. Microtonal Tuning Client (`MTS-ESP`)
+## 4. Organic Modulation & Macro-Composition Architecture (`TESSERA ARCHITECT`)
+
+### 4.1 Chaotic Jerk Attractor (`TIDE 1..3`) — Sprott (1997/2000)
+- **Citations:**
+  - Sprott, J. C. (1997). *Simplest dissipative chaotic flow.* Physics Letters A, 228(4–5), 271–274.
+  - Sprott, J. C. (2000). *Simple chaotic systems and circuits.* American Journal of Physics, 68(8), 758–763.
+- **Equation-to-Code (`firmware/src/unleashed/tessera/ts_cords.c`, `ts_sprott_deriv`):**
+  $$\dddot{x} + 0.6\ddot{x} + \dot{x} = |x| - 1$$
+  Upgraded from first-order Euler to **4-stage Runge-Kutta (`RK4`)** with clamped `dt <= 0.12`, deterministic reset of `sloth_due[tr][c]` on play, full `(x, y, z)` divergence guard, and centered bipolar readout $x / 1.85$.
+
+### 4.2 Anti-Synchronous LFO Bank (`SWARM 1..8`) — Hurwitz Golden Ratio $\varphi$
+- **Citation:** Hurwitz, A. (1891). *Über die angenäherte Darstellung der Irrationalzahlen durch rationale Brüche*, Math. Ann. 39.
+- **Code (`ts_cords.c`, `TS_OCHD_S[8]`):** Replaced rational `1.600` spacing with **irrational golden-ratio scaling** $\varphi = (1+\sqrt{5})/2 \approx 1.61803399$ (`{64.0, 39.5542, 24.4458, 15.1083, 9.3375, 5.7709, 3.5666, 2.2043} s`) so the 8 free-running LFOs remain maximally phase-decorrelated.
+
+### 4.3 Macro-Composition & Form Engine (`ts_longform.c`)
+| Mechanism | Primary Academic Literature | Implementation Notes |
+|---|---|---|
+| Hierarchical Phrase Form | **Lerdahl, F., & Jackendoff, R. (1983)**, *A Generative Theory of Tonal Music (GTTM)*, MIT Press. | `TS_FORMS` (`AB..AABC`) × `PB[5] = {4, 8, 16, 32, 64}` bars with deterministic section memory (`A/A'/B/C`). |
+| Functional Tension Arcs | **Cope, D. (1987–2005)**, *Experiments in Musical Intelligence*, A-R Editions (**SPEAC**). | Tracks live `speac_state` (`0=STMT, 1=EXT, 2=ANT, 3=CLMX, 4=CONS`) alongside HSMM dwell counters. |
+| Cadential Anticipation Fill | **Huron, D. (2006)**, *Sweet Anticipation: Music and the Psychology of Expectation*, MIT Press (**ITPRA**). | Triggers `ts_rt.auto_fill = 1` on final bar `N-1` of every phrase when `speac_en == 1`, routing cleanly into `FILL`/`!FILL` conditions. |
+| Multi-Agent Density Budget | **Eigenfeldt, A., & Pasquier, P. (2010–2013)**, *Negotiated Content / Musical Metacreation*. | Role-aware 8-track `ENTRIES` layering (incl. `ENGI_PHISEM`, `ENGI_PLATE_2D`, `ENGI_COLLIDE_NL`) never drops active tracks to zero. |
+| Comparative Frontier Context | **Conklin (2010)**; **Pachet & Roy (2011)** *Markov Constraints*; **Herremans & Chew (2016/2019)** *MorpheuS*, IEEE TAC; **Dai et al. (2021)** *MusicFrameworks*, ISMIR; **Shih et al. (2022/2023)** *Theme Transformer*, IEEE TMM; **Wang et al. (2024)** *Whole-Song Cascaded Diffusion*, ICLR. | Surveyed as architectural reference benchmarks: FrankenLucca executes deterministic, zero-heap real-time structural orchestration on constrained CPU/MCU budgets without offline diffusion latency. |
+
+### 4.4 Universal Formal Editor (`FL-GEN-EDIT`, `ul_gen_editor.c`)
+- **Xenakis Sieve Grammar (`FL-CODE`):** Recursive-descent zero-`malloc` parser evaluating `expr := term ('|' term)*`, `term := unary ('&' unary)*`, `unary := '!' unary | '(' expr ')' | uint '@' uint` over 64 steps with explicit syntax/range/paren error codes and column positions.
+- **L-Systems, Cellular Automata & Form Blueprints:** Validates `F/f/+/-/[/]/A/B/:` rules (`L-SYS`), `R0..255` (`CA1D`), `B.../S...` (`LIFE2D`), `PCFG` tokens, and `A:8 B:4 A:4 C:4` `FORM` blueprints writing directly to `ts_cfg.lf.ch_form` and `ch_rep[0..3]`.
+
+---
+
+## 5. Microtonal Tuning Client (`MTS-ESP`)
 - **Citation / Spec:** ODDSound Ltd., *MTS-ESP Microtuning Client Library* (`0BSD` license).
 - **Boundary:** `daw/third_party/mts_esp/libMTSClient.{h,cpp}` is compiled **exclusively** inside native DAW plugins (`VST3`/`CLAP`/`LV2`). Per-note retuning deltas flow into portable C11 through the header-clean array `ul_mts_esp_retune_c10[128]` (`firmware/src/unleashed/lote13/ul_scala.c`).

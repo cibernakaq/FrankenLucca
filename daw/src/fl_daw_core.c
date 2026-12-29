@@ -355,9 +355,11 @@ static void fm1_wdt_arm(uint32_t v) { (void)v; }
 static void fm1_mailbox_clear(void) {}
 static void fm1_guard_enable(uint32_t m) { (void)m; }
 enum { FM1_GUARD_STACK = 1, FM1_GUARD_WRITE = 2, FM1_GUARD_BUS = 4, FM1_GUARD_PC = 8 };
+#if FELUCCA_FM1_CPU1
 static uint8_t fm1_cpu1_on, fm1_cpu1_gave_up;
 static void fm1_cpu1_stop(void) {}
 static int fm1_cpu1_start(void) { return -1; }
+#endif
 static void cdc_task(void) {}
 #define usb_poll() ((void)0)
 #define usb_start() ((void)0)

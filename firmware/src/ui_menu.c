@@ -639,7 +639,7 @@ static const char *menu_desc_text(uint32_t row)
     case MI_SERIAL:return "Enables USB CDC serial console alongside USB Audio/MIDI.";
     case MI_RESTORE:return "Restores autosaved project state automatically at boot.";
     case MI_HELP:  return "Shows contextual button/knob help hints in the footer.";
-#if FELUCCA_CPU2
+#if FELUCCA_FM1_CPU1
     case MI_CPU2:  return "Offloads synth voice rendering to 2nd core (reboot needed).";
 #endif
     case MI_CLRALL:return "Resets current song patterns and tracks to new project.";

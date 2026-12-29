@@ -8,8 +8,9 @@
 
 #define TS_CORD_HYST 256
 
+/* Golden ratio phi = (1 + sqrt(5))/2 = 1.61803399 (Hurwitz optimal anti-synchronization) */
 static const float TS_SLOTH_S[3] = {1020.0f, 62.0f, 185.0f};
-static const float TS_OCHD_S[8]  = {64.0f, 40.0f, 25.0f, 15.6f, 9.77f, 6.1f, 3.81f, 2.38f};
+static const float TS_OCHD_S[8]  = {64.0f, 39.5542f, 24.4458f, 15.1083f, 9.3375f, 5.7709f, 3.5666f, 2.2043f};
 
 static inline int32_t ts_cclamp(int32_t v, int32_t lo, int32_t hi)
 {
@@ -48,8 +49,10 @@ static void ts_organic_play(void)
     uint32_t tr, c;
     ts_ensure_defaults();
     for (tr = 0; tr < NTRK; tr++) {
-        for (c = 0; c < 3u; c++)
+        for (c = 0; c < 3u; c++) {
             ts_org_circuit(tr, c);
+            ts_rt.sloth_due[tr][c] = 0.0f;
+        }
         for (c = 0; c < 8u; c++)
             ts_rt.ochd_ph[tr][c] = ts_org_hash((uint32_t)ts_cfg.trk[tr].seed * 31u + tr * 8u + c);
     }
@@ -59,7 +62,8 @@ static int32_t ts_organic_out(uint32_t tr, uint32_t k)
 {
     tr %= NTRK;
     if (k < 3u) {
-        float v = (ts_rt.x[tr][k] + 0.6f) * (1.0f / 1.85f);
+        /* Centered symmetric mapping for Sprott jerk attractor x(t) ~ [-1.8..+1.8] */
+        float v = ts_rt.x[tr][k] * (1.0f / 1.85f);
         if (v < -1.0f) v = -1.0f;
         if (v > 1.0f)  v = 1.0f;
         return (int32_t)(v * 32767.0f);
@@ -73,9 +77,16 @@ static int32_t ts_organic_out(uint32_t tr, uint32_t k)
     return 0;
 }
 
+static inline void ts_sprott_deriv(float x, float y, float z, float *dx, float *dy, float *dz)
+{
+    /* Sprott (2000) Phys. Lett. A 266: d3x/dt3 + 0.6*d2x/dt2 + dx/dt = |x| - 1 */
+    *dx = y;
+    *dy = z;
+    *dz = -0.6f * z - y + (x < 0.0f ? -x : x) - 1.0f;
+}
+
 static void ts_organic_tick(uint32_t n)
 {
-    static float sloth_due[NTRK][3];
     uint32_t tr, c;
     float blk_s = (float)(n ? n : 32u) / (float)FS;
     ts_ensure_defaults();
@@ -86,17 +97,23 @@ static void ts_organic_tick(uint32_t n)
         float ks = ts_org_rate_k(sp);
         float kr = ts_org_rate_k(rt);
         for (c = 0; c < 3u; c++) {
-            float dt = (sloth_due[tr][c] += ks * 6.45f * blk_s / TS_SLOTH_S[c]);
+            float dt = (ts_rt.sloth_due[tr][c] += ks * 6.45f * blk_s / TS_SLOTH_S[c]);
             if (dt < 0.004f) continue;
-            sloth_due[tr][c] = 0.0f;
-            float x = ts_rt.x[tr][c];
-            float y = ts_rt.y[tr][c];
-            float z = ts_rt.z[tr][c];
-            z += (-0.6f * z - y + (x < 0.0f ? -x : x) - 1.0f) * dt;
-            y += z * dt;
-            x += y * dt;
+            if (dt > 0.12f) dt = 0.12f;
+            ts_rt.sloth_due[tr][c] = 0.0f;
+            float x = ts_rt.x[tr][c], y = ts_rt.y[tr][c], z = ts_rt.z[tr][c];
+            float k1x, k1y, k1z, k2x, k2y, k2z, k3x, k3y, k3z, k4x, k4y, k4z;
+            float h = 0.5f * dt;
+            ts_sprott_deriv(x, y, z, &k1x, &k1y, &k1z);
+            ts_sprott_deriv(x + h * k1x, y + h * k1y, z + h * k1z, &k2x, &k2y, &k2z);
+            ts_sprott_deriv(x + h * k2x, y + h * k2y, z + h * k2z, &k3x, &k3y, &k3z);
+            ts_sprott_deriv(x + dt * k3x, y + dt * k3y, z + dt * k3z, &k4x, &k4y, &k4z);
+            x += (dt * (1.0f / 6.0f)) * (k1x + 2.0f * k2x + 2.0f * k3x + k4x);
+            y += (dt * (1.0f / 6.0f)) * (k1y + 2.0f * k2y + 2.0f * k3y + k4y);
+            z += (dt * (1.0f / 6.0f)) * (k1z + 2.0f * k2z + 2.0f * k3z + k4z);
             ts_rt.x[tr][c] = x; ts_rt.y[tr][c] = y; ts_rt.z[tr][c] = z;
-            if (!(x > -4.0f && x < 4.0f)) ts_org_circuit(tr, c);
+            if (!(x > -4.0f && x < 4.0f && y > -4.0f && y < 4.0f && z > -4.0f && z < 4.0f))
+                ts_org_circuit(tr, c);
         }
         for (c = 0; c < 8u; c++)
             ts_rt.ochd_ph[tr][c] += (uint32_t)(kr * 4294967296.0f * blk_s / TS_OCHD_S[c]);
@@ -213,7 +230,7 @@ static int ts_cord_any_block(uint32_t ti)
     for (i = 0; i < TS_CORD_LIVE; i++) {
         const ts_cord_t *c = &ts_cfg.cords[i];
         if (!c->on || !c->src || !c->dst || c->dst_trk != ti) continue;
-        if (c->dst >= TS_CD_PAN && c->dst <= TS_CD_AN_VARY) return 1;
+        if (c->dst >= TS_CD_PAN && c->dst <= TS_CD_ENV_FLT) return 1;
     }
     return 0;
 }

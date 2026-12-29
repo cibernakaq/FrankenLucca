@@ -42,8 +42,8 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
        MI_AUTOSAVE,
 #endif
        MI_HELP,
-#if FELUCCA_CPU2
-       MI_CPU2,                                        /* (not in a FELUCCA_CPU2=0 build: core.h) */
+#if FELUCCA_FM1_CPU1
+       MI_CPU2,                                        /* (legacy FM-1 PI32V2 only: core.h FELUCCA_FM1_CPU1) */
 #endif
        MI_CLRALL, MI_PANEL, MI_INFO, MI_ABOUT, MI_COUNT };
                                                        /* (1.1: the metronome's rows in AUDIO; 1.2: RESTORE LAST in
@@ -53,7 +53,7 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
                                                         * in CONTROL, T1..T4 CHANNEL, AUTO SELECT and SCREEN WAKE
                                                         * in MIDI; 1.6.1: 2ND CORE in SYSTEM) */
 #define MI_VALUES MI_CLRALL
-#if FELUCCA_CPU2
+#if FELUCCA_FM1_CPU1
 #define MI_TEXT(row) ((row) == MI_CPU2)                /* OFF / ON (BETA): its values as words, not a switch (ui_menu.c) */
 #else
 #define MI_TEXT(row) 0
@@ -97,7 +97,7 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
                                               "AUTOSAVE",
 #endif
                                               "HELP",
-#if FELUCCA_CPU2
+#if FELUCCA_FM1_CPU1
                                               "2ND CORE",
 #endif
                                               "CLEAR ALL", "CALIBRATION", "INFO",
@@ -157,8 +157,8 @@ static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_SYSTEM,                                                            /* AUTOSAVE */
 #endif
     MTAB_SYSTEM,                                                            /* HELP (1.5) */
-#if FELUCCA_CPU2
-    MTAB_SYSTEM,                                                            /* 2ND CORE (1.6.1) */
+#if FELUCCA_FM1_CPU1
+    MTAB_SYSTEM,                                                            /* 2ND CORE (1.6.1, FM-1 only) */
 #endif
     MTAB_SYSTEM,                                                            /* CLEAR ALL (1.8, #266) */
     MTAB_SYSTEM, MTAB_SYSTEM, MTAB_SYSTEM,                                  /* CALIBRATION, INFO (1.2), ABOUT */
@@ -205,8 +205,8 @@ static const menu_flag_t MENU_FLAGS[] = {
     {MI_HELP, PREF_HELP, {"OFF", "ON"}},               /* 1.5, Discussion #156: ON, a hint per page / layer (ui_help.c) */
     {MI_MFOLLOW, PREF_MIDI_FOLLOW, {"OFF", "ON"}},     /* 1.5.5, #208: ON, MIDI IN notes select their track (ui_input.c) */
     {MI_SCRWAKE, PREF_WAKE_PANEL, {"+MIDI", "PANEL"}}, /* 1.5.5: PANEL, only the panel wakes SCREEN OFF (ui.c scr_input) */
-#if FELUCCA_CPU2
-    {MI_CPU2, PREF_CPU2_ON, {"OFF", "ON (BETA)"}},     /* 1.6.1: ON, the second core (main.c, from the next power-on) */
+#if FELUCCA_FM1_CPU1
+    {MI_CPU2, PREF_CPU2_ON, {"OFF", "ON (BETA)"}},     /* 1.6.1: ON, the second core (main.c, FM-1 only) */
 #endif
 };
 /* SPEAKER EQ (settings.lowcut, fx.c fx_lowcut): an EQ on the master for the small speaker, not a speaker switch
@@ -408,7 +408,7 @@ static void menu_put(uint32_t row, uint32_t v)
 #if FELUCCA_UNLEASHED
         /* MI_RESTORE controls PREF_RESTORE_OFF independently of MI_AUTOSAVE (ui_ul_prefs & 0x80u). */
 #endif
-#if FELUCCA_CPU2
+#if FELUCCA_FM1_CPU1
         if (row == MI_CPU2)                            /* (the second core starts at power-on only, main.c; and
                                                         * once running it stays until the next one) */
             ui_message(v ? "2ND CORE ON: RESTART" : "2ND CORE OFF: RESTART");

@@ -38,8 +38,11 @@
                                   * by default; replaced by FM6, its sounds convert (fm4_convert.c) */
 #endif
 #ifndef FELUCCA_CPU2
-#define FELUCCA_CPU2 1           /* the second core (src/felucca.c): 1 = built in, MENU > 2ND CORE ON lets it render
-                                  * some parts; 0 = none of it */
+#define FELUCCA_CPU2 1           /* portable parallel DSP / per-part state: 1 = enabled (NATIVE MC via fl_mc_posix);
+                                  * 0 = single-core legacy build */
+#endif
+#ifndef FELUCCA_FM1_CPU1
+#define FELUCCA_FM1_CPU1 (FELUCCA_CPU2 && !FELUCCA_UNLEASHED) /* legacy JieLi PI32V2 FM-1 2ND CORE menu/boot only */
 #endif
 #define C1_NP (FELUCCA_CPU2 ? NPART : 1)   /* the copies of the state a part's render writes that parts shared before the
                                             * second core (mod.c, voice.c SPREAD, eng_formant.c): one each with two cores,
