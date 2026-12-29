@@ -509,7 +509,7 @@ def run_platform_ctest(vcvars: Optional[str], cmake: Optional[str], ctest: Optio
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Unified FrankenLucca Unleashed QA runner.")
-    ap.add_argument("--profile", choices=("quick", "dsp", "speech", "vocal", "diversity", "clarity", "bench", "sbc", "audit", "all", "realism", "tablet-smoke", "tablet-full"), default="quick")
+    ap.add_argument("--profile", choices=("quick", "dsp", "speech", "vocal", "diversity", "clarity", "bench", "sbc", "audit", "seq-full", "all", "realism", "tablet-smoke", "tablet-full"), default="quick")
     ap.add_argument("--engine", default=None, help="Fast filter by engine ID or name (e.g. 83, WAVELET, HYPER8)")
     ap.add_argument("--rebuild-mi", action="store_true", help="Force rebuild of mi_dsp static library")
     ap.add_argument("--force-compile", action="store_true", help="Force recompilation of C test binaries")
@@ -540,6 +540,7 @@ def main() -> int:
     want_quick_dsp = args.profile == "quick"
     want_bench = args.profile in ("bench", "all")
     want_audit = args.profile in ("audit", "all")
+    want_seq_full = args.profile in ("seq-full", "all")
     want_realism = args.profile == "realism"
     want_tablet = args.profile in ("tablet-smoke", "tablet-full")
 
@@ -577,7 +578,7 @@ def main() -> int:
             rc, out, dt = _run_cmd([sys.executable, str(ROOT / "tools" / "check_versions.py"), "--target", "felucca"])
             record("check_versions", rc == 0, out.strip(), dt)
 
-    if want_quick_dsp or want_dsp or want_speech or want_vocal or want_bench or want_realism:
+    if want_quick_dsp or want_dsp or want_speech or want_vocal or want_bench or want_realism or want_seq_full:
         ok, msg = ensure_generated_tables()
         record("gen_tables", ok, msg)
         if ok:
@@ -608,7 +609,25 @@ def main() -> int:
             ("test_v554_f12_seq_integrity", "test_v554_f12_seq_integrity", ["tests/test_v554_f12_seq_integrity.c"], None, [], False),
             ("test_seq_academic_and_bugs_qa", "test_seq_academic_and_bugs_qa", ["tests/test_seq_academic_and_bugs_qa.c"], None, [], False),
             ("test_unified_gen_architect_qa", "test_unified_gen_architect_qa", ["tests/test_unified_gen_architect_qa.c"], None, [], False),
+            ("test_seq_master_battery_qa", "test_seq_master_battery_qa", ["tests/test_seq_master_battery_qa.c", "platform/fl_mc_posix.c"], None, [], True),
         ])
+
+    if want_seq_full:
+        if not want_audit:
+            t0_a = time.monotonic()
+            rc_a, out_a, _ = _run_cmd([sys.executable, str(ROOT / "tools" / "audit_static_invariants.py")])
+            record("audit_static_invariants", rc_a == 0, out_a.strip(), time.monotonic() - t0_a)
+        t0_p7 = time.monotonic()
+        rc_p7, out_p7, _ = _run_cmd([sys.executable, str(ROOT / "tests" / "test_p7_symbolic_groove_pack.py")])
+        record("test_p7_symbolic_groove_pack", rc_p7 == 0, "\n".join(out_p7.strip().splitlines()[-10:]), time.monotonic() - t0_p7)
+        if not want_audit:
+            c_jobs.extend([
+                ("test_seq_master_battery_qa", "test_seq_master_battery_qa", ["tests/test_seq_master_battery_qa.c", "platform/fl_mc_posix.c"], None, [], True),
+                ("test_unified_gen_architect_qa", "test_unified_gen_architect_qa", ["tests/test_unified_gen_architect_qa.c"], None, [], False),
+                ("test_seq_academic_and_bugs_qa", "test_seq_academic_and_bugs_qa", ["tests/test_seq_academic_and_bugs_qa.c"], None, [], False),
+                ("test_sequencer_exhaustive_qa", "test_sequencer_exhaustive_qa", ["tests/test_sequencer_exhaustive_qa.c", "platform/fl_mc_posix.c"], None, [], True),
+                ("test_v554_f12_seq_integrity", "test_v554_f12_seq_integrity", ["tests/test_v554_f12_seq_integrity.c"], None, [], False),
+            ])
 
     if want_quick_dsp or want_dsp:
         c_jobs.append(("test_fl_simd_unit (native)", "test_fl_simd_unit_native", ["tests/test_fl_simd_unit.c"], None, [], False))
@@ -618,6 +637,7 @@ def main() -> int:
         c_jobs.append(("test_multicore_voice_safety", "test_multicore_voice_safety", ["tests/test_multicore_voice_safety.c", "platform/fl_mc_posix.c"], None, [], True))
         c_jobs.append(("test_seq_academic_and_bugs_qa", "test_seq_academic_and_bugs_qa", ["tests/test_seq_academic_and_bugs_qa.c"], None, [], False))
         c_jobs.append(("test_unified_gen_architect_qa", "test_unified_gen_architect_qa", ["tests/test_unified_gen_architect_qa.c"], None, [], False))
+        c_jobs.append(("test_seq_master_battery_qa", "test_seq_master_battery_qa", ["tests/test_seq_master_battery_qa.c", "platform/fl_mc_posix.c"], None, [], True))
     if want_quick_dsp or want_dsp:
         c_jobs.append(("test_p5_noclick_release", "test_p5_noclick_release", ["tests/test_p5_noclick_release.c"], None, [], True))
 

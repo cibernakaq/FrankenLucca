@@ -838,7 +838,7 @@ static const preset_t WIND_BOW_PRESETS[N_WIND_BOW_PRESETS] = {
     { "RONDADOR CHORD PIPE", { WB_MOD_JET,  76,  62,  42,  16,  96,  78,  48 }, { 14, 86, 116, 54 }, 18, 0, FX(0, 32, 34, 68), PAT(5) },
     { "ERKENCHO REED HORN",  { WB_MOD_REED,102, 104,  22,  36, 102,  92,  46 }, {  4, 82, 114, 38 }, 28, 1, FX(4, 10, 26, 58), PAT(4) },
     /* v5.34 City Pop Sax (+1 -> 41) */
-    { "TOKYO ALTO SAX",      { WB_MOD_REED, 88,  42,  48,  24,  78,  84,  54 }, {  8, 84, 114, 40 }, 24, 1, FX(0, 18, 24, 46), PAT(4) }
+    { "TOKYO ALTO SAX",      { WB_MOD_REED, 86,  42,  48,  24,  56,  84,  36 }, {  8, 84, 114, 40 }, 24, 1, FX(0, 18, 24, 46), PAT(4) }
 };
 
 static const char *const WIND_BOW_CAT[] = {
