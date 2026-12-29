@@ -14,7 +14,7 @@ Use this skill whenever the user asks to prepare or publish a release across bot
 
 1. **Documentation, Tutorials & Showcase Website (`site/`)**
    - Update `README.md`, `docs/RELEASE-NOTES-v<ver>.md`, and (in `full` mode) `docs/MANUAL.md`, `docs/WORKSTATION-MANUAL.md`, and affected `docs/tutorials/`.
-   - **Zero-Stale-Screenshot Refresh (`full` mode):** Recapture and visually verify **all** showcase surfaces (`tablet_ws_home.png`, `tablet_sound_lab.png`, `tablet_pads_4x4.png`, `tablet_vitalis_wt.png`, `tablet_studio_deck.png`, `daw_gui_studio.png`, `web_demo_ws_studio.png`), mirror to `site/assets/img/` and `RemoteFM1Android/docs/images/`, and update `site/index.html`, `site/styles.css`, `site/app.js`.
+   - **Zero-Stale-Screenshot Refresh (`full` mode):** Recapture and visually verify **all** showcase surfaces (`tablet_ws_home.png`, `tablet_sound_lab.png`, `tablet_pads_4x4.png`, `tablet_vitalis_wt.png`, `tablet_studio_deck.png`, `daw_gui_studio.png`, `web_demo_ws_studio.png`), mirror to `site/assets/img/` and `RemoteFM1Android/docs/images/`, and update `site/index.html` (always running `python tools/sync_website_docs.py` for `#docs` / `AUTO-SYNC` blocks instead of hand-editing doc cards), `site/styles.css`, `site/app.js`.
 
 2. **Synchronize In-App, Website Docs & Dual-Repo `About` Metadata**
    ```powershell
