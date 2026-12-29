@@ -563,8 +563,8 @@ static void crv_ins_draw_right_hd(int slot_idx, int32_t ty, int32_t pa, int32_t 
         int32_t ry = 118 + k * 42;
         int32_t bw_p = box_w - 168;
         int32_t bw = clamp(vals[k] * bw_p / 127, 3, bw_p);
-        const char *lbl = (slot_idx == 0 && ty > 0 && ty < (int32_t)NELEM(INS_DESC) + 1 && ty <= 27)
-            ? INS_DESC[ty - 1][k].label : (k == 0 ? "PARAM A" : k == 1 ? "PARAM B" : "PARAM C");
+        const char *lbl = (ty > 0 && ty < IT_N)
+            ? ins_desc(ty, (uint32_t)k)->label : (k == 0 ? "PARAM A" : k == 1 ? "PARAM B" : "PARAM C");
         cv_rrect(box_x, ry, box_w, 34, 4, T_BG, T_SURF);
         cv_text_on(box_x + 10, ry + CAP_IN(S, 34), &AF_S, lbl, T_MID, T_BG);
         cv_rect(box_x + 104, ry + 13, bw_p, 8, T_RAISE);
@@ -573,31 +573,89 @@ static void crv_ins_draw_right_hd(int slot_idx, int32_t ty, int32_t pa, int32_t 
         cv_text_r(box_x + box_w - 10, ry + CAP_IN(S, 34), &AF_S, b, T_TEXT, T_BG);
     }
 
-    /* Bipolar Caravel DJ LP/HP Filter Curve Preview Card */
+    /* v5.52 Preview Card: #60 IT_DISPR group delay | #61 IT_DYNEQ 8-band GR | Caravel DJ Filter */
     {
         int32_t fy = 248, fh = h - fy - 12;
         int32_t c_top = fy + 34, c_bot = fy + fh - 12, c_h = c_bot - c_top;
-        int32_t cut_px = (dj < 0) ? (box_x + 14 + ((64 + dj) * (box_w - 28)) / 64)
-                       : (dj > 0) ? (box_x + 14 + (dj * (box_w - 28)) / 63)
-                       : (box_x + box_w / 2);
-        int32_t prev_x = box_x + 14, prev_y = c_top + 6, i;
         cv_rrect(box_x, fy, box_w, fh, 5, T_BG, T_SURF);
-        cv_text_on(box_x + 10, fy + 8, &AF_S, "CARAVEL DJ FILT", dj ? T_ACCENT : T_MID, T_BG);
-        if (dj == 0) str_cpy(b, "FLAT", sizeof b);
-        else if (dj < 0) { str_cpy(b, "LP ", sizeof b); fmt_int(b + 3, (-dj * 100 + 32) / 64); str_cpy(b + str_len(b), "%", 2); }
-        else { str_cpy(b, "HP ", sizeof b); fmt_int(b + 3, (dj * 100 + 31) / 63); str_cpy(b + str_len(b), "%", 2); }
-        cv_text_r(box_x + box_w - 10, fy + 8, &AF_S, b, dj ? T_TEXT : T_DIM, T_BG);
-        if (c_h >= 24) {
-            cv_line(box_x + 10, c_bot, box_x + box_w - 10, c_bot, T_RAISE);
-            for (i = 0; i <= 32; i++) {
-                int32_t x = box_x + 14 + (i * (box_w - 28)) / 32;
-                int32_t drop = 0;
-                if (dj < 0 && x > cut_px) drop = ((x - cut_px) * (c_h - 8)) / 96;
-                else if (dj > 0 && x < cut_px) drop = ((cut_px - x) * (c_h - 8)) / 96;
-                int32_t y = clamp(c_top + 6 + drop, c_top + 4, c_bot - 2);
-                if (i > 0) cv_line_t(prev_x, prev_y, x, y, dj ? T_ACCENT : c, 2);
-                prev_x = x;
-                prev_y = y;
+        if (ty == IT_DISPR) {
+            float fc = 0.0f, r = 0.0f;
+            uint32_t stages = 4u;
+            float taus[48], pk_ms = 0.0f;
+            int32_t i, px0 = box_x + 14, py0 = c_bot - 2;
+            ul_dispr_params_from_abc(pa, pb, pc, (float)FS, &fc, &r, &stages);
+            for (i = 0; i < 48; i++) {
+                float u = (float)i / 47.0f;
+                float fq = 60.0f * fm_exp2f(u * 8.0588937f); /* 60 Hz .. 16 kHz */
+                float gd = ul_dispr_group_delay_ms(fc, r, stages, fq, (float)FS);
+                taus[i] = gd;
+                if (gd > pk_ms) pk_ms = gd;
+            }
+            cv_text_on(box_x + 10, fy + 8, &AF_S, "DISPR GROUP DELAY", c, T_BG);
+            str_cpy(b, "PK ", sizeof b);
+            fmt_int(b + 3, (int32_t)(pk_ms + 0.5f));
+            str_cpy(b + str_len(b), "ms ", sizeof b - str_len(b));
+            fmt_int(b + str_len(b), (int32_t)stages);
+            str_cpy(b + str_len(b), "ST", sizeof b - str_len(b));
+            cv_text_r(box_x + box_w - 10, fy + 8, &AF_S, b, T_TEXT, T_BG);
+            if (c_h >= 24 && pk_ms > 0.01f) {
+                float inv_pk = 1.0f / pk_ms;
+                cv_line(box_x + 10, c_bot, box_x + box_w - 10, c_bot, T_RAISE);
+                for (i = 0; i < 48; i++) {
+                    int32_t x = box_x + 14 + (i * (box_w - 28)) / 47;
+                    int32_t y = c_bot - 2 - (int32_t)(taus[i] * inv_pk * (float)(c_h - 8));
+                    y = clamp(y, c_top + 4, c_bot - 2);
+                    if (i > 0) cv_line_t(px0, py0, x, y, on ? c : T_MID, 2);
+                    px0 = x;
+                    py0 = y;
+                }
+            }
+        } else if (ty == IT_DYNEQ) {
+            float gr_db[UL_DYNEQ_BANDS];
+            uint8_t act_mask = 0u;
+            uint32_t si = (uint32_t)(clamp(slot_idx, 0, 2)) * NTRK + ti;
+            int32_t bw_all = box_w - 28;
+            int32_t slot_w = bw_all / (int32_t)UL_DYNEQ_BANDS;
+            float fc = 250.0f * fm_exp2f((float)clamp(pb, 0, 127) * (4.5849625f / 127.0f));
+            ul_dyneq_get_telemetry(si, gr_db, &act_mask);
+            cv_text_on(box_x + 10, fy + 8, &AF_S, "DYNEQ 8-BAND GR", c, T_BG);
+            fmt_int(b, (int32_t)(fc + 0.5f));
+            str_cpy(b + str_len(b), "Hz", sizeof b - str_len(b));
+            cv_text_r(box_x + box_w - 10, fy + 8, &AF_S, b, act_mask ? T_ACCENT : T_DIM, T_BG);
+            if (c_h >= 24) {
+                cv_line(box_x + 10, c_top + 4, box_x + box_w - 10, c_top + 4, T_RAISE);
+                for (k = 0; k < (int32_t)UL_DYNEQ_BANDS; k++) {
+                    int32_t bx = box_x + 14 + k * slot_w + 3;
+                    int32_t bar_w = slot_w > 8 ? slot_w - 6 : 4;
+                    int32_t bar_h = clamp((int32_t)((-gr_db[k] / 12.0f) * (float)(c_h - 8)), 0, c_h - 8);
+                    cv_rect(bx, c_top + 4, bar_w, c_h - 8, T_RAISE);
+                    if (bar_h > 0)
+                        cv_rect(bx, c_top + 4, bar_w, bar_h, (act_mask & (1u << k)) ? T_ACCENT : c);
+                }
+            }
+        } else {
+            int32_t c_top_f = c_top, c_bot_f = c_bot;
+            int32_t cut_px = (dj < 0) ? (box_x + 14 + ((64 + dj) * (box_w - 28)) / 64)
+                           : (dj > 0) ? (box_x + 14 + (dj * (box_w - 28)) / 63)
+                           : (box_x + box_w / 2);
+            int32_t prev_x = box_x + 14, prev_y = c_top_f + 6, i;
+            cv_text_on(box_x + 10, fy + 8, &AF_S, "CARAVEL DJ FILT", dj ? T_ACCENT : T_MID, T_BG);
+            if (dj == 0) str_cpy(b, "FLAT", sizeof b);
+            else if (dj < 0) { str_cpy(b, "LP ", sizeof b); fmt_int(b + 3, (-dj * 100 + 32) / 64); str_cpy(b + str_len(b), "%", 2); }
+            else { str_cpy(b, "HP ", sizeof b); fmt_int(b + 3, (dj * 100 + 31) / 63); str_cpy(b + str_len(b), "%", 2); }
+            cv_text_r(box_x + box_w - 10, fy + 8, &AF_S, b, dj ? T_TEXT : T_DIM, T_BG);
+            if (c_h >= 24) {
+                cv_line(box_x + 10, c_bot_f, box_x + box_w - 10, c_bot_f, T_RAISE);
+                for (i = 0; i <= 32; i++) {
+                    int32_t x = box_x + 14 + (i * (box_w - 28)) / 32;
+                    int32_t drop = 0;
+                    if (dj < 0 && x > cut_px) drop = ((x - cut_px) * (c_h - 8)) / 96;
+                    else if (dj > 0 && x < cut_px) drop = ((cut_px - x) * (c_h - 8)) / 96;
+                    int32_t y = clamp(c_top_f + 6 + drop, c_top_f + 4, c_bot_f - 2);
+                    if (i > 0) cv_line_t(prev_x, prev_y, x, y, dj ? T_ACCENT : c, 2);
+                    prev_x = x;
+                    prev_y = y;
+                }
             }
         }
     }

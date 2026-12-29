@@ -378,6 +378,37 @@ int main(void)
         CHECK(1, "GR_FLAV_LOCK graph_left rendered cleanly");
     }
 
+    /* 7. v5.52 ED_CRV op 112 sub 13 (FX/Master telemetry) & sub 14 (JUMP_PAGE / LIST_VISIBLE_PAGES) */
+    {
+        ul_dyneq_pool[0].gain_db[3] = -6.0f;
+        trk[0].p[P_ITYPE] = IT_DYNEQ;
+        trk[0].p[P_IA] = 64; trk[0].p[P_IB] = 64; trk[0].p[P_IC] = 56;
+        uint8_t msg_fx[4] = { 112u, 13u, 0u, 0u };
+        ed_n = 0u;
+        int h5 = ed_crv_handle(ED_CRV, msg_fx, 4u);
+        CHECK(h5 == 1 && ed_n >= 21u && ed_out[0] == 112u && ed_out[1] == 13u &&
+              ed_out[7] > 50u && ((ed_out[12] >> 3) & 1u) == 1u && ed_out[20] == IT_DYNEQ,
+              "ed_crv_handle(ED_CRV, 112) sub 13 returns DYNEQ GR, mask, TP4x & type");
+
+        uint8_t msg_jp[5] = { 112u, 14u, 0u, 5u, 0u };
+        ed_n = 0u;
+        int h6 = ed_crv_handle(ED_CRV, msg_jp, 5u);
+        CHECK(h6 == 1 && ed_out[0] == 112u && ed_out[1] == 14u && ed_out[2] == 0u && ed_out[5] == 1u && ui.page == 5u,
+              "ed_crv_handle(ED_CRV, 112) sub 14 act 0 jumps to page 5");
+
+        uint8_t msg_lp[5] = { 112u, 14u, 1u, 0u, 127u };
+        ed_n = 0u;
+        int h7 = ed_crv_handle(ED_CRV, msg_lp, 5u);
+        CHECK(h7 == 1 && ed_out[0] == 112u && ed_out[1] == 14u && ed_out[2] == 1u && ed_out[5] > 0u,
+              "ed_crv_handle(ED_CRV, 112) sub 14 act 1 lists visible Core pages");
+
+        /* Render DISPR & DYNEQ HD insert graph panels cleanly */
+        cv_w = 360u; cv_h = 460u;
+        crv_ins_draw_right_hd(0, IT_DISPR, 56, 72, 64, 127, &trk[0], T_THEME, 360, 460);
+        crv_ins_draw_right_hd(0, IT_DYNEQ, 64, 64, 56, 127, &trk[0], T_THEME, 360, 460);
+        CHECK(1, "crv_ins_draw_right_hd rendered IT_DISPR & IT_DYNEQ cleanly");
+    }
+
     printf("=== Result: %d PASS, %d FAIL ===\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

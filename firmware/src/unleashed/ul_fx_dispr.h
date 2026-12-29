@@ -106,4 +106,37 @@ static inline void ul_dispr_process(
     st->b2_sm = fm_flush(st->b2_sm);
 }
 
+static inline void ul_dispr_params_from_abc(
+    int32_t a_freq, int32_t b_pnch, int32_t c_stag, float fs,
+    float *fc_out, float *r_out, uint32_t *m_out)
+{
+    float freq01 = (float)clamp(a_freq, 0, 127) * (1.0f / 127.0f);
+    float pnch01 = (float)clamp(b_pnch, 0, 127) * (1.0f / 127.0f);
+    float fc = 60.0f * fm_exp2f(freq01 * 7.0588937f);
+    if (fc > fs * 0.44f) fc = fs * 0.44f;
+    float r = 0.25f + 0.69f * pnch01;
+    uint32_t m_stages = 4u + (uint32_t)((clamp(c_stag, 0, 127) * 28 + 63) / 127);
+    if (m_stages > UL_DISPR_MAX_STAGES) m_stages = UL_DISPR_MAX_STAGES;
+    if (fc_out) *fc_out = fc;
+    if (r_out) *r_out = r;
+    if (m_out) *m_out = m_stages;
+}
+
+/* Analytical group delay (ms) of M cascaded 2nd-order allpass stages (Valimaki et al., JAES 2010) */
+static inline float ul_dispr_group_delay_ms(
+    float fc_hz, float r, uint32_t stages, float freq_hz, float fs)
+{
+    if (fs <= 0.0f || stages == 0u) return 0.0f;
+    float w0 = FM_TWO_PI * fc_hz / fs;
+    float w  = FM_TWO_PI * freq_hz / fs;
+    float num = 1.0f - r * r;
+    float r2 = r * r;
+    float d1 = 1.0f - 2.0f * r * fm_cosf(w - w0) + r2;
+    float d2 = 1.0f - 2.0f * r * fm_cosf(w + w0) + r2;
+    if (d1 < 1e-6f) d1 = 1e-6f;
+    if (d2 < 1e-6f) d2 = 1e-6f;
+    float tau_samp = (float)stages * (num / d1 + num / d2);
+    return tau_samp * (1000.0f / fs);
+}
+
 #endif /* UNLEASHED_UL_FX_DISPR_H */

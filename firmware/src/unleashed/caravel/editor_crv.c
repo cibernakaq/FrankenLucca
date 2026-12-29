@@ -274,6 +274,112 @@ static int ed_crv_workstation_op112(const uint8_t *a, uint32_t n)
             ed_b(ed_crv_v090_mod_delta(t_req, MR_PIDS[k]));
         return 1;
     }
+    case 13u: { /* v5.52 GET_FX_MASTER_TELEM: [112, 13, trk(0..7), slot(0..2)] */
+        uint32_t t_req = (n >= 3u && a[2] < NTRK) ? a[2] : (song.sel % NTRK);
+        uint32_t sl = (n >= 4u && a[3] < 3u) ? a[3] : 0u;
+        uint32_t si = sl * NTRK + t_req;
+        float gr_db[UL_DYNEQ_BANDS];
+        uint8_t act_mask = 0u;
+        uint32_t k;
+        int32_t fx_ty = 0, fx_a = 0, fx_b = 0, fx_c = 0;
+        if (sl == 0u) {
+            fx_ty = trk[t_req].p[P_ITYPE];
+            fx_a  = trk[t_req].p[P_IA];
+            fx_b  = trk[t_req].p[P_IB];
+            fx_c  = trk[t_req].p[P_IC];
+        } else if (sl == 1u) {
+            fx_ty = (int32_t)ul_ext.ins2[t_req].type;
+            fx_a  = (int32_t)ul_ext.ins2[t_req].a;
+            fx_b  = (int32_t)ul_ext.ins2[t_req].b;
+            fx_c  = (int32_t)ul_ext.ins2[t_req].c;
+        } else {
+            fx_ty = (int32_t)ul_ins3[t_req].type;
+            fx_a  = (int32_t)ul_ins3[t_req].a;
+            fx_b  = (int32_t)ul_ins3[t_req].b;
+            fx_c  = (int32_t)ul_ins3[t_req].c;
+        }
+        ul_dyneq_get_telemetry(si, gr_db, &act_mask);
+        float tp_db = ul_lufs_master.true_peak_db;
+        float lufs_m = ul_lufs_master.momentary_lufs;
+        float lim_gr = ul_lufs_master.gr_db;
+#if !defined(__PI32V2__)
+        if (ul_mlim_f32.gr_db > lim_gr) lim_gr = ul_mlim_f32.gr_db;
+#endif
+        if (tp_db < -48.0f) tp_db = -48.0f;
+        if (tp_db > 6.0f) tp_db = 6.0f;
+        if (lufs_m < -60.0f) lufs_m = -60.0f;
+        if (lufs_m > 0.0f) lufs_m = 0.0f;
+        if (lim_gr < 0.0f) lim_gr = 0.0f;
+        if (lim_gr > 18.0f) lim_gr = 18.0f;
+        ed_b(112u); ed_b(13u);
+        ed_b((uint8_t)(t_req & 7u));
+        ed_b((uint8_t)(sl & 3u));
+        for (k = 0u; k < UL_DYNEQ_BANDS; k++)
+            ed_b((uint8_t)clamp((int32_t)(-gr_db[k] * (127.0f / 12.0f) + 0.5f), 0, 127));
+        ed_b((uint8_t)(act_mask & 0x7Fu));
+        ed_b((uint8_t)((act_mask >> 7) & 1u));
+        ed_b((uint8_t)clamp((int32_t)((tp_db + 48.0f) * (127.0f / 54.0f) + 0.5f), 0, 127));
+        ed_b((uint8_t)clamp((int32_t)((lufs_m + 60.0f) * (127.0f / 60.0f) + 0.5f), 0, 127));
+        ed_b((uint8_t)clamp((int32_t)(lim_gr * (127.0f / 18.0f) + 0.5f), 0, 127));
+        ed_b((uint8_t)clamp(fx_a, 0, 127));
+        ed_b((uint8_t)clamp(fx_b, 0, 127));
+        ed_b((uint8_t)clamp(fx_c, 0, 127));
+        ed_b((uint8_t)clamp(fx_ty, 0, 127));
+        return 1;
+    }
+    case 14u: { /* v5.52 QUICK_JUMP: act=0 JUMP_PAGE(pi_lo7, pi_hi1), act=1 LIST_VISIBLE_PAGES(trk, fam) */
+        uint32_t act = (n >= 3u) ? (a[2] & 7u) : 0u;
+        if (act == 0u) {
+            uint32_t pi = (n >= 5u) ? ((uint32_t)(a[3] & 127u) | ((uint32_t)(a[4] & 1u) << 7)) : (uint32_t)NPAGES;
+            uint8_t ok = 0u;
+            if (pi < NPAGES) {
+                ui.home = 0;
+                ui.page = (uint8_t)pi;
+                ui.force = 1;
+                ul_ws_telem.dirty = 1u;
+                ok = 1u;
+            }
+            ed_b(112u); ed_b(14u); ed_b(0u);
+            ed_b((uint8_t)(pi & 127u));
+            ed_b((uint8_t)((pi >> 7) & 1u));
+            ed_b(ok);
+            return 1;
+        }
+        if (act == 1u) {
+            uint32_t t_req = (n >= 4u && a[3] < NTRK) ? a[3] : (song.sel % NTRK);
+            uint32_t fam_req = (n >= 5u) ? (a[4] & 127u) : 127u;
+            uint32_t p_ids[16];
+            uint32_t cnt = 0u, i, j;
+            for (i = 0u; i < NPAGES && cnt < 16u; i++) {
+                if (fam_req != 127u && (uint32_t)PAGES[i].fam != fam_req) continue;
+                if (page_visible_for_trk(i, t_req))
+                    p_ids[cnt++] = i;
+            }
+            ed_b(112u); ed_b(14u); ed_b(1u);
+            ed_b((uint8_t)(t_req & 7u));
+            ed_b((uint8_t)(fam_req & 127u));
+            ed_b((uint8_t)cnt);
+            for (i = 0u; i < cnt; i++) {
+                const char *nm = PAGES[p_ids[i]].title ? PAGES[p_ids[i]].title : "";
+                int ended = 0;
+                ed_b((uint8_t)(p_ids[i] & 127u));
+                ed_b((uint8_t)((p_ids[i] >> 7) & 1u));
+                ed_b((uint8_t)(PAGES[p_ids[i]].fam & 127u));
+                for (j = 0u; j < 6u; j++) {
+                    uint8_t ch = ' ';
+                    if (!ended) {
+                        uint8_t c0 = (uint8_t)nm[j];
+                        if (c0 == 0u) ended = 1;
+                        else if (c0 >= 0x20u && c0 <= 0x7Eu) ch = c0;
+                    }
+                    ed_b(ch);
+                }
+            }
+            return 1;
+        }
+        rc = 1u;
+        break;
+    }
     default:
         rc = 1u;
         break;

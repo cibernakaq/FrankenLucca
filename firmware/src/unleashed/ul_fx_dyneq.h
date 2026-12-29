@@ -237,4 +237,19 @@ static inline void ul_dyneq_process(
     }
 }
 
+/* Safe lock-free read of per-band gain reduction (dB in [-12, 0]) and active bitmask */
+static inline void ul_dyneq_get_telemetry(uint32_t slot, float out_gr_db[UL_DYNEQ_BANDS], uint8_t *act_mask)
+{
+    const ul_dyneq_st_t *st = &ul_dyneq_pool[slot % (3u * UL_DYNEQ_NTRK)];
+    uint8_t mask = 0u;
+    for (uint32_t k = 0u; k < UL_DYNEQ_BANDS; k++) {
+        float g = st->gain_db[k];
+        if (g > 0.0f) g = 0.0f;
+        if (g < -12.0f) g = -12.0f;
+        if (out_gr_db) out_gr_db[k] = g;
+        if (g <= -0.10f) mask |= (uint8_t)(1u << k);
+    }
+    if (act_mask) *act_mask = mask;
+}
+
 #endif /* UNLEASHED_UL_FX_DYNEQ_H */

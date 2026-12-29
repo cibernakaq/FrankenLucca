@@ -14,9 +14,9 @@
 
 ---
 
-## 2. 10-Pillar Flagship Workstation Scorecard (`v5.51` / `Studio 5.5.2`, `code = 73`)
+## 2. 10-Pillar Flagship Workstation Scorecard (`v5.52` / `Studio 5.5.3`, `code = 74`)
 
-| # | Pillar | Verified State (`v5.51` / `Studio 5.5.2`) |
+| # | Pillar | Verified State (`v5.52` / `Studio 5.5.3`) |
 |---|---|---|
 | 1 | **Engine Breadth & Taxonomy** | **`73` consolidated Flagship-First engines** (`97` total w/ alias compatibility) across **`8` families**, **`3,473` ALL-CAPS EN calibrated factory presets** + **`420` Showcase rigs** + **`641` Surge Base** (`4,114` in-app), **Surge XT-style Taxonomy v2** (`12×54×24`, `KEEP OPEN`). |
 | 2 | **Analog & Circuit Modeling** | `VA PRO` Tri-VCO (`8` WDF/TPT models), `P5` (`57/57` noclick), `POLY-600` (clean names, `16v`), `J-106`, `CS-POLY`, `BS-MONO`, `SVF-ANALOG`, `BASS-DRIVE`, `DUELL VA` (`k=4.02` self-osc + ADAA1 wavefold). |
@@ -55,10 +55,15 @@
 - **Shipped (`v5.49` / `5.5.0`):** Seamless Sound Switching (`SSS`, isolated `.pool` ring/snap `250 ms` $\cos^2$ tails), upgraded `UPOLS` NEON `IT_CONVL` (`8` factory IRs incl. `CHARCAB` + `USR1..USR4` `.wav` IRs, `.f12` `IRCV`), Global Voice `FLAVOUR` + `Per-Note Parameter Locks` (`GR_FLAV_LOCK`, `.f12` `FLVK`), live Modulation Rings (`ED_CRV op 112 sub 12`), 2-tap `Tap-to-Map` `SMAT 40`, interactive 8-node Touch `MSEG`, and 3 official GitHub-hosted open-source `.tflite` AI packs (`P4`/`P5`/`P6`) with 1-tap downloader verified live on `OPD2514` (`LiteRT 2.4.1` XNNPACK CPU).
 - **Shipped (`v5.50` / `5.5.1`):** Fixed the `v5.49` Seamless Sound Switching (`SSS`) ghost-tail bug (`ui.c:2353` live-voice gate + `ul_sss_reset_all()` in QA harnesses), which was the single root cause behind all 3 pre-existing `--profile dsp` failures (`IT_FFB914_914FB`, `S3_FRICATIVES`, `G4_MRD_IMPACT_PP` → **`28/28 PASS`** with `0/73` loudness regressions), fixed `4 · MOD` tab bar ellipsis in `DECK` (`SignalChainRibbon`), and wired explicit LiteRT `Environment.Option.DispatchLibraryDir`/`CompilerPluginLibraryDir` + `com.google.ai.edge.litert:litert-gpu:2.4.1` (silicon NPU/GPU check queued for when `OPD2514` returns from Antigravity Mobile).
 - **Shipped (`v5.51` / `5.5.2`, `code = 73`):** Upgraded `ul_ebur128.h` to a real **ITU-R BS.1770-4 Annex 2 49-tap 4× polyphase FIR True-Peak detector & limiter** (`fl_simd.h`, `fs/4` error `-0.041 dB`), added **`#60 IT_DISPR`** (Cascaded Allpass Phase Disperser) and **`#61 IT_DYNEQ`** (Zero-Latency 8-Band SIMD Dynamic EQ / Resonance Suppressor) end-to-end across Core C + Android `DECK` + QA (`61` active FX / `62` slots), and applied surgical headroom trims so Linux CI `master_qc --strict` passes with `hot_pre=0`.
+- **Shipped (`v5.52` / `5.5.3`, `code = 74`):** Added live FX/Master telemetry (`ED_CRV op 112 sub 13`), **Core `800×600` LCD & Compose `Canvas` visualizers** for `#60 DISPR` (analytical group-delay curve $\tau(\omega)$), `#61 DYNEQ` (8 hanging GR bars), and **4× FIR True-Peak / `LUFS M` / `GR`** strip; **1-tap `PROBE SILICON` (`NPU`/`GPU`/`CPU` w/ `COPY REPORT`)** in `DECK › DSP/AI` using embedded verified `probe_identity.tflite`; and **Universal Quick-Jump Palette (`JUMP`, `ED_CRV op 112 sub 14`) + contextual engine shortcut chips** in `DECK`.
 
 ### Horizon 3 — Physical ARM64 SBC & Open-Hardware Stage Synth *(2027+)*
 - Native Linux ARM64 **Raspberry Pi 5 / CM5** real-time audio image with rotary-encoder/LCD carrier PCB (`docs/SBC-ARM64-PORT-2027.md`), reusing the Geometry A `4:3` cockpit and `fl_hal.h` core unchanged.
 - Community **DIY MIDI Hardware Workstation** bill of materials and 3D-printable enclosure designs.
+- *(Local PC Deferred)* Tier B/C structural folder/repo rename (`Felucca Unleashed` / `RemoteFM1Android`) when working directly at the desktop PC.
+
+### Horizon 4 — Far Horizon: macOS Universal2 & Audio Unit (`AUv2`) *(Post-SBC)*
+- Deferred behind Raspberry Pi 5 SBC work: `daw/gui/fl_daw_gui_macos.mm`, clean-room `AUv2` wrapper (`FrankenLucca.component`), and `macos-15` Universal2 CI (`CTest` + `auval`).
 
 ---
 
