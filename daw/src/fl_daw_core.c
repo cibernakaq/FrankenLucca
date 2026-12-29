@@ -19,6 +19,8 @@
 #endif
 
 #include "fl_daw_core.h"
+#include <stdbool.h>
+#include "libMTSClient.h"
 
 /* Reusable multi-core worker pool (hooks MC_WORKERS / MC_SUBMIT / MC_WAIT_ALL / C1_* before core.h) */
 #ifdef _WIN32
@@ -422,6 +424,8 @@ struct fl_daw_ctx {
     uint8_t  sx_cur[DAW_SYSEX_MAX];
     uint32_t sx_cur_len;
     int      sx_collecting;
+    /* ODDSound MTS-ESP (0BSD) client handle */
+    MTSClient *mts_client;
 };
 
 static struct fl_daw_ctx g_daw_singleton;
@@ -676,6 +680,7 @@ fl_daw_t *fl_daw_create(double host_sample_rate)
     memset(&g_daw_singleton, 0, sizeof g_daw_singleton);
     daw_lock_init(&g_daw_singleton);
     g_daw_singleton.host_sr = (host_sample_rate > 1000.0) ? host_sample_rate : (double)FS;
+    g_daw_singleton.mts_client = MTS_RegisterClient();
     daw_boot_firmware(&g_daw_singleton);
     return &g_daw_singleton;
 }
@@ -688,6 +693,11 @@ void fl_daw_destroy(fl_daw_t *ctx)
     daw_lock(ctx);
     for (s = 0u; s < FL_USERDSP_MAX_SLOTS; s++)
         fl_userdsp_wasm_unload(s);
+    if (ctx->mts_client) {
+        MTS_DeregisterClient(ctx->mts_client);
+        ctx->mts_client = NULL;
+    }
+    ul_mts_esp_clear();
     daw_unlock(ctx);
     daw_lock_destroy(ctx);
     g_daw_in_use = 0;
@@ -820,6 +830,17 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
         daw_unlock(ctx);
         return;
     }
+    if (ctx->mts_client && MTS_HasMaster(ctx->mts_client)) {
+        uint32_t nt;
+        for (nt = 0u; nt < 128u; nt++) {
+            double semi = MTS_RetuningInSemitones(ctx->mts_client, (char)nt, -1);
+            ul_mts_esp_set_note(nt, (int32_t)llround(semi * 1000.0));
+        }
+        ul_mts_esp_set_active(1);
+    } else if (ul_mts_esp_active && ctx->mts_client) {
+        /* Leave explicit test override intact only if no client registered */
+        ul_mts_esp_set_active(0);
+    }
     /* Fast-path at native 44100 Hz */
     if (fabs(ctx->host_sr - (double)FS) < 0.5) {
         uint32_t ac;
@@ -931,6 +952,8 @@ void fl_daw_sysex_in(fl_daw_t *ctx, const uint8_t *data, uint32_t len)
         sysex_byte(data[i]);
     if (data[len - 1u] != 0xF7u)
         sysex_byte(0xF7u);
+    if (ctx->mts_client)
+        MTS_ParseMIDIDataU(ctx->mts_client, data, (int)len);
     /* Run ed_service immediately so synchronous ED_CRV replies are ready on this block */
     ed_service();
 #if FELUCCA_UNLEASHED
@@ -2174,4 +2197,25 @@ void fl_daw_get_hoa2_block(const fl_daw_t *ctx, float *ch_out[9], uint32_t n)
         for (i = 0u; i < n; i++) dst[i] = 0.0f;
 #endif
     }
+}
+
+int fl_daw_mts_esp_has_master(const fl_daw_t *ctx)
+{
+    if (!ctx || !ctx->mts_client) return 0;
+    return MTS_HasMaster(ctx->mts_client) ? 1 : 0;
+}
+
+void fl_daw_mts_esp_set_test_override(int active, uint8_t note, int32_t c10)
+{
+    if (active) {
+        ul_mts_esp_set_note(note, c10);
+        ul_mts_esp_set_active(1);
+    } else {
+        ul_mts_esp_clear();
+    }
+}
+
+int32_t fl_daw_mts_esp_get_note_c10(uint8_t note)
+{
+    return ul_mts_esp_active ? ul_mts_esp_retune_c10[note & 127u] : 0;
 }

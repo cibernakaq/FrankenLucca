@@ -21,9 +21,11 @@ static __attribute__((noinline)) uint32_t ul_arp_pick(track_t *t, uint32_t m, co
     rt->skip_step = 0u;
     if (!len) return 0u;
 
-    /* Optional global Euclidean gate mask across any Arp mode */
+    /* Single unified Euclidean gate mask across any Arp mode (uses euclid_n & euclid_rot) */
     if (ac->euclid_k > 0u && m != AM_EUCLID) {
-        if (!ul_arp_euclid_hit(i, ac->euclid_k, 16u)) {
+        uint32_t e_n = ul_arp_v536[ti].euclid_n ? (uint32_t)ul_arp_v536[ti].euclid_n : 16u;
+        uint32_t e_r = (uint32_t)ul_arp_v536[ti].euclid_rot % e_n;
+        if (!ul_arp_euclid_hit((i + e_n - e_r) % e_n, ac->euclid_k, e_n)) {
             rt->skip_step = 1u;
             return i % len;
         }
@@ -545,7 +547,9 @@ static uint32_t ul_arp_capture_to_seq_ex(uint32_t ti, uint32_t reps, uint32_t ap
         uint32_t pcnt = (uint32_t)ul_arp_poly_cnt[ti];
         if (pcnt > 32u) pcnt = 32u;
         uint32_t pstart = (pcnt >= 32u) ? (uint32_t)ul_arp_poly_w[ti] : 0u;
-        uint32_t pw_cnt = reps ? ((pcnt * reps < NSTEP - base) ? (pcnt * reps) : (NSTEP - base)) : (NSTEP - base);
+        uint32_t cur_slen = (uint32_t)clamp((int32_t)t->p[P_SLEN], 1, (int32_t)NSTEP);
+        uint32_t fill_max = (base < cur_slen) ? (cur_slen - base) : (NSTEP - base);
+        uint32_t pw_cnt = reps ? ((pcnt * reps < NSTEP - base) ? (pcnt * reps) : (NSTEP - base)) : fill_max;
         for (i = 0u; i < pw_cnt; i++) {
             uint32_t dst = base + i;
             uint32_t si = (pstart + (i % pcnt)) & 31u;
@@ -554,7 +558,7 @@ static uint32_t ul_arp_capture_to_seq_ex(uint32_t ti, uint32_t reps, uint32_t ap
             memset(s, 0, sizeof(*s));
             if (meta & 1u) {
                 s->time = ST_REST;
-            } else if (meta & 2u) {
+            } else if ((meta & 2u) && i > 0u) {
                 s->time = ST_TIE;
             } else {
                 s->time = ST_NOTE;

@@ -2133,9 +2133,9 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
         float yo_m = fumi_voice_yoin_mult(ti % NTRK, i, v->gate);
         int32_t fl_dec_q12 = ul_flavour_decay_q12(ti % NTRK, i, v->note);
         if (fl_dec_q12 != 4096 && (v->stage == 1u || v->stage == 3u) && def > 0) {
-            /* Scale decay/release envelope rate inversely with duration multiplier */
-            int32_t d_step = ((int32_t)fl_dec_q12 - 4096) >> 7;
-            def = clamp(def - d_step, -64, 64);
+            /* Scale decay/release rate inversely with duration multiplier (Q12: 4096 = 1.0x) */
+            int32_t rate_q12 = (4096 * 4096) / clamp(fl_dec_q12, 1024, 16384);
+            def = clamp((int32_t)(((int64_t)def * rate_q12) >> 12), 256, 32768);
         }
 #endif
         env = env_tick(t, v, def);
@@ -2186,13 +2186,16 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
 #endif
             ;
 #if FELUCCA_UNLEASHED
+    int32_t fl_pan_off = 0;
     {
         int32_t fl_p = 0, fl_c = 0, fl_s_loc = 0;
-        ul_flavour_voice_offsets(ti % NTRK, i, v->note, &fl_p, &fl_c, &fl_s_loc, 0);
+        int8_t sp_v = 0, sp_c = 0, sp_d = 0;
+        ul_flavour_voice_offsets(ti % NTRK, i, v->note, &fl_p, &fl_c, &fl_s_loc, &fl_pan_off);
+        ul_spice_voice_mod(ti % NTRK, v->note, i, &sp_v, &sp_c, &sp_d);
         int32_t fc10 = fumi_voice_pitch_c10(ti % NTRK, i, t, v->note, e->oneshot)
                      + ts_micro_pitch_c10(ti % NTRK, t, v->note, e->oneshot)
-                     + fl_p;
-        dcut += fl_c;
+                     + fl_p + (int32_t)sp_d * 5;
+        dcut += fl_c + (int32_t)sp_c * 32;
         if (fc10 != 0) {
             int32_t fp16 = fc10 >= 0 ? fc10 * 16 / 1000 : -((-fc10 * 16 + 999) / 1000);
             int32_t ffine = (fc10 * 16 - fp16 * 1000) * 2367 / 160000;
@@ -2302,6 +2305,8 @@ static inline uint32_t track_render_voice(track_t *t, const engine_t *e, uint32_
         int32_t *vdst = T_SPREAD(t) > v->side ? spread_dst : out;
         int8_t vpan = ul_lv_cfg[ti % NTRK].pan_map ? ul_lv_rt[ti % NTRK].v_pan[i]
                                                    : voice_spread_pan(ti % NTRK, i);
+        if (fl_pan_off != 0)
+            vpan = (int8_t)clamp((int32_t)vpan + fl_pan_off, -63, 63);
         int32_t vtmp[CTL], mod_sig[CTL];
         uint32_t ci;
 #ifdef UL_NLOCK_V2_DEFINED

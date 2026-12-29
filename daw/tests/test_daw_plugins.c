@@ -250,6 +250,15 @@ static int test_daw_core_direct(void)
         printf("  HOA2 48kHz aux bus (n=256): W=%.4f Y=%.4f Z=%.4f X=%.4f U=%.4f\n",
                energy[0], energy[1], energy[2], energy[3], energy[8]);
         fails += check_cond("HOA2 9-ch aux bus non-zero energy at 48kHz (n=256)", all_nz);
+
+        /* v5.55: ODDSound MTS-ESP (0BSD) client registration, fallback & override check */
+        int has_m = fl_daw_mts_esp_has_master(ctx);
+        fails += check_cond("MTS-ESP client registered (graceful fallback when no master)", has_m == 0);
+        fl_daw_mts_esp_set_test_override(1, 60u, 333); /* +33.3 cents on C4 */
+        fails += check_cond("MTS-ESP retuning table active (+33.3c on C4)", fl_daw_mts_esp_get_note_c10(60u) == 333);
+        fl_daw_mts_esp_set_test_override(0, 60u, 0);
+        fails += check_cond("MTS-ESP clear falls back to 0.0c", fl_daw_mts_esp_get_note_c10(60u) == 0);
+
         fl_daw_deactivate(ctx);
         fl_daw_destroy(ctx);
     }

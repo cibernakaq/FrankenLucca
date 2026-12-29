@@ -340,7 +340,7 @@ static uint32_t fumi_arp_dur(track_t *t, uint32_t period, int32_t sw, int advanc
         if (sec <= 0.0f) {
             fumi_oro_mult[ti] = 1.0f;
         } else {
-            float r = 1.0f - (float)period * (fumi_oro_start[ti] - 1.0f) / (sec * 44100.0f);
+            float r = 1.0f - (float)period * (fumi_oro_start[ti] - 1.0f) / (sec * (float)FS);
             r = r < 0.30f ? 0.30f : r > 0.98f ? 0.98f : r;
             fumi_oro_mult[ti] *= r;
             if (fumi_oro_mult[ti] < 1.0f)

@@ -171,8 +171,12 @@ static inline int sgen_sp_is_drum(const track_t *t)
 
 static uint32_t sgen_sp_mode_of_scale(int32_t scl)
 {
-    static const uint8_t M[16] = {0, 1, 0, 2, 4, 0, 1, 0, 3, 1, 5, 2, 0, 0, 0, 0};
-    return M[(uint32_t)scl & 15u];
+    static const uint8_t M[23] = {
+        0, 1, 0, 2, 4, 0, 1, 0, 3, 1, 5, 2, 0, 0, 0, 0,
+        3, 2, 1, 2, 3, 2, 0
+    };
+    uint32_t idx = (scl < 0) ? 0u : ((uint32_t)scl < 23u ? (uint32_t)scl : 0u);
+    return M[idx];
 }
 
 static uint8_t sgen_sp_scale_note(uint32_t root, uint32_t mode, int32_t deg, int32_t base_oct)

@@ -154,8 +154,12 @@ static inline int sgen_th_is_drum(const track_t *t)
 
 static uint32_t sgen_th_mode_of_scale(int32_t scl)
 {
-    static const uint8_t M[16] = {0, 1, 0, 2, 4, 0, 1, 0, 3, 1, 5, 2, 0, 0, 0, 0};
-    return M[(uint32_t)scl & 15u];
+    static const uint8_t M[23] = {
+        0, 1, 0, 2, 4, 0, 1, 0, 3, 1, 5, 2, 0, 0, 0, 0,
+        3, 2, 1, 2, 3, 2, 0
+    };
+    uint32_t idx = (scl < 0) ? 0u : ((uint32_t)scl < 23u ? (uint32_t)scl : 0u);
+    return M[idx];
 }
 
 static uint8_t sgen_th_scale_note(uint32_t root, uint32_t mode, int32_t deg, int32_t base_oct)
@@ -558,7 +562,7 @@ static void sgen_run_lsys(track_t *t, step_t *dst_steps, uint32_t max_steps)
 {
     step_t *out = (step_t *)0;
     uint32_t len, i, exp_len, sym_idx = 0u;
-    char exp_buf[128];
+    char exp_buf[512];
     uint32_t root = t ? (uint32_t)sgen_th_clamp(t->p[P_ROOT], 0, 11) : 0u;
     uint32_t mode = t ? sgen_th_mode_of_scale(t->p[P_SCALE]) : 0u;
     int is_drum = sgen_th_is_drum(t);
@@ -580,7 +584,7 @@ static void sgen_run_lsys(track_t *t, step_t *dst_steps, uint32_t max_steps)
                ((uint32_t)sgen_th.ls_axiom << 8) ^ ((uint32_t)sgen_th.ls_gen << 16);
     deg      = (int32_t)(sgen_th.ls_seed % 7u);
 
-    exp_len = sgen_ls_expand(sgen_th.ls_axiom, sgen_th.ls_gen, exp_buf, 128u);
+    exp_len = sgen_ls_expand(sgen_th.ls_axiom, sgen_th.ls_gen, exp_buf, 512u);
     if (exp_len == 0u) {
         exp_buf[0] = 'F';
         exp_len = 1u;

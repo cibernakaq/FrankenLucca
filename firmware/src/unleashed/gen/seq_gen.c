@@ -22,13 +22,20 @@ enum {
     SGEN_GRIDS = 0, SGEN_MARBL, SGEN_TB3PO, SGEN_HARM, SGEN_CA1D, SGEN_EUCMKV, SGEN_CNTRPT,
     SGEN_TONNETZ, SGEN_LSYS, SGEN_TINTIN, SGEN_SIEVES, SGEN_MESSIAEN, SGEN_VOICELDR,
     SGEN_LIFE2D, SGEN_PENDULUM, SGEN_BOIDS, SGEN_RUNGLER, SGEN_GENETIC,
+    /* v5.55 Wave 4A Academic Expansion (18..26) */
+    SGEN_FACTOR_ORACLE, SGEN_HMM_VITERBI, SGEN_PCFG_HARM, SGEN_WITEK_SYNC,
+    SGEN_XRONOMORPH, SGEN_SCHILLINGER, SGEN_HAWKES, SGEN_XENAKIS_CLOUD, SGEN_PINK_1F,
+    /* v5.55 Wave 4B Frontier Expansion (27..30) */
+    SGEN_MAP_ELITES, SGEN_CHIMERA_SPIKE, SGEN_HILBERT_TONNETZ, SGEN_PETRI_NET,
     SGEN_N
 };
 
 static const char *const N_SGEN[SGEN_N] = {
     "GRIDS", "MARBL", "TB3PO", "HARM", "CA 1D", "EUCMK", "CNTPT",
     "TONNTZ", "L-SYS", "TINTN", "SIEVE", "MESSN", "V-LDR",
-    "LIFE2", "PENDL", "BOIDS", "RUNGL", "GENET"
+    "LIFE2", "PENDL", "BOIDS", "RUNGL", "GENET",
+    "ORACL", "VITER", "PCFG", "WITEK", "XRONO", "SCHIL", "HAWKS", "XENAK", "1/F",
+    "MAPEL", "CHIMR", "HILBR", "PETRI"
 };
 static const char *const N_HPROG[6] = {"DRONE", "SWAY", "DEEP", "EPIC", "POP", "MOOD"};
 static const uint8_t SGEN_CA_RULES[4] = {30u, 90u, 110u, 184u};
@@ -730,7 +737,24 @@ static void sgen_run_cntrpt(track_t *t)
             for (i = 0; i < 16u; i++) {
                 const step_t *rs = &rt->step[i];
                 subj_hit[i] = (rs->time == ST_NOTE && rs->n) ? 1u : 0u;
-                subj_deg[i] = subj_hit[i] ? clamp(((int32_t)rs->note[0] - 48 - (int32_t)root) / 2, 0, 13) : 0;
+                if (subj_hit[i]) {
+                    /* Exact pitch-to-scale-degree projection via active scale mask */
+                    uint16_t sm = (uint16_t)scale_mask(t);
+                    int32_t rel = (int32_t)rs->note[0] - 48 - (int32_t)root;
+                    int32_t oct_r = rel >= 0 ? rel / 12 : -((-rel + 11) / 12);
+                    int32_t pc_r = rel - oct_r * 12;
+                    int32_t deg_r = 0, npc_r = 0;
+                    for (int32_t p = 0; p < 12; p++) {
+                        if ((sm >> p) & 1u) {
+                            if (p <= pc_r) deg_r = npc_r;
+                            npc_r++;
+                        }
+                    }
+                    if (!npc_r) npc_r = 7;
+                    subj_deg[i] = clamp(oct_r * npc_r + deg_r, 0, 13);
+                } else {
+                    subj_deg[i] = 0;
+                }
             }
         }
     }
@@ -807,6 +831,9 @@ static void sgen_run_cntrpt(track_t *t)
     sgen_mark_active(t);
 }
 
+#include "seq_gen_acad.c"
+#include "seq_gen_frontier.c"
+
 static void sgen_apply(track_t *t)
 {
     sgen_ensure_defaults();
@@ -829,6 +856,19 @@ static void sgen_apply(track_t *t)
     case SGEN_BOIDS:    sgen_run_boids(t, (step_t *)0, 0u); break;
     case SGEN_RUNGLER:  sgen_run_rungler(t, (step_t *)0, 0u); break;
     case SGEN_GENETIC:  sgen_run_genetic(t, (step_t *)0, 0u); break;
+    case SGEN_FACTOR_ORACLE:   sgen_ac_ensure_defaults(); sgen_run_factor_oracle(t); break;
+    case SGEN_HMM_VITERBI:     sgen_ac_ensure_defaults(); sgen_run_hmm_viterbi(t); break;
+    case SGEN_PCFG_HARM:       sgen_ac_ensure_defaults(); sgen_run_pcfg_harm(t); break;
+    case SGEN_WITEK_SYNC:      sgen_ac_ensure_defaults(); sgen_run_witek_sync(t); break;
+    case SGEN_XRONOMORPH:      sgen_ac_ensure_defaults(); sgen_run_xronomorph(t); break;
+    case SGEN_SCHILLINGER:     sgen_ac_ensure_defaults(); sgen_run_schillinger(t); break;
+    case SGEN_HAWKES:          sgen_ac_ensure_defaults(); sgen_run_hawkes(t); break;
+    case SGEN_XENAKIS_CLOUD:   sgen_ac_ensure_defaults(); sgen_run_xenakis_cloud(t); break;
+    case SGEN_PINK_1F:         sgen_ac_ensure_defaults(); sgen_run_pink_1f(t); break;
+    case SGEN_MAP_ELITES:      sgen_ac_ensure_defaults(); sgen_fr_ensure_defaults(); sgen_run_map_elites(t); break;
+    case SGEN_CHIMERA_SPIKE:   sgen_ac_ensure_defaults(); sgen_fr_ensure_defaults(); sgen_run_chimera_spike(t); break;
+    case SGEN_HILBERT_TONNETZ: sgen_ac_ensure_defaults(); sgen_fr_ensure_defaults(); sgen_run_hilbert_tonnetz(t); break;
+    case SGEN_PETRI_NET:       sgen_ac_ensure_defaults(); sgen_fr_ensure_defaults(); sgen_run_petri_net(t); break;
     default: break;
     }
 }

@@ -2280,16 +2280,26 @@ static void ul_auto_cb_rand_preset(uint32_t ti, uint32_t seed)
 static void ul_auto_cb_step_engine(uint32_t ti, int delta)
 {
     track_t *t = &trk[ti % NTRK];
-    int32_t ne = (int32_t)(t->eng_req % NENGINES) + delta;
-    while (ne < 0) ne += (int32_t)NENGINES;
-    set_engine_of(t, (uint32_t)ne % NENGINES);
+    int32_t ne = (int32_t)(t->eng_req % NENGINES);
+    uint32_t tries;
+    for (tries = 0u; tries < NENGINES; tries++) {
+        ne += delta;
+        while (ne < 0) ne += (int32_t)NENGINES;
+        ne %= (int32_t)NENGINES;
+        if (!ul_engine_is_retired((uint32_t)ne)) break;
+    }
+    set_engine_of(t, (uint32_t)ne);
     apply_preset_to(t, 0u);
     ui.force = 1;
 }
 static void ul_auto_cb_rand_engine(uint32_t ti, uint32_t seed)
 {
     track_t *t = &trk[ti % NTRK];
-    uint32_t e = seed % NENGINES;
+    uint32_t e = seed % NENGINES, tries;
+    for (tries = 0u; tries < NENGINES; tries++) {
+        if (!ul_engine_is_retired(e)) break;
+        e = (e + 1u) % NENGINES;
+    }
     uint32_t np = ENGINES[e]->npresets ? ENGINES[e]->npresets : 1u;
     set_engine_of(t, e);
     apply_preset_to(t, (seed >> 8) % np);
@@ -2307,8 +2317,26 @@ static void ul_auto_cb_set_eng_prst(uint32_t ti, uint32_t eng, uint32_t prst)
 }
 static void ul_auto_cb_set_param(uint32_t ti, uint32_t pid, int16_t val)
 {
+    track_t *t = &trk[ti % NTRK];
+    if (pid == 250u) {
+        uint32_t cs = ul_cut_slot_of(t->engine);
+        if (cs < 8u) t->p[P_E0 + cs] = val;
+        else t->p[P_ED_FLT] = (int16_t)clamp((int32_t)val - 64, -64, 63);
+        ui.force = 1;
+        return;
+    }
+    if (pid == 251u) {
+        uint32_t rs = ul_res_slot_of(t->engine);
+        if (rs < 8u) t->p[P_E0 + rs] = val;
+        ui.force = 1;
+        return;
+    }
+    if (pid == 252u) {
+        t->p[P_DIST] = val;
+        ui.force = 1;
+        return;
+    }
     if (pid < P_COUNT) {
-        track_t *t = &trk[ti % NTRK];
         t->p[pid] = val;
         ui.force = 1;
     }
@@ -2326,8 +2354,8 @@ static const ul_auto_host_t ul_auto_host_cb = {
 static void ui_input(void)
 {
 #if FELUCCA_UNLEASHED
-    if (song.playing)
-        ul_auto_tick_audio(ts_bar_cnt, fm1_ms);
+    /* Single-producer SPSC: audio/block tick in seq.c owns ul_auto_tick_audio() while playing.
+     * UI thread is strictly consumer (drains actions). */
     (void)ul_auto_drain_actions(&ul_auto_host_cb);
 #endif
     uint32_t pressed = fm1_input_edges(0), notes = fm1_input_note_edges(), now = fm1_ticks(), id, b, k;

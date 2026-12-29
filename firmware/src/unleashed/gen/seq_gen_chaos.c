@@ -125,8 +125,12 @@ static inline int sgen_ch_is_drum(const track_t *t)
 
 static inline uint32_t sgen_ch_mode_of_scale(int32_t scl)
 {
-    static const uint8_t M[16] = {0, 1, 0, 2, 4, 0, 1, 0, 3, 1, 5, 2, 0, 0, 0, 0};
-    return M[(uint32_t)scl & 15u];
+    static const uint8_t M[23] = {
+        0, 1, 0, 2, 4, 0, 1, 0, 3, 1, 5, 2, 0, 0, 0, 0,
+        3, 2, 1, 2, 3, 2, 0
+    };
+    uint32_t idx = (scl < 0) ? 0u : ((uint32_t)scl < 23u ? (uint32_t)scl : 0u);
+    return M[idx];
 }
 
 static inline uint8_t sgen_ch_scale_note(uint32_t root, uint32_t mode, int32_t deg, int32_t base_oct)
@@ -597,6 +601,10 @@ static inline void sgen_genetic_evolve_step(void)
     }
 
     sgen_gn_gene_t next_pop[SGEN_GN_POP][SGEN_GN_LEN];
+    uint8_t next_ratings[SGEN_GN_POP];
+    memset(next_ratings, 0, sizeof(next_ratings));
+    next_ratings[0] = sgen_gn_ratings[e0];
+    next_ratings[1] = sgen_gn_ratings[e1];
     for (s = 0u; s < SGEN_GN_LEN; s++) {
         next_pop[0][s] = sgen_gn_pop[e0][s];
         next_pop[1][s] = sgen_gn_pop[e1][s];
@@ -659,6 +667,7 @@ static inline void sgen_genetic_evolve_step(void)
         for (s = 0u; s < SGEN_GN_LEN; s++) {
             sgen_gn_pop[p][s] = next_pop[p][s];
         }
+        sgen_gn_ratings[p] = next_ratings[p];
     }
 
     if (sgen_gn_cur_gen < 255u) sgen_gn_cur_gen++;

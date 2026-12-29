@@ -48,6 +48,27 @@ static uint32_t         ul_kbm_hashes[UL_KBM_SLOTS] __attribute__((section(".poo
 static uint8_t          ul_kbm_cnt;
 static uint8_t          ul_kbm_sel[NTRK]; /* 0 = Linear 1:1 (default), 1..UL_KBM_SLOTS = ul_kbm_bank[sel - 1] */
 
+/* Portable ODDSound MTS-ESP client hook (zero platform headers in firmware/src/).
+ * DAW host wrapper populates ul_mts_esp_retune_c10[0..127] (0.1c offset from 12-TET). */
+static volatile uint8_t ul_mts_esp_active = 0u;
+static volatile int32_t ul_mts_esp_retune_c10[128];
+
+static inline void ul_mts_esp_clear(void)
+{
+    ul_mts_esp_active = 0u;
+    for (uint32_t i = 0u; i < 128u; i++) ul_mts_esp_retune_c10[i] = 0;
+}
+
+static inline void ul_mts_esp_set_note(uint32_t note, int32_t c10)
+{
+    if (note < 128u) ul_mts_esp_retune_c10[note] = c10;
+}
+
+static inline void ul_mts_esp_set_active(int active)
+{
+    ul_mts_esp_active = active ? 1u : 0u;
+}
+
 static uint32_t ul_scala_fnv(const ul_scala_scale_t *s)
 {
     uint32_t h = 2166136261u, i;

@@ -515,17 +515,31 @@ static void sgen_vl_solve_next(const uint8_t prev[4], const uint8_t next_pcs[4],
         int32_t b_note = sgen_vl_nearest_pc((int32_t)prev[0], b_pc, b_lo, b_hi);
         for (p = 0u; p < 6u; p++) {
             uint8_t cand[4];
-            int32_t l1 = 0, tie = 0;
+            int32_t cost = 0, tie = 0;
             cand[0] = (uint8_t)b_note;
             for (v = 1u; v < 4u; v++) {
                 uint32_t pc = (root + next_pcs[PERM3[p][v - 1u]]) % 12u;
                 int32_t n = sgen_vl_nearest_pc((int32_t)prev[v], pc, lo, hi);
                 cand[v] = (uint8_t)n;
-                l1 += sgen_ma_abs(n - (int32_t)prev[v]);
+                cost += sgen_ma_abs(n - (int32_t)prev[v]);
                 tie += sgen_ma_abs(n - center);
             }
-            if (l1 < best_l1 || (l1 == best_l1 && tie < best_tie)) {
-                best_l1 = l1;
+            /* Tymoczko / Fux voice-leading penalties: discourage crossings & parallel 5ths/octaves */
+            for (uint32_t a = 0u; a < 4u; a++) {
+                if (a + 1u < 4u && cand[a] > cand[a + 1u]) cost += 24;
+                for (uint32_t b = a + 1u; b < 4u; b++) {
+                    int32_t d_prev = sgen_ma_abs((int32_t)prev[b] - (int32_t)prev[a]) % 12;
+                    int32_t d_cur  = sgen_ma_abs((int32_t)cand[b] - (int32_t)cand[a]) % 12;
+                    int32_t ma = (int32_t)cand[a] - (int32_t)prev[a];
+                    int32_t mb = (int32_t)cand[b] - (int32_t)prev[b];
+                    if ((ma > 0 && mb > 0) || (ma < 0 && mb < 0)) {
+                        if (d_prev == 0 && d_cur == 0) cost += 36;
+                        else if (d_prev == 7 && d_cur == 7) cost += 28;
+                    }
+                }
+            }
+            if (cost < best_l1 || (cost == best_l1 && tie < best_tie)) {
+                best_l1 = cost;
                 best_tie = tie;
                 for (v = 0u; v < 4u; v++) best[v] = cand[v];
             }
@@ -533,16 +547,29 @@ static void sgen_vl_solve_next(const uint8_t prev[4], const uint8_t next_pcs[4],
     } else {
         for (p = 0u; p < 24u; p++) {
             uint8_t cand[4];
-            int32_t l1 = 0, tie = 0;
+            int32_t cost = 0, tie = 0;
             for (v = 0u; v < 4u; v++) {
                 uint32_t pc = (root + next_pcs[SGEN_VL_PERM4[p][v]]) % 12u;
                 int32_t n = sgen_vl_nearest_pc((int32_t)prev[v], pc, lo, hi);
                 cand[v] = (uint8_t)n;
-                l1 += sgen_ma_abs(n - (int32_t)prev[v]);
+                cost += sgen_ma_abs(n - (int32_t)prev[v]);
                 tie += sgen_ma_abs(n - center);
             }
-            if (l1 < best_l1 || (l1 == best_l1 && tie < best_tie)) {
-                best_l1 = l1;
+            for (uint32_t a = 0u; a < 4u; a++) {
+                if (a + 1u < 4u && cand[a] > cand[a + 1u]) cost += 24;
+                for (uint32_t b = a + 1u; b < 4u; b++) {
+                    int32_t d_prev = sgen_ma_abs((int32_t)prev[b] - (int32_t)prev[a]) % 12;
+                    int32_t d_cur  = sgen_ma_abs((int32_t)cand[b] - (int32_t)cand[a]) % 12;
+                    int32_t ma = (int32_t)cand[a] - (int32_t)prev[a];
+                    int32_t mb = (int32_t)cand[b] - (int32_t)prev[b];
+                    if ((ma > 0 && mb > 0) || (ma < 0 && mb < 0)) {
+                        if (d_prev == 0 && d_cur == 0) cost += 36;
+                        else if (d_prev == 7 && d_cur == 7) cost += 28;
+                    }
+                }
+            }
+            if (cost < best_l1 || (cost == best_l1 && tie < best_tie)) {
+                best_l1 = cost;
                 best_tie = tie;
                 for (v = 0u; v < 4u; v++) best[v] = cand[v];
             }

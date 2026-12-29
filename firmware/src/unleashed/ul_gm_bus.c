@@ -20,6 +20,8 @@ static void ul_gm_bus_reset_router(void)
         ul_gm_bus.ch_mode[c] = UL_GM_MODE_BUS;
         ul_gm_bus.ch_prog[c] = 0u;
         ul_gm_bus.ch_vol[c]  = 100u;
+        ul_gm_bus.ch_mod[c]  = 0u;
+        ul_gm_bus.ch_expr[c] = 127u;
         ul_gm_bus.ch_pan[c]  = 0;
     }
     ul_gm_bus.mute_mask  = 0u;
@@ -162,9 +164,10 @@ static void ul_gm_bus_note_on_internal(uint8_t ch, uint8_t note, uint8_t vel, ui
     int32_t pan     = clamp((int32_t)ul_gm_bus.ch_pan[ch] + (int32_t)z->pan, -63, 63);
     int32_t l_pan   = 2896 - (pan > 0 ? (pan * 45) : 0) + (pan < 0 ? (-pan * 18) : 0);
     int32_t r_pan   = 2896 + (pan > 0 ? (pan * 18) : 0) - (pan < 0 ? (-pan * 45) : 0);
-    int32_t vel_q12 = ((int32_t)vel * 4096) / 127;
-    int32_t vol_q12 = ((int32_t)ul_gm_bus.ch_vol[ch] * 4096) / 127;
-    int32_t amp_q12 = (vel_q12 * vol_q12) >> 13; /* headroom 0.5x */
+    int32_t vel_q12  = ((int32_t)vel * 4096) / 127;
+    int32_t vol_q12  = ((int32_t)ul_gm_bus.ch_vol[ch] * 4096) / 127;
+    int32_t expr_q12 = ((int32_t)(ul_gm_bus.ch_expr[ch] ? ul_gm_bus.ch_expr[ch] : 127u) * 4096) / 127;
+    int32_t amp_q12  = (((vel_q12 * vol_q12) >> 13) * expr_q12) >> 12; /* headroom 0.5x + CC11 expr */
 
     v->pos_q16  = 0u;
     v->inc_q16  = inc;

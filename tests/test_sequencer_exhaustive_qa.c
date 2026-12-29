@@ -186,7 +186,7 @@ int main(void)
         memset(tmp, 0, sizeof tmp);
         tmp[0].time = ST_NOTE; tmp[0].n = 1; tmp[0].note[0] = 60;
         ul_lmid_host_step_apply(0, tmp, 16, 1, 8u);
-        int qd_ok = (trk[0].p[P_SDIV] == 8);
+        int qd_ok = (trk[0].p[P_SDIV] == 1); /* DIV_DEN={1,2,4,8,3,6} => 1/8 is P_SDIV=1 */
         ul_lmid_unload();
         int uaf_ok = (ul_lmid.loaded == 0u && ul_lmid.state == UL_LMID_STOPPED && ul_lmid.events == NULL);
         sq_check("SQ1", cc11_ok && qd_ok && uaf_ok, "Linear MIDI CC11 ex_off, quant_div->P_SDIV, safe unload");

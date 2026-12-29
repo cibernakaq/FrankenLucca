@@ -81,4 +81,28 @@ static int32_t ul_mlane_val_of(uint32_t ti, uint32_t lane);
 static void ul_spice_apply(uint32_t ti, uint32_t step_idx, uint32_t note_idx,
                            track_t *t, uint32_t *note_io, uint32_t *vel_io);
 
+/* Live expressive voice micro-variation (called from voice.c note-on; strictly zero when spice == 0). */
+static inline void ul_spice_voice_mod(uint32_t ti, uint32_t note, uint32_t hit_cnt,
+                                      int8_t *vel_off, int8_t *cut_off, int8_t *det_cents)
+{
+    if (vel_off) *vel_off = 0;
+    if (cut_off) *cut_off = 0;
+    if (det_cents) *det_cents = 0;
+    ti %= NTRK;
+    const ul_spice_t *sp = &ul_spice_cfg[ti];
+    int32_t eff = (int32_t)sp->spice + (int32_t)ul_spice_mod_off[ti];
+    if (eff < 0) eff = 0;
+    else if (eff > 100) eff = 100;
+    if (eff <= 0) return;
+    uint32_t h = (uint32_t)sp->dice_seed * 0x9E3779B9u
+               ^ (hit_cnt + 1u) * 0x85EBCA6Bu
+               ^ (((note << 3) | (ti & 7u)) + 1u) * 0xC2B2AE35u;
+    h ^= h >> 16; h *= 0x7FEB352Du;
+    h ^= h >> 15; h *= 0x846CA68Bu;
+    h ^= h >> 16;
+    if (vel_off)   *vel_off   = (int8_t)(((int32_t)(h & 31u) - 16) * eff / 100);
+    if (cut_off)   *cut_off   = (int8_t)(((int32_t)((h >> 5) & 63u) - 32) * eff / 100);
+    if (det_cents) *det_cents = (int8_t)(((int32_t)((h >> 11) & 31u) - 16) * eff / 100);
+}
+
 #endif /* UNLEASHED_UL_MODSEQ_STATE_H */

@@ -28,6 +28,9 @@ typedef struct {
 } ul_seq_pro_rt_t;
 
 static ul_seq_pro_rt_t ul_seq_rt[8];
+static uint16_t ul_smod_next_ovr[8] = {
+    0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu, 0xFFFFu
+};
 static uint8_t ul_seq_arb_mask = UL_SEQ_ARB_DEFAULT;
 static uint8_t ul_seq_link_lmid = 1u; /* 1: global Pause/Stop also pauses/stops Linear MIDI */
 
@@ -38,6 +41,8 @@ static uint8_t ul_seq_link_lmid = 1u; /* 1: global Pause/Stop also pauses/stops 
 #include "ul_step_mpe.h"
 #include "ul_flpat.h"
 #include "ul_ai_seq.h"
+#include "ul_symbolic_groove.h"
+#include "ul_aksak.h"
 #include "../ul_auto_vm.h"
 #include "../ul_auto_vm.c"
 
@@ -51,6 +56,8 @@ static inline void ul_seq_rt_reset_all(void)
         ul_seq_rt[i].trk_mute_req = 0u;
         ul_seq_rt[i].rsv = 0u;
         ul_seq_rt[i].seq_off_bak = 0u;
+        ul_smod_next_ovr[i] = 0xFFFFu;
+        ul_poly_clk[i].acc = 0u;
     }
 }
 
@@ -63,6 +70,7 @@ static inline void ul_seq_pro_reset_all(void)
     ul_poly_reset();
     ul_smpe_reset();
     ul_groove_feel_reset();
+    ul_aksak_reset();
 }
 
 #endif /* UL_SEQ_PRO_RT_H */

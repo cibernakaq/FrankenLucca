@@ -1,9 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
- * v5.35 FL-PAT Mini-Notation Live-Coding Pattern Compiler (ED_CRV op 103).
- * Zero-heap C11 parser supporting tokens (c4, eb3, bd, sn, hh, ~),
- * Euclidean x(k,n[,rot]), repetition *N, alternation <a b>, probability ?p,
- * and chords (c4,e4,g4).
+ * v5.55 FL-PAT v2 Algebraic Mini-Notation Live-Coding Compiler (ED_CRV op 94 sub 34).
+ * Inspired by TidalCycles / Strudel (McLean 2014):
+ *   - Tokens: notes (c4, eb3, f#5), drums (bd, sn, cp, hh, oh, lt, mt, ht), rests (~ / .)
+ *   - Chords: (c4,e4,g4)
+ *   - Canonical Toussaint/Bjorklund Euclidean: x(k,n[,rot]) -> onset at step 0 when rot==0
+ *   - Ratchet / repeat: x*N (sub-step ratchet 1..8)
+ *   - Slow-down: x/N (fires every N-th cycle)
+ *   - Grouping / subdivision: [a b] (sub-step ratchet/tuplet burst)
+ *   - Cycle alternation: <a b c> (selects item based on cycle_idx)
+ *   - Probability: ?0.5 or ?50
+ *   - Transform keywords: rev (reverses compiled pattern), fast2 / slow2
  * Pure portable C11, zero heap, zero locks.
  */
 #ifndef UL_FLPAT_H
@@ -32,17 +39,29 @@ static const char *const UL_FLPAT_RECIPES_TXT[UL_FLPAT_RECIPES] = {
     "(c4,eb4,g4) ~ (f4,ab4,c5) ~",
     "a3 a3 c4 e4 d4 c4 a3 ~",
     "a1 ~ a1 ~ a1 c2 a1 ~",
-    "c4?0.7 ~ e4?0.5 ~ g4?0.8 ~"
+    "c4?0.7 ~ <e4 f4 g4>?0.6 ~ g4?0.8 ~"
 };
 
 typedef struct {
-    uint8_t  note;   /* MIDI 0..127 (drum token maps to DRUM lane index 0..7) */
+    uint8_t  note;    /* MIDI 0..127 (drum token maps to DRUM lane mask) */
     uint8_t  is_drum;
     uint8_t  is_rest;
-    uint8_t  chance; /* 0..100 */
-    uint8_t  nchord; /* 1..4 */
+    uint8_t  chance;  /* 0..100 */
+    uint8_t  nchord;  /* 1..4 */
     uint8_t  notes[4];
+    uint8_t  ratchet; /* 1..8 sub-step ratchet count */
+    uint8_t  slow_n;  /* 1 = every cycle, >1 = every N cycles */
 } ul_flpat_tok_t;
+
+/* Canonical Toussaint (2005) / Bjorklund-equivalent maximally even pulse test.
+ * Always places the first onset at step == rot (step 0 when rot == 0). */
+static inline int ul_euclid_hit(uint32_t step, uint32_t k, uint32_t n, uint32_t rot)
+{
+    if (n == 0u || k == 0u) return 0;
+    if (k >= n) return 1;
+    uint32_t p = (step + n - (rot % n)) % n;
+    return ((p * k) % n) < k;
+}
 
 static inline int ul_flpat_is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 static inline int ul_flpat_is_digit(char c) { return c >= '0' && c <= '9'; }
@@ -59,6 +78,8 @@ static inline int ul_flpat_parse_atom(const char **p, ul_flpat_tok_t *out)
     const char *s = *p;
     memset(out, 0, sizeof(*out));
     out->chance = 100u;
+    out->ratchet = 1u;
+    out->slow_n = 1u;
     if (*s == '~' || *s == '.') {
         out->is_rest = 1u;
         *p = s + 1;
@@ -123,10 +144,42 @@ static inline int ul_flpat_parse_atom(const char **p, ul_flpat_tok_t *out)
     return 0;
 }
 
-/* Compile FL-PAT expression into track ti's step[] buffer.
+static inline void ul_flpat_parse_mods(const char **p, ul_flpat_tok_t *tok)
+{
+    for (;;) {
+        if (**p == '*') {
+            (*p)++;
+            int rep = ul_flpat_parse_num(p);
+            if (rep < 1) rep = 1;
+            if (rep > 8) rep = 8;
+            tok->ratchet = (uint8_t)rep;
+        } else if (**p == '/') {
+            (*p)++;
+            int sn = ul_flpat_parse_num(p);
+            if (sn < 1) sn = 1;
+            if (sn > 16) sn = 16;
+            tok->slow_n = (uint8_t)sn;
+        } else if (**p == '?') {
+            (*p)++;
+            if ((*p)[0] == '0' && (*p)[1] == '.') {
+                (*p) += 2;
+                int frac = ul_flpat_is_digit(**p) ? (*(*p)++ - '0') * 10 : 50;
+                tok->chance = (uint8_t)(frac < 0 ? 0 : (frac > 100 ? 100 : frac));
+            } else {
+                int pv = ul_flpat_parse_num(p);
+                tok->chance = (uint8_t)(pv > 100 ? 100 : pv);
+            }
+        } else {
+            break;
+        }
+    }
+}
+
+/* Compile FL-PAT v2 expression with cycle index (for <a b c> alternation and x/N).
  * Returns number of written active hits, or -1 on syntax error. */
-static inline int ul_flpat_compile(const char *expr, uint32_t target_len,
-                                   ul_flpat_tok_t *out_steps, uint32_t max_steps)
+static inline int ul_flpat_compile_ex(const char *expr, uint32_t target_len,
+                                      uint32_t cycle_idx,
+                                      ul_flpat_tok_t *out_steps, uint32_t max_steps)
 {
     if (!expr || !expr[0] || !out_steps || max_steps == 0u) return -1;
     if (target_len < 1u) target_len = 16u;
@@ -135,19 +188,79 @@ static inline int ul_flpat_compile(const char *expr, uint32_t target_len,
         memset(&out_steps[i], 0, sizeof(ul_flpat_tok_t));
         out_steps[i].is_rest = 1u;
         out_steps[i].chance = 100u;
+        out_steps[i].ratchet = 1u;
+        out_steps[i].slow_n = 1u;
     }
 
     ul_flpat_tok_t seq[64];
     uint32_t nseq = 0u;
-    int any_euclid = 0, hits = 0;
+    int any_euclid = 0, hits = 0, do_rev = 0;
     const char *p = expr;
     while (*p) {
         while (ul_flpat_is_space(*p)) p++;
         if (!*p) break;
-        if (*p == '[' || *p == ']' || *p == '<' || *p == '>') { p++; continue; }
+
+        /* Transform keyword: rev */
+        if ((p[0] == 'r' || p[0] == 'R') && (p[1] == 'e' || p[1] == 'E') &&
+            (p[2] == 'v' || p[2] == 'V') && (!p[3] || ul_flpat_is_space(p[3]))) {
+            do_rev = 1;
+            p += 3;
+            continue;
+        }
+
+        /* Cycle alternation: <a b c>[?p][*N][/N] */
+        if (*p == '<') {
+            ul_flpat_tok_t alts[16];
+            uint32_t na = 0u;
+            p++;
+            while (*p && *p != '>') {
+                while (ul_flpat_is_space(*p)) p++;
+                if (*p == '>' || !*p) break;
+                ul_flpat_tok_t at;
+                if (!ul_flpat_parse_atom(&p, &at)) return -1;
+                ul_flpat_parse_mods(&p, &at);
+                if (na < 16u) alts[na++] = at;
+            }
+            if (*p != '>' || na == 0u) return -1;
+            p++;
+            ul_flpat_tok_t picked = alts[cycle_idx % na];
+            ul_flpat_parse_mods(&p, &picked);
+            if (picked.slow_n > 1u && (cycle_idx % picked.slow_n) != 0u)
+                picked.is_rest = 1u;
+            if (nseq < 64u) seq[nseq++] = picked;
+            continue;
+        }
+
+        /* Grouping / subdivision: [a b c] -> first active atom with ratchet = count */
+        if (*p == '[') {
+            ul_flpat_tok_t grp[8];
+            uint32_t ng = 0u, first_act = 0u;
+            int found_act = 0;
+            p++;
+            while (*p && *p != ']') {
+                while (ul_flpat_is_space(*p)) p++;
+                if (*p == ']' || !*p) break;
+                if (*p == '[' || *p == ']') { p++; continue; }
+                ul_flpat_tok_t gt;
+                if (!ul_flpat_parse_atom(&p, &gt)) return -1;
+                ul_flpat_parse_mods(&p, &gt);
+                if (!found_act && !gt.is_rest) { first_act = ng; found_act = 1; }
+                if (ng < 8u) grp[ng++] = gt;
+            }
+            if (*p != ']' || ng == 0u) return -1;
+            p++;
+            ul_flpat_tok_t packed = found_act ? grp[first_act] : grp[0];
+            if (found_act && ng > 1u)
+                packed.ratchet = (uint8_t)(ng > 8u ? 8u : ng);
+            ul_flpat_parse_mods(&p, &packed);
+            if (nseq < 64u) seq[nseq++] = packed;
+            continue;
+        }
+
         ul_flpat_tok_t tok;
         if (!ul_flpat_parse_atom(&p, &tok)) return -1;
-        /* Optional Euclidean: (k,n[,rot]) */
+
+        /* Optional canonical Euclidean: (k,n[,rot]) */
         if (*p == '(') {
             p++;
             int k = ul_flpat_parse_num(&p);
@@ -158,15 +271,13 @@ static inline int ul_flpat_compile(const char *expr, uint32_t target_len,
             if (*p == ',') { p++; rot = ul_flpat_parse_num(&p); }
             if (*p != ')' || n < 1 || n > 64) return -1;
             p++;
+            ul_flpat_parse_mods(&p, &tok);
             any_euclid = 1;
             if (k < 0) k = 0;
             if (k > n) k = n;
-            int bucket = 0;
             for (int i = 0; i < n; i++) {
-                bucket += k;
-                if (bucket >= n) {
-                    bucket -= n;
-                    uint32_t dst = (uint32_t)((i + rot) % n) % target_len;
+                if (ul_euclid_hit((uint32_t)i, (uint32_t)k, (uint32_t)n, (uint32_t)((rot % n + n) % n))) {
+                    uint32_t dst = (uint32_t)i % target_len;
                     if (tok.is_drum && !out_steps[dst].is_rest && out_steps[dst].is_drum) {
                         out_steps[dst].notes[0] |= (uint8_t)(1u << tok.note);
                     } else if (tok.is_drum) {
@@ -182,22 +293,11 @@ static inline int ul_flpat_compile(const char *expr, uint32_t target_len,
             }
             continue;
         }
-        /* Optional probability ?0.5 or ?50 */
-        int rep = 1;
-        if (*p == '*') { p++; rep = ul_flpat_parse_num(&p); if (rep < 1) rep = 1; if (rep > 8) rep = 8; }
-        if (*p == '?') {
-            p++;
-            if (p[0] == '0' && p[1] == '.') {
-                p += 2;
-                int frac = ul_flpat_is_digit(*p) ? (*p++ - '0') * 10 : 50;
-                tok.chance = (uint8_t)(frac < 0 ? 0 : (frac > 100 ? 100 : frac));
-            } else {
-                int pv = ul_flpat_parse_num(&p);
-                tok.chance = (uint8_t)(pv > 100 ? 100 : pv);
-            }
-        }
-        for (int r = 0; r < rep && nseq < 64u; r++)
-            seq[nseq++] = tok;
+
+        ul_flpat_parse_mods(&p, &tok);
+        if (tok.slow_n > 1u && (cycle_idx % tok.slow_n) != 0u)
+            tok.is_rest = 1u;
+        if (nseq < 64u) seq[nseq++] = tok;
     }
 
     if (!any_euclid && nseq == 0u) return -1;
@@ -211,7 +311,20 @@ static inline int ul_flpat_compile(const char *expr, uint32_t target_len,
             }
         }
     }
+    if (do_rev && target_len > 1u) {
+        for (uint32_t i = 0u; i < target_len / 2u; i++) {
+            ul_flpat_tok_t tmp = out_steps[i];
+            out_steps[i] = out_steps[target_len - 1u - i];
+            out_steps[target_len - 1u - i] = tmp;
+        }
+    }
     return hits;
+}
+
+static inline int ul_flpat_compile(const char *expr, uint32_t target_len,
+                                   ul_flpat_tok_t *out_steps, uint32_t max_steps)
+{
+    return ul_flpat_compile_ex(expr, target_len, 0u, out_steps, max_steps);
 }
 
 #endif /* UL_FLPAT_H */

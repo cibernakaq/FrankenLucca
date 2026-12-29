@@ -170,6 +170,17 @@ static inline void ul_smod_notify_fired(uint32_t ti, uint32_t step10)
     }
 }
 
+static inline int ul_smod_has_armed_chain(uint32_t ti, uint32_t step10)
+{
+    if (ti >= 8u || step10 >= 1024u) return 0;
+    for (uint32_t i = 0u; i < UL_SCHAIN_MAX; i++) {
+        const ul_stoch_chain_t *c = &ul_smod.chains[ti][i];
+        if (c->active && c->armed && c->dst_step == (uint16_t)step10)
+            return 1;
+    }
+    return 0;
+}
+
 static inline void ul_smod_notify_wrap(uint32_t ti)
 {
     if (ti < 8u) ul_smod.pass_cnt[ti]++;

@@ -1262,15 +1262,33 @@ static void ul_lmid_stop(void)
     ul_lmid.ev_cursor = lmid_lower_bound_tick((uint32_t)ul_lmid.cur_tick_f);
 }
 
+/* Chase prior Program, CC (incl. CC64 sustain), Pitch Bend and Aftertouch up to target_tick. */
+static void lmid_dispatch_event(const ul_lmid_ev_t *ev, const ul_lmid_sink_t *sink, uint16_t solo_m);
+
+static void lmid_chase_state(uint32_t target_tick, const ul_lmid_sink_t *sink, uint16_t solo_m)
+{
+    uint32_t i;
+    if (!ul_lmid.loaded || !sink) return;
+    for (i = 0u; i < ul_lmid.ev_count; i++) {
+        const ul_lmid_ev_t *ev = &ul_lmid.events[i];
+        if (ev->tick >= target_tick) break;
+        if (ev->type == UL_LMID_EV_NOTE_ON || ev->type == UL_LMID_EV_NOTE_OFF || ev->type == UL_LMID_EV_POLY_AT)
+            continue;
+        lmid_dispatch_event(ev, sink, solo_m);
+    }
+}
+
 static void ul_lmid_seek_tick(uint32_t tick)
 {
     if (!ul_lmid.loaded)
         return;
-    lmid_flush_all(lmid_active_sink(NULL));
+    const ul_lmid_sink_t *sink = lmid_active_sink(NULL);
+    lmid_flush_all(sink);
     if (tick > ul_lmid.total_ticks)
         tick = ul_lmid.total_ticks;
     ul_lmid.cur_tick_f = (double)tick;
     ul_lmid.ev_cursor  = lmid_lower_bound_tick(tick);
+    lmid_chase_state(tick, sink, lmid_solo_mask());
 }
 
 static void ul_lmid_seek_bar(uint32_t bar)
@@ -1613,6 +1631,7 @@ static void ul_lmid_process_block(uint32_t sample_rate, uint32_t nsamples, const
                     lmid_flush_all(sink);
                     ul_lmid.cur_tick_f = (double)ul_lmid.loop_start_tick;
                     ul_lmid.ev_cursor  = lmid_lower_bound_tick(ul_lmid.loop_start_tick);
+                    lmid_chase_state(ul_lmid.loop_start_tick, sink, solo_m);
                     lmid_emit_until(ul_lmid.loop_start_tick, 1, sink, solo_m);
                     continue;
                 } else if (boundary_kind == 3) {

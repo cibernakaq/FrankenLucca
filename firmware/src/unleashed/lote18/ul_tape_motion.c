@@ -314,7 +314,7 @@ static __attribute__((noinline)) void ul_tape_block_tick(track_t *t, uint32_t ti
                 }
             }
         }
-        rt->pos_samp += n;
+        rt->pos_samp += (song.g[G_CLOCK] && midi_beat_samples) ? (uint32_t)(((uint64_t)n * beat_samples()) / midi_beat_samples) : n;
         while (rt->pos_samp >= step_samp) {
             uint32_t next_s;
             rt->pos_samp -= step_samp;

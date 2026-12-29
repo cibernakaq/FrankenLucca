@@ -1155,17 +1155,18 @@ static uint32_t fs1_pack_pattern(uint8_t *dst, uint32_t cap, const track_t *t)
     for (i = 0; i < motion.count; i++)
         if (MOTION_TRK(&motion.event[i]) == k)
             mc++;
-    if (24u + used * 11u + mc * 6u + 4u > cap)
+    /* v2 format: stores P_SGATE + sk_step[k][si] (fine nudge64, per-note ties, flam) per used step */
+    if (24u + used * 13u + mc * 6u + 4u > cap)
         return 0;
     fs1_wr32(dst + 0, FPT_MAGIC);
-    fs1_wr16(dst + 4, 1u);
+    fs1_wr16(dst + 4, 2u);
     fs1_wr16(dst + 6, (uint16_t)used);
     fs1_wr16(dst + 8, (uint16_t)t->p[P_SLEN]);
     fs1_wr16(dst + 10, (uint16_t)t->p[P_SDIV]);
     fs1_wr16(dst + 12, (uint16_t)t->p[P_SQNT]);
     fs1_wr16(dst + 14, (uint16_t)t->p[P_SSWING]);
     dst[16] = t->eng_req;
-    dst[17] = t->preset;
+    dst[17] = (uint8_t)clamp(t->p[P_SGATE], 0, 127);
     fs1_wr16(dst + 18, (uint16_t)mc);
     pos = 20u;
     for (i = 0; i < NSTEP; i++) {
@@ -1174,6 +1175,8 @@ static uint32_t fs1_pack_pattern(uint8_t *dst, uint32_t cap, const track_t *t)
         fs1_wr16(dst + pos, (uint16_t)i);
         pos += 2u;
         pos += proj_step_pack(dst + pos, &t->step[i]);
+        fs1_wr16(dst + pos, sk_step[k][i]);
+        pos += 2u;
     }
     for (i = 0; i < motion.count; i++) {
         const motion_event_t *e = &motion.event[i];
@@ -1191,14 +1194,18 @@ static uint32_t fs1_pack_pattern(uint8_t *dst, uint32_t cap, const track_t *t)
 
 static int fs1_unpack_pattern(const uint8_t *src, uint32_t len, track_t *t)
 {
-    uint32_t i, used, mc, pos = 20u, f;
-    if (len < 24u || fs1_rd32(src) != FPT_MAGIC || fs1_rd16(src + 4) != 1u)
+    uint32_t i, used, mc, ver, stride, pos = 20u, f, k = trk_index(t);
+    if (len < 24u || fs1_rd32(src) != FPT_MAGIC)
         return 0;
+    ver = fs1_rd16(src + 4);
+    if (ver != 1u && ver != 2u)
+        return 0;
+    stride = (ver == 2u) ? 13u : 11u;
     used = fs1_rd16(src + 6);
     mc = fs1_rd16(src + 18);
-    if (20u + used * 11u + mc * 6u + 4u > len)
+    if (20u + used * stride + mc * 6u + 4u > len)
         return 0;
-    if (fs1_rd32(src + 20u + used * 11u + mc * 6u) != proj_hash(src, 20u + used * 11u + mc * 6u))
+    if (fs1_rd32(src + 20u + used * stride + mc * 6u) != proj_hash(src, 20u + used * stride + mc * 6u))
         return 0;
     load_begin(t, UNDO_PAT);
     track_defaults_steps(t);
@@ -1206,12 +1213,19 @@ static int fs1_unpack_pattern(const uint8_t *src, uint32_t len, track_t *t)
     t->p[P_SDIV] = (int16_t)param_fit(&TP[P_SDIV], (int16_t)fs1_rd16(src + 10));
     t->p[P_SQNT] = (int16_t)param_fit(&TP[P_SQNT], (int16_t)fs1_rd16(src + 12));
     t->p[P_SSWING] = (int16_t)param_fit(&TP[P_SSWING], (int16_t)fs1_rd16(src + 14));
+    if (ver == 2u)
+        t->p[P_SGATE] = (int16_t)param_fit(&TP[P_SGATE], (int16_t)src[17]);
     for (i = 0; i < used; i++) {
         uint16_t si = fs1_rd16(src + pos);
         pos += 2u;
         if (si < NSTEP)
             (void)proj_step_unpack(&t->step[si], src + pos);
         pos += 9u;
+        if (ver == 2u) {
+            uint16_t ext = fs1_rd16(src + pos);
+            if (si < NSTEP) sk_step[k][si] = ext;
+            pos += 2u;
+        }
     }
     f = motion_guard();
     motion_clear(t);
@@ -1287,8 +1301,30 @@ static void ul_lmid_host_note_on(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, 
     }
 }
 
+static uint8_t ul_lmid_sus_on[16];
+static uint8_t ul_lmid_sus_held[16][128];
+
+static void ul_lmid_sustain_flush_ch(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch)
+{
+    uint32_t slot = (dst_mode == UL_LMID_DST_TRK) ? (dst_idx % NTRK) : (8u + (ch & 7u));
+    if (slot >= 16u || !ul_lmid_sus_on[slot]) return;
+    ul_lmid_sus_on[slot] = 0u;
+    for (uint32_t nt = 0u; nt < 128u; nt++) {
+        if (ul_lmid_sus_held[slot][nt]) {
+            ul_lmid_sus_held[slot][nt] = 0u;
+            if (dst_mode == UL_LMID_DST_TRK) trk_note_off(&trk[dst_idx % NTRK], (uint8_t)nt);
+            else if (dst_mode == UL_LMID_DST_GM) ul_gm_bus_note_off(ch & 15u, (uint8_t)nt);
+        }
+    }
+}
+
 static void ul_lmid_host_note_off(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8_t note)
 {
+    uint32_t slot = (dst_mode == UL_LMID_DST_TRK) ? (dst_idx % NTRK) : (8u + (ch & 7u));
+    if (slot < 16u && note < 128u && ul_lmid_sus_on[slot]) {
+        ul_lmid_sus_held[slot][note] = 1u;
+        return;
+    }
     if (dst_mode == UL_LMID_DST_TRK) {
         trk_note_off(&trk[dst_idx % NTRK], note);
     } else if (dst_mode == UL_LMID_DST_GM) {
@@ -1298,10 +1334,18 @@ static void ul_lmid_host_note_off(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch,
 
 static void ul_lmid_host_cc(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8_t cc, uint8_t val)
 {
+    uint8_t v7 = val & 127u;
+    if (cc == 64u) {
+        uint32_t slot = (dst_mode == UL_LMID_DST_TRK) ? (dst_idx % NTRK) : (8u + (ch & 7u));
+        if (v7 >= 64u) {
+            if (slot < 16u) ul_lmid_sus_on[slot] = 1u;
+        } else {
+            ul_lmid_sustain_flush_ch(dst_mode, dst_idx, ch);
+        }
+    }
     if (dst_mode == UL_LMID_DST_TRK) {
         uint32_t ti = dst_idx % NTRK;
         track_t *t = &trk[ti];
-        uint8_t v7 = val & 127u;
         if (cc == 1u) {
             t->mw = v7;
             mod_midi(t, 0xB0u, 1u, v7);
@@ -1317,10 +1361,14 @@ static void ul_lmid_host_cc(uint8_t dst_mode, uint8_t dst_idx, uint8_t ch, uint8
     } else if (dst_mode == UL_LMID_DST_GM) {
         uint8_t gch = ch & 15u;
         ul_gm_bus_ensure_init();
-        if (cc == 7u)
-            ul_gm_bus.ch_vol[gch] = val & 127u;
+        if (cc == 1u)
+            ul_gm_bus.ch_mod[gch] = v7;
+        else if (cc == 7u)
+            ul_gm_bus.ch_vol[gch] = v7;
         else if (cc == 10u)
-            ul_gm_bus.ch_pan[gch] = (int8_t)clamp((int32_t)(val & 127u) - 64, -63, 63);
+            ul_gm_bus.ch_pan[gch] = (int8_t)clamp((int32_t)v7 - 64, -63, 63);
+        else if (cc == 11u)
+            ul_gm_bus.ch_expr[gch] = v7;
     }
 }
 
@@ -1381,18 +1429,12 @@ static void ul_lmid_host_step_apply(uint32_t dst_trk, const step_t *steps, uint1
     (void)nnotes;
     if (!steps || slen == 0u)
         return;
-    /* v5.35: map quant_div (steps per beat: 1=1/4, 2=1/8, 4=1/16, 8=1/32) onto P_SDIV */
-    if (quant_div > 0u) {
-        int16_t sdiv = t->p[P_SDIV];
-        if (quant_div == 1u) sdiv = 1;       /* 1/4 */
-        else if (quant_div == 2u) sdiv = 3;  /* 1/8 */
-        else if (quant_div == 4u) sdiv = 6;  /* 1/16 */
-        else if (quant_div == 8u) sdiv = 8;  /* 1/32 */
-        else if (quant_div == 3u) sdiv = 5;  /* 1/8T */
-        else if (quant_div == 6u) sdiv = 7;  /* 1/16T */
-        if (sdiv >= 0 && sdiv < (int16_t)(sizeof(N_DIV) / sizeof(N_DIV[0])))
-            t->p[P_SDIV] = sdiv;
-    }
+    /* v5.55 fix: map qdiv enum (0=1/4, 1=1/8, 2=1/16, 3=1/32) OR raw denominator (4/8/16/32) onto P_SDIV */
+    if (quant_div <= 3u) t->p[P_SDIV] = (int16_t)quant_div;
+    else if (quant_div == 4u) t->p[P_SDIV] = 0;
+    else if (quant_div == 8u) t->p[P_SDIV] = 1;
+    else if (quant_div == 16u) t->p[P_SDIV] = 2;
+    else if (quant_div == 32u) t->p[P_SDIV] = 3;
     len = slen > NSTEP ? NSTEP : (uint32_t)slen;
     load_begin(t, UNDO_PAT);
     for (i = 0u; i < NSTEP; i++) {
@@ -2826,25 +2868,29 @@ static void ul_usr_phr_cache_blob(const char *base_name, const uint8_t *buf, uin
 
 static int ul_usr_phr_fill_preview(uint32_t idx, step_t *dst, uint16_t *out_len, uint8_t *out_div, uint8_t *out_swg, uint8_t *out_gate)
 {
-    uint32_t i, used;
+    uint32_t i, used, ver, stride;
     const uint8_t *src;
     uint32_t len, pos = 20u;
     if (idx >= ul_usr_phr_cnt || !dst) return 0;
     src = ul_usr_phr_arena + ul_usr_phr_off[idx];
     len = ul_usr_phr_len[idx];
     if (len < 24u || fs1_rd32(src) != FPT_MAGIC) return 0;
+    ver = fs1_rd16(src + 4);
+    if (ver != 1u && ver != 2u) return 0;
+    stride = (ver == 2u) ? 13u : 11u;
     used = fs1_rd16(src + 6);
-    if (20u + used * 11u > len) return 0;
+    if (20u + used * stride > len) return 0;
     for (i = 0u; i < 128u; i++) step_clear(&dst[i]);
     if (out_len) *out_len = (uint16_t)clamp((int32_t)fs1_rd16(src + 8), 1, 128);
     if (out_div) *out_div = (uint8_t)fs1_rd16(src + 10);
     if (out_swg) *out_swg = (uint8_t)fs1_rd16(src + 14);
-    if (out_gate) *out_gate = 75u;
+    if (out_gate) *out_gate = (ver == 2u) ? src[17] : 75u;
     for (i = 0u; i < used; i++) {
         uint16_t si = fs1_rd16(src + pos);
         pos += 2u;
         if (si < 128u) (void)proj_step_unpack(&dst[si], src + pos);
         pos += 9u;
+        if (ver == 2u) pos += 2u;
     }
     return 1;
 }
@@ -2868,10 +2914,11 @@ static void fs1_on_phr_write_done(int rc, uint32_t bytes)
     ui.force = 1;
 }
 
+static uint8_t ul_phr_pack_buf[16384] __attribute__((section(".pool")));
+
 static int ul_usr_phr_save_track(const track_t *t, const char *name_opt)
 {
     char nm[FS1_NAME_LEN];
-    uint8_t tmp[8192];
     uint32_t bytes;
     if (!t) return -1;
     if (name_opt && name_opt[0]) {
@@ -2879,11 +2926,11 @@ static int ul_usr_phr_save_track(const track_t *t, const char *name_opt)
     } else {
         snprintf(nm, sizeof nm, "PHR_%02u", (unsigned)((ul_usr_phr_cnt + 1u) % 100u));
     }
-    bytes = fs1_pack_pattern(tmp, (uint32_t)sizeof tmp, t);
+    bytes = fs1_pack_pattern(ul_phr_pack_buf, (uint32_t)sizeof ul_phr_pack_buf, t);
     if (!bytes) return -1;
-    ul_usr_phr_cache_blob(nm, tmp, bytes);
+    ul_usr_phr_cache_blob(nm, ul_phr_pack_buf, bytes);
     if (fs1.available && !fs1_busy())
-        (void)fs1_start_write(FS1_KIND_PHR, nm, tmp, bytes, fs1_on_phr_write_done);
+        (void)fs1_start_write(FS1_KIND_PHR, nm, ul_phr_pack_buf, bytes, fs1_on_phr_write_done);
     else
         ui_message("PHRASE SAVED (RAM)");
     ui.force = 1;

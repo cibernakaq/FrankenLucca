@@ -75,7 +75,7 @@ static void ts_learn_source(uint32_t ti)
     ts_trk_run_t *r = &ts_run[ti];
     uint32_t i, cnt = 0u, st;
     if (!c->sd_src) { r->src_len = 0u; return; }
-    if (c->sd_src == 5u) {
+    if (c->sd_src == NTRK + 1u || (NTRK == 4u && c->sd_src == 5u)) {
         /* KEYS capture uses ts_run[ti].an_note buffer */
         cnt = r->an_n > 16u ? 16u : r->an_n;
         for (i = 0; i < cnt; i++) r->src_notes[i] = r->an_note[i];
@@ -189,17 +189,22 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
         uint32_t len = clamp(c->tur_len, 2, 16);
         int32_t span = (c->tur_span && c->tur_span != 2u) ? clamp((int32_t)c->tur_span, 1, 4) : oct_span;
         uint32_t lsb = (r->reg >> (len - 1u)) & 1u;
-        if ((ts_rng(&r->rng) % 100u) < c->tur_prob) lsb ^= 1u;
+        /* Canonical Music Thing Turing Machine: 0% = locked loop, 50% = max entropy, 100% = 2x inverted loop */
+        if (c->tur_prob >= 100u || (c->tur_prob > 0u && (ts_rng(&r->rng) % 100u) < c->tur_prob))
+            lsb ^= 1u;
         r->reg = (uint16_t)(((r->reg << 1) | lsb) & ((1u << len) - 1u));
         r->step_idx = (uint8_t)((r->step_idx + 1u) % len);
-        r->cv_q7 = (uint8_t)(r->reg & 127u);
+        /* Continuous 8-bit DAC readout decoupled from gate bit bias */
+        uint32_t dac8 = (uint32_t)((r->reg ^ (r->reg >> 1)) & 0xFFu);
+        r->cv_q7 = (uint8_t)(dac8 >> 1);
         if (r->reg & 1u) {
-            int32_t deg = (int32_t)((r->reg & 0x3Eu) >> 1) % (7 * span);
+            /* Unbiased fixed-point scale mapping (eliminates 32 % (7*span) modulo bias) */
+            int32_t deg = (int32_t)((dac8 * (uint32_t)(7 * span)) >> 8);
             uint8_t nt = ts_deg_to_note(t, deg, base_oct);
             if (c->sd_src && r->src_len && (c->sd_keep == TS_KEEP_PITCH || (ts_rng(&r->rng) % 100u) < c->sd_gravity))
                 nt = ts_clamp_oct_note(t, r->src_notes[r->step_idx % r->src_len], base_oct, span);
             out->note[0] = nt; out->n = 1u; out->time = ST_NOTE;
-            step_set_vel(out, 88u + (r->cv_q7 & 31u));
+            step_set_vel(out, 80u + ((dac8 * 47u) >> 8));
         }
         break;
     }
@@ -259,7 +264,8 @@ static void ts_gen_step(track_t *t, uint32_t ti, uint32_t step_idx, step_t *out)
     case TS_ENG_ATLAS: {
         /* Grids 5x5 topographic map (DG_MAP) + 4th near-miss TOMS lane */
         uint32_t st = r->step_idx & 31u;
-        uint32_t gx = (uint32_t)c->grd_x * 4u, gy = (uint32_t)c->grd_y * 4u;
+        /* Full 5x5 traversal: grd_x/y 0..127 maps cleanly across 0..1020 (ix in 0..3, fx in 0..255) */
+        uint32_t gx = (uint32_t)c->grd_x * 8u, gy = (uint32_t)c->grd_y * 8u;
         uint32_t ix = (uint32_t)clamp((int32_t)(gx >> 8), 0, 3);
         uint32_t iy = (uint32_t)clamp((int32_t)(gy >> 8), 0, 3);
         uint32_t fx = gx & 255u, fy = gy & 255u;
@@ -916,7 +922,7 @@ static int ts_live_guide(uint32_t ti, uint8_t *out_note, uint8_t *out_vel, uint8
     uint32_t pick = ti, k;
     if (src >= 1u && src <= NTRK) {
         pick = src - 1u;
-    } else if (src >= 5u) {
+    } else if (src > NTRK) {
         uint32_t best_seq = 0u;
         for (k = 0; k < NTRK; k++) {
             if (ts_run[k].live_seq > best_seq) {

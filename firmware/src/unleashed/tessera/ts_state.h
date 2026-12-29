@@ -370,6 +370,8 @@ static inline int32_t ts_micro_pitch_c10(uint32_t ti, const track_t *t, uint8_t 
 {
     uint32_t ms = ts_cfg.trk[ti % NTRK].micro_scl;
     if (oneshot) return 0;
+    if (ul_mts_esp_active)
+        return ul_mts_esp_retune_c10[note & 127u];
     if (ul_kbm_sel[ti % NTRK] && (ms == 0u || ms >= TS_MICRO_COUNT + 2u)) {
         int32_t s_slot = ms >= TS_MICRO_COUNT + 2u ? (int32_t)(ms - (TS_MICRO_COUNT + 2u)) : -1;
         return ul_scala_kbm_pitch_c10(ti % NTRK, s_slot, t->p[P_ROOT], t->p[P_TRANS], note, 0);

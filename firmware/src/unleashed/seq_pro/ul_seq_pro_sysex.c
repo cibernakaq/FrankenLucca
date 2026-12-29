@@ -228,7 +228,7 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
             uint32_t hi = a[2] & 3u;
             ul_canon_head_t *hd = &ul_canon[ti].head[hi];
             hd->enabled = a[3] ? 1u : 0u;
-            hd->speed_idx = (uint8_t)(a[4] % 6u);
+            hd->speed_idx = (uint8_t)(a[4] % 10u);
             hd->dir = (uint8_t)(a[5] % 3u);
             hd->transpose = (int8_t)clamp((int32_t)a[6] - 24, -24, 24);
             hd->offset = (uint16_t)(a[7] & 127u);
@@ -260,7 +260,7 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
             for (uint32_t i = 0u; i < ln; i++) buf[i] = (char)(a[2u + i] & 0x7Fu);
         }
         ul_flpat_tok_t tmp[64];
-        int hits = ul_flpat_compile(buf, len, tmp, 64u);
+        int hits = ul_flpat_compile_ex(buf, len, (uint32_t)ts_bar_cnt, tmp, 64u);
         if (hits >= 0) {
             track_t *t = &trk[ti];
             load_begin(t, UNDO_PAT);
@@ -270,6 +270,7 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
                 if (tmp[i].is_rest) { s->time = ST_REST; continue; }
                 s->time = ST_NOTE;
                 step_set_chance_v(s, tmp[i].chance);
+                step_set_ratchet(s, tmp[i].ratchet ? tmp[i].ratchet : 1u);
                 step_set_vel(s, 100u);
                 if (tmp[i].is_drum) { s->hit = tmp[i].notes[0]; }
                 else {
@@ -290,19 +291,23 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
         uint32_t sub = n >= 1u ? a[0] : 1u;
         uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
         if (sub == 0u && n >= 7u) { /* [94, 35, 0, trk, role, genre, dens, root, seed, (opt slen)] */
-            uint8_t notes[64], vels[64];
+            uint8_t ch[64][4], nc[64], vels[64];
             uint32_t slen = n >= 8u ? (uint32_t)clamp((int32_t)a[7], 16, 64) : 16u;
-            uint32_t hits = ul_aiseq_generate(a[2], a[3], a[4], a[5], a[6], slen, notes, vels);
             track_t *t = &trk[ti];
+            uint16_t smask = (uint16_t)scale_mask(t);
+            uint32_t hits = ul_aiseq_generate_ex(a[2], a[3], a[4], a[5], smask, a[6], slen, ch, nc, vels);
             load_begin(t, UNDO_PAT);
             for (uint32_t i = 0u; i < slen; i++) {
                 step_t *s = &t->step[i];
                 memset(s, 0, sizeof(*s));
-                if (!notes[i]) { s->time = ST_REST; continue; }
+                if (!nc[i]) { s->time = ST_REST; continue; }
                 s->time = ST_NOTE;
                 step_set_vel(s, vels[i]);
-                if (a[2] == UL_AISEQ_ROLE_DRUM) s->hit = notes[i];
-                else { s->n = 1u; s->note[0] = notes[i]; }
+                if (a[2] == UL_AISEQ_ROLE_DRUM) s->hit = ch[i][0];
+                else {
+                    s->n = nc[i] > 4u ? 4u : nc[i];
+                    for (uint32_t v = 0u; v < s->n; v++) s->note[v] = ch[i][v];
+                }
             }
             t->p[P_SLEN] = (int16_t)slen;
             t->seq_active = hits > 0u ? 1u : 0u;
@@ -312,6 +317,49 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
             ed_b(94u); ed_b(35u); ed_b(0u); ed_b(ti); ed_b(hits & 127u);
             return 1;
         }
+        if (sub == 5u && n >= 35u) { /* P7 LiteRT GPU push: [94, 35, 5, gpu_flag, inten, nd0..15+64, vo0..15+64] */
+            int8_t nd[16], vo[16];
+            for (uint32_t i = 0u; i < 16u; i++) {
+                nd[i] = (int8_t)((int32_t)(a[3u + i] & 127u) - 64);
+                vo[i] = (int8_t)((int32_t)(a[19u + i] & 127u) - 64);
+            }
+            ul_groove_feel_push_external(a[1] & 1u, a[2] & 127u, nd, vo);
+            ui.force = 1;
+        }
+        if (sub == 6u && n >= 7u) { /* Core C11 Symbolic Inpaint w/ FGG: [94, 35, 6, trk, mStart, mEnd, dens, seed] */
+            track_t *t = &trk[ti];
+            uint32_t slen = (uint32_t)clamp(t->p[P_SLEN], 1, 64);
+            uint8_t notes[64], vels[64];
+            for (uint32_t i = 0u; i < slen; i++) {
+                notes[i] = (t->step[i].time == ST_NOTE && t->step[i].n) ? t->step[i].note[0] : 0u;
+                vels[i] = step_vel(&t->step[i]) ? step_vel(&t->step[i]) : 96u;
+            }
+            uint32_t filled = ul_sg_inpaint(slen, a[2], a[3], a[4], (uint8_t)(t->p[P_ROOT] & 127),
+                                            (uint16_t)scale_mask(t), (uint32_t)a[5] * 2654435761u + 1337u,
+                                            notes, vels);
+            load_begin(t, UNDO_PAT);
+            for (uint32_t i = (a[2] < slen ? a[2] : slen); i <= (a[3] < slen ? a[3] : slen - 1u); i++) {
+                step_t *s = &t->step[i];
+                memset(s, 0, sizeof(*s));
+                if (!notes[i]) { s->time = ST_REST; continue; }
+                s->time = ST_NOTE; s->n = 1u; s->note[0] = notes[i];
+                step_set_vel(s, vels[i]);
+            }
+            pat_sig[ti] = ~steps_sig(t);
+            load_end(t);
+            ui.force = 1;
+            ed_b(94u); ed_b(35u); ed_b(6u); ed_b(ti); ed_b(filled & 127u);
+            return 1;
+        }
+        if (sub == 7u && n >= 4u) { /* Core C11 Humanize Groove: [94, 35, 7, trk, style(0..4), strength(0..100)] */
+            int8_t nd[16]; uint8_t vo_dummy[16]; int8_t vo[16];
+            uint8_t in_v[16];
+            for (uint32_t i = 0u; i < 16u; i++) in_v[i] = 96u;
+            ul_sg_humanize_groove(a[2], a[3], in_v, nd, vo_dummy);
+            for (uint32_t i = 0u; i < 16u; i++) vo[i] = (int8_t)((int32_t)vo_dummy[i] - 96);
+            ul_groove_feel_push_external(0u, a[3] & 127u, nd, vo);
+            ui.force = 1;
+        }
         if (sub == 1u && n >= 3u) { /* [94, 35, 1, feel_idx(0..11), intensity(0..100)] */
             ul_groove_feel_set(a[1], a[2]);
             ui.force = 1;
@@ -320,6 +368,88 @@ static int ed_crv_seq_pro(uint32_t sub_grp, const uint8_t *a, uint32_t n)
         ed_b(ul_groove_tensor.feel_idx & 15u);
         ed_b(ul_groove_tensor.intensity & 127u);
         ed_b(ul_groove_tensor.npu_active & 1u);
+        return 1;
+    }
+
+    if (sub_grp == 55u) { /* v5.55 Aksak, FS2002 Swing, Step Gate, Motion Smooth, MIDI Clock/Note Out, Canon Drift, Metric Mod */
+        uint32_t act = n >= 1u ? (uint32_t)(a[0] & 0x7Fu) : 0u;
+        uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
+        if (act == 1u && n >= 7u) { /* [94, 55, 1, ti, aksak, adaptive_sw, motion_smooth, clk_out, midi_out_mask] */
+            ul_aksak_mode[ti] = (uint8_t)(a[2] % UL_AKSAK_COUNT);
+            ul_swing_adaptive[ti] = a[3] ? 1u : 0u;
+            ul_motion_smooth[ti] = a[4] ? 1u : 0u;
+            for (uint32_t ln = 0u; ln < UL_MLANES; ln++)
+                ul_mlane_cfg[ti].smooth[ln] = ul_motion_smooth[ti] ? 35u : 0u;
+            ul_midi_clk_out = a[5] ? 1u : 0u;
+            ul_seq_midi_out_mask = (uint8_t)(a[6] & 0xFFu);
+            ui.force = 1;
+        } else if (act == 2u && n >= 5u) { /* SET_STEP_GATE [94, 55, 2, ti, lo7, hi3, gate(0..127, 127=TIE128)] */
+            uint32_t si = (((uint32_t)a[3] & 7u) << 7) | (a[2] & 127u);
+            if (si < NSTEP) {
+                uint8_t g = a[4] & 127u;
+                ul_step_gate[ti][si] = (g == 127u) ? 128u : g;
+            }
+        } else if (act == 3u && n >= 5u) { /* SET_CANON_DRIFT [94, 55, 3, ti, head(0..3), speed(0..9), drift+64] */
+            uint32_t hi = a[2] & 3u;
+            ul_canon[ti].head[hi].speed_idx = (uint8_t)(a[3] < 10u ? a[3] : 3u);
+            ul_canon[ti].head[hi].drift_pct = (int8_t)clamp((int32_t)(a[4] & 127u) - 64, -100, 100);
+        } else if (act == 4u && n >= 2u) { /* METRIC_MOD [94, 55, 4, ratio: 0=3:2, 1=2:3, 2=4:3, 3=3:4] */
+            static const uint8_t NUM[4] = { 3, 2, 4, 3 };
+            static const uint8_t DEN[4] = { 2, 3, 3, 4 };
+            uint32_t ri = a[1] & 3u;
+            int32_t nb = ((int32_t)song.g[G_BPM] * NUM[ri] + (DEN[ri] >> 1)) / DEN[ri];
+            song.g[G_BPM] = (int16_t)clamp(nb, 40, 240);
+            ui.force = 1;
+        }
+        ed_b(94u); ed_b(55u); ed_b(act); ed_b(ti);
+        ed_b(ul_aksak_mode[ti] & 7u);
+        ed_b(ul_swing_adaptive[ti] & 1u);
+        ed_b(ul_motion_smooth[ti] & 1u);
+        ed_b(ul_midi_clk_out & 1u);
+        ed_b(ul_seq_midi_out_mask & 127u);
+        ed_b((ul_seq_midi_out_mask >> 7) & 1u);
+        for (uint32_t hi = 0u; hi < UL_CANON_HEADS; hi++)
+            ed_b((uint32_t)clamp((int32_t)ul_canon[ti].head[hi].drift_pct + 64, 0, 127));
+        return 1;
+    }
+
+    if (sub_grp == 56u) { /* v5.55 Tessera Suite direct Android/Host bridge */
+        uint32_t act = n >= 1u ? (uint32_t)(a[0] & 0x7Fu) : 0u;
+        uint32_t ti = (n >= 2u ? a[1] : song.sel) % NTRK;
+        ts_ensure_defaults();
+        ts_trk_cfg_t *tc = &ts_cfg.trk[ti];
+        if (act == 1u && n >= 7u) { /* SET_TRK [94, 56, 1, ti, mode, p0, p1, p2, p3] */
+            tc->mode = (uint8_t)(a[2] < TS_ENG_COUNT ? a[2] : 0u);
+            switch (tc->mode) {
+            case TS_ENG_TURING:  tc->tur_len = (uint8_t)clamp(a[3], 2, 16); tc->tur_prob = a[4] > 100u ? 100u : a[4]; tc->tur_span = (uint8_t)clamp(a[5], 1, 4); break;
+            case TS_ENG_EUCLID:  tc->euc_steps = (uint8_t)clamp(a[3], 1, 32); tc->euc_pulses = a[4]; tc->euc_rot = a[5]; break;
+            case TS_ENG_ATLAS:   tc->grd_x = a[3]; tc->grd_y = a[4]; tc->grd_dens = a[5] > 100u ? 100u : a[5]; tc->grd_chaos = a[6] > 100u ? 100u : a[6]; break;
+            case TS_ENG_MARKOV:  tc->mkv_leap = a[3] > 100u ? 100u : a[3]; tc->mkv_dens = a[4] > 100u ? 100u : a[4]; tc->mkv_span = (uint8_t)clamp(a[5], 1, 4); break;
+            case TS_ENG_MORPH:   tc->mrp_pos = a[3]; tc->mrp_a = a[4] & 7u; tc->mrp_b = a[5] & 7u; break;
+            case TS_ENG_BOUNCE:  tc->bnc_balls = (uint8_t)clamp(a[3], 1, 5); tc->bnc_speed = a[4]; tc->bnc_angle = a[5]; break;
+            default:             tc->seed = (uint16_t)(a[3] ? a[3] * 17u + 3u : 1337u); tc->oct_span = (uint8_t)clamp(a[4], 1, 4); break;
+            }
+            ts_reset_track_seed(ti);
+            ui.force = 1;
+        } else if (act == 2u && n >= 3u) { /* GENERATE_PIECE [94, 56, 2, style(0..14), seed] */
+            ts_cfg.lf.gen_style = (uint8_t)(a[1] % 15u);
+            ts_cfg.lf.gen_seed = (uint16_t)(a[2] ? a[2] : 1337u);
+            ts_generate_piece();
+            ui.force = 1;
+        } else if (act == 3u) { /* COMMIT_TO_STEPS [94, 56, 3, ti] */
+            (void)ts_commit_to_steps(ti, 1u, TS_PRT_OVR);
+            ui.force = 1;
+        }
+        ed_b(94u); ed_b(56u); ed_b(act); ed_b(ti);
+        ed_b(tc->mode & 31u);
+        ed_b(tc->tur_prob & 127u);
+        ed_b(tc->euc_steps & 127u);
+        ed_b(tc->euc_pulses & 127u);
+        ed_b(tc->euc_rot & 127u);
+        ed_b(tc->grd_x & 127u);
+        ed_b(tc->grd_y & 127u);
+        ed_b(tc->grd_dens & 127u);
+        ed_b(ts_cfg.lf.gen_style & 15u);
         return 1;
     }
 

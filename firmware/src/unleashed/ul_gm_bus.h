@@ -71,6 +71,8 @@ typedef struct {
     uint8_t     ch_mode[UL_GM_CH];
     uint8_t     ch_prog[UL_GM_CH];
     uint8_t     ch_vol[UL_GM_CH];
+    uint8_t     ch_mod[UL_GM_CH];
+    uint8_t     ch_expr[UL_GM_CH];
     int8_t      ch_pan[UL_GM_CH];
     uint16_t    mute_mask;
     uint16_t    solo_mask;

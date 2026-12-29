@@ -279,6 +279,11 @@ int       fl_daw_userdsp_status(const fl_daw_t *ctx, char *json_out, uint32_t ca
 void      fl_daw_get_foa_block(const fl_daw_t *ctx, float *w, float *y, float *z, float *x, uint32_t n);
 void      fl_daw_get_hoa2_block(const fl_daw_t *ctx, float *ch_out[9], uint32_t n);
 
+/* ODDSound MTS-ESP (0BSD) client microtuning integration. */
+int       fl_daw_mts_esp_has_master(const fl_daw_t *ctx);
+void      fl_daw_mts_esp_set_test_override(int active, uint8_t note, int32_t c10);
+int32_t   fl_daw_mts_esp_get_note_c10(uint8_t note);
+
 #ifdef __cplusplus
 }
 #endif

@@ -319,7 +319,7 @@ static int ul_v536_sysex_handle(const uint8_t *a, uint32_t n)
             /* Set Rhythm Lane step: [94, 42, 4, ti, step(0..15), gate, acc, oct+2, ratch] */
             uint32_t st = a[4] & 15u;
             ul_arp_v536[ti].lane_en = 1u;
-            ul_arp_v536[ti].lane[st].gate_pct = (uint8_t)clamp((int32_t)a[5], 0, 128);
+            ul_arp_v536[ti].lane[st].gate_pct = (uint8_t)((a[5] == 127u) ? 128u : clamp((int32_t)a[5], 0, 126));
             ul_arp_v536[ti].lane[st].accent   = (uint8_t)(a[6] & 1u);
             ul_arp_v536[ti].lane[st].oct_off  = (int8_t)clamp((int32_t)a[7] - 2, -2, 2);
             ul_arp_v536[ti].lane[st].ratch    = (uint8_t)clamp((int32_t)a[8], 1, 4);
@@ -401,7 +401,7 @@ static int ul_auto_sysex_handle(const uint8_t *a, uint32_t n)
         r->enabled   = a[4] ? 1u : 0u;
         r->trk       = (uint8_t)(a[5] & 7u);
         r->trig_mode = a[6] ? UL_AUTO_TRIG_SECS : UL_AUTO_TRIG_BARS;
-        r->interval  = (uint16_t)clamp((int32_t)((a[7] & 127u) | ((a[8] & 1u) << 7)), 1, 256);
+        r->interval  = (uint16_t)clamp((int32_t)((a[7] & 127u) | ((a[8] & 1u) << 7)) + 1, 1, 256);
         r->action    = (uint8_t)((a[9] < UL_AUTO_ACT_N) ? a[9] : 0u);
         r->param_id  = (uint8_t)(a[10] & 127u);
         r->param_val = (int16_t)(a[11] & 127u);

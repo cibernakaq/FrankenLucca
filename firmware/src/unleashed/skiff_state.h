@@ -7,7 +7,7 @@
 #define SK_NUDGE_MIN  (-32)
 #define SK_NUDGE_MAX  31
 #define SK_NUDGE_DIV  64
-#define SK_FLAM_SAMP  661u
+#define SK_FLAM_SAMP  (((uint32_t)FS * 15u) / 1000u) /* 15 ms FS-invariant (661 @ 44.1 kHz) */
 
 /* Sidecar 16-bit per-step extension in .pool (preserves step_t size & FUN11 v0.15 step compatibility):
  *   bits 0..3   : per-note ties (bit i = note[i] tied from previous step when step != ST_TIE)

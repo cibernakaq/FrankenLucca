@@ -129,11 +129,26 @@ static inline int32_t ul_ccond_apply(uint32_t ti, int32_t note)
         int32_t out = note + (int32_t)s->root;
         return out < 12 ? 12 : (out > 115 ? 115 : out);
     }
+    /* Apply chord inversion bias for low/strict voice leading */
+    int32_t bass_shift = (int32_t)(s->inversion % 4u) * 4;
+    if (ul_ccond.voice_lead == UL_CCOND_VL_STRICT && s->inversion > 0u && note < 52) {
+        int32_t inv_pc = ((int32_t)s->root + bass_shift) % 12;
+        int32_t base_oct = (note / 12) * 12;
+        int32_t cand = base_oct + inv_pc;
+        if (cand - note > 6) cand -= 12;
+        else if (note - cand > 6) cand += 12;
+        return cand < 12 ? 12 : (cand > 115 ? 115 : cand);
+    }
     int32_t pc = ((note - (int32_t)s->root) % 12 + 12) % 12;
     if ((mask >> pc) & 1u) return note;
     for (int32_t d = 1; d <= 6; d++) {
-        if ((mask >> ((pc + d) % 12)) & 1u) return (note + d <= 127) ? note + d : note - d;
-        if ((mask >> ((pc + 12 - d) % 12)) & 1u) return (note - d >= 0) ? note - d : note + d;
+        if (ul_ccond.voice_lead == UL_CCOND_VL_STRICT) {
+            if ((mask >> ((pc + 12 - d) % 12)) & 1u) return (note - d >= 0) ? note - d : note + d;
+            if ((mask >> ((pc + d) % 12)) & 1u) return (note + d <= 127) ? note + d : note - d;
+        } else {
+            if ((mask >> ((pc + d) % 12)) & 1u) return (note + d <= 127) ? note + d : note - d;
+            if ((mask >> ((pc + 12 - d) % 12)) & 1u) return (note - d >= 0) ? note - d : note + d;
+        }
     }
     return note;
 }

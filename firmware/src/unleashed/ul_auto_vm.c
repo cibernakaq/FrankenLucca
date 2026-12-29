@@ -302,9 +302,10 @@ static int ul_auto_parse_u32(const char *s, uint32_t *out)
 
 static int ul_auto_param_by_name(const char *tok)
 {
-    if (ul_auto_tok_eq(tok, "CUT") || ul_auto_tok_eq(tok, "CUTOFF")) return 13;  /* P_CUT safe default map */
-    if (ul_auto_tok_eq(tok, "RES")) return 14;
-    if (ul_auto_tok_eq(tok, "DRV") || ul_auto_tok_eq(tok, "DRIVE")) return 15;
+    /* Virtual semantic IDs resolved dynamically per active engine in host callback */
+    if (ul_auto_tok_eq(tok, "CUT") || ul_auto_tok_eq(tok, "CUTOFF")) return 250;
+    if (ul_auto_tok_eq(tok, "RES") || ul_auto_tok_eq(tok, "RESO"))   return 251;
+    if (ul_auto_tok_eq(tok, "DRV") || ul_auto_tok_eq(tok, "DRIVE"))  return 252;
     uint32_t n = 0u;
     if (ul_auto_parse_u32(tok, &n) && n < 128u) return (int)n;
     return -1;

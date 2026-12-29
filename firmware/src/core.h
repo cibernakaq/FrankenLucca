@@ -383,9 +383,21 @@ typedef struct {                 /* a step as formats 1..4 (projects to FUN4) st
  * 100 %. Firmware before 1.5.5 refuses a project holding one (its proj_unpack wants 0..101): the slot reads empty there.
  * The knobs and the lists show the two as one value (step_chance_v): 0..100 %, then 101..100 + NCOND the conditions */
 #define COND_FIRST 102u
+#if FELUCCA_UNLEASHED
+#define NCOND 17u
+#else
 #define NCOND 11u
-#define COND_FILL 10u                    /* FILL, NOT FILL: the last two */
+#endif
+#define COND_FILL 10u                    /* FILL, NOT FILL */
 #define COND_NFILL 11u
+#if FELUCCA_UNLEASHED
+#define COND_PRE   12u                   /* Elektron PRE: previous evaluated step fired */
+#define COND_NPRE  13u                   /* Elektron !PRE */
+#define COND_1ST   14u                   /* Elektron 1ST: first loop pass only */
+#define COND_N1ST  15u                   /* Elektron !1ST */
+#define COND_NEI   16u                   /* Elektron NEI: neighbor track ti-1 last step fired */
+#define COND_NNEI  17u                   /* Elektron !NEI */
+#endif
 #define CHANCE_V_MAX (100u + NCOND)
 static uint32_t step_cond(const step_t *s)   /* its condition 1..NCOND, 0 none */
 {

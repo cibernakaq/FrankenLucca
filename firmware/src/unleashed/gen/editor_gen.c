@@ -34,8 +34,21 @@ static int ed_gen_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
         case SGEN_LIFE2D:   ed_b(sgen_sp.l2_preset); ed_b(sgen_sp.l2_rule); ed_b(sgen_sp.l2_gens); ed_b(sgen_sp.l2_dens); ed_b(sgen_sp.l2_seed); break;
         case SGEN_PENDULUM: ed_b(sgen_sp.pd_count); ed_b(sgen_sp.pd_spread); ed_b(sgen_sp.pd_grav); ed_b(sgen_sp.pd_dens); ed_b(sgen_sp.pd_seed); break;
         case SGEN_BOIDS:    ed_b(sgen_sp.bd_sep); ed_b(sgen_sp.bd_align); ed_b(sgen_sp.bd_cohes); ed_b(sgen_sp.bd_speed); ed_b(sgen_sp.bd_seed); break;
-        case SGEN_RUNGLER:  ed_b(sgen_ch.rg_chaos); ed_b(sgen_ch.rg_ratio); ed_b(sgen_ch.rg_bits); ed_b(sgen_ch.rg_dens); ed_b(sgen_ch.rg_seed); break;
-        default:            ed_b(sgen_ch.gn_target); ed_b(sgen_ch.gn_gen); ed_b(sgen_ch.gn_mut); ed_b(sgen_ch.gn_xover); ed_b(sgen_ch.gn_seed); break;
+        case SGEN_RUNGLER:       ed_b(sgen_ch.rg_chaos); ed_b(sgen_ch.rg_ratio); ed_b(sgen_ch.rg_bits); ed_b(sgen_ch.rg_dens); ed_b(sgen_ch.rg_seed); break;
+        case SGEN_GENETIC:       ed_b(sgen_ch.gn_target); ed_b(sgen_ch.gn_gen); ed_b(sgen_ch.gn_mut); ed_b(sgen_ch.gn_xover); ed_b(sgen_ch.gn_seed); break;
+        case SGEN_FACTOR_ORACLE: sgen_ac_ensure_defaults(); ed_b(sgen_ac.fo_recomb); ed_b(sgen_ac.fo_min_lrs); ed_b(sgen_ac.fo_ref); ed_b(sgen_ac.fo_dens); ed_b(sgen_ac.fo_seed); break;
+        case SGEN_HMM_VITERBI:   sgen_ac_ensure_defaults(); ed_b(sgen_ac.hv_ref); ed_b(sgen_ac.hv_style); ed_b(sgen_ac.hv_apply_ccond); ed_b(sgen_ac.hv_dens); ed_b(sgen_ac.hv_seed); break;
+        case SGEN_PCFG_HARM:     sgen_ac_ensure_defaults(); ed_b(sgen_ac.pc_depth); ed_b(sgen_ac.pc_sec_dom); ed_b(sgen_ac.pc_bars); ed_b(sgen_ac.pc_dens); ed_b(sgen_ac.pc_seed); break;
+        case SGEN_WITEK_SYNC:    sgen_ac_ensure_defaults(); ed_b(sgen_ac.wk_target); ed_b(sgen_ac.wk_bars); ed_b(sgen_ac.wk_mode); ed_b(sgen_ac.wk_dens); ed_b(sgen_ac.wk_seed); break;
+        case SGEN_XRONOMORPH:    sgen_ac_ensure_defaults(); ed_b(sgen_ac.xm_mode); ed_b(sgen_ac.xm_a); ed_b(sgen_ac.xm_b); ed_b(sgen_ac.xm_n); ed_b(sgen_ac.xm_seed); break;
+        case SGEN_SCHILLINGER:   sgen_ac_ensure_defaults(); ed_b(sgen_ac.sc_a); ed_b(sgen_ac.sc_b); ed_b(sgen_ac.sc_kind); ed_b(sgen_ac.sc_oct); ed_b(sgen_ac.sc_seed); break;
+        case SGEN_HAWKES:        sgen_ac_ensure_defaults(); ed_b(sgen_ac.hk_mu); ed_b(sgen_ac.hk_alpha); ed_b(sgen_ac.hk_beta); ed_b(sgen_ac.hk_oct); ed_b(sgen_ac.hk_seed); break;
+        case SGEN_XENAKIS_CLOUD: sgen_ac_ensure_defaults(); ed_b(sgen_ac.xc_dist); ed_b(sgen_ac.xc_shape); ed_b(sgen_ac.xc_rate); ed_b(sgen_ac.xc_disp); ed_b(sgen_ac.xc_seed); break;
+        case SGEN_PINK_1F:       sgen_ac_ensure_defaults(); ed_b(sgen_ac.pk_exp); ed_b(sgen_ac.pk_oct); ed_b(sgen_ac.pk_dens); ed_b(sgen_ac.pk_vel); ed_b(sgen_ac.pk_seed); break;
+        case SGEN_MAP_ELITES:    sgen_fr_ensure_defaults(); ed_b(sgen_fr.me_dens_bin); ed_b(sgen_fr.me_sync_bin); ed_b(sgen_fr.me_iters); ed_b(sgen_fr.me_mut); ed_b(sgen_fr.me_seed); break;
+        case SGEN_CHIMERA_SPIKE: sgen_fr_ensure_defaults(); ed_b(sgen_fr.cs_mode); ed_b(sgen_fr.cs_preset); ed_b(sgen_fr.cs_drive); ed_b(sgen_fr.cs_coup); ed_b(sgen_fr.cs_seed); break;
+        case SGEN_HILBERT_TONNETZ: sgen_fr_ensure_defaults(); ed_b(sgen_fr.hb_order); ed_b(sgen_fr.hb_vel_map); ed_b(sgen_fr.hb_cut_map); ed_b(sgen_fr.hb_oct); ed_b(sgen_fr.hb_seed); break;
+        default:                 sgen_fr_ensure_defaults(); ed_b(sgen_fr.pn_topo); ed_b(sgen_fr.pn_tokens); ed_b(sgen_fr.pn_prob); ed_b(sgen_fr.pn_oct); ed_b(sgen_fr.pn_seed); break;
         }
         return 1;
     }
@@ -158,12 +171,116 @@ static int ed_gen_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 sgen_ch.rg_dens = (uint8_t)clamp((int32_t)a[6], 0, 100);
                 sgen_ch.rg_seed = a[7] ? a[7] : 1u;
                 break;
-            default:
+            case SGEN_GENETIC:
                 sgen_ch.gn_target = (uint8_t)(a[3] % SGEN_GN_TARGET_N);
                 sgen_ch.gn_gen = (uint8_t)clamp((int32_t)a[4], 1, 32);
                 sgen_ch.gn_mut = (uint8_t)clamp((int32_t)a[5], 0, 100);
                 sgen_ch.gn_xover = (uint8_t)clamp((int32_t)a[6], 0, 100);
                 sgen_ch.gn_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_FACTOR_ORACLE:
+                sgen_ac_ensure_defaults();
+                sgen_ac.fo_recomb = (uint8_t)clamp((int32_t)a[3], 0, 100);
+                sgen_ac.fo_min_lrs = (uint8_t)clamp((int32_t)a[4], 0, 8);
+                sgen_ac.fo_ref = (uint8_t)(a[5] % NTRK);
+                sgen_ac.fo_dens = (uint8_t)clamp((int32_t)a[6], 10, 100);
+                sgen_ac.fo_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_HMM_VITERBI:
+                sgen_ac_ensure_defaults();
+                sgen_ac.hv_ref = (uint8_t)(a[3] % NTRK);
+                sgen_ac.hv_style = (uint8_t)(a[4] & 1u);
+                sgen_ac.hv_apply_ccond = a[5] ? 1u : 0u;
+                sgen_ac.hv_dens = (uint8_t)clamp((int32_t)a[6], 10, 100);
+                sgen_ac.hv_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_PCFG_HARM:
+                sgen_ac_ensure_defaults();
+                sgen_ac.pc_depth = (uint8_t)clamp((int32_t)a[3], 1, 3);
+                sgen_ac.pc_sec_dom = (uint8_t)clamp((int32_t)a[4], 0, 100);
+                sgen_ac.pc_bars = (uint8_t)clamp((int32_t)a[5], 2, 16);
+                sgen_ac.pc_dens = (uint8_t)clamp((int32_t)a[6], 10, 100);
+                sgen_ac.pc_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_WITEK_SYNC:
+                sgen_ac_ensure_defaults();
+                sgen_ac.wk_target = (uint8_t)clamp((int32_t)a[3], 0, 100);
+                sgen_ac.wk_bars = (uint8_t)clamp((int32_t)a[4], 1, 4);
+                sgen_ac.wk_mode = (uint8_t)(a[5] & 1u);
+                sgen_ac.wk_dens = (uint8_t)clamp((int32_t)a[6], 20, 100);
+                sgen_ac.wk_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_XRONOMORPH:
+                sgen_ac_ensure_defaults();
+                sgen_ac.xm_mode = (uint8_t)(a[3] % 3u);
+                sgen_ac.xm_a = (uint8_t)clamp((int32_t)a[4], 1, 32);
+                sgen_ac.xm_b = (uint8_t)clamp((int32_t)a[5], 1, 16);
+                sgen_ac.xm_n = (uint8_t)clamp((int32_t)a[6], 4, 32);
+                sgen_ac.xm_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_SCHILLINGER:
+                sgen_ac_ensure_defaults();
+                sgen_ac.sc_a = (uint8_t)clamp((int32_t)a[3], 2, 9);
+                sgen_ac.sc_b = (uint8_t)clamp((int32_t)a[4], 2, 9);
+                sgen_ac.sc_kind = (uint8_t)(a[5] & 1u);
+                sgen_ac.sc_oct = (uint8_t)clamp((int32_t)a[6], 1, 3);
+                sgen_ac.sc_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_HAWKES:
+                sgen_ac_ensure_defaults();
+                sgen_ac.hk_mu = (uint8_t)clamp((int32_t)a[3], 1, 100);
+                sgen_ac.hk_alpha = (uint8_t)clamp((int32_t)a[4], 0, 100);
+                sgen_ac.hk_beta = (uint8_t)clamp((int32_t)a[5], 5, 100);
+                sgen_ac.hk_oct = (uint8_t)clamp((int32_t)a[6], 1, 3);
+                sgen_ac.hk_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_XENAKIS_CLOUD:
+                sgen_ac_ensure_defaults();
+                sgen_ac.xc_dist = (uint8_t)(a[3] & 1u);
+                sgen_ac.xc_shape = (uint8_t)clamp((int32_t)a[4], 1, 100);
+                sgen_ac.xc_rate = (uint8_t)clamp((int32_t)a[5], 1, 100);
+                sgen_ac.xc_disp = (uint8_t)clamp((int32_t)a[6], 1, 100);
+                sgen_ac.xc_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_PINK_1F:
+                sgen_ac_ensure_defaults();
+                sgen_ac.pk_exp = (uint8_t)clamp((int32_t)a[3], 0, 100);
+                sgen_ac.pk_oct = (uint8_t)clamp((int32_t)a[4], 1, 3);
+                sgen_ac.pk_dens = (uint8_t)clamp((int32_t)a[5], 10, 100);
+                sgen_ac.pk_vel = (uint8_t)clamp((int32_t)a[6], 0, 100);
+                sgen_ac.pk_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_MAP_ELITES:
+                sgen_fr_ensure_defaults();
+                sgen_fr.me_dens_bin = (uint8_t)(a[3] % SGEN_ME_BINS);
+                sgen_fr.me_sync_bin = (uint8_t)(a[4] % SGEN_ME_BINS);
+                sgen_fr.me_iters = (uint8_t)clamp((int32_t)a[5], 16, 127);
+                sgen_fr.me_mut = (uint8_t)clamp((int32_t)a[6], 1, 100);
+                sgen_fr.me_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_CHIMERA_SPIKE:
+                sgen_fr_ensure_defaults();
+                sgen_fr.cs_mode = (uint8_t)(a[3] & 1u);
+                sgen_fr.cs_preset = (uint8_t)(a[4] % 3u);
+                sgen_fr.cs_drive = (uint8_t)clamp((int32_t)a[5], 1, 100);
+                sgen_fr.cs_coup = (uint8_t)clamp((int32_t)a[6], 1, 100);
+                sgen_fr.cs_seed = a[7] ? a[7] : 1u;
+                break;
+            case SGEN_HILBERT_TONNETZ:
+                sgen_fr_ensure_defaults();
+                sgen_fr.hb_order = (a[3] >= 4u) ? 4u : 3u;
+                sgen_fr.hb_vel_map = (uint8_t)clamp((int32_t)a[4], 0, 100);
+                sgen_fr.hb_cut_map = (uint8_t)clamp((int32_t)a[5], 0, 100);
+                sgen_fr.hb_oct = (uint8_t)clamp((int32_t)a[6], 1, 3);
+                sgen_fr.hb_seed = a[7] ? a[7] : 1u;
+                break;
+            default:
+                sgen_fr_ensure_defaults();
+                sgen_fr.pn_topo = (uint8_t)(a[3] % 6u);
+                sgen_fr.pn_tokens = (uint8_t)clamp((int32_t)a[4], 1, 6);
+                sgen_fr.pn_prob = (uint8_t)clamp((int32_t)a[5], 10, 100);
+                sgen_fr.pn_oct = (uint8_t)clamp((int32_t)a[6], 1, 3);
+                sgen_fr.pn_seed = a[7] ? a[7] : 1u;
                 break;
             }
             sgen_apply(t);

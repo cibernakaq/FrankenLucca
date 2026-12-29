@@ -4283,8 +4283,7 @@ static int proj_load_f12(const uint8_t *buf, uint32_t len)
 #endif
                     off += 2u;
 #ifdef UL_AI_SEQ_H
-                    ul_groove_tensor.feel_idx = sd[off];
-                    ul_groove_tensor.intensity = sd[off + 1u];
+                    ul_groove_feel_set(sd[off], sd[off + 1u]);
 #endif
                     off += 2u;
                     if (off + 2u <= slen) {

@@ -117,7 +117,7 @@ static void sk_strum_play_chord_ex(track_t *t, uint8_t *notes, uint32_t n, uint3
     else if (dir == STRUM_ALT) { up = sk_strum_alt[ti]; sk_strum_alt[ti] ^= 1u; }
     else up = 0;
     {
-        uint32_t total_samp = ms * 441u / 10u; /* ms @ 44.1 kHz */
+        uint32_t total_samp = (ms * (uint32_t)FS) / 1000u; /* ms FS-invariant */
         uint32_t idx0 = up ? (n - 1u) : 0u;
         if (is_seq) trk_note_on(t, notes[idx0], vel);
         else input_on(t, notes[idx0], vel);
@@ -258,7 +258,7 @@ static void sk_take_record_ev(uint32_t ti, uint32_t note, uint32_t vel, uint32_t
 {
     uint32_t pos;
     if (song.playing) return;
-    if (sk_take_cnt && sk_take_samp_acc > sk_take_last_samp + 44100u * 12u)
+    if (sk_take_cnt && sk_take_samp_acc > sk_take_last_samp + (uint32_t)FS * 12u)
         sk_take_clear(); /* > 12s silence starts a fresh free take */
     pos = (sk_take_head + sk_take_cnt) % SK_TAKE_EV;
     if (sk_take_cnt == SK_TAKE_EV) {
@@ -298,7 +298,7 @@ static void sk_take_analyze(uint32_t *out_bpm, int32_t *out_off_samp, uint32_t *
             const sk_take_ev_t *e = &sk_take_buf[(sk_take_head + i) % SK_TAKE_EV];
             if (!e->on) continue;
             uint64_t rel = (uint64_t)(e->samp - first_on);
-            uint32_t ph1 = (uint32_t)(((rel * (uint64_t)bpm << 20) / (44100u * 60u)) << 12);
+            uint32_t ph1 = (uint32_t)(((rel * (uint64_t)bpm << 20) / ((uint64_t)FS * 60u)) << 12);
             uint32_t ph2 = ph1 << 1, ph4 = ph2 << 1;
             sx1 += sine_i(ph1 + 0x40000000u); sy1 += sine_i(ph1);
             sx2 += sine_i(ph2 + 0x40000000u); sy2 += sine_i(ph2);
@@ -316,7 +316,7 @@ static void sk_take_analyze(uint32_t *out_bpm, int32_t *out_off_samp, uint32_t *
         }
     }
     {
-        uint32_t bar_s = (44100u * 60u * 4u) / best_bpm;
+        uint32_t bar_s = ((uint32_t)FS * 60u * 4u) / best_bpm;
         uint32_t bars = (last_on - first_on + bar_s - 1u) / bar_s;
         if (!bars) bars = 1u;
         if (bars > NSTEP / 16u) bars = NSTEP / 16u;

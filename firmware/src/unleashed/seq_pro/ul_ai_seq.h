@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Felucca Unleashed Contributors
- * v5.35 Portable C11 AI SEQ + Hybrid NPU Groove Feel (ED_CRV op 104).
- * Replaces Kotlin-side AI SEQ coroutine loop (Thin-Host Contract).
+ * v5.55 Portable C11 AI SEQ + Hybrid GPU/CPU Groove Feel Seqlock + Fine-Grained Guidance.
+ * Replaces Kotlin-side AI SEQ & SymbolicGroove duplication (Thin-Host Contract).
  * Pure portable C11, zero heap, zero locks.
  */
 #ifndef UL_AI_SEQ_H
@@ -30,10 +30,10 @@ static const char *const N_UL_GROOVE_FEEL[UL_GROOVE_FEELS] = {
     "NEO-SOUL", "SAMBA", "AFROBEAT", "CITY POP", "NU METAL", "JAZZ SWG"
 };
 
-/* Lock-free seqlock tensor fed by optional Hexagon/NeuroPilot NPU or CPU fallback */
+/* Lock-free seqlock tensor fed by optional LiteRT 2.4.1 GPU (Adreno/Mali) / P7 pack or CPU fallback */
 typedef struct {
     volatile uint32_t seq;         /* even = stable, odd = writer updating */
-    uint8_t           npu_active;  /* 1 = NPU coprocessor tensor live, 0 = CPU fallback */
+    uint8_t           npu_active;  /* 1 = external GPU/AI tensor (P7) live, 0 = CPU table */
     uint8_t           feel_idx;    /* 0..11 */
     uint8_t           intensity;   /* 0..100 % */
     uint8_t           rsv;
@@ -43,7 +43,7 @@ typedef struct {
 
 static ul_npu_groove_tensor_t ul_groove_tensor;
 
-/* 12 deterministic CPU Groove Feel latent tables (used when NPU absent or disabled) */
+/* 12 deterministic CPU Groove Feel latent tables (used when P7 AI pack absent or disabled) */
 static const int8_t UL_GROOVE_NUDGE[UL_GROOVE_FEELS][16] = {
     {  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0 }, /* STRAIGHT */
     {  0,  6, -2,  8,  3,  6, -1,  9,  0,  5, -2,  8,  4,  7, -1, 10 }, /* BOOM-BAP */
@@ -89,6 +89,25 @@ static inline void ul_groove_feel_set(uint8_t feel_idx, uint8_t intensity)
     ul_groove_tensor.seq++;
 }
 
+/* External AI tensor push (e.g. LiteRT 2.4.1 GPU P7 symbolic_groove_v2.tflite). */
+static inline void ul_groove_feel_push_external(uint8_t gpu_active, uint8_t intensity,
+                                                const int8_t nudge64[16], const int8_t vel_off[16])
+{
+    uint32_t inten = intensity > 100u ? 100u : intensity;
+    ul_groove_tensor.seq++;
+    ul_groove_tensor.npu_active = gpu_active ? 1u : 0u;
+    ul_groove_tensor.intensity = (uint8_t)inten;
+    for (uint32_t i = 0u; i < 16u; i++) {
+        int32_t nd = nudge64 ? (int32_t)nudge64[i] : 0;
+        int32_t vo = vel_off ? (int32_t)vel_off[i] : 0;
+        if (nd < -24) nd = -24; if (nd > 24) nd = 24;
+        if (vo < -40) vo = -40; if (vo > 40) vo = 40;
+        ul_groove_tensor.nudge64[i] = (int8_t)((nd * (int32_t)inten) / 100);
+        ul_groove_tensor.vel_off[i] = (int8_t)((vo * (int32_t)inten) / 100);
+    }
+    ul_groove_tensor.seq++;
+}
+
 static inline void ul_groove_feel_reset(void)
 {
     memset(&ul_groove_tensor, 0, sizeof(ul_groove_tensor));
@@ -124,66 +143,154 @@ static inline uint32_t ul_aiseq_rng(uint32_t *s)
     return x;
 }
 
-/* Generate deterministic symbolic pattern (16..64 steps) in portable C11.
- * out_note[i]: MIDI note (or drum hit bitmask if role == DRUM), 0 = rest.
- * out_vel[i]: velocity 1..127. */
-static inline uint32_t ul_aiseq_generate(uint8_t role, uint8_t genre, uint8_t density,
-                                         uint8_t root, uint8_t seed, uint32_t slen,
-                                         uint8_t *out_note, uint8_t *out_vel)
+static inline uint32_t ul_aiseq_extract_scale(uint16_t scale_mask, uint8_t pcs[12])
 {
-    static const uint8_t SCALE[7] = { 0, 2, 3, 5, 7, 8, 10 }; /* natural minor */
+    uint32_t n = 0u;
+    if (!scale_mask) scale_mask = 0x0AD5u; /* Natural Minor fallback */
+    for (uint32_t i = 0u; i < 12u; i++)
+        if ((scale_mask >> i) & 1u) pcs[n++] = (uint8_t)i;
+    if (!n) { pcs[0] = 0u; n = 1u; }
+    return n;
+}
+
+/* Fine-Grained Music-Theoretic Guidance (FGG): snap arbitrary pitch into active scale mask. */
+static inline uint8_t ul_aiseq_snap_mask(int32_t midi, uint8_t root, uint16_t scale_mask)
+{
+    if (midi < 12) midi = 12;
+    if (midi > 115) midi = 115;
+    if (!scale_mask || scale_mask == 0x0FFFu) return (uint8_t)midi;
+    int32_t r = (int32_t)(root % 12u);
+    for (int32_t d = 0; d <= 6; d++) {
+        int32_t up = midi + d, dn = midi - d;
+        if (up <= 115 && ((scale_mask >> (((up - r) % 12 + 12) % 12)) & 1u)) return (uint8_t)up;
+        if (dn >= 12  && ((scale_mask >> (((dn - r) % 12 + 12) % 12)) & 1u)) return (uint8_t)dn;
+    }
+    return (uint8_t)midi;
+}
+
+/* Extended symbolic generator respecting active scale mask & producing real polyphonic chords. */
+static inline uint32_t ul_aiseq_generate_ex(uint8_t role, uint8_t genre, uint8_t density,
+                                            uint8_t root, uint16_t scale_mask, uint8_t seed,
+                                            uint32_t slen, uint8_t out_chord[64][4],
+                                            uint8_t out_nc[64], uint8_t *out_vel)
+{
+    uint8_t pcs[12];
+    uint32_t npc = ul_aiseq_extract_scale(scale_mask, pcs);
     uint32_t st = 0xA511E9B3u ^ ((uint32_t)genre * 2654435761u) ^ ((uint32_t)seed * 40503u) ^ role;
     uint32_t len = slen < 1u ? 16u : (slen > 64u ? 64u : slen);
     uint32_t dens = density > 100u ? 100u : density;
     uint32_t hits = 0u;
-    uint8_t prev_deg = 0u;
+    uint32_t prev_deg = 0u;
+    static const uint8_t CHORD_PROGS[8][4] = {
+        {0, 5, 3, 4}, {0, 5, 1, 4}, {3, 4, 2, 5}, {0, 6, 5, 4},
+        {0, 0, 3, 4}, {0, 3, 5, 4}, {1, 4, 0, 5}, {0, 4, 5, 3}
+    };
 
     for (uint32_t i = 0u; i < len; i++) {
-        out_note[i] = 0u;
+        out_nc[i] = 0u;
+        out_chord[i][0] = out_chord[i][1] = out_chord[i][2] = out_chord[i][3] = 0u;
         out_vel[i] = 96u;
         uint32_t m = i & 15u;
         uint32_t r = ul_aiseq_rng(&st);
         if (role == UL_AISEQ_ROLE_DRUM) {
             uint8_t hit = 0u;
-            if (genre == 1u) { /* TRAP */
-                if (m == 0u || m == 6u || m == 10u || (m == 14u && (r % 100u) < dens)) hit |= 1u;
-                if (m == 8u) hit |= 2u;
-                if ((m & 1u) == 0u || (r % 100u) < dens) hit |= 8u;
-            } else if (genre == 4u || genre == 5u) { /* TECHNO / HOUSE */
-                if ((m & 3u) == 0u) hit |= 1u;
-                if (m == 4u || m == 12u) hit |= 2u;
-                if (m == 2u || m == 6u || m == 10u || m == 14u) hit |= 16u;
-            } else if (genre == 3u) { /* NU METAL */
-                if (m == 0u || m == 3u || m == 6u || m == 10u) hit |= 1u;
-                if (m == 4u || m == 12u) hit |= 2u;
-                if ((m & 1u) == 0u) hit |= 8u;
-            } else { /* BOOM-BAP / CITY POP / NEO-SOUL / AMBIENT */
+            switch (genre & 7u) {
+            case 0u: /* BOOM-BAP */
                 if (m == 0u || m == 7u || m == 10u) hit |= 1u;
                 if (m == 4u || m == 12u) hit |= 2u;
                 if ((m & 1u) == 0u || (r % 100u) < (dens >> 1)) hit |= 8u;
+                break;
+            case 1u: /* TRAP */
+                if (m == 0u || m == 6u || m == 10u || (m == 14u && (r % 100u) < dens)) hit |= 1u;
+                if (m == 8u) hit |= 2u;
+                if ((m & 1u) == 0u || (r % 100u) < dens) hit |= 8u;
+                break;
+            case 2u: /* CITY POP */
+                if (m == 0u || m == 3u || m == 8u || m == 14u) hit |= 1u;
+                if (m == 4u || m == 12u) hit |= 2u;
+                if (m == 2u || m == 6u || m == 10u || m == 14u) hit |= 16u;
+                if ((m & 1u) == 0u) hit |= 8u;
+                break;
+            case 3u: /* NU METAL */
+                if (m == 0u || m == 3u || m == 6u || m == 10u) hit |= 1u;
+                if (m == 4u || m == 12u) hit |= 2u;
+                if ((m & 1u) == 0u || m == 15u) hit |= 8u;
+                break;
+            case 4u: /* TECHNO */
+                if ((m & 3u) == 0u) hit |= 1u;
+                if (m == 4u || m == 12u) hit |= 2u;
+                if (m == 2u || m == 6u || m == 10u || m == 14u) hit |= 16u;
+                if ((r % 100u) < (dens >> 2)) hit |= 32u;
+                break;
+            case 5u: /* HOUSE */
+                if ((m & 3u) == 0u) hit |= 1u;
+                if (m == 4u || m == 12u) hit |= 4u; /* clap */
+                if (m == 2u || m == 6u || m == 10u || m == 14u) hit |= 16u;
+                break;
+            case 6u: /* NEO-SOUL */
+                if (m == 0u || m == 5u || m == 10u) hit |= 1u;
+                if (m == 4u || m == 12u || (m == 15u && (r % 100u) < dens)) hit |= 2u;
+                if (m == 0u || m == 3u || m == 6u || m == 9u || m == 12u) hit |= 8u;
+                break;
+            default: /* AMBIENT */
+                if (m == 0u || (m == 11u && (r % 100u) < dens)) hit |= 1u;
+                if (m == 8u && (r % 100u) < dens) hit |= 32u;
+                if ((r % 100u) < (dens / 3u)) hit |= 64u;
+                break;
             }
             if (hit) {
-                out_note[i] = hit;
-                out_vel[i] = (uint8_t)((m == 0u || m == 4u || m == 12u) ? 118u : 88u);
+                out_chord[i][0] = hit;
+                out_nc[i] = 1u;
+                out_vel[i] = (uint8_t)((m == 0u || m == 4u || m == 12u) ? 116u : 84u + ((r >> 12) % 20u));
+                hits++;
+            }
+        } else if (role == UL_AISEQ_ROLE_CHORD) {
+            int stab = (genre == 7u) ? (m == 0u)
+                     : (genre == 2u || genre == 6u) ? (m == 0u || m == 6u || m == 12u)
+                     : (m == 0u || m == 8u || (m == 12u && (r % 100u) < dens));
+            if (stab) {
+                uint32_t deg0 = CHORD_PROGS[genre & 7u][(i >> 2) & 3u] % npc;
+                uint32_t nv = (npc >= 4u) ? 4u : 3u;
+                out_nc[i] = (uint8_t)nv;
+                for (uint32_t v = 0u; v < nv; v++) {
+                    uint32_t dk = deg0 + v * 2u;
+                    uint32_t oct_k = 4u + (dk / npc);
+                    uint32_t midi = 12u * oct_k + (root % 12u) + pcs[dk % npc];
+                    out_chord[i][v] = (uint8_t)(midi > 108u ? 108u : midi);
+                }
+                out_vel[i] = (uint8_t)((m == 0u) ? 104u : 86u);
                 hits++;
             }
         } else {
             uint32_t thr = (m % 4u == 0u) ? (dens + 25u) : dens;
             if ((r % 100u) < thr) {
-                /* Markov-biased melodic contour */
                 int32_t step = (int32_t)((r >> 8) % 5u) - 2;
                 int32_t deg = (int32_t)prev_deg + step;
                 if (deg < 0) deg = 0;
-                if (deg > 6) deg = 6;
-                prev_deg = (uint8_t)deg;
-                uint32_t oct = (role == UL_AISEQ_ROLE_BASS) ? 2u : ((role == UL_AISEQ_ROLE_CHORD) ? 3u : 4u);
-                out_note[i] = (uint8_t)(12u * (oct + 1u) + (root % 12u) + SCALE[deg]);
+                if (deg >= (int32_t)npc) deg = (int32_t)npc - 1;
+                prev_deg = (uint32_t)deg;
+                uint32_t oct = (role == UL_AISEQ_ROLE_BASS) ? 2u : 4u;
+                out_chord[i][0] = (uint8_t)(12u * (oct + 1u) + (root % 12u) + pcs[prev_deg]);
+                out_nc[i] = 1u;
                 out_vel[i] = (uint8_t)((m % 4u == 0u) ? 112u : 76u + ((r >> 16) % 34u));
                 hits++;
             }
         }
     }
     return hits;
+}
+
+/* Legacy wrapper preserving exact signature */
+static inline uint32_t ul_aiseq_generate(uint8_t role, uint8_t genre, uint8_t density,
+                                         uint8_t root, uint8_t seed, uint32_t slen,
+                                         uint8_t *out_note, uint8_t *out_vel)
+{
+    uint8_t ch[64][4], nc[64];
+    uint32_t len = slen < 1u ? 16u : (slen > 64u ? 64u : slen);
+    uint32_t h = ul_aiseq_generate_ex(role, genre, density, root, 0x0AD5u, seed, len, ch, nc, out_vel);
+    for (uint32_t i = 0u; i < len; i++)
+        out_note[i] = nc[i] ? ch[i][0] : 0u;
+    return h;
 }
 
 #endif /* UL_AI_SEQ_H */

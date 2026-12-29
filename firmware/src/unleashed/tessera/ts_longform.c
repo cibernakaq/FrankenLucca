@@ -500,22 +500,22 @@ static void ts_generate_piece(void)
         {58, 76}, {76, 98}, {116, 134}, {82, 96}, {68, 90},
         {120, 140}, {88, 108}, {105, 145}, {92, 128}, {70, 135}
     };
-    static const uint8_t STYLE_MODES[15][4] = {
-        {TS_ENG_TURING, TS_ENG_EUCLID, TS_ENG_CHORD, TS_ENG_AWAKE},      /* 0 AUTUMN */
-        {TS_ENG_CHORD,  TS_ENG_CONSTEL, TS_ENG_MORPH, TS_ENG_ANSWER},    /* 1 SHORE */
-        {TS_ENG_AWAKE,  TS_ENG_EUCLID, TS_ENG_TURING, TS_ENG_CHORD},     /* 2 WOZZA */
-        {TS_ENG_BOUNCE, TS_ENG_CONSTEL, TS_ENG_BOUNCE, TS_ENG_CHORD},    /* 3 ORBIT */
-        {TS_ENG_EUCLID, TS_ENG_EUCLID, TS_ENG_EUCLID, TS_ENG_EUCLID},    /* 4 LOOPS */
-        {TS_ENG_CHORD,  TS_ENG_SERIES, TS_ENG_AWAKE, TS_ENG_CHORD},      /* 5 HALO */
-        {TS_ENG_SERIES, TS_ENG_SERIES, TS_ENG_CHORD, TS_ENG_ATLAS},      /* 6 MIRROR */
-        {TS_ENG_POLY,   TS_ENG_POLY,   TS_ENG_QUAD,  TS_ENG_EUCLID},     /* 7 INTERLOCK */
-        {TS_ENG_ATLAS,  TS_ENG_TURING, TS_ENG_CHORD, TS_ENG_MARKOV},     /* 8 CRATE */
-        {TS_ENG_CONSTEL,TS_ENG_BOUNCE, TS_ENG_ANSWER,TS_ENG_CHORD},      /* 9 COSMIC */
-        {TS_ENG_ATLAS,  TS_ENG_MORPH,  TS_ENG_TURING,TS_ENG_EUCLID},     /* 10 STATIC */
-        {TS_ENG_QUAD,   TS_ENG_ATLAS,  TS_ENG_POLY,  TS_ENG_CHORD},      /* 11 FORGE */
-        {TS_ENG_TURING, TS_ENG_MARKOV, TS_ENG_ATLAS, TS_ENG_ANSWER},     /* 12 CHAOS */
-        {TS_ENG_MORPH,  TS_ENG_POLY,   TS_ENG_SERIES,TS_ENG_MARKOV},     /* 13 FRACTURED */
-        {TS_ENG_MARKOV, TS_ENG_BOUNCE, TS_ENG_QUAD,  TS_ENG_CONSTEL}     /* 14 WILD */
+    static const uint8_t STYLE_MODES[15][8] = {
+        {TS_ENG_TURING, TS_ENG_EUCLID, TS_ENG_CHORD, TS_ENG_AWAKE,   TS_ENG_CONSTEL, TS_ENG_ANSWER, TS_ENG_MORPH,  TS_ENG_SERIES},  /* 0 AUTUMN */
+        {TS_ENG_CHORD,  TS_ENG_CONSTEL,TS_ENG_MORPH, TS_ENG_ANSWER,  TS_ENG_AWAKE,   TS_ENG_SERIES, TS_ENG_EUCLID, TS_ENG_TURING},  /* 1 SHORE */
+        {TS_ENG_AWAKE,  TS_ENG_EUCLID, TS_ENG_TURING,TS_ENG_CHORD,   TS_ENG_CONSTEL, TS_ENG_ATLAS,  TS_ENG_QUAD,   TS_ENG_MORPH},   /* 2 WOZZA */
+        {TS_ENG_BOUNCE, TS_ENG_CONSTEL,TS_ENG_BOUNCE,TS_ENG_CHORD,   TS_ENG_AWAKE,   TS_ENG_SERIES, TS_ENG_TURING, TS_ENG_EUCLID},  /* 3 ORBIT */
+        {TS_ENG_EUCLID, TS_ENG_EUCLID, TS_ENG_EUCLID,TS_ENG_EUCLID,  TS_ENG_POLY,    TS_ENG_MORPH,  TS_ENG_CHORD,  TS_ENG_MARKOV},  /* 4 LOOPS */
+        {TS_ENG_CHORD,  TS_ENG_SERIES, TS_ENG_AWAKE, TS_ENG_CHORD,   TS_ENG_ANSWER,  TS_ENG_MORPH,  TS_ENG_TURING, TS_ENG_BOUNCE},  /* 5 HALO */
+        {TS_ENG_SERIES, TS_ENG_SERIES, TS_ENG_CHORD, TS_ENG_ATLAS,   TS_ENG_POLY,    TS_ENG_QUAD,   TS_ENG_AWAKE,  TS_ENG_EUCLID},  /* 6 MIRROR */
+        {TS_ENG_POLY,   TS_ENG_POLY,   TS_ENG_QUAD,  TS_ENG_EUCLID,  TS_ENG_ATLAS,   TS_ENG_TURING, TS_ENG_MORPH,  TS_ENG_CHORD},   /* 7 INTERLOCK */
+        {TS_ENG_ATLAS,  TS_ENG_TURING, TS_ENG_CHORD, TS_ENG_MARKOV,  TS_ENG_EUCLID,  TS_ENG_AWAKE,  TS_ENG_QUAD,   TS_ENG_ANSWER},  /* 8 CRATE */
+        {TS_ENG_CONSTEL,TS_ENG_BOUNCE, TS_ENG_ANSWER,TS_ENG_CHORD,   TS_ENG_MORPH,   TS_ENG_SERIES, TS_ENG_AWAKE,  TS_ENG_TURING},  /* 9 COSMIC */
+        {TS_ENG_ATLAS,  TS_ENG_MORPH,  TS_ENG_TURING,TS_ENG_EUCLID,  TS_ENG_POLY,    TS_ENG_QUAD,   TS_ENG_MARKOV, TS_ENG_CHORD},   /* 10 STATIC */
+        {TS_ENG_QUAD,   TS_ENG_ATLAS,  TS_ENG_POLY,  TS_ENG_CHORD,   TS_ENG_EUCLID,  TS_ENG_TURING, TS_ENG_MORPH,  TS_ENG_MARKOV},  /* 11 FORGE */
+        {TS_ENG_TURING, TS_ENG_MARKOV, TS_ENG_ATLAS, TS_ENG_ANSWER,  TS_ENG_BOUNCE,  TS_ENG_POLY,   TS_ENG_MORPH,  TS_ENG_QUAD},    /* 12 CHAOS */
+        {TS_ENG_MORPH,  TS_ENG_POLY,   TS_ENG_SERIES,TS_ENG_MARKOV,  TS_ENG_QUAD,    TS_ENG_ATLAS,  TS_ENG_CONSTEL,TS_ENG_CHORD},   /* 13 FRACTURED */
+        {TS_ENG_MARKOV, TS_ENG_BOUNCE, TS_ENG_QUAD,  TS_ENG_CONSTEL, TS_ENG_TURING,  TS_ENG_ATLAS,  TS_ENG_POLY,   TS_ENG_ANSWER}   /* 14 WILD */
     };
     static const uint8_t STYLE_ROOTS[6] = {0, 2, 5, 7, 9, 10};
     static const uint8_t STYLE_SCALES[5] = {1, 2, 5, 6, 12}; /* MAJ, MIN, PENTA_MAJ, PENTA_MIN, DORIAN */
@@ -524,10 +524,10 @@ static void ts_generate_piece(void)
     uint8_t scale = STYLE_SCALES[(TS_GRND()) % 5u];
     song.g[G_BPM] = (int16_t)TS_GRR(STYLE_BPM[style][0], STYLE_BPM[style][1]);
 
-    /* Configure 4 tracks coherently with verified FM-1/Unleashed engines & presets */
-    static const uint8_t ENG_POOL[4] = {6u /* TRIO */, 2u /* ANALOG */, 5u /* FM6 */, 3u /* WAVETBL */};
+    /* Configure tracks coherently with verified non-retired Unleashed engines & presets */
+    static const uint8_t ENG_POOL[4] = {ENGI_VAPRO, 0u /* ANALOG */, 12u /* FM6 */, ENGI_WAVE};
     for (i = 0; i < NTRK; i++) {
-        uint8_t mode = STYLE_MODES[style][i];
+        uint8_t mode = STYLE_MODES[style][i & 7u];
         uint8_t eng = (mode == TS_ENG_ATLAS) ? ENGI_DRUM : ENG_POOL[(i + style) & 3u];
         ts_trk_cfg_t *c = &ts_cfg.trk[i];
         memset(c, 0, sizeof *c);

@@ -133,10 +133,12 @@ option(FELUCCA_SBC_PI5 "Enable Raspberry Pi 5 (Cortex-A76) tuning flags on ARM64
 
 add_library(fl_daw_core STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_daw_core.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mts_esp/libMTSClient.cpp"
     "${FELUCCA_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp"
 )
 target_include_directories(fl_daw_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(fl_daw_core PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mts_esp"
     "${FELUCCA_GEN_DIR}"
     "${FELUCCA_ROOT}/platform"
     "${FELUCCA_ROOT}/firmware/src"
