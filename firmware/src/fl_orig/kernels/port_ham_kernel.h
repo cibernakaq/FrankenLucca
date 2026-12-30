@@ -67,7 +67,7 @@ static inline void fl_phm_grad(uint32_t sys, float q1, float q2, float w2, float
     }
     case 3u: {
         float s = 0.65f + 1.55f * alpha_nl;
-        float flux = flm_tanhf(s * q1) / s;
+        float flux = 0.88f * (flm_tanhf(s * q1) / s) + 0.12f * q1;
         float cpl  = kc * 0.22f * dq;
         *gH1 = flux + cpl;
         *gH2 = w2 * q2 - cpl + 0.35f * flm_tanhf(s * q2) / s - 0.35f * q2;
