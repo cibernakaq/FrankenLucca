@@ -74,7 +74,7 @@ static void fmx_mip_build_wave(uint32_t id, const int16_t src[256])
         uint32_t sh = (uint32_t)FMIP_SH[b];
         int16_t *dst = &fmx_mip_buf[id][FMIP_OFF[b]];
         for (n = 0; n < N; n++) {
-            int64_t acc = (int64_t)dc << 15;
+            int64_t acc = (int64_t)dc * 32768LL;
             uint32_t ph_step = n << sh;
             for (h = 1u; h <= H; h++) {
                 int32_t win = 32767;
