@@ -149,6 +149,18 @@ Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SP
 - **Added in Tier 2B (`+24` isolated files, `+16,629` LOC vs `v5.64`):** `4` FX/spatial (`ambi_vbap`, `mosaic_embed`, `spfrz`, `htune`), `3` generative sequencer modules (`seq_gen_acad`, `seq_gen_frontier`, `gen_editor`), and `16` flagship engines (`17` headers: `wavelet`, `tapetron`, `plate_2d`, `phase_voc`, `pulsar`, `scanned`, `neural`, `spectra_sms`, `attractor`, `bs2`, `seeds`, `swarm_3d`, `wguide`, `voxpro`, `mosaic`, `voxsing_g2p`, `voxsing`) → **`59` standalone zero-GPL modules**.
 - **`Ola R5`:** `ed_crv_op94_v5.c` + `ed_crv_fx_perf.c` + `ed_crv_dispatch_fn()` (`-763` LOC in `editor_crv.c`); explicit `BUCKET_C_THIRD_PARTY_GPL` manifest overrides (`ul_vapro_wdf.h`, `eng_surge.c`, `eng_hex.c`); `SymbolicGrooveEngine.cpp` wired to `fl_sg_snap_mask()`; `V548ParitySysEx.kt` moved to `ui/faceplate/protocol/`. Documented in Tutorials `41` & `42` (`v5.66` / `5.5.21` also gated `do_fade` after `voice_steal_fade()` and fixed signed SAV passivity in `#86 COLLIDE-NL`).
 
+### Tier 2C & `Ola R6` Provenance & God-File Split Results (`v5.67` / `Studio 5.5.22`, `code = 93`)
+
+Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SPDX headers, `0` `fl_orig/` GPL header leaks):
+
+| Repo | Total | Bucket A (Permissive) | Bucket B (Adapter on GPL) | Bucket B (Isolated Zero-GPL) | Bucket C (LGPL Optional) | Bucket C (Third-Party GPL) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Core (`v5.67`)** | `796` files / `395,616` LOC | `293` / `103,083` (`26.1%`) | `160` / `81,507` (`20.6%`) | **`71` / `36,498` (`9.2%`)** | `1` / `272` (`0.1%`) | `271` / `174,256` (`44.0%`) |
+| **Studio (`5.5.22`, incl. `native/rfmcore/`)** | `254` files / `116,946` LOC | `6` / `4,650` (`4.0%`) | `55` / `28,618` (`24.5%`) | **`19` / `10,953` (`9.4%`)** | — | `174` / `72,725` (`62.2%`) |
+
+- **Added in Tier 2C (`+5` pure C11 engine kernels, `+6,490` LOC → `100%` of original solo-authored engines isolated in `fl_orig/`):** `fauna_kernel.h` (`2,276` LOC; `eng_fauna.c` `2,475 → 357`), `vapro_kernel.h` (`313` LOC; `ul_vapro_wdf.h` kept in `eng_vapro.c`), `vitalis_spectral_kernel.h` (`1,070` LOC; `eng_vitalis.c` `2,875 → 2,064`), `grnsm_kernel.h` (`834` LOC; `eng_grnsm.c` `1,018 → 618`), and `hyper8_kernel.h` (`1,997` LOC; `eng_hyper8.c` `4,033 → 2,630`; `fmx_mipmap.h` isolated via callback). Verified `+0.00 dLUFS` drift (`0 / 73` engines flagged by `diff_engine_audio_qa.py`).
+- **`Ola R6` Surgical God-File Splits (`−4,163` LOC):** `ui_graph.c` (`8,826 → 6,971`, **`−1,855`** → `ui_graph_panels_hd.c`), `project.c` (`4,697 → 2,969`, **`−1,728`** → `project_f12.c`), and `fx.c` (`3,524 → 2,944`, **`−580`** → `fx_buses.c`). Tooling (`audit_static_invariants.py`, `sync_github_about.py`) updated to read `fx_buses.c`. Documented in [Tutorial 43](tutorials/43_tier2c_full_engine_isolation_and_god_file_modularity.md).
+
 ---
 
 ## 5. Staged Clean-Room V2 Strategy (Near-Future Option · License TBD)

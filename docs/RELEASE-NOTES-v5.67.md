@@ -33,3 +33,7 @@ Zero-behavior-change unity-build extractions with verified `#if/#endif` balance:
 - `--profile dsp`: **`28/28 PASS`** (`3,540` presets, `0` silent/NaN/clip/hot/quiet)
 - `--profile clarity`: **`73/73` flagged=`0`** (`OVERDRIVE_UNINTENDED=0`) · `--profile diversity`: **`73/73` `low_div=0`**
 - Native DAW Release (`VST3`/`CLAP`/`LV2`): **`CTest 4/4 PASS`** · WebAssembly `/demo/`: **`emu: all ok`** (`7.49 MB` wasm)
+
+### Deep Documentation Refresh & New `Tutorial 43`
+- **New [`Tutorial 43 — Complete Engine Kernel Isolation (fl_orig/), Callback Injection & Modular Core Splits`](tutorials/43_tier2c_full_engine_isolation_and_god_file_modularity.md)** covering the 5 final isolated kernels, callback/buffer injection, `Ola R6` splits, and `do_fade` voice-steal gating.
+- Deep-updated [`docs/MANUAL.md`](MANUAL.md), [`docs/WORKSTATION-MANUAL.md`](WORKSTATION-MANUAL.md), [`docs/ENGINE_ACADEMIC_REFERENCES.md`](ENGINE_ACADEMIC_REFERENCES.md), [`docs/ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md`](ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md), [`Tutorial 41`](tutorials/41_provenance_fl_orig_kernels_and_protocol_architecture.md), [`Tutorial 42`](tutorials/42_core_protocol_dispatch_thin_host_and_native_provenance.md), and synced `site/index.html` via `tools/sync_website_docs.py`.

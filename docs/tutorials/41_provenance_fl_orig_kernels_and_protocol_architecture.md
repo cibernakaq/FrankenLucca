@@ -67,7 +67,7 @@ flowchart LR
 | Subdirectory | Count | Extracted Modules |
 | :--- | :---: | :--- |
 | **Root Foundation** | 3 | `fl_orig_dsp.h` (vtable & voice struct), `fl_orig_math.h`, `fl_orig_wdf.h` (NR2 ladder/diode/K35/SEM + Vicanek biquads + TPT smoother) |
-| **`kernels/` (Engines)** | 41 | **39 isolated engines (`40` headers incl. `voxsing_g2p`) + `ADD512` NEON core:** `ITER-MOD`, `WASSERSTEIN`, `PHISEM`, `PORT-HAM`, `QUANTUM`, `MORPHO-RD`, `TZFM-LPG`, `WIND-BOW`, `TEXTURA`, `RAVE-AI`, `ADD512`, `ADDITIVE-64`, `PIANO-PM`, `COLLIDE-NL`, `CHEBYSHEV`, `SUBHARM`, `LPC-BEND`, `GENDYN`, `GLISSON`, `BRASS-LIP`, `BYTEBEAT` (pure compiler + dual VM), `GRIMM`, `FRODHES`, `NOISEPRO`, `WAVELET`, `TAPE-TRON`, `PLATE-2D`, `PHASE-VOC`, `PULSAR`, `SCANNED`, `NEURAL`, `SPECTRA-SMS`, `ATTRACTOR`, `BS2`, `SEEDS`, `SWARM-3D`, `WGUIDE`, `VOXPRO`, `MOSAIC`, `VOXSING` + `VOXSING G2P` |
+| **`kernels/` (Engines)** | 46 | **44 isolated engines (`45` headers incl. `voxsing_g2p`) + `ADD512` NEON core (`100%` of original solo-authored engines):** `ITER-MOD`, `WASSERSTEIN`, `PHISEM`, `PORT-HAM`, `QUANTUM`, `MORPHO-RD`, `TZFM-LPG`, `WIND-BOW`, `TEXTURA`, `RAVE-AI`, `ADD512`, `ADDITIVE-64`, `PIANO-PM`, `COLLIDE-NL`, `CHEBYSHEV`, `SUBHARM`, `LPC-BEND`, `GENDYN`, `GLISSON`, `BRASS-LIP`, `BYTEBEAT` (pure compiler + dual VM), `GRIMM`, `FRODHES`, `NOISEPRO`, `WAVELET`, `TAPE-TRON`, `PLATE-2D`, `PHASE-VOC`, `PULSAR`, `SCANNED`, `NEURAL`, `SPECTRA-SMS`, `ATTRACTOR`, `BS2`, `SEEDS`, `SWARM-3D`, `WGUIDE`, `VOXPRO`, `MOSAIC`, `VOXSING` + `VOXSING G2P`, plus **`FAUNA`**, **`VA PRO`**, **`VITALIS`**, **`GRNSM`**, and **`HYPER8 v2`** |
 | **`fx/` (Effects & Spatial)** | 9 | `DISPR`, `DYNEQ`, `EBU R128 + 4× FIR True-Peak`, `TUBE RACK` (ADAA1/2), `FEM 3D` (6 cavities), `AMBI/VBAP`, `MOSAIC EMBED`, `SPFRZ`, `HTUNE` |
 | **`seq/` (Sequencers)** | 9 | `Aksak` + Friberg–Sundström (2002), `FL-PAT v2`, `Symbolic Groove`, `Canon`, `Chord Conductor`, `Polyrhythm`, `SEQ GEN ACAD`, `SEQ GEN FRONTIER`, `GEN EDITOR` |
 
@@ -96,7 +96,7 @@ python tools/audit_provenance.py --strict --report
 # 2. Run all 13 static invariant gates (incl. provenance + website sync)
 python tools/audit_static_invariants.py
 
-# 3. Compile & run ALL 59 modules standalone (zero Felucca headers, -Werror)
+# 3. Compile & run the standalone pure C11 test suite (zero Felucca headers, -Werror)
 clang -std=c11 -O2 -Wall -Wextra -Werror `
   -Ifirmware/src/fl_orig -Ifirmware/src `
   tests/test_fl_orig_kernels_standalone.c -lm `

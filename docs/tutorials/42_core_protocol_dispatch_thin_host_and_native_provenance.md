@@ -1,6 +1,6 @@
 # Tutorial 42 — Core Protocol Dispatch Table, Thin-Host Boundary & Native Provenance
 
-Prev: [41 — Provenance Manifests, Pure C11 `fl_orig/` Kernels & Studio `protocol/` Boundary](41_provenance_fl_orig_kernels_and_protocol_architecture.md) | [Manual Hub](../MANUAL.md) | Next: [Workstation Manual](../WORKSTATION-MANUAL.md)
+Prev: [41 — Provenance Manifests, Pure C11 `fl_orig/` Kernels & Studio `protocol/` Boundary](41_provenance_fl_orig_kernels_and_protocol_architecture.md) | [Manual Hub](../MANUAL.md) | Next: [43 — Complete Engine Kernel Isolation (`fl_orig/`), Callback Injection & Modular Core Splits](43_tier2c_full_engine_isolation_and_god_file_modularity.md)
 
 *See how FrankenLucca routes `ED_CRV` control commands through a constant-time C dispatch table, enforces a strict `protocol/` boundary on Android, shares pure C11 `fl_orig/` helpers directly with native C++ code, and audits license provenance across every Kotlin, C, and C++ file.*
 
@@ -102,5 +102,6 @@ For the Android protocol boundary test, run from **`RemoteFM1Android/`**:
 ---
 
 ## Next Steps
+- Continue to [Tutorial 43 — Complete Engine Kernel Isolation (`fl_orig/`), Callback Injection & Modular Core Splits](43_tier2c_full_engine_isolation_and_god_file_modularity.md) to inspect the final 5 isolated engines (`FAUNA`, `VA PRO`, `VITALIS`, `GRNSM`, `HYPER8 v2`) and modular Core splits.
 - Review the full three-bucket LOC breakdown and Clean-Room V2 roadmap in [`docs/ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md`](../ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md).
 - Return to [Tutorial 41](41_provenance_fl_orig_kernels_and_protocol_architecture.md) for the foundational isolation rules and header list.

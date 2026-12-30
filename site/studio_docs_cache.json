@@ -1,5 +1,5 @@
 {
-  "max_doc_ts": 1798653763,
+  "max_doc_ts": 1798662305,
   "docs": [
     {
       "rel": "docs/WORKSTATION-MANUAL.md",
@@ -14,7 +14,7 @@
         "manuals",
         "android-daw"
       ],
-      "commit_ts": 1798653762,
+      "commit_ts": 1798662305,
       "date": "2026-12-30",
       "is_latest_rn": false
     },
@@ -31,7 +31,7 @@
         "manuals",
         "android-daw"
       ],
-      "commit_ts": 1798653763,
+      "commit_ts": 1798662305,
       "date": "2026-12-30",
       "is_latest_rn": false
     }
@@ -50,8 +50,8 @@
         "manuals",
         "android-daw"
       ],
-      "commit_ts": 1798653763,
-      "date": "working",
+      "commit_ts": 1798662305,
+      "date": "2026-12-30",
       "is_latest_rn": true
     },
     {
