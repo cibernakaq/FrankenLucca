@@ -231,7 +231,7 @@ static inline void fl_itm_render_f32(
     int asym_zero         = (asym <= 1e-6f);
     int mono_fast         = (spread <= 1e-4f);
 
-    fl_itm_adaa2_reg_t adaa_l, adaa_r;
+    fl_itm_adaa2_reg_t adaa_l = {0}, adaa_r = {0};
     fl_itm_adaa2_load(&adaa_l, &vs->adaa_l);
     if (!mono_fast) {
         fl_itm_adaa2_load(&adaa_r, &vs->adaa_r);

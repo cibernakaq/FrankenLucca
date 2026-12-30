@@ -920,7 +920,7 @@ static inline void fl_tapetron_render_f32(
     float wow_mod_1 = wow_cur * 0.0055f;
 
     fl_tt_adaa1_cfg_t adaa_cfg;
-    fl_tt_adaa1_reg_t adaa_l, adaa_r;
+    fl_tt_adaa1_reg_t adaa_l = {0}, adaa_r = {0};
     fl_tt_adaa1_cfg_init(&adaa_cfg, sat_bias);
     fl_tt_adaa1_load(&adaa_l, &adaa_cfg, vs->adaa_l_x1);
     if (stereo_on) {
