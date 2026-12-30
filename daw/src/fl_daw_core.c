@@ -5,6 +5,10 @@
  * MIDI IN, 8 Macro CCs (56..63), SysEx ED_CRV 112-115 dispatch, .f11/.u1p serialization,
  * and lazy 240x180 / 480x360 / 800x600 RGB565 framebuffer hook. */
 
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#  define _GNU_SOURCE
+#endif
+
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>

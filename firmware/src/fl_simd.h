@@ -35,12 +35,12 @@ extern "C" {
 #endif
 
 #if !FL_SIMD_FORCE_SCALAR && (defined(__ARM_NEON) || defined(__ARM_NEON__) || defined(__aarch64__))
-#  if defined(__clang__)
+#  if defined(__clang__) || defined(__GNUC__)
 #    pragma push_macro("__attribute__")
 #    undef __attribute__
 #  endif
 #  include <arm_neon.h>
-#  if defined(__clang__)
+#  if defined(__clang__) || defined(__GNUC__)
 #    pragma pop_macro("__attribute__")
 #  endif
 #  define FL_SIMD_BACKEND_NEON   1
@@ -48,13 +48,13 @@ extern "C" {
 #  define FL_SIMD_BACKEND_SCALAR 0
 typedef float32x4_t fl_f32x4_t;
 #elif !FL_SIMD_FORCE_SCALAR && (defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
-#  if defined(__clang__)
+#  if defined(__clang__) || defined(__GNUC__)
 #    pragma push_macro("__attribute__")
 #    undef __attribute__
 #  endif
 #  include <emmintrin.h>
 #  include <xmmintrin.h>
-#  if defined(__clang__)
+#  if defined(__clang__) || defined(__GNUC__)
 #    pragma pop_macro("__attribute__")
 #  endif
 #  define FL_SIMD_BACKEND_NEON   0
