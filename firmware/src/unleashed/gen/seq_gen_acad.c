@@ -18,9 +18,10 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+#include "../../fl_orig/seq/seq_gen_acad_kernel.h"
 
-#define SGEN_FO_MAX_STATES 256u
-#define SGEN_FO_ALPHA       16u /* scale-degree symbols 0..15 */
+#define SGEN_FO_MAX_STATES FL_FO_MAX_STATES
+#define SGEN_FO_ALPHA      FL_FO_ALPHA
 
 typedef struct {
     uint8_t  fo_recomb, fo_min_lrs, fo_ref, fo_dens, fo_seed;
@@ -37,24 +38,11 @@ typedef struct {
 
 static sgen_acad_cfg_t sgen_ac;
 
-/* Static Factor Oracle automaton in .pool (zero heap) */
-typedef struct {
-    uint16_t len;
-    int16_t  slink[SGEN_FO_MAX_STATES];
-    uint16_t lrs[SGEN_FO_MAX_STATES];
-    uint8_t  sym[SGEN_FO_MAX_STATES];
-    int16_t  trans[SGEN_FO_MAX_STATES][SGEN_FO_ALPHA];
-} sgen_fo_t;
+typedef fl_fo_t sgen_fo_t;
 
 static sgen_fo_t sgen_fo_pool __attribute__((section(".pool")));
 
-static inline uint32_t sgen_ac_rng(uint32_t *s)
-{
-    uint32_t x = *s ? *s : 0x9E3779B9u;
-    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-    *s = x;
-    return x;
-}
+static inline uint32_t sgen_ac_rng(uint32_t *s) { return fl_sgac_rng(s); }
 
 static inline void sgen_ac_ensure_defaults(void)
 {
@@ -74,87 +62,26 @@ static inline void sgen_ac_ensure_defaults(void)
 
 static inline uint32_t sgen_ac_scale_pcs(const track_t *t, uint8_t pcs[12])
 {
-    uint16_t sm = t ? (uint16_t)scale_mask(t) : 0x0AB5u; /* Major fallback */
-    uint32_t n = 0u;
-    for (uint32_t i = 0u; i < 12u; i++)
-        if ((sm >> i) & 1u) pcs[n++] = (uint8_t)i;
-    if (!n) { pcs[0] = 0u; n = 1u; }
-    return n;
+    return fl_sgac_scale_pcs(t ? (uint16_t)scale_mask(t) : 0x0AB5u, pcs);
 }
 
 static inline uint8_t sgen_ac_deg_to_midi(const track_t *t, int32_t deg, int32_t base_oct)
 {
-    uint8_t pcs[12];
-    uint32_t npc = sgen_ac_scale_pcs(t, pcs);
-    int32_t root = t ? (int32_t)(t->p[P_ROOT] % 12) : 0;
-    int32_t oct = deg >= 0 ? deg / (int32_t)npc : -((-deg + (int32_t)npc - 1) / (int32_t)npc);
-    int32_t idx = deg - oct * (int32_t)npc;
-    int32_t midi = 12 * (base_oct + 1 + oct) + root + (int32_t)pcs[idx];
-    return (uint8_t)clamp(midi, 24, 108);
+    return fl_sgac_deg_to_midi(t ? (uint16_t)scale_mask(t) : 0x0AB5u,
+                               t ? (uint8_t)(t->p[P_ROOT] % 12) : 0u, deg, base_oct);
 }
 
 static inline uint8_t sgen_ac_midi_to_sym(const track_t *t, uint8_t midi)
 {
-    uint8_t pcs[12];
-    uint32_t npc = sgen_ac_scale_pcs(t, pcs);
-    int32_t root = t ? (int32_t)(t->p[P_ROOT] % 12) : 0;
-    int32_t rel = (int32_t)midi - 48 - root;
-    int32_t oct = rel >= 0 ? rel / 12 : -((-rel + 11) / 12);
-    int32_t pc = rel - oct * 12;
-    int32_t deg = 0;
-    for (uint32_t i = 0u; i < npc; i++)
-        if ((int32_t)pcs[i] <= pc) deg = (int32_t)i;
-    return (uint8_t)clamp(oct * (int32_t)npc + deg, 0, (int32_t)(SGEN_FO_ALPHA - 1u));
+    return fl_sgac_midi_to_sym(t ? (uint16_t)scale_mask(t) : 0x0AB5u,
+                               t ? (uint8_t)(t->p[P_ROOT] % 12) : 0u, midi);
 }
 
 /* ============================================================================
- * 18. FACTOR ORACLE — Assayag & Dubnov (2004) / OMax Incremental Automaton
+ * 18. FACTOR ORACLE — delegates to fl_orig/seq/seq_gen_acad_kernel.h
  * ============================================================================ */
-static void sgen_fo_init(sgen_fo_t *fo)
-{
-    fo->len = 1u;
-    fo->slink[0] = -1;
-    fo->lrs[0] = 0u;
-    fo->sym[0] = 0u;
-    for (uint32_t c = 0u; c < SGEN_FO_ALPHA; c++)
-        fo->trans[0][c] = -1;
-}
-
-static uint16_t sgen_fo_lcs_len(const sgen_fo_t *fo, int32_t p, int32_t q)
-{
-    uint16_t k = 0u;
-    while (p > 0 && q > 0 && fo->sym[p] == fo->sym[q] && k < 64u) {
-        k++;
-        p--;
-        q--;
-    }
-    return k;
-}
-
-static void sgen_fo_append(sgen_fo_t *fo, uint8_t sym)
-{
-    if (fo->len >= SGEN_FO_MAX_STATES - 1u) return;
-    uint16_t i = fo->len;
-    uint8_t s = sym % SGEN_FO_ALPHA;
-    fo->sym[i] = s;
-    for (uint32_t c = 0u; c < SGEN_FO_ALPHA; c++) fo->trans[i][c] = -1;
-    fo->trans[i - 1u][s] = (int16_t)i;
-
-    int32_t k = fo->slink[i - 1u];
-    while (k >= 0 && fo->trans[k][s] < 0) {
-        fo->trans[k][s] = (int16_t)i;
-        k = fo->slink[k];
-    }
-    if (k < 0) {
-        fo->slink[i] = 0;
-        fo->lrs[i] = 0u;
-    } else {
-        int16_t sf = fo->trans[k][s];
-        fo->slink[i] = sf;
-        fo->lrs[i] = sgen_fo_lcs_len(fo, i, sf);
-    }
-    fo->len = (uint16_t)(i + 1u);
-}
+static void sgen_fo_init(sgen_fo_t *fo) { fl_fo_init(fo); }
+static void sgen_fo_append(sgen_fo_t *fo, uint8_t sym) { fl_fo_append(fo, sym); }
 
 static void sgen_run_factor_oracle(track_t *t)
 {
@@ -403,45 +330,14 @@ static void sgen_run_pcfg_harm(track_t *t)
 /* ============================================================================
  * 21. WITEK / SIOROS INVERTED-U SYNCOPATION GROOVE (2014)
  * ============================================================================ */
-static uint32_t sgen_witek_score(const uint8_t hit[16])
-{
-    /* Longuet-Higgins & Lee (1984) metrical salience weights (16 steps) */
-    static const int8_t W[16] = { 0, -3, -2, -3, -1, -3, -2, -3, -1, -3, -2, -3, -1, -3, -2, -3 };
-    uint32_t score = 0u;
-    for (uint32_t i = 0u; i < 16u; i++) {
-        uint32_t nxt = (i + 1u) & 15u;
-        if (hit[i] && !hit[nxt] && W[nxt] > W[i])
-            score += (uint32_t)(W[nxt] - W[i]);
-    }
-    return score;
-}
+static uint32_t sgen_witek_score(const uint8_t hit[16]) { return fl_witek_score(hit); }
 
 static void sgen_run_witek_sync(track_t *t)
 {
     uint32_t len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
-    uint32_t rng = 0x3C6EF372u ^ ((uint32_t)sgen_ac.wk_seed * 2654435761u);
     int is_drum = drum_track(t);
     uint8_t hit[16];
-    memset(hit, 0, sizeof(hit));
-    /* Seed straight pulse proportional to density */
-    uint32_t target_hits = clamp((int32_t)sgen_ac.wk_dens * 10 / 100, 3, 10);
-    for (uint32_t i = 0u; i < 16u && target_hits; i++) {
-        if ((i & 3u) == 0u || (i & 1u) == 0u) { hit[i] = 1u; target_hits--; }
-    }
-    /* Optimize syncopation toward wk_target% (45..65% = empirical Witek peak groove) */
-    uint32_t tgt_sc = ((uint32_t)sgen_ac.wk_target * 14u) / 100u;
-    uint32_t cur_sc = sgen_witek_score(hit);
-    for (uint32_t it = 0u; it < 48u && cur_sc != tgt_sc; it++) {
-        uint32_t a = sgen_ac_rng(&rng) & 15u;
-        uint32_t b = sgen_ac_rng(&rng) & 15u;
-        if (a == b || hit[a] == hit[b]) continue;
-        uint8_t ta = hit[a]; hit[a] = hit[b]; hit[b] = ta;
-        uint32_t ns = sgen_witek_score(hit);
-        int32_t d_old = (int32_t)cur_sc - (int32_t)tgt_sc; if (d_old < 0) d_old = -d_old;
-        int32_t d_new = (int32_t)ns - (int32_t)tgt_sc;     if (d_new < 0) d_new = -d_new;
-        if (d_new <= d_old) cur_sc = ns;
-        else { hit[b] = hit[a]; hit[a] = ta; }
-    }
+    fl_witek_optimize(hit, sgen_ac.wk_dens, sgen_ac.wk_target, sgen_ac.wk_seed);
     for (uint32_t i = 0u; i < len; i++) {
         step_t *s = &t->step[i];
         memset(s, 0, sizeof(*s));

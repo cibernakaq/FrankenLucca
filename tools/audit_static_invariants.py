@@ -285,8 +285,11 @@ def check_v536_fx_env_lfo_arp_parity() -> None:
         if not m_ins or ("NELEM(N_ITYPE)" not in m_ins.group(0) and "<= 61" not in m_ins.group(0)):
             bad.append("params.c ins_desc() may not cover up to #61 DYNEQ")
     ed_c = ROOT / "firmware" / "src" / "unleashed" / "caravel" / "editor_crv.c"
+    ed_op94 = ROOT / "firmware" / "src" / "unleashed" / "caravel" / "ed_crv_op94_v5.c"
     if ed_c.is_file():
         et = ed_c.read_text(encoding="utf-8", errors="ignore")
+        if ed_op94.is_file():
+            et += "\n" + ed_op94.read_text(encoding="utf-8", errors="ignore")
         if "ul_v536_sysex_handle" not in et or ("sub >= 36u && sub <= 43u" not in et and "sub >= 36u && sub <= 44u" not in et):
             bad.append("caravel/editor_crv.c missing ul_v536_sysex_handle dispatch for sub 36..44")
     ws_kt = STUDIO / "app" / "src" / "main" / "java" / "com" / "quixotic7" / "remotefm1" / "ui" / "faceplate" / "protocol" / "WorkstationSysEx.kt"

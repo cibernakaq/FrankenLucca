@@ -91,6 +91,9 @@ typedef struct {
     float           adaa_r_x1, adaa_r_F1;
     float           fade_l, fade_r;
     float           last_l, last_r;
+    float           poly_gain_prev;
+    float           bow_env;
+    float           stks_env;
     fl_tpt_smooth_t sm_mass;
     fl_tpt_smooth_t sm_stiff;
     fl_tpt_smooth_t sm_nl;
@@ -126,16 +129,18 @@ static inline void fl_cnl_note_on(fl_collide_nl_vst_t *vs, const int16_t p[8],
 {
     float prev_l = vs->inited ? vs->last_l : 0.0f;
     float prev_r = vs->inited ? vs->last_r : 0.0f;
+    float prev_poly = vs->inited ? vs->poly_gain_prev : 1.0f;
     uint32_t seed = vs->inited ? vs->rng : init_seed;
 
     memset(vs, 0, sizeof(*vs));
     vs->inited = 1u;
     vs->rng = seed ? seed : 0x434F4C4Cu;
+    vs->poly_gain_prev = (prev_poly > 0.0f) ? prev_poly : 1.0f;
 
     if (flm_fabsf(prev_l) > 1e-5f || flm_fabsf(prev_r) > 1e-5f) {
         vs->fade_l = prev_l;
         vs->fade_r = prev_r;
-        vs->fade_rem = 64u;
+        vs->fade_rem = 128u;
     }
 
     fl_tpt_smooth_snap(&vs->sm_mass,  (float)flm_clampi(p[1], 0, 127) * (1.0f / 127.0f));
@@ -153,15 +158,15 @@ static inline void fl_cnl_note_on(fl_collide_nl_vst_t *vs, const int16_t p[8],
     vs->lugre_ph = 0.0f;
 
     float stiff01 = (float)flm_clampi(p[2], 0, 127) * (1.0f / 127.0f);
-    float atk_extra = (atk_p > 18) ? (float)(atk_p - 18) * 0.85f : 0.0f;
-    float pulse_len = flm_clampf(66.0f - 28.0f * (0.5f * vs->vel01 + 0.5f * stiff01) + atk_extra, 30.0f, 160.0f);
+    float atk_extra = (atk_p > 18) ? (float)(atk_p - 18) * 0.35f : 0.0f;
+    float pulse_len = flm_clampf(22.0f - 12.0f * (0.5f * vs->vel01 + 0.5f * stiff01) + atk_extra, 8.0f, 64.0f);
     vs->exc_phase = 0.0f;
     vs->exc_inc   = 1.0f / pulse_len;
 
     float w0 = 2.0f * flm_sinf(FLM_PI * flm_clampf(vs->dt, 0.0005f, 0.34f));
-    float disp_scale = flm_sqrtf(flm_clampf(vs->dt / 0.006f, 0.30f, 1.0f));
-    float disp_tgt = 0.22f * (0.35f + 0.65f * vs->vel01) * disp_scale;
-    if (atk_p > 24) disp_tgt /= (1.0f + 0.012f * (float)(atk_p - 24));
+    float disp_scale = flm_sqrtf(flm_clampf(vs->dt / 0.004f, 0.50f, 1.0f));
+    float disp_tgt = 0.40f * (0.58f + 0.42f * vs->vel01) * disp_scale;
+    if (atk_p > 24) disp_tgt /= (1.0f + 0.006f * (float)(atk_p - 24));
     vs->exc_amp = (disp_tgt * w0) / (0.5f * pulse_len);
 }
 
@@ -185,14 +190,14 @@ static inline void fl_cnl_render_f32(
     float sc_tgt    = flm_clampf((float)flm_clampi(p[6], 0, 127) * (1.0f / 127.0f), 0.0f, 1.0f);
     float wid_tgt   = is_mono ? 0.0f : flm_clampf((float)flm_clampi(p[7], 0, 127) * (1.0f / 127.0f), 0.0f, 1.0f);
 
-    float g_sm = fl_tpt_smooth_G(80.0f, fs / (float)n);
+    float g_sm = fl_tpt_smooth_G(40.0f, fs / (float)n);
+    float g_wid = fl_tpt_smooth_G(45.0f, fs);
     float mass_c  = flm_clampf(fl_tpt_smooth_step(&vs->sm_mass,  mass_tgt,  g_sm), 0.0f, 1.0f);
     float stiff_c = flm_clampf(fl_tpt_smooth_step(&vs->sm_stiff, stiff_tgt, g_sm), 0.0f, 1.0f);
     float nl_c    = flm_clampf(fl_tpt_smooth_step(&vs->sm_nl,    nl_tgt,    g_sm), 0.0f, 1.0f);
     float col_c   = flm_clampf(fl_tpt_smooth_step(&vs->sm_col,   col_tgt,   g_sm), 0.0f, 1.0f);
     float damp_c  = flm_clampf(fl_tpt_smooth_step(&vs->sm_damp,  damp_tgt,  g_sm), 0.0f, 1.0f);
     float sc_c    = flm_clampf(fl_tpt_smooth_step(&vs->sm_sc,    sc_tgt,    g_sm), 0.0f, 1.0f);
-    float wid_c   = flm_clampf(fl_tpt_smooth_step(&vs->sm_wid,   wid_tgt,   g_sm), 0.0f, 1.0f);
 
     vs->dt = flm_clampf(dt_v, 1e-5f, 0.38f);
     float f0 = vs->dt * fs;
@@ -237,17 +242,25 @@ static inline void fl_cnl_render_f32(
     float Kc = (col_c > 0.002f) ? (k_ref * (3.50f + 28.0f * col_c * col_c)) : 0.0f;
     float gap_base = (0.068f - 0.042f * col_c) * topo->gap_scale;
 
-    float poly_comp = (n_act > 1u) ? flm_rsqrtf(1.0f + 0.85f * (float)(n_act - 1u)) : 1.0f;
-    float vel_gain  = 0.30f + 0.70f * vs->vel01;
-    float d_amp = (amp1 - amp0) / (float)n;
-    float topo_gain = (p[0] == FL_COLLIDE_TOPO_STK_SLP) ? 2.15f : 4.40f;
-    float vfs_scale = voice_fs_scale * topo_gain * poly_comp * vel_gain;
+    float poly_tgt = (n_act > 1u) ? flm_rsqrtf(1.0f + 0.85f * (float)(n_act - 1u)) : 1.0f;
+    float poly_cur = (vs->poly_gain_prev > 0.0f) ? vs->poly_gain_prev : poly_tgt;
+    float poly_next = poly_cur + (poly_tgt - poly_cur) * 0.20f;
+    float d_poly = (poly_next - poly_cur) / (float)n;
+    vs->poly_gain_prev = poly_next;
 
-    float bow_drv = (sus01 > 0.70f && gate) ? ((sus01 - 0.70f) * (1.0f / 0.30f)) : 0.0f;
-    float bow_gain = bow_drv * 0.48f * w_ref * ((1.0f - dampA[0]) + 0.00026f);
+    float d_amp = (amp1 - amp0) / (float)n;
+    float topo_gain = (p[0] == FL_COLLIDE_TOPO_STK_SLP) ? 1.55f : 3.90f;
+    float vfs_base = voice_fs_scale * topo_gain;
+
+    float bow_tgt = (sus01 > 0.70f && gate) ? ((sus01 - 0.70f) * (1.0f / 0.30f)) : 0.0f;
+    float stks_tgt = gate ? (0.30f + 0.70f * vs->vel01) : 0.0f;
+    float g_bow = 1.0f - flm_expf(-inv_fs / 0.006f);
+    float bow_env = vs->bow_env;
+    float stks_env = vs->stks_env;
+    float bow_gain_k = 0.48f * w_ref * ((1.0f - dampA[0]) + 0.00026f);
 
     float dc_r = 1.0f - (FLM_TAU * 18.0f * inv_fs);
-    float voice_pan = ((voice_idx & 1u) ? 1.0f : -1.0f) * wid_c * 0.26f;
+    float pan_sgn = (voice_idx & 1u) ? 1.0f : -1.0f;
 
     float psi = vs->psi, psi_self = vs->psi_self;
     float exc_phase = vs->exc_phase, exc_inc = vs->exc_inc, exc_amp = vs->exc_amp;
@@ -271,14 +284,16 @@ static inline void fl_cnl_render_f32(
             exc_phase += exc_inc;
         }
 
+        bow_env += g_bow * (bow_tgt - bow_env);
+        stks_env += g_bow * (stks_tgt - stks_env);
         float bow_f = 0.0f;
         if (topo_idx == FL_COLLIDE_TOPO_STK_SLP) {
             float swing_hz = 0.45f + 2.4f * (0.35f * stiff_c + 0.65f * sc_c);
             vs->lugre_ph += swing_hz * inv_fs;
             if (vs->lugre_ph >= 1.0f) vs->lugre_ph -= 1.0f;
             float v_swing = 0.38f + 0.62f * flm_sin_turns(vs->lugre_ph);
-            float load_drive = (gate ? (0.30f + 0.70f * vs->vel01) : 0.0f) * (0.55f + 0.90f * col_c);
-            if (load_drive > 0.0f) {
+            float load_drive = stks_env * (0.55f + 0.90f * col_c);
+            if (load_drive > 1e-4f) {
                 float v_drv = (0.045f + 0.22f * v_swing * (0.4f + 0.6f * (1.0f - mass_c))) * load_drive;
                 float v_rel = v_drv - ((vs->vA[0] - vs->vB[0]) * 6.0f);
                 float Fc = 0.14f + 0.18f * col_c;
@@ -292,16 +307,16 @@ static inline void fl_cnl_render_f32(
                 z = flm_clampf(z + dz * (0.14f + 0.20f * stiff_c), -1.5f, 1.5f);
                 vs->lugre_z = fl_cnl_flushf(z);
                 float f_fric = (1.15f * z + 0.22f * dz + 0.04f * v_rel) * rust;
-                bow_f = flm_clampf(f_fric, -1.2f, 1.2f) * k_ref * (0.28f + 0.65f * nl_c) * (1.0f + 0.45f * bow_drv);
+                bow_f = flm_clampf(f_fric, -1.2f, 1.2f) * k_ref * (0.28f + 0.65f * nl_c) * (1.0f + 0.45f * bow_env) * (0.35f + 0.65f * stks_env);
             }
-        } else if (bow_drv > 0.0f) {
+        } else if (bow_env > 1e-4f) {
             bow_ph += vs->dt;
             if (bow_ph >= 1.0f) bow_ph -= 1.0f;
             float slip = flm_sin_turns(bow_ph)
                        + 0.28f * flm_sin_turns(bow_ph * 2.0f)
                        + 0.10f * flm_sin_turns(bow_ph * 3.0f)
                        + 0.005f * n_lp;
-            bow_f = bow_gain * slip;
+            bow_f = (bow_env * bow_gain_k) * slip;
         }
 
         float sc_in = 0.0f, sc_f = 0.0f;
@@ -401,7 +416,7 @@ static inline void fl_cnl_render_f32(
             float u_n = flm_clampf(vs->uA[k] + v_n, -4.0f, 4.0f);
             vs->vA[k] = v_n;
             vs->uA[k] = u_n;
-            float mode_out = topo->ampA[k] * (u_n + 0.08f * v_n / (wA_rad[k] + 0.02f));
+            float mode_out = topo->ampA[k] * (u_n + 0.24f * v_n / (wA_rad[k] + 0.02f));
             if ((k & 1u) == 0u) s_A_even += mode_out;
             else                s_A_odd  += mode_out;
         }
@@ -412,14 +427,16 @@ static inline void fl_cnl_render_f32(
             float u_n = flm_clampf(vs->uB[k] + v_n, -4.0f, 4.0f);
             vs->vB[k] = v_n;
             vs->uB[k] = u_n;
-            float mode_out = topo->ampB[k] * (u_n + 0.07f * v_n / (wB_rad[k] + 0.02f));
+            float mode_out = topo->ampB[k] * (u_n + 0.22f * v_n / (wB_rad[k] + 0.02f));
             if ((k & 1u) == 0u) { s_B_l += mode_out; s_B_r += mode_out; }
             else                { s_B_l += mode_out; s_B_r -= mode_out; }
         }
 
+        float wid_c = flm_clampf(fl_tpt_smooth_step(&vs->sm_wid, wid_tgt, g_wid), 0.0f, 1.0f);
+        float voice_pan = pan_sgn * wid_c * 0.26f;
         float buzz_gate = flm_clampf(pen_norm * 0.35f, 0.0f, 0.35f);
         float buzz_pitch = flm_clampf(vs->dt / 0.005f, 0.20f, 1.0f);
-        float contact_buzz = col_c * buzz_gate * buzz_pitch * (0.024f * flm_tanhf(F_cpl / (k_ref + 1e-6f)));
+        float contact_buzz = col_c * buzz_gate * buzz_pitch * (0.028f * flm_tanhf(F_cpl / (k_ref + 1e-6f)));
         float mono_sig = s_A_even + s_A_odd + 0.50f * (s_B_l + s_B_r) + contact_buzz + 0.06f * sc_c * sc_in;
         float side_sig = wid_c * (0.42f * (s_A_odd - 0.30f * s_A_even) + 0.58f * (s_B_l - s_B_r)
                                   + 0.25f * contact_buzz * voice_pan)
@@ -434,22 +451,25 @@ static inline void fl_cnl_render_f32(
         float sat_r = flm_tanh_adaa1(dcr * 0.92f, &adaa_rx1, &adaa_rF1);
 
         float amp_cur = amp0 + d_amp * (float)i;
-        float g_voice = amp_cur * vfs_scale;
-        float yl = sat_l * g_voice;
-        float yr = sat_r * g_voice;
+        float poly_i = poly_cur + d_poly * (float)i;
+        float g_voice = amp_cur * vfs_base * poly_i;
+        float yl = flm_tanhf(sat_l * g_voice * 1.15f) * 0.80f;
+        float yr = flm_tanhf(sat_r * g_voice * 1.15f) * 0.80f;
 
         if (fade_rem > 0u) {
-            float fw = (float)fade_rem * (1.0f / 64.0f);
-            yl = yl * (1.0f - fw) + fade_l * fw;
-            yr = yr * (1.0f - fw) + fade_r * fw;
+            float fw = (float)fade_rem * (1.0f / 128.0f);
+            float w = 0.5f * (1.0f - flm_cosf(FLM_PI * fw));
+            yl = yl * (1.0f - w) + fade_l * w;
+            yr = yr * (1.0f - w) + fade_r * w;
             fade_rem--;
         }
 
-        yl = flm_tanhf(yl * 1.15f) * 0.80f;
-        yr = flm_tanhf(yr * 1.15f) * 0.80f;
         last_l = yl; last_r = yr;
         out_l[i] += yl; out_r[i] += yr;
     }
+
+    vs->bow_env = fl_cnl_flushf(bow_env);
+    vs->stks_env = fl_cnl_flushf(stks_env);
 
     for (uint32_t k = 0u; k < FL_COLLIDE_BODY_A; k++) {
         vs->uA[k] = fl_cnl_flushf(vs->uA[k]);

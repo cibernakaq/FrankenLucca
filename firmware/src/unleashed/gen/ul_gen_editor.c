@@ -9,6 +9,8 @@
 #ifndef UNLEASHED_UL_GEN_EDITOR_C
 #define UNLEASHED_UL_GEN_EDITOR_C
 
+#include "../../fl_orig/seq/gen_editor_kernel.h"
+
 enum {
     UL_GEDIT_CODE = 0,
     UL_GEDIT_GRID,
@@ -48,107 +50,7 @@ static inline void ul_gedit_set_ok(ul_gedit_res_t *r, uint8_t hits, const char *
     r->summary[i] = 0;
 }
 
-/* ---- Recursive-descent Xenakis (1971) Sieve Boolean Congruence Parser ----
- * Grammar:
- *   expr := term ('|' term)*
- *   term := unary ('&' unary)*
- *   unary:= '!' unary | '(' expr ')' | uint '@' uint
- */
-typedef struct {
-    const char *s;
-    uint32_t pos;
-    uint32_t n;
-    uint8_t  err;
-    uint8_t  err_col;
-} ul_sv_p_t;
-
-static inline void ul_sv_ws(ul_sv_p_t *p)
-{
-    while (p->pos < p->n && (p->s[p->pos] == ' ' || p->s[p->pos] == '\t'))
-        p->pos++;
-}
-
-static int ul_sv_uint(ul_sv_p_t *p, uint32_t *out)
-{
-    uint32_t v = 0u, any = 0u;
-    ul_sv_ws(p);
-    while (p->pos < p->n && p->s[p->pos] >= '0' && p->s[p->pos] <= '9') {
-        v = v * 10u + (uint32_t)(p->s[p->pos] - '0');
-        if (v > 256u) { p->err = 3u; p->err_col = (uint8_t)p->pos; return 0; }
-        p->pos++;
-        any = 1u;
-    }
-    if (!any) { p->err = 2u; p->err_col = (uint8_t)p->pos; return 0; }
-    *out = v;
-    return 1;
-}
-
-static int ul_sv_expr(ul_sv_p_t *p, uint32_t idx, int depth);
-
-static int ul_sv_unary(ul_sv_p_t *p, uint32_t idx, int depth)
-{
-    if (depth > 12 || p->err) return 0;
-    ul_sv_ws(p);
-    if (p->pos >= p->n) { p->err = 2u; p->err_col = (uint8_t)p->pos; return 0; }
-    if (p->s[p->pos] == '!') {
-        p->pos++;
-        return !ul_sv_unary(p, idx, depth + 1);
-    }
-    if (p->s[p->pos] == '(') {
-        int v;
-        p->pos++;
-        v = ul_sv_expr(p, idx, depth + 1);
-        ul_sv_ws(p);
-        if (p->pos >= p->n || p->s[p->pos] != ')') {
-            p->err = 4u;
-            p->err_col = (uint8_t)p->pos;
-            return 0;
-        }
-        p->pos++;
-        return v;
-    }
-    {
-        uint32_t m = 0u, r = 0u;
-        if (!ul_sv_uint(p, &m)) return 0;
-        if (m == 0u) { p->err = 3u; p->err_col = (uint8_t)p->pos; return 0; }
-        ul_sv_ws(p);
-        if (p->pos >= p->n || p->s[p->pos] != '@') {
-            /* Allow bare modulus shorthand "3" meaning "3@0" */
-            return (idx % m) == 0u;
-        }
-        p->pos++;
-        if (!ul_sv_uint(p, &r)) return 0;
-        return (idx % m) == (r % m);
-    }
-}
-
-static int ul_sv_term(ul_sv_p_t *p, uint32_t idx, int depth)
-{
-    int acc = ul_sv_unary(p, idx, depth + 1);
-    while (!p->err) {
-        ul_sv_ws(p);
-        if (p->pos < p->n && p->s[p->pos] == '&') {
-            p->pos++;
-            int rhs = ul_sv_unary(p, idx, depth + 1);
-            acc = acc && rhs;
-        } else break;
-    }
-    return acc;
-}
-
-static int ul_sv_expr(ul_sv_p_t *p, uint32_t idx, int depth)
-{
-    int acc = ul_sv_term(p, idx, depth + 1);
-    while (!p->err) {
-        ul_sv_ws(p);
-        if (p->pos < p->n && p->s[p->pos] == '|') {
-            p->pos++;
-            int rhs = ul_sv_term(p, idx, depth + 1);
-            acc = acc || rhs;
-        } else break;
-    }
-    return acc;
-}
+/* Sieve/CA1D/LIFE2D/L-Sys/FORM pure parsers live in fl_orig/seq/gen_editor_kernel.h */
 
 /* Compile & apply FL-CODE string for track ti based on engine kind */
 static ul_gedit_res_t ul_gedit_compile_code(uint32_t ti, uint32_t eng, const char *expr, uint32_t len)
@@ -167,22 +69,13 @@ static ul_gedit_res_t ul_gedit_compile_code(uint32_t ti, uint32_t eng, const cha
     ul_gen_expr[ti][len] = 0;
 
     if (eng == SGEN_SIEVES) {
-        uint8_t mask[64];
-        for (i = 0u; i < 64u; i++) {
-            ul_sv_p_t p = { ul_gen_expr[ti], 0u, len, 0u, 0u };
-            int v = ul_sv_expr(&p, i, 0);
-            if (!p.err) {
-                ul_sv_ws(&p);
-                if (p.pos < p.n) { p.err = 2u; p.err_col = (uint8_t)p.pos; }
-            }
-            if (p.err) {
-                ul_gedit_set_err(&res, p.err, p.err_col,
-                    p.err == 4u ? "MISSING )" : p.err == 3u ? "MOD RANGE 1..256" : "SIEVE SYNTAX ERR");
-                ul_gedit_last[ti] = res;
-                return res;
-            }
-            mask[i] = v ? 1u : 0u;
-            hits += mask[i];
+        uint8_t mask[64], err_col = 0u;
+        uint8_t ec = fl_gedit_eval_sieve(ul_gen_expr[ti], len, 64u, mask, &hits, &err_col);
+        if (ec) {
+            ul_gedit_set_err(&res, ec, err_col,
+                ec == 4u ? "MISSING )" : ec == 3u ? "MOD RANGE 1..256" : "SIEVE SYNTAX ERR");
+            ul_gedit_last[ti] = res;
+            return res;
         }
         /* Apply parsed sieve rhythm cleanly to track pattern (preserving existing pitches if present) */
         track_t *t = &trk[ti];
@@ -205,16 +98,10 @@ static ul_gedit_res_t ul_gedit_compile_code(uint32_t ti, uint32_t eng, const cha
     }
 
     if (eng == SGEN_CA1D) {
-        /* Accepts "R30", "R 110", "184" */
-        uint32_t pos = 0u, rule = 0u, any = 0u;
-        while (pos < len && (ul_gen_expr[ti][pos] == ' ' || ul_gen_expr[ti][pos] == 'R' || ul_gen_expr[ti][pos] == 'r'))
-            pos++;
-        while (pos < len && ul_gen_expr[ti][pos] >= '0' && ul_gen_expr[ti][pos] <= '9') {
-            rule = rule * 10u + (uint32_t)(ul_gen_expr[ti][pos] - '0');
-            pos++; any = 1u;
-        }
-        if (!any || rule > 255u) {
-            ul_gedit_set_err(&res, 3u, (uint8_t)pos, "CA1D RULE 0..255");
+        uint32_t rule = 0u;
+        uint8_t bad_col = 0u;
+        if (!fl_gedit_parse_ca1d(ul_gen_expr[ti], len, &rule, &bad_col)) {
+            ul_gedit_set_err(&res, 3u, bad_col, "CA1D RULE 0..255");
             ul_gedit_last[ti] = res;
             return res;
         }
@@ -227,13 +114,7 @@ static ul_gedit_res_t ul_gedit_compile_code(uint32_t ti, uint32_t eng, const cha
     }
 
     if (eng == SGEN_LIFE2D) {
-        /* Accepts "B3/S23", "B36/S23", etc. */
-        uint32_t b_ok = 0u, s_ok = 0u;
-        for (i = 0u; i < len; i++) {
-            if (ul_gen_expr[ti][i] == 'B' || ul_gen_expr[ti][i] == 'b') b_ok = 1u;
-            if (ul_gen_expr[ti][i] == 'S' || ul_gen_expr[ti][i] == 's') s_ok = 1u;
-        }
-        if (!b_ok || !s_ok) {
+        if (!fl_gedit_validate_life2d(ul_gen_expr[ti], len)) {
             ul_gedit_set_err(&res, 2u, 0u, "USE B.../S...");
             ul_gedit_last[ti] = res;
             return res;
@@ -246,16 +127,11 @@ static ul_gedit_res_t ul_gedit_compile_code(uint32_t ti, uint32_t eng, const cha
     }
 
     if (eng == SGEN_LSYS) {
-        /* Validate L-System rule characters (F, f, +, -, [, ], :, A, B) */
-        for (i = 0u; i < len; i++) {
-            char ch = ul_gen_expr[ti][i];
-            if (!(ch == 'F' || ch == 'f' || ch == '+' || ch == '-' || ch == '[' || ch == ']' ||
-                  ch == ':' || ch == 'A' || ch == 'B' || ch == ' ')) {
-                ul_gedit_set_err(&res, 2u, (uint8_t)i, "BAD L-SYS SYM");
-                ul_gedit_last[ti] = res;
-                return res;
-            }
-            if (ch == 'F' || ch == 'A' || ch == 'B') hits++;
+        uint8_t bad_col = 0u;
+        if (!fl_gedit_validate_lsys(ul_gen_expr[ti], len, &hits, &bad_col)) {
+            ul_gedit_set_err(&res, 2u, bad_col, "BAD L-SYS SYM");
+            ul_gedit_last[ti] = res;
+            return res;
         }
         sgen.mode = SGEN_LSYS;
         sgen_apply(&trk[ti]);
@@ -265,41 +141,15 @@ static ul_gedit_res_t ul_gedit_compile_code(uint32_t ti, uint32_t eng, const cha
     }
 
     if (eng == SGEN_PCFG_HARM || eng == 0xFFu) {
-        /* FORM blueprint / PCFG token parser (e.g. "A:8 B:4 A:4 C:4") */
-        uint32_t tok = 0u, pos = 0u;
-        uint8_t reps[4] = {1u, 1u, 1u, 1u};
-        char lets[4] = {'A', 'B', 'A', 'C'};
-        while (pos < len) {
-            while (pos < len && (ul_gen_expr[ti][pos] == ' ' || ul_gen_expr[ti][pos] == '\t')) pos++;
-            if (pos >= len) break;
-            char ch = ul_gen_expr[ti][pos];
-            if (tok < 4u) lets[tok] = ch;
-            while (pos < len && ul_gen_expr[ti][pos] != ' ' && ul_gen_expr[ti][pos] != '\t' && ul_gen_expr[ti][pos] != ':') pos++;
-            if (pos < len && ul_gen_expr[ti][pos] == ':') {
-                uint32_t rv = 0u;
-                pos++;
-                while (pos < len && ul_gen_expr[ti][pos] >= '0' && ul_gen_expr[ti][pos] <= '9') {
-                    rv = rv * 10u + (uint32_t)(ul_gen_expr[ti][pos] - '0');
-                    pos++;
-                }
-                if (tok < 4u && rv > 0u) reps[tok] = (uint8_t)(rv > 8u ? 8u : rv);
-            }
-            while (pos < len && ul_gen_expr[ti][pos] != ' ' && ul_gen_expr[ti][pos] != '\t') pos++;
-            tok++;
-        }
+        uint8_t reps[4], form_id = 1u;
+        char lets[4];
+        uint32_t tok = fl_gedit_parse_form(ul_gen_expr[ti], len, lets, reps, &form_id);
         if (!tok) {
             ul_gedit_set_err(&res, 1u, 0u, "NO TOKENS");
             ul_gedit_last[ti] = res;
             return res;
         }
         if (eng == 0xFFu) {
-            /* Map blueprint shape onto ts_cfg.lf.ch_form & ch_rep[0..3] */
-            uint8_t form_id = (tok <= 2u) ? 1u /* AB */
-                            : (lets[0] == lets[2] && lets[1] != lets[3]) ? 2u /* ABAC */
-                            : (lets[1] == lets[3] && lets[0] != lets[2]) ? 3u /* ABCB */
-                            : (lets[0] == lets[1] && lets[0] == lets[3]) ? 4u /* AABA */
-                            : (lets[0] == lets[3]) ? 5u /* ABCA */
-                            : 6u; /* AABC */
             ts_cfg.lf.ch_form = form_id;
             for (i = 0u; i < 4u; i++) {
                 if (i < 3u) ts_cfg.lf.ch_rep[i] = reps[i];
@@ -346,21 +196,11 @@ static inline void ul_gedit_set_table(uint32_t ti, uint32_t kind, uint32_t idx, 
     case 0u: /* ROW12 (0..11 pitch classes) */
         if (idx < 12u) ul_gen_row12[ti][idx] = (uint8_t)(val % 12u);
         break;
-    case 1u: /* AWAKE_A (16 packed nibbles in ts_cfg.awake_a[ti][8]) */
-        if (idx < 16u) {
-            uint8_t *b = &ts_cfg.awake_a[ti][idx >> 1];
-            uint8_t nib = (uint8_t)(val & 15u);
-            if (idx & 1u) *b = (uint8_t)((*b & 0x0Fu) | (nib << 4));
-            else          *b = (uint8_t)((*b & 0xF0u) | nib);
-        }
+    case 1u:
+        if (idx < 16u) fl_gedit_set_nibble(ts_cfg.awake_a[ti], idx, val);
         break;
-    case 2u: /* AWAKE_B (16 packed nibbles in ts_cfg.awake_b[ti][8]) */
-        if (idx < 16u) {
-            uint8_t *b = &ts_cfg.awake_b[ti][idx >> 1];
-            uint8_t nib = (uint8_t)(val & 15u);
-            if (idx & 1u) *b = (uint8_t)((*b & 0x0Fu) | (nib << 4));
-            else          *b = (uint8_t)((*b & 0xF0u) | nib);
-        }
+    case 2u:
+        if (idx < 16u) fl_gedit_set_nibble(ts_cfg.awake_b[ti], idx, val);
         break;
     case 3u: /* POLY (0..3 = poly_div 1..16, 4..7 = poly_pitch 0..14) */
         if (idx < 4u)      ts_cfg.trk[ti].poly_div[idx] = (uint8_t)(val < 1u ? 1u : (val > 16u ? 16u : val));

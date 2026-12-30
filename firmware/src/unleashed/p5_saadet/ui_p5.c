@@ -99,6 +99,11 @@ static void p5u_write_byte(uint32_t tr, uint32_t off, uint8_t val)
     fm1_irq_off();
     p->raw[off] = val;
     p5s_invalidate(tr);
+    if (off == P5S_CUTOFF || off == P5S_RESONANCE || off == P5S_FREQ_A || off == P5S_FREQ_B ||
+        off == P5S_KEY_B || off == P5S_PW_A || off == P5S_PW_B || off == P5S_LEVEL_A ||
+        off == P5S_LEVEL_B || off == P5S_ATTACK_AMP || off == P5S_DECAY_AMP ||
+        off == P5S_SUSTAIN_AMP || off == P5S_RELEASE_AMP)
+        p5s_sync_e_from_patch(t);
     if (off == P5S_UNISON || off == P5S_UNISON_DETUNE || off == P5S_RETRIGGER)
         p5s_track_accept(t);
     fm1_irq_on();

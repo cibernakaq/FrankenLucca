@@ -48,6 +48,12 @@ typedef struct {
     flm_hiir_2x_t    hiir_down;
     flm_adaa2_t      adaa2_fold;
     flm_adaa2_t      adaa2_out;
+    float            fade_l;
+    float            fade_r;
+    float            last_l;
+    float            last_r;
+    float            onset_g;
+    uint16_t         fade_rem;
     uint8_t          inited;
 } fl_tzfm_voice_t;
 
@@ -95,23 +101,45 @@ static inline float fl_tzfm_detune_mul(int16_t det_raw)
 
 static inline void fl_tzfm_note_on(fl_tzfm_voice_t *vs, const int16_t p[8], uint32_t vi, uint8_t vel)
 {
+    (void)vi;
     float vel01 = flm_clampf((float)vel * (1.0f / 127.0f), 0.12f, 1.0f);
+    float prev_l = vs->inited ? vs->last_l : 0.0f;
+    float prev_r = vs->inited ? vs->last_r : 0.0f;
     if (!vs->inited) {
         memset(vs, 0, sizeof *vs);
         vs->inited = 1u;
-        flm_hiir_2x_init(&vs->hiir_down);
-        flm_adaa2_init(&vs->adaa2_fold);
-        flm_adaa2_init(&vs->adaa2_out);
         flm_tpt_smooth_snap(&vs->sm_fm,   (float)flm_clampi(p[2], -64, 63) * (1.0f / 63.0f));
         flm_tpt_smooth_snap(&vs->sm_fold, (float)flm_clampi(p[4], 0, 127)  * (1.0f / 127.0f));
         flm_tpt_smooth_snap(&vs->sm_asym, (float)flm_clampi(p[5], -64, 63) * (1.0f / 63.0f));
         flm_tpt_smooth_snap(&vs->sm_cut,  (float)flm_clampi(p[7], 0, 127)  * (1.0f / 127.0f));
     }
-    vs->ph_c = fl_tzfm_wrap01((float)(vi & 7u) * 0.125f);
-    vs->ph_m = fl_tzfm_wrap01((float)(vi & 7u) * 0.193f);
+    vs->ph_c = 0.0f;
+    vs->ph_m = 0.0f;
+    vs->lpg_s1 = 0.0f;
+    vs->lpg_s2 = 0.0f;
+    vs->tilt_lp = 0.0f;
+    vs->ap_side = 0.0f;
+    vs->dc_x = 0.0f;
+    vs->dc_y = 0.0f;
+    flm_hiir_2x_init(&vs->hiir_down);
+    flm_adaa2_init(&vs->adaa2_fold);
+    flm_adaa2_init(&vs->adaa2_out);
     vs->vel01 = vel01;
     vs->ping_trig = 0.85f + 0.30f * vel01;
-    if (vs->vac_env < 0.12f) vs->vac_env = 0.12f;
+    vs->vac_env = 0.12f;
+    vs->vac_slow = 0.0f;
+    vs->onset_g = 0.0f;
+    if (flm_fabsf(prev_l) > 1e-5f || flm_fabsf(prev_r) > 1e-5f) {
+        vs->fade_l = prev_l;
+        vs->fade_r = prev_r;
+        vs->fade_rem = 96u;
+    } else {
+        vs->fade_l = 0.0f;
+        vs->fade_r = 0.0f;
+        vs->fade_rem = 0u;
+    }
+    vs->last_l = 0.0f;
+    vs->last_r = 0.0f;
 }
 
 static inline void fl_tzfm_render_f32(
@@ -153,8 +181,13 @@ static inline void fl_tzfm_render_f32(
     float dt_m_os = flm_clampf(dt_c_os * ratio, 1e-6f, 0.44f);
     float f0_hz   = dt_c_1x * fs;
 
-    float aa_fm = (dt_c_1x > 0.08f) ? flm_clampf((0.40f - dt_c_1x) / 0.32f, 0.14f, 1.0f) : 1.0f;
+    float aa_fm = (dt_c_1x > 0.025f) ? flm_clampf((0.36f - dt_c_1x) / 0.335f, 0.14f, 1.0f) : 1.0f;
     float g_sm  = flm_tpt_smooth_G(85.0f, fs);
+    float onset_step = inv_fs * (1.0f / 0.0020f);
+    float onset_g = vs->onset_g;
+    float fade_l = vs->fade_l, fade_r = vs->fade_r;
+    uint16_t fade_rem = vs->fade_rem;
+    float last_l = vs->last_l, last_r = vs->last_r;
 
     float atk_g = 1.0f - flm_expf(-inv_fs / (0.0012f + 0.0012f * (1.0f - vs->vel01)));
     float tau_fast = (lpg_mode == FL_TZFM_LPG_PING)
@@ -208,7 +241,7 @@ static inline void fl_tzfm_render_f32(
             float mod_sig = fl_tzfm_osc_morph(ph_m, dt_m_os, morph01);
 
             float exp_mul = is_exp ? (flm_exp2f(exp_idx * mod_sig) * exp_comp) : 1.0f;
-            float dt_inst = dt_c_os * exp_mul * (1.0f + lin_idx * mod_sig);
+            float dt_inst = flm_clampf(dt_c_os * exp_mul * (1.0f + lin_idx * mod_sig), -0.42f, 0.42f);
             ph_c = fl_tzfm_wrap01(ph_c + dt_inst);
 
             float car_sig = fl_tzfm_osc_morph(ph_c, flm_fabsf(dt_inst), morph01);
@@ -295,8 +328,23 @@ static inline void fl_tzfm_render_f32(
         ap_side = ap_in + 0.45f * ap_out;
         float y_side = ap_out * stereo_w * pan_sgn;
 
-        out_l[i] += (y_mid + y_side) * g_voice;
-        out_r[i] += (y_mid - y_side) * g_voice;
+        if (onset_g < 1.0f) {
+            onset_g += onset_step;
+            if (onset_g > 1.0f) onset_g = 1.0f;
+        }
+        float yl = (y_mid + y_side) * g_voice * onset_g;
+        float yr = (y_mid - y_side) * g_voice * onset_g;
+        if (fade_rem > 0u) {
+            float fw = (float)fade_rem * (1.0f / 96.0f);
+            float w = 0.5f * (1.0f - flm_cosf(FLM_PI * fw));
+            yl = yl * (1.0f - w) + fade_l * w;
+            yr = yr * (1.0f - w) + fade_r * w;
+            fade_rem--;
+        }
+        last_l = yl;
+        last_r = yr;
+        out_l[i] += yl;
+        out_r[i] += yr;
     }
 
     vs->ph_c      = ph_c;
@@ -310,6 +358,12 @@ static inline void fl_tzfm_render_f32(
     vs->ap_side   = fl_tzfm_flushf(ap_side);
     vs->dc_x      = fl_tzfm_flushf(dc_x);
     vs->dc_y      = fl_tzfm_flushf(dc_y);
+    vs->onset_g   = onset_g;
+    vs->fade_l    = fade_l;
+    vs->fade_r    = fade_r;
+    vs->fade_rem  = fade_rem;
+    vs->last_l    = fl_tzfm_flushf(last_l);
+    vs->last_r    = fl_tzfm_flushf(last_r);
 }
 
 #ifdef __cplusplus

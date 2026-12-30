@@ -139,8 +139,8 @@ def main() -> int:
         studio_errs, studio_stats = scan_repo(
             STUDIO,
             STUDIO / "PROVENANCE_MANIFEST.json",
-            ["app/src/main/java"],
-            (".kt",),
+            ["app/src/main/java", "native/rfmcore"],
+            (".kt", ".c", ".cc", ".cpp", ".h", ".hpp"),
         )
 
     if args.report or core_errs or studio_errs:

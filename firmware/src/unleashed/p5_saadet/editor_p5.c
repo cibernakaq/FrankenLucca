@@ -15,7 +15,6 @@
 static void p5s_accept_patch(uint32_t tr, const p5s_patch_t *patch)
 {
     track_t *t = &trk[tr % NTRK];
-    uint32_t i;
     panic_req |= (uint8_t)(1u << (tr % NTRK));
     fm1_irq_off();
     p5s_patch[tr % NTRK] = *patch;
@@ -23,10 +22,9 @@ static void p5s_accept_patch(uint32_t tr, const p5s_patch_t *patch)
     t->eng_req = ENGI_P5;
     t->preset = 0;
     t->user = 0;
-    for (i = 0; i < 8u; i++)
-        t->p[P_E0 + i] = ENGINES[ENGI_P5]->edit[i].def;
     p5s_invalidate(tr);
     p5s_track_accept(t);
+    p5s_sync_e_from_patch(t);
     fm1_irq_on();
     sync_reload = 1;
     ui.force = 1;
@@ -86,6 +84,7 @@ static int ed_p5_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
                 fm1_irq_off();
                 p5s_patch_of(&trk[tr])->raw[a[2]] = a[3];
                 p5s_invalidate(tr);
+                p5s_sync_e_from_patch(&trk[tr]);
                 if (a[2] == P5S_UNISON || a[2] == P5S_UNISON_DETUNE || a[2] == P5S_RETRIGGER)
                     p5s_track_accept(&trk[tr]);
                 fm1_irq_on();

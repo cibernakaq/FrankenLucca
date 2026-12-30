@@ -211,16 +211,22 @@ int main(void)
     check("Invalid target rejected", fs1_forge_start_read(9u, 0u, "ok.wav") == FS1_ENOENT);
     check("Valid filename accepted (passes validation)", fs1_forge_start_read(1u, 0u, "forge_ok.wav") != FS1_ENOENT);
 
-    /* v5.48: Verify editor_crv.c source line explicitly routes op 94 sub 54 (zero silent drop) */
+    /* v5.48/v5.65: Verify editor_crv.c / ed_crv_op94_v5.c explicitly routes op 94 sub 54 (zero silent drop) */
     {
-        FILE *fp = fopen("firmware/src/unleashed/caravel/editor_crv.c", "rb");
+        static const char *const files[2] = {
+            "firmware/src/unleashed/caravel/editor_crv.c",
+            "firmware/src/unleashed/caravel/ed_crv_op94_v5.c"
+        };
         int routed = 0;
-        if (fp) {
-            char line[256];
-            while (fgets(line, sizeof line, fp)) {
-                if (strstr(line, "sub <= 54u") || strstr(line, "sub >= 54u")) { routed = 1; break; }
+        for (int fi = 0; fi < 2 && !routed; fi++) {
+            FILE *fp = fopen(files[fi], "rb");
+            if (fp) {
+                char line[256];
+                while (fgets(line, sizeof line, fp)) {
+                    if (strstr(line, "sub <= 54u") || strstr(line, "sub >= 54u")) { routed = 1; break; }
+                }
+                fclose(fp);
             }
-            fclose(fp);
         }
         check("editor_crv.c routes op 94 sub 54", routed == 1);
     }

@@ -208,30 +208,41 @@ static inline float flm_fold_f(float x)
     return (t < 0.5f) ? (4.0f * t - 1.0f) : (3.0f - 4.0f * t);
 }
 
+static inline double flm_fold_F1_d(double x)
+{
+    double t = x - 4.0 * floor((x + 1.0) * 0.25);
+    if (t < 1.0) return 0.5 * (t * t - 1.0);
+    double u = t - 2.0;
+    return 0.5 * (1.0 - u * u);
+}
+
+static inline double flm_fold_F2_d(double x)
+{
+    double t = x - 4.0 * floor((x + 1.0) * 0.25);
+    if (t < 1.0) return t * (t * t * (1.0 / 6.0) - 0.5);
+    double u = t - 2.0;
+    return u * (0.5 - u * u * (1.0 / 6.0));
+}
+
 static inline float flm_fold_F1(float x)
 {
-    float u = x + 1.0f;
-    float k = floorf(u * 0.25f);
-    float r = u - 4.0f * k;
-    return (r < 2.0f) ? (0.5f * r * r - r) : (-0.5f * r * r + 3.0f * r - 4.0f);
+    return (float)flm_fold_F1_d((double)x);
 }
 
 static inline float flm_fold_F2(float x)
 {
-    float u = x + 1.0f;
-    float k = floorf(u * 0.25f);
-    float r = u - 4.0f * k;
-    if (r < 2.0f) return (r * r * r) * (1.0f / 6.0f) - 0.5f * r * r;
-    return (-r * r * r) * (1.0f / 6.0f) + 1.5f * r * r - 4.0f * r + (8.0f / 3.0f);
+    return (float)flm_fold_F2_d((double)x);
 }
 
 static inline float flm_fold_adaa1(float x, float *x1, float *F1_prev)
 {
-    float F1 = flm_fold_F1(x);
-    float dx = x - *x1;
-    float y = (fabsf(dx) < 1e-4f) ? flm_fold_f(0.5f * (x + *x1)) : ((F1 - *F1_prev) / dx);
+    double xd = (double)x;
+    double x1d = (double)(*x1);
+    double F1 = flm_fold_F1_d(xd);
+    double dx = xd - x1d;
+    float y = (fabs(dx) < 1e-5) ? flm_fold_f((float)(0.5 * (xd + x1d))) : (float)((F1 - (double)(*F1_prev)) / dx);
     *x1 = x;
-    *F1_prev = F1;
+    *F1_prev = (float)F1;
     return y;
 }
 
@@ -271,28 +282,38 @@ static inline float flm_tanh_adaa2(float x, flm_adaa2_t *st)
     return 0.5f * (y0 + y1);
 }
 
+/* Double-precision 2nd-order ADAA periodic triangle wavefolder (thresholds +-1, period 4)
+ * with exact centered F2 and full 3-difference guard falling back to double ADAA1/midpoint. */
 static inline float flm_fold_adaa2(float x, flm_adaa2_t *st)
 {
-    float F2_0 = flm_fold_F2(x);
-    float F1_0 = flm_fold_F1(x);
-    float d0 = x - st->x1;
-    float d1 = st->x1 - st->x2;
-    float d2 = x - st->x2;
-    float y;
-    if (fabsf(d2) < 1e-3f) {
-        y = flm_fold_f(0.5f * (x + st->x2));
+    if (!(x <= 16384.0f && x >= -16384.0f))
+        x = (x > 0.0f) ? 16384.0f : ((x < 0.0f) ? -16384.0f : 0.0f);
+    double xd = (double)x;
+    double x1 = (double)st->x1;
+    double x2 = (double)st->x2;
+    double F2_0 = flm_fold_F2_d(xd);
+    double F2_1 = flm_fold_F2_d(x1);
+    double F2_2 = flm_fold_F2_d(x2);
+    double d01 = xd - x1;
+    double d02 = xd - x2;
+    double d12 = x1 - x2;
+    double y;
+    if (fabs(d02) < 1e-3 || fabs(d01) < 1e-3 || fabs(d12) < 1e-3) {
+        double a = 0.5 * (xd + x1);
+        double b = 0.5 * (x1 + x2);
+        double dab = a - b;
+        y = (fabs(dab) < 1e-5) ? (double)flm_fold_f((float)(0.5 * (a + b)))
+                               : ((flm_fold_F1_d(a) - flm_fold_F1_d(b)) / dab);
     } else {
-        float t0 = (fabsf(d0) < 1e-4f) ? flm_fold_F1(0.5f * (x + st->x1)) : ((F2_0 - st->F2_1) / d0);
-        float t1 = (fabsf(d1) < 1e-4f) ? flm_fold_F1(0.5f * (st->x1 + st->x2)) : ((st->F2_1 - st->F2_2) / d1);
-        y = (2.0f / d2) * (t0 - t1);
+        double D01 = (F2_0 - F2_1) / d01;
+        double D12 = (F2_1 - F2_2) / d12;
+        y = 2.0 * (D01 - D12) / d02;
     }
     st->x2 = st->x1;
     st->x1 = x;
-    st->F1_2 = st->F1_1;
-    st->F1_1 = F1_0;
     st->F2_2 = st->F2_1;
-    st->F2_1 = F2_0;
-    return flm_clampf(y, -1.0f, 1.0f);
+    st->F2_1 = (float)F2_0;
+    return flm_clampf((float)y, -1.0f, 1.0f);
 }
 
 /* C1 PolyBLAMP bandlimited triangle in [-1, 1] for phase p in [0, 1) and dt in (0, 0.5). */

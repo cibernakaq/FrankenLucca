@@ -203,6 +203,27 @@ static void p5s_track_accept(track_t *t)
     t->p[P_ALLOC] = 1;
 }
 
+static inline int32_t p5s_val(const uint8_t *p, uint32_t k);
+
+static void p5s_sync_e_from_patch(track_t *t)
+{
+    const uint8_t *r = p5s_patch_of(t)->raw;
+    t->p[P_E0] = (int16_t)p5s_val(r, P5S_CUTOFF);
+    t->p[P_E1] = (int16_t)p5s_val(r, P5S_RESONANCE);
+    t->p[P_E2] = (int16_t)(clamp((int32_t)p5s_val(r, P5S_FREQ_A), 0, 96) / 2 - 12);
+    t->p[P_E3] = r[P5S_KEY_B]
+        ? (int16_t)(clamp((int32_t)p5s_val(r, P5S_FREQ_B), 0, 96) / 2 - 12)
+        : (int16_t)(clamp((int32_t)p5s_val(r, P5S_FREQ_B), 0, 127) * 48 / 127 - 12);
+    t->p[P_E4] = (int16_t)p5s_val(r, P5S_PW_A);
+    t->p[P_E5] = (int16_t)p5s_val(r, P5S_PW_B);
+    t->p[P_E6] = (int16_t)p5s_val(r, P5S_LEVEL_A);
+    t->p[P_E7] = (int16_t)p5s_val(r, P5S_LEVEL_B);
+    t->p[P_ATK] = (int16_t)p5s_val(r, P5S_ATTACK_AMP);
+    t->p[P_DEC] = (int16_t)p5s_val(r, P5S_DECAY_AMP);
+    t->p[P_SUS] = (int16_t)p5s_val(r, P5S_SUSTAIN_AMP);
+    t->p[P_REL] = (int16_t)p5s_val(r, P5S_RELEASE_AMP);
+}
+
 static void p5s_load_preset(uint32_t tr, uint32_t pi)
 {
     tr %= NPART;
@@ -210,6 +231,7 @@ static void p5s_load_preset(uint32_t tr, uint32_t pi)
     p5s_ready[tr] = 1;
     p5s_invalidate(tr);
     p5s_track_accept(&trk[tr]);
+    p5s_sync_e_from_patch(&trk[tr]);
 }
 
 static inline float p5s_blep(uint32_t ph, uint32_t inc)
@@ -391,13 +413,37 @@ static void p5s_mod_samples(p5s_part_t *s, const uint8_t *p, uint32_t inc, float
 
 static void p5s_cache_update(track_t *t, p5s_part_t *s, const uint8_t *p)
 {
-    uint32_t k;
+    uint32_t k, tr = (uint32_t)(t - trk) % NPART;
     const uint8_t *q;
     int curtis;
     p5s_render_params_t *c;
     int32_t cut, res;
+    if (!s->base_valid) {
+        int all_zero = 1;
+        for (k = 0; k < 8u; k++)
+            if (t->p[P_E0 + k] != 0) all_zero = 0;
+        if (all_zero && (p[P5S_CUTOFF] | p[P5S_LEVEL_A] | p[P5S_LEVEL_B]) != 0u)
+            p5s_sync_e_from_patch(t);
+    }
     if (s->base_valid && !memcmp(s->input_key, p, 55u) && !memcmp(s->base_e, t->p + P_E0, sizeof s->base_e))
         return;
+    /* Bidirectional mirror: if user/HOME/MOD/MUTATE edited P_E0..P_E7, write back to p5s_patch. */
+    if (s->base_valid && memcmp(s->base_e, t->p + P_E0, sizeof s->base_e) != 0) {
+        uint8_t *wr = p5s_patch[tr].raw;
+        if (t->p[P_E0] != s->base_e[0]) wr[P5S_CUTOFF]    = (uint8_t)clamp(t->p[P_E0], 0, 127);
+        if (t->p[P_E1] != s->base_e[1]) wr[P5S_RESONANCE] = (uint8_t)clamp(t->p[P_E1], 0, 127);
+        if (t->p[P_E2] != s->base_e[2]) wr[P5S_FREQ_A]    = (uint8_t)((clamp(t->p[P_E2], -12, 36) + 12) * 2);
+        if (t->p[P_E3] != s->base_e[3]) {
+            wr[P5S_FREQ_B] = wr[P5S_KEY_B]
+                ? (uint8_t)((clamp(t->p[P_E3], -12, 36) + 12) * 2)
+                : (uint8_t)clamp((clamp(t->p[P_E3], -12, 36) + 12) * 127 / 48, 0, 127);
+        }
+        if (t->p[P_E4] != s->base_e[4]) wr[P5S_PW_A]    = (uint8_t)clamp(t->p[P_E4], 0, 127);
+        if (t->p[P_E5] != s->base_e[5]) wr[P5S_PW_B]    = (uint8_t)clamp(t->p[P_E5], 0, 127);
+        if (t->p[P_E6] != s->base_e[6]) wr[P5S_LEVEL_A] = (uint8_t)clamp(t->p[P_E6], 0, 127);
+        if (t->p[P_E7] != s->base_e[7]) wr[P5S_LEVEL_B] = (uint8_t)clamp(t->p[P_E7], 0, 127);
+        p = wr;
+    }
     memcpy(s->input_key, p, 55u);
     for (k = 0; k < 55u; k++)
         s->value[k] = (uint8_t)p5s_val(p, k);
@@ -406,13 +452,13 @@ static void p5s_cache_update(track_t *t, p5s_part_t *s, const uint8_t *p)
     q = s->value;
     curtis = !!p[P5S_FILTER_REV];
     c = &s->base;
-    s->coarse_a = (clamp(q[P5S_FREQ_A], 0, 96) / 2 - 12) * 16 + t->p[P_E2] * 16;
-    s->coarse_b = (clamp(q[P5S_FREQ_B], 0, 96) / 2 - 12) * 16 + t->p[P_E3] * 16;
-    s->fixed_b = 12 * 16 + q[P5S_FREQ_B] * 108 * 16 / 127 + t->p[P_E3] * 16;
+    s->coarse_a = clamp(t->p[P_E2], -12, 36) * 16;
+    s->coarse_b = p[P5S_KEY_B] ? (clamp(t->p[P_E3], -12, 36) * 16) : ((clamp(q[P5S_FREQ_B], 0, 96) / 2 - 12) * 16);
+    s->fixed_b = 12 * 16 + q[P5S_FREQ_B] * 108 * 16 / 127;
     s->fine_b = q[P5S_FINE_B] * 100 / 128;
-    cut = q[P5S_CUTOFF];
-    res = clamp(q[P5S_RESONANCE] + t->p[P_E1], 0, 127);
-    c->cut = (float)(1618 + cut * 236 + (curtis ? 0 : (127 - cut > 66 ? 66 : 127 - cut) * 38) + t->p[P_E0] * 256) / 256.0f;
+    cut = clamp(t->p[P_E0], 0, 127);
+    res = clamp(t->p[P_E1], 0, 127);
+    c->cut = (float)(1618 + cut * 236 + (curtis ? 0 : (127 - cut > 66 ? 66 : 127 - cut) * 38)) / 256.0f;
     c->k = (float)(res * (curtis ? 19200 : 18800) / 127) / 4096.0f;
     c->filter_gain = (float)(32767 - res * (curtis ? 100 : 45)) / 32768.0f;
     c->env_amount = (float)(q[P5S_ENV_FILTER] * 165) / 256.0f;
@@ -422,10 +468,10 @@ static void p5s_cache_update(track_t *t, p5s_part_t *s, const uint8_t *p)
     c->pf_b = (float)(q[P5S_POLY_B] * 226) / 256.0f;
     c->pw_env = (float)(q[P5S_POLY_ENV] * 64) / 32768.0f;
     c->pw_b = (float)(q[P5S_POLY_B] * 258) / 32768.0f;
-    c->pwm_a = (float)(q[P5S_PW_A] * 258 + t->p[P_E4] * 256) / 32768.0f;
-    c->pwm_b = (float)(q[P5S_PW_B] * 258 + t->p[P_E5] * 256) / 32768.0f;
-    c->la = (float)(clamp(q[P5S_LEVEL_A] + t->p[P_E6], 0, 127) * 258) / 32768.0f;
-    c->lb = (float)(clamp(q[P5S_LEVEL_B] + t->p[P_E7], 0, 127) * 258) / 32768.0f;
+    c->pwm_a = (float)(clamp(t->p[P_E4], 0, 127) * 258) / 32768.0f;
+    c->pwm_b = (float)(clamp(t->p[P_E5], 0, 127) * 258) / 32768.0f;
+    c->la = (float)(clamp(t->p[P_E6], 0, 127) * 258) / 32768.0f;
+    c->lb = (float)(clamp(t->p[P_E7], 0, 127) * 258) / 32768.0f;
     c->ln = (float)(q[P5S_NOISE] * 258) / 32768.0f;
     c->wheel = s->wheel;
     c->wheel_pitch = s->wheel_pitch;
@@ -827,14 +873,14 @@ static const engine_t ENG_P5_SAADET = {
     .name = "P5",
     .page_title = {"FILTER/TUNE", "PW/MIX"},
     .edit = {
-        {"CUT",  F_INT,  -63, 63, 0, 0, 0},
-        {"RES",  F_INT,  -63, 63, 0, 0, 0},
-        {"TUNA", F_SEMI, -24, 24, 0, 0, 0},
-        {"TUNB", F_SEMI, -24, 24, 0, 0, 0},
-        {"PWA",  F_INT,  -63, 63, 0, 0, 0},
-        {"PWB",  F_INT,  -63, 63, 0, 0, 0},
-        {"MIXA", F_INT,  -63, 63, 0, 0, 0},
-        {"MIXB", F_INT,  -63, 63, 0, 0, 0},
+        {"CUT",  F_INT,  0,   127, 127, 0, 0},
+        {"RES",  F_INT,  0,   127,   0, 0, 0},
+        {"TUNA", F_SEMI, -12,  36,   0, 0, 0},
+        {"TUNB", F_SEMI, -12,  36,   0, 0, 0},
+        {"PWA",  F_INT,  0,   127,  64, 0, 0},
+        {"PWB",  F_INT,  0,   127,  64, 0, 0},
+        {"MIXA", F_INT,  0,   127, 127, 0, 0},
+        {"MIXB", F_INT,  0,   127,   0, 0, 0},
     },
     .presets = P5S_PRESETS,
     .npresets = NELEM(P5S_PRESETS),

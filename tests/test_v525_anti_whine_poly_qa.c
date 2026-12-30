@@ -188,7 +188,6 @@ static void reset_all(void)
     memset(ul_dual_cfg, 0, sizeof ul_dual_cfg);
     memset(ul_ar_cfg, 0, sizeof ul_ar_cfg);
     memset(ul_ins3, 0, sizeof ul_ins3);
-    memset(bs2_diode_fb, 0, sizeof bs2_diode_fb);
     memset(ul_smat_via, 0, sizeof ul_smat_via);
     memset(yb_sp, 0, sizeof yb_sp);
 #ifdef UNLEASHED_UL_MODX_STATE_H

@@ -107,7 +107,7 @@ This document preserves our full software-engineering audit and establishes the 
 |---|---|---|---|
 | **Wave 1 (P0)** | Surgical RT-safety, ARM64 barriers, DAW LV2/CLAP/VST3/X11/Win32 bugs, JNI null-checks/locks, BLE MIDI, `MainActivity` lifecycle/I/O, parser & `userdsp_wasm` bounds. | Low / `1×` | **Shipped (`v5.60` / `5.5.14`, `code 85`)** |
 | **Wave 2 (P1)** | Unified LiteRT + `onTrimMemory()`, Compose `drawWithCache`/`derivedStateOf`/`@Immutable`, single `wasm3`, ASan/UBSan CI (`5` suites), Android CI (`0` lint errors), R8 (`22.2 MB`, `-57%`). | Low–Med / `1.5–2×` | **Shipped (`v5.61`–`v5.62` / `5.5.15`–`5.5.17 LTS`, `code 86–88`)** |
-| **Wave 3A (P2)** | Incremental splits of `FaceplateState.kt` / `ed_crv_handle()` & `fl_orig/` kernel isolation. | Medium / `2–3×` | **Tier 1 (`R1–R3`) & Tier 2A (`R4c` + 13 engines) Shipped (`v5.63–v5.64` / `5.5.18–5.5.19`)** |
+| **Wave 3A (P2)** | Incremental splits of `FaceplateState.kt` / `ed_crv_handle()` & `fl_orig/` kernel isolation. | Medium / `2–3×` | **Tier 1 (`R1–R3`), Tier 2A (`R4c` + 13), Tier 2B (`+24` → `59`) & `Ola R5` Shipped (`v5.63–v5.65` / `5.5.18–5.5.20`)** |
 | **Wave 3B (Total Core Refactor)** | Remove unity-build & encapsulate `~844` globals into `fl_core_t*`. | Very High / `8–15×` | **Deferred to Clean-Room V2** |
 
 ### Tier 1 Provenance & Kernel Isolation Results (`v5.63` / `Studio 5.5.18`, `code = 89`)
@@ -135,6 +135,19 @@ Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SP
 
 - **Added in Tier 2A (`+26` isolated files, `+7,730` LOC vs `v5.63` release):** `fl_orig_wdf.h`, `5` FX kernels (`DISPR`, `DYNEQ`, `EBU R128 4× FIR TP`, `TUBE RACK`, `FEM 3D`), `6` sequencer primitives (`Aksak`, `FL-PAT v2`, `Symbolic Groove`, `Canon`, `ChordCond`, `Polyrhythm`), and `13` flagship engines + `ADD512` NEON (`ADDITIVE-64`, `PIANO-PM`, `COLLIDE-NL`, `CHEBYSHEV`, `SUBHARM`, `LPC-BEND`, `GENDYN`, `GLISSON`, `BRASS-LIP`, `BYTEBEAT` compiler+VM, `GRIMM`, `FRODHES`, `NOISE PRO`).
 - **Remaining Tier 2B Backlog (Optional):** Extract remaining `15` flagship original engines + `seq_gen_acad`/`seq_gen_frontier`/`ul_gen_editor` into `fl_orig/` when desired.
+
+### Tier 2B & `Ola R5` Provenance & Protocol Dispatch Results (`v5.65` / `Studio 5.5.20`, `code = 91`)
+
+Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SPDX headers, `0` `fl_orig/` GPL header leaks; Studio now scans `native/rfmcore/`):
+
+| Repo | Total | Bucket A (Permissive) | Bucket B (Adapter on GPL) | Bucket B (Isolated Zero-GPL) | Bucket C (LGPL Optional) | Bucket C (Third-Party GPL) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Core (`v5.64`)** | `762` files / `390,271` LOC | `293` / `103,033` (`26.4%`) | `163` / `101,678` (`26.1%`) | `42` / `13,374` (`3.4%`) | `1` / `272` (`0.1%`) | `263` / `171,914` (`44.0%`) |
+| **Core (`v5.65`)** | `788` files / `394,005` LOC | `293` / `103,083` (`26.2%`) | `160` / `86,415` (`21.9%`) | **`66` / `30,003` (`7.6%`)** | `1` / `272` (`0.1%`) | `268` / `174,232` (`44.2%`) |
+| **Studio (`5.5.20`, incl. `native/rfmcore/`)** | `254` files / `116,940` LOC | `6` / `4,650` (`4.0%`) | `55` / `28,616` (`24.5%`) | **`19` / `10,950` (`9.4%`)** | — | `174` / `72,724` (`62.2%`) |
+
+- **Added in Tier 2B (`+24` isolated files, `+16,629` LOC vs `v5.64`):** `4` FX/spatial (`ambi_vbap`, `mosaic_embed`, `spfrz`, `htune`), `3` generative sequencer modules (`seq_gen_acad`, `seq_gen_frontier`, `gen_editor`), and `16` flagship engines (`17` headers: `wavelet`, `tapetron`, `plate_2d`, `phase_voc`, `pulsar`, `scanned`, `neural`, `spectra_sms`, `attractor`, `bs2`, `seeds`, `swarm_3d`, `wguide`, `voxpro`, `mosaic`, `voxsing_g2p`, `voxsing`) → **`59` standalone zero-GPL modules**.
+- **`Ola R5`:** `ed_crv_op94_v5.c` + `ed_crv_fx_perf.c` + `ed_crv_dispatch_fn()` (`-763` LOC in `editor_crv.c`); explicit `BUCKET_C_THIRD_PARTY_GPL` manifest overrides (`ul_vapro_wdf.h`, `eng_surge.c`, `eng_hex.c`); `SymbolicGrooveEngine.cpp` wired to `fl_sg_snap_mask()`; `V548ParitySysEx.kt` moved to `ui/faceplate/protocol/`.
 
 ---
 

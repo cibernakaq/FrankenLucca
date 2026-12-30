@@ -198,6 +198,27 @@
       "origin": "FrankenLucca modern sequencing / Aksak / FS2002 / FL-PAT v2 / FL-GEN-EDIT"
     },
     {
+      "glob": "firmware/src/unleashed/lote18/ul_vapro_wdf.h",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Surge Synth Team sst-filters WDF models adapted under GPL-3.0-only (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/unleashed/lote11/eng_surge.c",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Surge XT GPL-3.0 engine port (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/unleashed/gen/eng_hex.c",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Erica Synths LXR-02 GPL-3.0 drum engine port (CREDITS.md)"
+    },
+    {
       "glob": "firmware/src/unleashed/gen/**",
       "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
       "tier": "ADAPTER_ON_GPL",

@@ -389,6 +389,25 @@ static int test_descending_chord_across_f3(void)
     return fail;
 }
 
+static int test_p5_home_param_sync(void)
+{
+    int32_t lr[2 * CTL];
+    reset_all();
+    trk_init_sound(&trk[0], ENGI_P5, 1u); /* REV4 BRASS */
+    const p5s_patch_t *pp = p5s_patch_of(&trk[0]);
+    int ok_load = (trk[0].p[P_E0] == (int16_t)p5s_val(pp->raw, P5S_CUTOFF)) &&
+                  (trk[0].p[P_E6] == (int16_t)p5s_val(pp->raw, P5S_LEVEL_A)) &&
+                  (trk[0].p[P_E0] != 0 || trk[0].p[P_E6] != 0);
+    int16_t new_cut = (int16_t)(trk[0].p[P_E0] > 60 ? trk[0].p[P_E0] - 20 : trk[0].p[P_E0] + 20);
+    trk[0].p[P_E0] = new_cut;
+    mix_block(lr, CTL);
+    int ok_mir = (p5s_patch_of(&trk[0])->raw[P5S_CUTOFF] == (uint8_t)new_cut);
+    int fail = !(ok_load && ok_mir);
+    printf("P5 HOME SYNC: load=%d mirror=%d cut=%d levelA=%d %s\n",
+           ok_load, ok_mir, (int)trk[0].p[P_E0], (int)trk[0].p[P_E6], fail ? "FAIL" : "PASS");
+    return fail;
+}
+
 int main(void)
 {
     uint32_t pi, fails = 0u, n = (uint32_t)NELEM(P5S_PRESETS);
@@ -407,6 +426,7 @@ int main(void)
     fails += (uint32_t)test_rapid_retrigger(19u);
     fails += (uint32_t)test_rapid_retrigger(20u);
     fails += (uint32_t)test_descending_chord_across_f3();
+    fails += (uint32_t)test_p5_home_param_sync();
     printf("P5 AUDIT SUMMARY: presets=%u, fails=%u\n", (unsigned)n, (unsigned)fails);
     return fails ? 1 : 0;
 }

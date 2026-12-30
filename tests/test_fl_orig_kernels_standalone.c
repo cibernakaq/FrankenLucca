@@ -1,14 +1,15 @@
 /* SPDX-License-Identifier: MPL-2.0 OR GPL-3.0-only */
 /* FL-Provenance: ORIGINAL_SOLO_AUTHORED */
-/* Standalone C11 proof-of-isolation test for ALL 35 isolated zero-GPL modules
+/* Standalone C11 proof-of-isolation test for ALL 59 isolated zero-GPL modules
  * under firmware/src/fl_orig/:
- *   - 23 engine kernels (10 Tier 1 + 13 Tier 2A) + add512_neon_kernel.h
+ *   - 39 engine kernels (10 Tier 1 + 13 Tier 2A + 16 Tier 2B) + add512_neon + voxsing_g2p
  *   - fl_orig_wdf.h (4 NR2 ZDF topologies + Vicanek biquads + TPT smoother)
- *   - 5 FX kernels (DISPR, DYNEQ, EBU R128 4x TP, TUBE RACK, FEM 3D)
- *   - 6 sequencer primitives (Aksak, FL-PAT v2, Symbolic Groove, Canon, ChordCond, Polyrhythm)
+ *   - 9 FX/spatial kernels (DISPR, DYNEQ, EBU R128 4x TP, TUBE RACK, FEM 3D, AMBI/VBAP, MOSAIC_EMBED, SPFRZ, HTUNE)
+ *   - 9 sequencer modules (Aksak, FL-PAT v2, Symbolic Groove, Canon, ChordCond, Polyrhythm,
+ *     SEQ_GEN_ACAD, SEQ_GEN_FRONTIER, GEN_EDITOR)
  * Includes ONLY firmware/src/fl_orig/ headers (zero core.h / dsp_float.h / ul_dsp_compat.h).
- * Verifies: -std=c11 -O2 -Wall -Wextra -Werror, 2 concurrent instances at 220/440 Hz,
- * finite non-silent stereo output, and deterministic repeatability. */
+ * Verifies: -std=c11 -O2 -Wall -Wextra -Werror, ADAA2 zero-spike sweep, finite non-silent stereo
+ * output across concurrent instances, and deterministic repeatability. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -46,20 +47,46 @@
 #include "kernels/frodhes_kernel.h"
 #include "kernels/noisepro_kernel.h"
 
-/* 5 FX kernels */
+/* 9 FX/spatial kernels */
 #include "fx/dispr_kernel.h"
 #include "fx/dyneq_kernel.h"
 #include "fx/ebur128_tp4x_kernel.h"
 #include "fx/tube_rack_kernel.h"
 #include "fx/fem_cavity3d_kernel.h"
+#include "fx/ambi_vbap_kernel.h"
+#include "fx/mosaic_embed_kernel.h"
+#include "fx/spfrz_kernel.h"
+#include "fx/htune_kernel.h"
 
-/* 6 Sequencer primitives */
+/* 9 Sequencer modules */
 #include "seq/aksak_kernel.h"
 #include "seq/flpat_kernel.h"
 #include "seq/symbolic_groove_kernel.h"
 #include "seq/canon_kernel.h"
 #include "seq/chord_cond_kernel.h"
 #include "seq/polyrhythm_kernel.h"
+#include "seq/seq_gen_acad_kernel.h"
+#include "seq/seq_gen_frontier_kernel.h"
+#include "seq/gen_editor_kernel.h"
+
+/* Tier 2B (16 engines = 17 headers) */
+#include "kernels/wavelet_kernel.h"
+#include "kernels/tapetron_kernel.h"
+#include "kernels/plate_2d_kernel.h"
+#include "kernels/phase_voc_kernel.h"
+#include "kernels/pulsar_kernel.h"
+#include "kernels/scanned_kernel.h"
+#include "kernels/neural_kernel.h"
+#include "kernels/spectra_sms_kernel.h"
+#include "kernels/attractor_kernel.h"
+#include "kernels/bs2_kernel.h"
+#include "kernels/seeds_kernel.h"
+#include "kernels/swarm_3d_kernel.h"
+#include "kernels/wguide_kernel.h"
+#include "kernels/voxpro_kernel.h"
+#include "kernels/mosaic_kernel.h"
+#include "kernels/voxsing_g2p_kernel.h"
+#include "kernels/voxsing_kernel.h"
 
 #define FS_TEST   44100.0f
 #define BLK       64u
@@ -744,7 +771,401 @@ int main(void)
         RUN_END("NOISEPRO");
     }
 
+    /* ADAA2 Wavefolder dense continuous sine-sweep regression check (v5.65 TZFM-LPG fix) */
+    {
+        flm_adaa2_t st;
+        flm_adaa2_init(&st);
+        float prev = 0.0f, max_step = 0.0f, max_err = 0.0f;
+        int ok_sw = 1;
+        for (uint32_t i = 0u; i < 8000u; i++) {
+            float ph = (float)i * (65.4f / FS_TEST) * (1.0f + (float)i * 0.0005f);
+            float amp = 0.25f + 4.25f * 0.5f * (1.0f - flm_cosf(FLM_TAU * (float)i / 8000.0f));
+            float x = flm_sin_turns(ph - flm_floorf(ph)) * amp;
+            float y = flm_fold_adaa2(x, &st);
+            float ref = flm_fold_f(x);
+            if (!isfinite(y) || y < -1.001f || y > 1.001f) ok_sw = 0;
+            if (i > 2u) {
+                float d = flm_fabsf(y - prev);
+                float e = flm_fabsf(y - ref);
+                if (d > max_step) max_step = d;
+                if (e > max_err) max_err = e;
+            }
+            prev = y;
+        }
+        int pass = ok_sw && max_step < 0.45f;
+        printf("%-15s max_step=%.4f max_err=%.4f  %s\n", "ADAA2:FOLD", max_step, max_err, pass ? "PASS" : "FAIL");
+        if (!pass) fails++;
+    }
+
+    printf("\n=== TIER 2B FX / SPATIAL / SEQ (7) ===\n");
+    {
+        fl_foa_t f = fl_foa_encode(1.0f, 0.4f, 0.2f);
+        fl_hoa2_t h2 = fl_hoa2_encode(1.0f, 0.4f, 0.2f);
+        fl_magls_state_t ms;
+        memset(&ms, 0, sizeof(ms));
+        float ol = 0.0f, or_ = 0.0f, g1 = 0.0f, g2 = 0.0f;
+        fl_foa_decode_magls_stereo_sr(&f, &ms, FS_TEST, &ol, &or_);
+        int vb = fl_vbap_2d(0.707f, 0.707f, 1.0f, 0.0f, 0.0f, 1.0f, &g1, &g2);
+        float h2_e = 0.0f;
+        for (int c = 4; c < 9; c++) h2_e += h2.ch[c] * h2.ch[c];
+        int pass = vb && isfinite(ol) && isfinite(or_) && flm_fabsf(h2_e - 1.0f) < 1e-3f;
+        printf("%-15s hoa2_e=%.4f vbap=%.3f,%.3f  %s\n", "FX:AMBI_VBAP", h2_e, g1, g2, pass ? "PASS" : "FAIL");
+        if (!pass) fails++;
+    }
+    {
+        fl_mosaic_embed_index_t *ix = (fl_mosaic_embed_index_t *)calloc(1, sizeof(*ix));
+        float v0[16] = {0}, v1[16] = {0};
+        v0[0] = 1.0f; v1[1] = 1.0f;
+        fl_mosaic_embed_put(ix, 0u, v0);
+        fl_mosaic_embed_put(ix, 1u, v1);
+        int near = fl_mosaic_embed_nearest(ix, v1);
+        int pass = (near == 1);
+        printf("%-15s nearest=%d  %s\n", "FX:MOSAIC_EMB", near, pass ? "PASS" : "FAIL");
+        if (!pass) fails++;
+        free(ix);
+    }
+    {
+        fl_spfrz_st_t *sf = (fl_spfrz_st_t *)calloc(1, sizeof(*sf));
+        int32_t buf[BLK], sw = 32767;
+        for (uint32_t i = 0u; i < BLK; i++) buf[i] = (int32_t)(12000.0f * flm_sin_turns((float)i * 440.0f / FS_TEST));
+        fl_spfrz_process_q15(sf, buf, BLK, FS_TEST, 96, 64, 64, &sw, 32767, 512);
+        double e = 0.0;
+        for (uint32_t i = 0u; i < BLK; i++) e += (double)buf[i] * (double)buf[i];
+        int pass = e > 1.0 && isfinite(e);
+        printf("%-15s rms=%.4f  %s\n", "FX:SPFRZ", sqrt(e / BLK) / 32768.0, pass ? "PASS" : "FAIL");
+        if (!pass) fails++;
+        free(sf);
+    }
+    {
+        fl_htune_state_t *ht = (fl_htune_state_t *)calloc(1, sizeof(*ht));
+        float bl[BLK], br[BLK];
+        for (uint32_t b = 0u; b < 8u; b++) {
+            for (uint32_t i = 0u; i < BLK; i++) {
+                float s = 0.5f * flm_sin_turns((float)(b * BLK + i) * 440.0f / FS_TEST);
+                bl[i] = s; br[i] = s;
+            }
+            fl_htune_process(ht, bl, br, BLK, FS_TEST, 0.8f, 0.1f, 0.8f, 0, fl_ht_scale_mask_12(1));
+        }
+        int pass = isfinite(bl[0]) && isfinite(br[0]);
+        printf("%-15s voiced=%u f0=%.1f  %s\n", "FX:HTUNE", ht->voiced, ht->f0_hz, pass ? "PASS" : "FAIL");
+        if (!pass) fails++;
+        free(ht);
+    }
+    {
+        fl_fo_t *fo = (fl_fo_t *)calloc(1, sizeof(*fo));
+        fl_fo_init(fo);
+        for (uint8_t k = 0u; k < 8u; k++) fl_fo_append(fo, k);
+        uint8_t hit[16];
+        fl_witek_optimize(hit, 60u, 55u, 17u);
+        uint32_t ws = fl_witek_score(hit);
+        int pass = (fo->len == 9u && ws > 0u);
+        printf("%-15s fo_len=%u witek=%u  %s\n", "SEQ:GEN_ACAD", fo->len, ws, pass ? "PASS" : "FAIL");
+        if (!pass) fails++;
+        free(fo);
+    }
+    {
+        fl_me_cell_t arch[FL_ME_BINS][FL_ME_BINS];
+        fl_me_populate(arch, 32u, 41u);
+        const fl_me_cell_t *c = fl_me_pick_nearest(arch, 3u, 3u);
+        uint32_t hx = 0u, hy = 0u;
+        fl_hilbert_d2xy(8u, 15u, &hx, &hy);
+        int pass = (c && c->valid && hx < 8u && hy < 8u);
+        printf("%-15s me_fit=%d hb=%u,%u  %s\n", "SEQ:GEN_FRONT", c ? c->fitness : -1, hx, hy, pass ? "PASS" : "FAIL");
+        if (!pass) fails++;
+    }
+    {
+        uint8_t sm[16], col = 0u;
+        uint32_t sh = 0u, rule = 0u;
+        uint8_t ec = fl_gedit_eval_sieve("3@0 | 4@1", 9u, 16u, sm, &sh, &col);
+        int okc = fl_gedit_parse_ca1d("R110", 4u, &rule, &col);
+        int okb = fl_gedit_validate_life2d("B3/S23", 6u);
+        int pass = (ec == 0u && sh > 0u && okc && rule == 110u && okb);
+        printf("%-15s hits=%u rule=%u  %s\n", "SEQ:GEN_EDIT", sh, rule, pass ? "PASS" : "FAIL");
+        if (!pass) fails++;
+    }
+
+    printf("\n=== TIER 2B ENGINE KERNELS (16 + G2P) ===\n");
+    {
+        /* 25. WAVELET */
+        RUN_BEGIN("WAVELET", 0, 64, 52, 64, 80, 48, 32, 64);
+        fl_wavelet_vst_t v1, v2, vd;
+        memset(&v1, 0, sizeof(v1)); memset(&v2, 0, sizeof(v2)); memset(&vd, 0, sizeof(vd));
+        fl_wavelet_note_on(&v1, in1.p, 0u, 108u); fl_wavelet_note_on(&v2, in1.p, 1u, 108u); fl_wavelet_note_on(&vd, in1.p, 0u, 108u);
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_wavelet_render_f32(&v1, in1.p, FS_TEST, 0u, 220.0f / FS_TEST, 0.0f, 0.0f, 0.5f, 0u, 1u, 1.0f, 1.0f, 1.0f, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_wavelet_render_f32(&v2, in1.p, FS_TEST, 1u, 440.0f / FS_TEST, 0.0f, 0.0f, 0.5f, 0u, 1u, 1.0f, 1.0f, 1.0f, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_wavelet_render_f32(&vd, in1.p, FS_TEST, 0u, 220.0f / FS_TEST, 0.0f, 0.0f, 0.5f, 0u, 1u, 1.0f, 1.0f, 1.0f, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        RUN_END("WAVELET");
+    }
+    {
+        /* 26. TAPE-TRON */
+        RUN_BEGIN("TAPE-TRON", 0, 64, 52, 64, 72, 40, 32, 64);
+        fl_tapetron_vst_t v1, v2, vd;
+        float s1 = 0.0f, s2 = 0.0f, sd = 0.0f;
+        memset(&v1, 0, sizeof(v1)); memset(&v2, 0, sizeof(v2)); memset(&vd, 0, sizeof(vd));
+        fl_tapetron_note_on(&v1, in1.p, 0u, 1u, 108u); fl_tapetron_note_on(&v2, in1.p, 1u, 1u, 108u); fl_tapetron_note_on(&vd, in1.p, 0u, 1u, 108u);
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_tapetron_render_f32(&v1, &s1, in1.p, FS_TEST, 0u, 220.0f / FS_TEST, 57u, 1u, 0u, 0.0f, 0.0f, 1u, 1.0f, 1.0f, 1.0f, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_tapetron_render_f32(&v2, &s2, in1.p, FS_TEST, 1u, 440.0f / FS_TEST, 69u, 1u, 0u, 0.0f, 0.0f, 1u, 1.0f, 1.0f, 1.0f, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_tapetron_render_f32(&vd, &sd, in1.p, FS_TEST, 0u, 220.0f / FS_TEST, 57u, 1u, 0u, 0.0f, 0.0f, 1u, 1.0f, 1.0f, 1.0f, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        RUN_END("TAPE-TRON");
+    }
+    {
+        /* 27. PLATE-2D (32-sample sub-blocks) */
+        RUN_BEGIN("PLATE-2D", 0, 56, 60, 48, 32, 48, 40, 80);
+        fl_plate_2d_part_t *m1 = (fl_plate_2d_part_t *)calloc(1, sizeof(*m1));
+        fl_plate_2d_part_t *m2 = (fl_plate_2d_part_t *)calloc(1, sizeof(*m2));
+        fl_plate_2d_part_t *md = (fl_plate_2d_part_t *)calloc(1, sizeof(*md));
+        fl_plate_2d_note_on(m1, in1.p, 0u, 0u, FS_TEST, 1u, 220.0f / FS_TEST, 108u, 0, 0u, 0u);
+        fl_plate_2d_note_on(m2, in1.p, 0u, 0u, FS_TEST, 1u, 440.0f / FS_TEST, 108u, 0, 0u, 0u);
+        fl_plate_2d_note_on(md, in1.p, 0u, 0u, FS_TEST, 1u, 220.0f / FS_TEST, 108u, 0, 0u, 0u);
+        for (uint32_t b = 0u; b < N_BLOCKS * 2u; b++) {
+            uint32_t off = b * 32u;
+            fl_plate_2d_render_f32(m1, in1.p, 0u, FS_TEST, 2u + b, 0u, 220.0f / FS_TEST, 220.0f / FS_TEST, 0.0f, 0.0f, 0.5f, 0.6f, 0, 0u, 1u, 1.0f, 1.0f, 1.0f, l1 + off, r1 + off, 32u);
+            fl_plate_2d_render_f32(m2, in1.p, 0u, FS_TEST, 2u + b, 0u, 440.0f / FS_TEST, 440.0f / FS_TEST, 0.0f, 0.0f, 0.5f, 0.6f, 0, 0u, 1u, 1.0f, 1.0f, 1.0f, l2 + off, r2 + off, 32u);
+            fl_plate_2d_render_f32(md, in1.p, 0u, FS_TEST, 2u + b, 0u, 220.0f / FS_TEST, 220.0f / FS_TEST, 0.0f, 0.0f, 0.5f, 0.6f, 0, 0u, 1u, 1.0f, 1.0f, 1.0f, ld + off, rd + off, 32u);
+        }
+        free(m1); free(m2); free(md);
+        RUN_END("PLATE-2D");
+    }
+    {
+        /* 28. PHASE-VOC (32-sample sub-blocks) */
+        RUN_BEGIN("PHASE-VOC", 0, 64, 52, 64, 72, 48, 32, 80);
+        fl_phase_voc_part_t *m1 = (fl_phase_voc_part_t *)calloc(1, sizeof(*m1));
+        fl_phase_voc_part_t *m2 = (fl_phase_voc_part_t *)calloc(1, sizeof(*m2));
+        fl_phase_voc_part_t *md = (fl_phase_voc_part_t *)calloc(1, sizeof(*md));
+        fl_phase_voc_note_on(m1, in1.p, 0u, 0u, 1u, 57u, 108u, 0u, 0u, 0u, 0u, 0u);
+        fl_phase_voc_note_on(m2, in1.p, 0u, 0u, 1u, 69u, 108u, 0u, 0u, 0u, 0u, 0u);
+        fl_phase_voc_note_on(md, in1.p, 0u, 0u, 1u, 57u, 108u, 0u, 0u, 0u, 0u, 0u);
+        for (uint32_t b = 0u; b < N_BLOCKS * 2u; b++) {
+            uint32_t off = b * 32u;
+            fl_phase_voc_render_f32(m1, in1.p, 0u, FS_TEST, 2u + b, 0u, 220.0f / FS_TEST, 0u, 0.0f, 0.0f, 0.0f, 0.0f, 0u, 1.0f, 1.0f, 1.0f, NULL, l1 + off, r1 + off, 32u);
+            fl_phase_voc_render_f32(m2, in1.p, 0u, FS_TEST, 2u + b, 0u, 440.0f / FS_TEST, 0u, 0.0f, 0.0f, 0.0f, 0.0f, 0u, 1.0f, 1.0f, 1.0f, NULL, l2 + off, r2 + off, 32u);
+            fl_phase_voc_render_f32(md, in1.p, 0u, FS_TEST, 2u + b, 0u, 220.0f / FS_TEST, 0u, 0.0f, 0.0f, 0.0f, 0.0f, 0u, 1.0f, 1.0f, 1.0f, NULL, ld + off, rd + off, 32u);
+        }
+        free(m1); free(m2); free(md);
+        RUN_END("PHASE-VOC");
+    }
+    {
+        /* 29. PULSAR */
+        RUN_BEGIN("PULSAR", 0, 64, 52, 64, 48, 32, 48, 64);
+        fl_pulsar_vst_t v1, v2, vd;
+        memset(&v1, 0, sizeof(v1)); memset(&v2, 0, sizeof(v2)); memset(&vd, 0, sizeof(vd));
+        fl_pulsar_note_on(&v1, in1.p, 101u, NULL); fl_pulsar_note_on(&v2, in1.p, 202u, NULL); fl_pulsar_note_on(&vd, in1.p, 101u, NULL);
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_pulsar_render_f32(&v1, &in1, 220.0f / FS_TEST, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0, 101u, NULL, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_pulsar_render_f32(&v2, &in2, 440.0f / FS_TEST, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0, 202u, NULL, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_pulsar_render_f32(&vd, &in1, 220.0f / FS_TEST, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0, 101u, NULL, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        RUN_END("PULSAR");
+    }
+    {
+        /* 30. SCANNED */
+        RUN_BEGIN("SCANNED", 0, 64, 48, 72, 40, 32, 48, 64);
+        fl_scanned_vst_t *v1 = (fl_scanned_vst_t *)calloc(1, sizeof(*v1));
+        fl_scanned_vst_t *v2 = (fl_scanned_vst_t *)calloc(1, sizeof(*v2));
+        fl_scanned_vst_t *vd = (fl_scanned_vst_t *)calloc(1, sizeof(*vd));
+        fl_scanned_note_on(v1, in1.p, 0u, 301u, NULL); fl_scanned_note_on(v2, in1.p, 1u, 302u, NULL); fl_scanned_note_on(vd, in1.p, 0u, 301u, NULL);
+        float m1[BLK], s1[BLK], m2[BLK], s2[BLK], md[BLK], sd[BLK];
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_scanned_render_f32(v1, &in1, 220.0f / FS_TEST, 0.0f, 0u, 301u, NULL, m1, s1, BLK);
+            fl_scanned_render_f32(v2, &in2, 440.0f / FS_TEST, 0.0f, 1u, 302u, NULL, m2, s2, BLK);
+            fl_scanned_render_f32(vd, &in1, 220.0f / FS_TEST, 0.0f, 0u, 301u, NULL, md, sd, BLK);
+            for (uint32_t i = 0u; i < BLK; i++) {
+                l1[b * BLK + i] = m1[i] + s1[i]; r1[b * BLK + i] = m1[i] - s1[i];
+                l2[b * BLK + i] = m2[i] + s2[i]; r2[b * BLK + i] = m2[i] - s2[i];
+                ld[b * BLK + i] = md[i] + sd[i]; rd[b * BLK + i] = md[i] - sd[i];
+            }
+        }
+        free(v1); free(v2); free(vd);
+        RUN_END("SCANNED");
+    }
+    {
+        /* 31. NEURAL */
+        RUN_BEGIN("NEURAL", 0, 64, 52, 64, 72, 48, 32, 64);
+        fl_neural_vst_t v1, v2, vd;
+        memset(&v1, 0, sizeof(v1)); memset(&v2, 0, sizeof(v2)); memset(&vd, 0, sizeof(vd));
+        fl_neural_note_on(&v1, in1.p, 57u, 401u, NULL, NULL); fl_neural_note_on(&v2, in1.p, 69u, 402u, NULL, NULL); fl_neural_note_on(&vd, in1.p, 57u, 401u, NULL, NULL);
+        float m1[BLK], s1[BLK], m2[BLK], s2[BLK], md[BLK], sd[BLK];
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_neural_render_f32(&v1, &in1, 220.0f / FS_TEST, 0.0f, 0.0f, 0.8f, 401u, NULL, NULL, NULL, NULL, m1, s1, BLK);
+            fl_neural_render_f32(&v2, &in2, 440.0f / FS_TEST, 0.0f, 0.0f, 0.8f, 402u, NULL, NULL, NULL, NULL, m2, s2, BLK);
+            fl_neural_render_f32(&vd, &in1, 220.0f / FS_TEST, 0.0f, 0.0f, 0.8f, 401u, NULL, NULL, NULL, NULL, md, sd, BLK);
+            for (uint32_t i = 0u; i < BLK; i++) {
+                l1[b * BLK + i] = m1[i] + s1[i]; r1[b * BLK + i] = m1[i] - s1[i];
+                l2[b * BLK + i] = m2[i] + s2[i]; r2[b * BLK + i] = m2[i] - s2[i];
+                ld[b * BLK + i] = md[i] + sd[i]; rd[b * BLK + i] = md[i] - sd[i];
+            }
+        }
+        RUN_END("NEURAL");
+    }
+    {
+        /* 32. SPECTRA */
+        RUN_BEGIN("SPECTRA", 0, 64, 52, 64, 48, 32, 48, 64);
+        fl_spectra_vst_t v1, v2, vd;
+        memset(&v1, 0, sizeof(v1)); memset(&v2, 0, sizeof(v2)); memset(&vd, 0, sizeof(vd));
+        fl_spectra_note_on(&v1, in1.p, FS_TEST, 57u, 108u, 501u, NULL);
+        fl_spectra_note_on(&v2, in1.p, FS_TEST, 69u, 108u, 502u, NULL);
+        fl_spectra_note_on(&vd, in1.p, FS_TEST, 57u, 108u, 501u, NULL);
+        float m1[BLK], s1[BLK], m2[BLK], s2[BLK], md[BLK], sd[BLK];
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_spectra_render_f32(&v1, &in1, 220.0f / FS_TEST, 0.0f, 0.0f, 501u, NULL, m1, s1, BLK);
+            fl_spectra_render_f32(&v2, &in2, 440.0f / FS_TEST, 0.0f, 0.0f, 502u, NULL, m2, s2, BLK);
+            fl_spectra_render_f32(&vd, &in1, 220.0f / FS_TEST, 0.0f, 0.0f, 501u, NULL, md, sd, BLK);
+            for (uint32_t i = 0u; i < BLK; i++) {
+                l1[b * BLK + i] = m1[i] + s1[i]; r1[b * BLK + i] = m1[i] - s1[i];
+                l2[b * BLK + i] = m2[i] + s2[i]; r2[b * BLK + i] = m2[i] - s2[i];
+                ld[b * BLK + i] = md[i] + sd[i]; rd[b * BLK + i] = md[i] - sd[i];
+            }
+        }
+        RUN_END("SPECTRA");
+    }
+    {
+        /* 33. ATTRACTOR */
+        RUN_BEGIN("ATTRACTOR", 0, 64, 48, 52, 40, 32, 48, 64);
+        fl_attractor_vst_t v1, v2, vd;
+        memset(&v1, 0, sizeof(v1)); memset(&v2, 0, sizeof(v2)); memset(&vd, 0, sizeof(vd));
+        fl_attractor_note_on(&v1, 0u, 601u, 0u, 0.5f, 0.4f, 0.4f, 0.3f, 0.25f);
+        fl_attractor_note_on(&v2, 1u, 602u, 0u, 0.5f, 0.4f, 0.4f, 0.3f, 0.25f);
+        fl_attractor_note_on(&vd, 0u, 601u, 0u, 0.5f, 0.4f, 0.4f, 0.3f, 0.25f);
+        float m1[BLK], s1[BLK], m2[BLK], s2[BLK], md[BLK], sd[BLK];
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_attractor_render(&v1, FS_TEST, 220.0f / FS_TEST, 0u, 0.5f, 0.4f, 0.4f, 0.3f, 0.25f, 0.5f, 0.3f, 0.0f, NULL, 0u, m1, s1, BLK, NULL);
+            fl_attractor_render(&v2, FS_TEST, 440.0f / FS_TEST, 0u, 0.5f, 0.4f, 0.4f, 0.3f, 0.25f, 0.5f, 0.3f, 0.0f, NULL, 1u, m2, s2, BLK, NULL);
+            fl_attractor_render(&vd, FS_TEST, 220.0f / FS_TEST, 0u, 0.5f, 0.4f, 0.4f, 0.3f, 0.25f, 0.5f, 0.3f, 0.0f, NULL, 0u, md, sd, BLK, NULL);
+            for (uint32_t i = 0u; i < BLK; i++) {
+                l1[b * BLK + i] = m1[i] + s1[i]; r1[b * BLK + i] = m1[i] - s1[i];
+                l2[b * BLK + i] = m2[i] + s2[i]; r2[b * BLK + i] = m2[i] - s2[i];
+                ld[b * BLK + i] = md[i] + sd[i]; rd[b * BLK + i] = md[i] - sd[i];
+            }
+        }
+        RUN_END("ATTRACTOR");
+    }
+    {
+        /* 34. BS-MONO */
+        RUN_BEGIN("BS-MONO", 0, 64, 52, 64, 80, 48, 32, 64);
+        fl_bs2_vst_t v1, v2, vd;
+        memset(&v1, 0, sizeof(v1)); memset(&v2, 0, sizeof(v2)); memset(&vd, 0, sizeof(vd));
+        fl_bs2_note_on(&v1, 0u, 701u, 0); fl_bs2_note_on(&v2, 0u, 702u, 0); fl_bs2_note_on(&vd, 0u, 701u, 0);
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_bs2_render(&v1, FS_TEST, 220.0f / FS_TEST, 0.5f, 0, 0u, 0.0f, 80.0f, 0.4f, 0, 0u, 120.0f, 0, l1 + b * BLK, BLK);
+            fl_bs2_render(&v2, FS_TEST, 440.0f / FS_TEST, 0.5f, 0, 0u, 0.0f, 80.0f, 0.4f, 0, 0u, 120.0f, 0, l2 + b * BLK, BLK);
+            fl_bs2_render(&vd, FS_TEST, 220.0f / FS_TEST, 0.5f, 0, 0u, 0.0f, 80.0f, 0.4f, 0, 0u, 120.0f, 0, ld + b * BLK, BLK);
+            memcpy(r1 + b * BLK, l1 + b * BLK, BLK * sizeof(float));
+            memcpy(r2 + b * BLK, l2 + b * BLK, BLK * sizeof(float));
+            memcpy(rd + b * BLK, ld + b * BLK, BLK * sizeof(float));
+        }
+        RUN_END("BS-MONO");
+    }
+    {
+        /* 35. SEEDS */
+        RUN_BEGIN("SEEDS", 0, 64, 52, 64, 72, 48, 32, 64);
+        fl_seeds_vst_t v1, v2, vd;
+        memset(&v1, 0, sizeof(v1)); memset(&v2, 0, sizeof(v2)); memset(&vd, 0, sizeof(vd));
+        fl_seeds_note_on(&v1, NULL, 0u, 0.3f, 801u); fl_seeds_note_on(&v2, NULL, 0u, 0.3f, 802u); fl_seeds_note_on(&vd, NULL, 0u, 0.3f, 801u);
+        float m1[BLK], s1[BLK], m2[BLK], s2[BLK], md[BLK], sd[BLK];
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_seeds_render(&v1, NULL, FS_TEST, 110.0f / FS_TEST, 0.4f, 0u, 0u, 0.3f, 0.1f, 84.0f, 0.3f, 0.1f, m1, s1, BLK);
+            fl_seeds_render(&v2, NULL, FS_TEST, 220.0f / FS_TEST, 0.4f, 0u, 0u, 0.3f, 0.1f, 84.0f, 0.3f, 0.1f, m2, s2, BLK);
+            fl_seeds_render(&vd, NULL, FS_TEST, 110.0f / FS_TEST, 0.4f, 0u, 0u, 0.3f, 0.1f, 84.0f, 0.3f, 0.1f, md, sd, BLK);
+            for (uint32_t i = 0u; i < BLK; i++) {
+                l1[b * BLK + i] = m1[i] + s1[i]; r1[b * BLK + i] = m1[i] - s1[i];
+                l2[b * BLK + i] = m2[i] + s2[i]; r2[b * BLK + i] = m2[i] - s2[i];
+                ld[b * BLK + i] = md[i] + sd[i]; rd[b * BLK + i] = md[i] - sd[i];
+            }
+        }
+        RUN_END("SEEDS");
+    }
+    {
+        /* 36. SWARM-3D */
+        RUN_BEGIN("SWARM-3D", 0, 0, 64, 52, 40, 48, 32, 84);
+        fl_swarm3d_part_t *m1 = (fl_swarm3d_part_t *)calloc(1, sizeof(*m1));
+        fl_swarm3d_part_t *m2 = (fl_swarm3d_part_t *)calloc(1, sizeof(*m2));
+        fl_swarm3d_part_t *md = (fl_swarm3d_part_t *)calloc(1, sizeof(*md));
+        fl_swarm3d_note_on(m1, 0u, 1u, 1u, 108u, 901u, 220.0f / FS_TEST, in1.p);
+        fl_swarm3d_note_on(m2, 0u, 1u, 1u, 108u, 902u, 440.0f / FS_TEST, in1.p);
+        fl_swarm3d_note_on(md, 0u, 1u, 1u, 108u, 901u, 220.0f / FS_TEST, in1.p);
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_swarm3d_render_f32(m1, 0u, 1u, 1u, FS_TEST, 220.0f / FS_TEST, 0u, 0u, 0.5f, 0.4f, 0.3f, 0.3f, 0.5f, 0.6f, 0, 1.0f, 1.0f, 1.0f, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_swarm3d_render_f32(m2, 0u, 1u, 1u, FS_TEST, 440.0f / FS_TEST, 0u, 0u, 0.5f, 0.4f, 0.3f, 0.3f, 0.5f, 0.6f, 0, 1.0f, 1.0f, 1.0f, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_swarm3d_render_f32(md, 0u, 1u, 1u, FS_TEST, 220.0f / FS_TEST, 0u, 0u, 0.5f, 0.4f, 0.3f, 0.3f, 0.5f, 0.6f, 0, 1.0f, 1.0f, 1.0f, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        free(m1); free(m2); free(md);
+        RUN_END("SWARM-3D");
+    }
+    {
+        /* 37. WGUIDE (PHYS 2) */
+        RUN_BEGIN("WGUIDE", 0, 64, 48, 64, 32, 48, 32, 64);
+        fl_wg_mem_t *m1 = (fl_wg_mem_t *)calloc(1, sizeof(*m1));
+        fl_wg_mem_t *m2 = (fl_wg_mem_t *)calloc(1, sizeof(*m2));
+        fl_wg_mem_t *md = (fl_wg_mem_t *)calloc(1, sizeof(*md));
+        fl_wg_init(m1); fl_wg_init(m2); fl_wg_init(md);
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_wg_render_f32(m1, 0u, &in1, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_wg_render_f32(m2, 0u, &in2, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_wg_render_f32(md, 0u, &in1, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        free(m1); free(m2); free(md);
+        RUN_END("WGUIDE");
+    }
+    {
+        /* 38. VOXPRO */
+        RUN_BEGIN("VOXPRO", 0, 64, 52, 64, 48, 32, 48, 64);
+        fl_vxp2_cfg_t cfg;
+        fl_vxp2_default_cfg(&cfg);
+        fl_vxp2_voice_t *v1 = (fl_vxp2_voice_t *)calloc(1, sizeof(*v1));
+        fl_vxp2_voice_t *v2 = (fl_vxp2_voice_t *)calloc(1, sizeof(*v2));
+        fl_vxp2_voice_t *vd = (fl_vxp2_voice_t *)calloc(1, sizeof(*vd));
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_vxp2_render_f32(v1, &cfg, &in1, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_vxp2_render_f32(v2, &cfg, &in2, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_vxp2_render_f32(vd, &cfg, &in1, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        free(v1); free(v2); free(vd);
+        RUN_END("VOXPRO");
+    }
+    {
+        /* 39. MOSAIC */
+        RUN_BEGIN("MOSAIC", 0, 64, 52, 64, 48, 32, 48, 64);
+        int16_t *pcm = (int16_t *)calloc(32768u, sizeof(int16_t));
+        fl_mosaic_atom_t *atoms = (fl_mosaic_atom_t *)calloc(FL_MOSAIC_ATOMS, sizeof(*atoms));
+        fl_mosaic_synth_bank(0u, pcm, atoms, FS_TEST);
+        fl_mosaic_voice_t *v1 = (fl_mosaic_voice_t *)calloc(1, sizeof(*v1));
+        fl_mosaic_voice_t *v2 = (fl_mosaic_voice_t *)calloc(1, sizeof(*v2));
+        fl_mosaic_voice_t *vd = (fl_mosaic_voice_t *)calloc(1, sizeof(*vd));
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_mosaic_render_f32(v1, pcm, 32767u, atoms, NULL, &in1, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_mosaic_render_f32(v2, pcm, 32767u, atoms, NULL, &in2, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_mosaic_render_f32(vd, pcm, 32767u, atoms, NULL, &in1, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        free(v1); free(v2); free(vd); free(atoms); free(pcm);
+        RUN_END("MOSAIC");
+    }
+    {
+        /* 40. VOXSING + G2P */
+        RUN_BEGIN("VOXSING", 0, 64, 52, 64, 48, 32, 48, 64);
+        fl_sing_cfg_t cfg;
+        fl_sing_rt_t rt;
+        fl_sing_stream_t *str = (fl_sing_stream_t *)calloc(1, sizeof(*str));
+        uint8_t coda2[FL_SING_MAX_UNITS], stress[FL_SING_MAX_UNITS];
+        memset(&cfg, 0, sizeof(cfg)); memset(&rt, 0, sizeof(rt));
+        memset(coda2, 0, sizeof(coda2)); memset(stress, 0, sizeof(stress));
+        fl_sing_set_text(&cfg, str, coda2, stress, &rt, "HELLO WORLD", 0);
+        fl_sing_voice_t *v1 = (fl_sing_voice_t *)calloc(1, sizeof(*v1));
+        fl_sing_voice_t *v2 = (fl_sing_voice_t *)calloc(1, sizeof(*v2));
+        fl_sing_voice_t *vd = (fl_sing_voice_t *)calloc(1, sizeof(*vd));
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_sing_render_f32(v1, str, &in1, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_sing_render_f32(v2, str, &in2, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_sing_render_f32(vd, str, &in1, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        free(v1); free(v2); free(vd); free(str);
+        RUN_END("VOXSING");
+    }
+
     free(l1); free(r1); free(l2); free(r2); free(ld); free(rd);
-    printf("\nFL_ORIG_KERNELS_STANDALONE (35 MODULES): %s (%d failures)\n", fails ? "FAIL" : "PASS", fails);
+    printf("\nFL_ORIG_KERNELS_STANDALONE (59 MODULES): %s (%d failures)\n", fails ? "FAIL" : "PASS", fails);
     return fails ? 1 : 0;
 }
