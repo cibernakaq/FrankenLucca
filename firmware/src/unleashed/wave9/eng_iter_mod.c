@@ -12,6 +12,8 @@
 #include "../ul_dsp_compat.h"
 #include "../../fl_simd.h"
 
+#include "../../fl_orig/kernels/iter_mod_kernel.h"
+
 #ifndef ENGI_ITER_MOD
 #define ENGI_ITER_MOD 93u
 #endif
@@ -23,16 +25,7 @@ static const char *const N_ITM_MODE[] = {
     "FIS SIN", "MOD-FM", "WPPM", "DUAL HYB", 0
 };
 
-typedef struct {
-    float ph;
-    float mod_ph;
-    fm_adaa2_t adaa_l, adaa_r;
-    float dc_lx, dc_ly, dc_rx, dc_ry;
-    float lp_l, lp_r;
-    float f0;
-    float vel_g;
-    uint8_t active;
-} itm_voice_t;
+typedef fl_itm_voice_t itm_voice_t;
 
 typedef struct {
     itm_voice_t v[ITM_POLY];
@@ -47,53 +40,7 @@ static void itm_note_on(track_t *t, voice_t *v)
     uint32_t vi = (uint32_t)(v - t->v) % ITM_POLY;
     if (p >= NPART) return;
     itm_mem_t *mem = (itm_mem_t *)ENG_MEM(p);
-    itm_voice_t *vs = &mem->v[vi];
-    vs->f0 = 440.0f * fm_exp2f(((float)v->note - 69.0f) * (1.0f / 12.0f));
-    vs->vel_g = 0.30f + 0.70f * ((float)(v->vel ? v->vel : 100u) * (1.0f / 127.0f));
-    vs->ph = 0.0f;
-    vs->mod_ph = 0.0f;
-    fm_adaa2_init(&vs->adaa_l);
-    fm_adaa2_init(&vs->adaa_r);
-    vs->dc_lx = vs->dc_ly = vs->dc_rx = vs->dc_ry = 0.0f;
-    vs->lp_l = vs->lp_r = 0.0f;
-    vs->active = 1u;
-}
-
-static inline float itm_sample(uint32_t mode, float ph, float mph, float r_idx, uint32_t iters, float asym)
-{
-    float s = fm_sin_turns(ph);
-    float m = fm_sin_turns(mph);
-    uint32_t k;
-    switch (mode) {
-    case 0u: { /* Di Scipio Functional Iteration Synthesis: y = sin(r * sin(...)) */
-        float x = s + asym * 0.35f * m;
-        for (k = 0u; k < iters; k++) {
-            float g = 0.25f + r_idx * (0.28f + 0.04f * (float)k);
-            x = fm_sin_turns(x * g);
-        }
-        return x;
-    }
-    case 1u: { /* Lazzarini ModFM: exp(k * (cos(mph) - 1)) * cos(ph) */
-        float k_fm = 0.2f + r_idx * 3.8f;
-        float env = fm_expf(k_fm * (fm_sin_turns(mph + 0.25f) - 1.0f));
-        float env2 = fm_expf(k_fm * 0.65f * (fm_sin_turns(mph + 0.25f + asym * 0.5f) - 1.0f));
-        return fm_sin_turns(ph + 0.25f) * (0.65f * env + 0.35f * env2);
-    }
-    case 2u: { /* DAFx 24-25 Wavelet-Packet Phase Modulation */
-        float win = 0.5f - 0.5f * fm_sin_turns(ph + 0.25f);
-        float w1 = fm_sin_turns(ph * (1.0f + (float)iters) + r_idx * 0.45f * m);
-        float w2 = fm_sin_turns(mph + asym * 0.5f * w1);
-        return (w1 * win + 0.45f * w2 * (1.0f - win)) * 0.95f;
-    }
-    default: { /* DUAL HYB: ModFM feeding 2-step FIS */
-        float k_fm = 0.15f + r_idx * 2.4f;
-        float mf = fm_sin_turns(ph + 0.25f) * fm_expf(k_fm * (fm_sin_turns(mph + 0.25f) - 1.0f));
-        float x = mf + asym * 0.30f * s;
-        for (k = 0u; k < (iters > 2u ? 2u : iters); k++)
-            x = fm_sin_turns(x * (0.35f + r_idx * 0.32f));
-        return x;
-    }
-    }
+    fl_itm_note_on(&mem->v[vi], v->note, v->vel);
 }
 
 static void iter_mod_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)
@@ -102,71 +49,16 @@ static void iter_mod_render_f32(track_t *t, voice_t *v, float *out_l, float *out
     uint32_t vi = (uint32_t)(v - t->v) % ITM_POLY;
     if (p >= NPART || !out_l || !out_r || n == 0u || n > CTL) return;
     itm_mem_t *mem = (itm_mem_t *)ENG_MEM(p);
-    itm_voice_t *vs = &mem->v[vi];
-    if (!vs->active) return;
-
-    uint32_t mode   = (uint32_t)clamp(t->p[P_E0], 0, 3);
-    float r_idx     = (float)clamp(t->p[P_E1], 0, 127) * (1.0f / 127.0f);
-    uint32_t iters  = 1u + (uint32_t)(clamp(t->p[P_E2], 0, 127) >> 5); /* 1..4 */
-    float ratio     = 0.5f + (float)clamp(t->p[P_E3], 0, 127) * (7.5f / 127.0f);
-    float asym      = (float)clamp(t->p[P_E4], 0, 127) * (1.0f / 127.0f);
-    float damp01    = (float)clamp(t->p[P_E5], 0, 127) * (1.0f / 127.0f);
-    float drv01     = (float)clamp(t->p[P_E6], 0, 127) * (1.0f / 127.0f);
-    float spread    = (float)clamp(t->p[P_E7], 0, 127) * (1.0f / 127.0f);
-
+    fl_orig_voice_in_t in;
+    uint32_t k;
+    memset(&in, 0, sizeof in);
+    in.sample_rate = (float)FS;
+    in.gate = (uint8_t)(v->gate ? 1u : 0u);
+    for (k = 0u; k < 8u; k++) in.p[k] = t->p[P_E0 + k];
     float a0 = m ? ((float)m->amp0 * (1.0f / 32768.0f)) : 1.0f;
     float a1 = m ? ((float)m->amp1 * (1.0f / 32768.0f)) : a0;
-    float da = (a1 - a0) / (float)n;
-    float gain_cur = a0 * vs->vel_g;
-    float gain_step = da * vs->vel_g;
-    if (a0 <= 1e-6f && a1 <= 1e-6f && !v->gate) return;
-
-    float f0 = vs->f0;
-    if (m && m->inc > 0u) {
-        float tgt = (float)m->inc * ((float)FS / 4294967296.0f);
-        if (tgt > 20.0f && tgt < 6000.0f) f0 = tgt;
-    }
-    /* 4x oversampled phase increment */
-    float dt_os = (f0 / (float)FS) * 0.25f;
-    float mdt_os = dt_os * ratio;
-    float lp_c = fm_clampf(0.18f + (1.0f - damp01) * 0.72f, 0.06f, 0.94f);
-    float drv_g = 1.0f + drv01 * 2.2f;
-    float drv_comp = 1.0f / (1.0f + drv01 * 0.65f);
-
-    float ph = vs->ph, mph = vs->mod_ph;
-    float dclx = vs->dc_lx, dcly = vs->dc_ly, dcrx = vs->dc_rx, dcry = vs->dc_ry;
-    float lpl = vs->lp_l, lpr = vs->lp_r;
-    uint32_t i, os;
-    int mono_fast = (spread <= 1e-4f);
-    for (i = 0u; i < n; i++) {
-        float sl = 0.0f, sr = 0.0f;
-        for (os = 0u; os < 4u; os++) {
-            float xl = itm_sample(mode, ph, mph, r_idx, iters, asym) * drv_g;
-            float yl_os = fm_tanh_adaa2(xl, &vs->adaa_l);
-            sl += yl_os;
-            if (mono_fast) {
-                sr += yl_os;
-            } else {
-                float xr = itm_sample(mode, ph, mph + spread * 0.12f, r_idx, iters, asym) * drv_g;
-                sr += fm_tanh_adaa2(xr, &vs->adaa_r);
-            }
-            ph += dt_os; if (ph >= 1.0f) ph -= 1.0f;
-            mph += mdt_os; if (mph >= 1.0f) mph -= 1.0f;
-        }
-        sl *= 0.25f * drv_comp;
-        sr *= 0.25f * drv_comp;
-        lpl += lp_c * (sl - lpl);
-        lpr += lp_c * (sr - lpr);
-        float yl = lpl - dclx + 0.996f * dcly; dclx = lpl; dcly = yl;
-        float yr = lpr - dcrx + 0.996f * dcry; dcrx = lpr; dcry = yr;
-        out_l[i] += yl * 0.85f * gain_cur;
-        out_r[i] += yr * 0.85f * gain_cur;
-        gain_cur += gain_step;
-    }
-    vs->ph = ph; vs->mod_ph = mph;
-    vs->dc_lx = fm_flush(dclx); vs->dc_ly = fm_flush(dcly);
-    vs->dc_rx = fm_flush(dcrx); vs->dc_ry = fm_flush(dcry);
-    vs->lp_l = fm_flush(lpl); vs->lp_r = fm_flush(lpr);
+    float tgt_hz = (m && m->inc > 0u) ? ((float)m->inc * ((float)FS / 4294967296.0f)) : 0.0f;
+    fl_itm_render_f32(&mem->v[vi], &in, a0, a1, tgt_hz, out_l, out_r, n);
 }
 
 static void itm_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)

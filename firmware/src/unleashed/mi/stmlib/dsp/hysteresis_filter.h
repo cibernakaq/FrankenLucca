@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 // Copyright 2019 Emilie Gillet.
 //
 // Author: Emilie Gillet (emilie.o.gillet@gmail.com)

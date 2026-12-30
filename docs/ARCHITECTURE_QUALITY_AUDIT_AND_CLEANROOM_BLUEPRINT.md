@@ -107,8 +107,21 @@ This document preserves our full software-engineering audit and establishes the 
 |---|---|---|---|
 | **Wave 1 (P0)** | Surgical RT-safety, ARM64 barriers, DAW LV2/CLAP/VST3/X11/Win32 bugs, JNI null-checks/locks, BLE MIDI, `MainActivity` lifecycle/I/O, parser & `userdsp_wasm` bounds. | Low / `1×` | **Shipped (`v5.60` / `5.5.14`, `code 85`)** |
 | **Wave 2 (P1)** | Unified LiteRT + `onTrimMemory()`, Compose `drawWithCache`/`derivedStateOf`/`@Immutable`, single `wasm3`, ASan/UBSan CI (`5` suites), Android CI (`0` lint errors), R8 (`22.2 MB`, `-57%`). | Low–Med / `1.5–2×` | **Shipped (`v5.61`–`v5.62` / `5.5.15`–`5.5.17 LTS`, `code 86–88`)** |
-| **Wave 3A (P2)** | Incremental splits of `FaceplateState.kt` / `ed_crv_handle()` when modified. | Medium / `2–3×` | Opportunistic |
+| **Wave 3A (P2)** | Incremental splits of `FaceplateState.kt` / `ed_crv_handle()` when modified. | Medium / `2–3×` | **Tier 1 (`R1–R3`) Shipped (`v5.63` / `5.5.18`)** |
 | **Wave 3B (Total Core Refactor)** | Remove unity-build & encapsulate `~844` globals into `fl_core_t*`. | Very High / `8–15×` | **Deferred to Clean-Room V2** |
+
+### Tier 1 Provenance & Kernel Isolation Results (`v5.63` / `Studio 5.5.18`, `code = 89`)
+
+Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SPDX headers, `0` `fl_orig/` GPL header leaks):
+
+| Repo | Total | Bucket A (Permissive) | Bucket B (Adapter on GPL) | Bucket B (Isolated Zero-GPL) | Bucket C (LGPL Optional) | Bucket C (Third-Party GPL) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Core** | `736` files / `390,416` LOC | `293` / `103,033` (`26.4%`) | `163` / `108,164` (`27.7%`) | **`16` / `5,644` (`1.4%`)** | `1` / `272` (`0.1%`) | `263` / `173,303` (`44.4%`) |
+| **Studio** | `209` files / `98,977` LOC | `2` / `1,497` (`1.5%`) | `54` / `28,176` (`28.5%`) | **`18` / `10,677` (`10.8%`)** | — | `135` / `58,627` (`59.2%`) |
+
+- **Ola R1:** `PROVENANCE_MANIFEST.json` in both repos + `audit_provenance.py --strict` in Layer-0 `audit_static_invariants.py` + `270` Core & `2` `mts_esp` SPDX headers + dual-license `MPL-2.0 OR GPL-3.0-only` on `fl_simd.h`, `fl_hal.h`, `fl_mc_posix.{h,c}`.
+- **Ola R2:** Split `FaceplateState.kt` (`6,782 → 1,783` LOC, `-73.7%`) into `protocol/WorkstationSysEx.kt`, `protocol/WorkstationSysExReplies.kt`, `state/WorkstationDeckModels.kt`, and `state/WorkstationEngineCatalog.kt`; eliminated raw `0xF0`/`0x7D` SysEx builders across 9 UI files; added `ProtocolBoundaryTest`.
+- **Ola R3:** Extracted 10 pure C11 zero-GPL kernels under `firmware/src/fl_orig/kernels/` (`ITER-MOD`, `WASSERSTEIN`, `PHISEM`, `PORT-HAM`, `QUANTUM`, `MORPHO-RD`, `TZFM-LPG`, `WIND-BOW`, `TEXTURA`, `RAVE-AI`), fixed 3 file-scope globals in `eng_wasserstein.c`, fixed `flm_fold_F2` periodicity and double-precision `flm_tanh_adaa1`, and wired `tests/test_fl_orig_kernels_standalone.c` into both `arm64-sbc-cross-compile` and `linux-x64-asan-ubsan` CI (`6th` suite).
 
 ---
 

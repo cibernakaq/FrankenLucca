@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: GPL-3.0-only */
+/* SPDX-License-Identifier: MPL-2.0 OR GPL-3.0-only */
+/* FL-Provenance: ORIGINAL_SOLO_AUTHORED */
 /* Explicit portable C11 Hardware Abstraction Layer (HAL) contract for
  * FrankenLucca Unleashed hosts:
  *   - Android arm64-v8a (RemoteFM1Android / RFMEngine.cpp)

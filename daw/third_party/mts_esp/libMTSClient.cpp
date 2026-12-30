@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: 0BSD */
 /*
 Copyright (C) 2021 by ODDSound Ltd. info@oddsound.com
 

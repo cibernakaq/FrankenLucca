@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: GPL-3.0-only */
+/* SPDX-License-Identifier: MPL-2.0 OR GPL-3.0-only */
+/* FL-Provenance: ORIGINAL_SOLO_AUTHORED */
 /* Reusable POSIX / Linux ARM64 / Android / Win32 multi-core worker pool
  * extracted from daw/src/fl_android_native.c for FrankenLucca Unleashed.
  *

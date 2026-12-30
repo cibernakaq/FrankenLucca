@@ -60,6 +60,11 @@ jobs:
           aarch64-linux-gnu-gcc -O3 -march=armv8-a+simd -mcpu=cortex-a76 -Wall -Wextra -Werror \
             -Ifirmware/src tests/test_fl_simd_unit.c -lm -o build/test_fl_simd_arm64
 
+      - name: Cross-compile standalone fl_orig pure C11 kernels for ARM64 NEON
+        run: |
+          aarch64-linux-gnu-gcc -std=c11 -O3 -march=armv8-a+simd -mcpu=cortex-a76 -Wall -Wextra -Werror \
+            -Ifirmware/src/fl_orig -Ifirmware/src tests/test_fl_orig_kernels_standalone.c -lm -o build/test_fl_orig_kernels_arm64
+
       - name: Check zero platform header leaks in firmware/src/
         run: |
           ! grep -rnE '^\s*#\s*include\s*[<"](jni\.h|android/|windows\.h|winsock2?\.h)[>"]' firmware/src/
@@ -105,6 +110,8 @@ jobs:
           ./build/asan/test_f12_ulp3_roundtrip
           clang $SAN $INC tests/test_midi_file_smf.c build/host/mi_obj/libmi_dsp.a -lstdc++ -lm -lpthread -o build/asan/test_midi_file_smf
           ./build/asan/test_midi_file_smf
+          clang $SAN -std=c11 -Wall -Wextra -Werror -Ifirmware/src/fl_orig -Ifirmware/src tests/test_fl_orig_kernels_standalone.c -lm -o build/asan/test_fl_orig_kernels_standalone
+          ./build/asan/test_fl_orig_kernels_standalone
 
   linux-x64-daw-plugins:
     runs-on: ubuntu-latest

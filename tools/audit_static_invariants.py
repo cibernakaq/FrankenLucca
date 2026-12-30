@@ -72,9 +72,11 @@ def check_kotlin_param_ids() -> None:
     names = [t.strip() for t in re.split(r"[,\n]+", body) if t.strip()]
     c_map = {nm: idx for idx, nm in enumerate(names)}
 
-    kt_path = STUDIO / "app/src/main/java/com/quixotic7/remotefm1/ui/faceplate/FaceplateState.kt"
+    kt_path = STUDIO / "app/src/main/java/com/quixotic7/remotefm1/ui/faceplate/protocol/WorkstationSysEx.kt"
     if not kt_path.is_file():
-        print("WARN: RemoteFM1Android FaceplateState.kt not found, skipping Kotlin P_* check")
+        kt_path = STUDIO / "app/src/main/java/com/quixotic7/remotefm1/ui/faceplate/FaceplateState.kt"
+    if not kt_path.is_file():
+        print("WARN: RemoteFM1Android WorkstationSysEx.kt / FaceplateState.kt not found, skipping Kotlin P_* check")
         return
     kt_txt = kt_path.read_text(encoding="utf-8", errors="ignore")
     checked = 0
@@ -229,7 +231,8 @@ def check_qa_hardcoded_counts() -> None:
 def check_sequencer_parity() -> None:
     """Check 9 (v5.35/v5.36): 72 phrase count clamp, no CC 16 / CC 80..87 hijacks, op 94 sub 30..35 parity."""
     bad = []
-    fs_kt = STUDIO / "app" / "src" / "main" / "java" / "com" / "quixotic7" / "remotefm1" / "ui" / "faceplate" / "FaceplateState.kt"
+    ws_kt = STUDIO / "app" / "src" / "main" / "java" / "com" / "quixotic7" / "remotefm1" / "ui" / "faceplate" / "protocol" / "WorkstationSysEx.kt"
+    fs_kt = ws_kt if ws_kt.is_file() else (STUDIO / "app" / "src" / "main" / "java" / "com" / "quixotic7" / "remotefm1" / "ui" / "faceplate" / "FaceplateState.kt")
     ph_h = ROOT / "firmware" / "src" / "unleashed" / "ul_seq_phrases.h"
     dm_kt = STUDIO / "app" / "src" / "main" / "java" / "com" / "quixotic7" / "remotefm1" / "ui" / "faceplate" / "deck" / "DeckMutateSeqMidiTab.kt"
     if fs_kt.is_file() and ph_h.is_file():
@@ -286,12 +289,13 @@ def check_v536_fx_env_lfo_arp_parity() -> None:
         et = ed_c.read_text(encoding="utf-8", errors="ignore")
         if "ul_v536_sysex_handle" not in et or ("sub >= 36u && sub <= 43u" not in et and "sub >= 36u && sub <= 44u" not in et):
             bad.append("caravel/editor_crv.c missing ul_v536_sysex_handle dispatch for sub 36..44")
-    fs_kt = STUDIO / "app" / "src" / "main" / "java" / "com" / "quixotic7" / "remotefm1" / "ui" / "faceplate" / "FaceplateState.kt"
+    ws_kt = STUDIO / "app" / "src" / "main" / "java" / "com" / "quixotic7" / "remotefm1" / "ui" / "faceplate" / "protocol" / "WorkstationSysEx.kt"
+    fs_kt = ws_kt if ws_kt.is_file() else (STUDIO / "app" / "src" / "main" / "java" / "com" / "quixotic7" / "remotefm1" / "ui" / "faceplate" / "FaceplateState.kt")
     if fs_kt.is_file():
         fs_txt = fs_kt.read_text(encoding="utf-8", errors="ignore")
         for sub in (36, 37, 38, 40, 42):
             if f"CMD_V524_CTRL, {sub}," not in fs_txt:
-                bad.append(f"FaceplateState.kt missing CMD_V524_CTRL sub {sub} encoder")
+                bad.append(f"WorkstationSysEx.kt missing CMD_V524_CTRL sub {sub} encoder")
     mm_kt = STUDIO / "app" / "src" / "main" / "java" / "com" / "quixotic7" / "remotefm1" / "ui" / "faceplate" / "ModMatrixOverlay.kt"
     if mm_kt.is_file():
         mt = mm_kt.read_text(encoding="utf-8", errors="ignore")
@@ -344,6 +348,21 @@ def check_website_docs_sync() -> None:
         fail(msg)
 
 
+def check_provenance_audit() -> None:
+    """Check 13: PROVENANCE_MANIFEST.json, SPDX coverage & zero fl_orig/ GPL leaks."""
+    import subprocess
+    script = ROOT / "tools" / "audit_provenance.py"
+    if not script.is_file():
+        fail("Missing tools/audit_provenance.py")
+        return
+    r = subprocess.run([sys.executable, str(script), "--strict"], capture_output=True, text=True)
+    if r.returncode == 0:
+        line = (r.stdout or "").strip().splitlines()[-1] if (r.stdout or "").strip() else "provenance clean"
+        ok(line.removeprefix("OK:   "))
+    else:
+        fail(f"audit_provenance.py failed: {(r.stdout + r.stderr).strip()[:300]}")
+
+
 def main() -> int:
     check_header_leaks()
     check_fx_parity()
@@ -357,6 +376,7 @@ def main() -> int:
     check_v536_fx_env_lfo_arp_parity()
     check_ed_crv_no_opcode_hijack()
     check_website_docs_sync()
+    check_provenance_audit()
     if FAILS:
         print(f"\nAUDIT FAILED: {len(FAILS)} issue(s)")
         return 1

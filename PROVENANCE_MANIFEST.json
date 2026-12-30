@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 1,
+  "repository": "cibernakaq/FrankenLucca",
+  "binaryLicense": "GPL-3.0-only",
+  "description": "Auditable provenance manifest differentiating permissive third-party dependencies (Bucket A), FrankenLucca solo-authored original code (Bucket B: isolated zero-GPL vs GPL adapters), and inherited third-party GPL-3.0 code (Bucket C).",
+  "isolationGate": {
+    "isolatedDirs": [
+      "firmware/src/fl_orig"
+    ],
+    "forbiddenIncludes": [
+      "core.h",
+      "dsp_float.h",
+      "ul_dsp_compat.h",
+      "felucca_tables.h",
+      "felucca.c",
+      "voice.c",
+      "fx.c",
+      "ui.c",
+      "seq.c",
+      "params.c"
+    ],
+    "forbiddenSymbolRegexes": [
+      "\\btrk\\b",
+      "\\bsong\\b",
+      "\\bui\\.",
+      "\\bENG_MEM\\b",
+      "\\bNPART\\b",
+      "\\bNTRK\\b"
+    ]
+  },
+  "rules": [
+    {
+      "glob": "firmware/src/fl_orig/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ISOLATED_ZERO_GPL",
+      "expectedSpdx": "MPL-2.0 OR GPL-3.0-only",
+      "origin": "FrankenLucca solo-authored pure C11 multi-instance DSP kernels"
+    },
+    {
+      "glob": "firmware/src/fl_simd.h",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ISOLATED_ZERO_GPL",
+      "expectedSpdx": "MPL-2.0 OR GPL-3.0-only",
+      "origin": "FrankenLucca portable 4-lane float32 SIMD abstraction (NEON/SSE2/scalar)"
+    },
+    {
+      "glob": "platform/fl_hal.h",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ISOLATED_ZERO_GPL",
+      "expectedSpdx": "MPL-2.0 OR GPL-3.0-only",
+      "origin": "FrankenLucca portable platform HAL contract"
+    },
+    {
+      "glob": "platform/fl_mc_posix.*",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ISOLATED_ZERO_GPL",
+      "expectedSpdx": "MPL-2.0 OR GPL-3.0-only",
+      "origin": "FrankenLucca POSIX/futex multi-core worker pool"
+    },
+    {
+      "glob": "platform/sbc_host_stub.c",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "MPL-2.0 OR GPL-3.0-only",
+      "origin": "FrankenLucca ARM64 SBC host self-test stub"
+    },
+    {
+      "glob": "daw/third_party/mts_esp/**",
+      "bucket": "BUCKET_A_PERMISSIVE",
+      "tier": "PERMISSIVE_DEP",
+      "expectedSpdx": "0BSD",
+      "origin": "ODDSound MTS-ESP client (CREDITS.md)"
+    },
+    {
+      "glob": "daw/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca clean-room CLAP/LV2/VST3 wrappers & native C++ DAW GUI"
+    },
+    {
+      "glob": "firmware/src/unleashed/mi/**",
+      "bucket": "BUCKET_A_PERMISSIVE",
+      "tier": "PERMISSIVE_DEP",
+      "expectedSpdx": "MIT",
+      "origin": "Mutable Instruments eurorack/stmlib by Emilie Gillet (CREDITS.md); integration glue by KARMA/FrankenLucca"
+    },
+    {
+      "glob": "firmware/src/unleashed/p5_saadet/**",
+      "bucket": "BUCKET_A_PERMISSIVE",
+      "tier": "PERMISSIVE_DEP",
+      "expectedSpdx": "MPL-2.0",
+      "origin": "Saadet Prophet-5 Rev 4 DSP by Kerem Kilic / Ellic Studio (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/keytouch.*",
+      "bucket": "BUCKET_A_PERMISSIVE",
+      "tier": "PERMISSIVE_DEP",
+      "expectedSpdx": "MPL-2.0",
+      "origin": "fm1-base keytouch by Charles Vestal (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/fm6_core.c",
+      "bucket": "BUCKET_A_PERMISSIVE",
+      "tier": "PERMISSIVE_DEP",
+      "expectedSpdx": "Apache-2.0",
+      "origin": "Dexed msfa 6-op FM core (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/adpcm_dsp.c",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "LGPL_OPTIONAL",
+      "expectedSpdx": "LGPL-2.1-or-later",
+      "origin": "snes_spc optional ADPCM DSP (CREDITS.md, off by default)"
+    },
+    {
+      "glob": "firmware/src/unleashed/caravel/**",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Caravel 1.2.2 by bonszaimusic (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/unleashed/stallion/**",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Stallion 1.1 by Eberon Ltd (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/unleashed/p600/**",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Guru-600 by Marc Massé (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/unleashed/tessera/**",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Tessera by Theo Dainis / Thomas Bradley (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/unleashed/qg/**",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Quantum GammaWave by Guillermo Lauria (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/unleashed/dsp_float.h",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "X0X fastmath.h by Charles Vestal (CREDITS.md)"
+    },
+    {
+      "glob": "firmware/src/unleashed/wave9/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca Wave 9 original frontier engine adapters"
+    },
+    {
+      "glob": "firmware/src/unleashed/wave8/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca Wave 8 original engine adapters"
+    },
+    {
+      "glob": "firmware/src/unleashed/wave7/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca Wave 7 original neural/wavelet engine adapters"
+    },
+    {
+      "glob": "firmware/src/unleashed/wave6/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca Wave 6 original synthesis engine adapters"
+    },
+    {
+      "glob": "firmware/src/unleashed/wave5/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca Wave 5 original synthesis engine adapters"
+    },
+    {
+      "glob": "firmware/src/unleashed/seq_pro/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca modern sequencing / Aksak / FS2002 / FL-PAT v2 / FL-GEN-EDIT"
+    },
+    {
+      "glob": "firmware/src/unleashed/gen/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca GEN LAB PRO academic & frontier generative sequencers"
+    },
+    {
+      "glob": "firmware/src/unleashed/lote12/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca HYPER8 / VOX SING original engines"
+    },
+    {
+      "glob": "firmware/src/unleashed/lote19/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca SEEDS original engine"
+    },
+    {
+      "glob": "firmware/src/unleashed/lote20/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca VITALIS / FRODHES / BS-MONO / GRIMM original engines"
+    },
+    {
+      "glob": "firmware/src/unleashed/lote21/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca FAUNA bioacoustics original engine"
+    },
+    {
+      "glob": "firmware/src/unleashed/lote22/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca USER DSP original engine"
+    },
+    {
+      "glob": "firmware/src/unleashed/lote23/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca PULSAR / SCANNED original engines"
+    },
+    {
+      "glob": "firmware/src/unleashed/lote24/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca MOSAIC / ATTRACTOR / SPECTRA original engines"
+    },
+    {
+      "glob": "firmware/src/unleashed/lote*/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "FrankenLucca Unleashed feature extensions (lote01..lote18)"
+    },
+    {
+      "glob": "firmware/src/unleashed/**",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Felucca Unleashed integration, Surge/DUELL/FuMi-1/Skiff ports & generated tables"
+    },
+    {
+      "glob": "firmware/src/generated/**",
+      "bucket": "BUCKET_B_ORIGINAL_FRANKENLUCCA",
+      "tier": "ADAPTER_ON_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Generated headers from FrankenLucca build tooling"
+    },
+    {
+      "glob": "firmware/src/**",
+      "bucket": "BUCKET_C_THIRD_PARTY_GPL",
+      "tier": "THIRD_PARTY_GPL",
+      "expectedSpdx": "GPL-3.0-only",
+      "origin": "Inherited Felucca 1.8.4 core shell (Hügelton Instruments / contributors, CREDITS.md)"
+    }
+  ]
+}

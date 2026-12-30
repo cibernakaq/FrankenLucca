@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: GPL-3.0-only */
+/* SPDX-License-Identifier: MPL-2.0 OR GPL-3.0-only */
+/* FL-Provenance: ORIGINAL_SOLO_AUTHORED */
 /* Portable 4-lane float32 SIMD & FTZ/DAZ abstraction for FrankenLucca Unleashed.
  *
  * Targets:
