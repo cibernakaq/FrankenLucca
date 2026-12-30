@@ -13,6 +13,8 @@
  * mock-ups they follow: p600/maquettes/mock3d_v2.py */
 typedef int32_t q16;                                  /* Q16 */
 #define FXC(x) ((q16)((x) * 65536.0))
+#define fmul g3d_fmul
+#define fdiv g3d_fdiv
 static __attribute__((noinline)) q16 fmul(q16 a, q16 b) { return (q16)(((int64_t)a * b) >> 16); }
 /* n / d with 32-bit divisions only (the toolchain has no 64-bit one): both brought down until n fits */
 static __attribute__((noinline)) int32_t g3_sdiv(int64_t n, int32_t d)
@@ -1742,3 +1744,5 @@ static __attribute__((minsize)) void g3_draw(uint32_t kind)
     g3_add = 0;
     g3_alpha = 256;
 }
+#undef fmul
+#undef fdiv
