@@ -94,4 +94,4 @@ python tools/run_qa.py --profile audit
 
 ---
 
-Prev: [42 — Core Protocol Dispatch Table, Thin-Host Boundary & Native Provenance](42_core_protocol_dispatch_thin_host_and_native_provenance.md) | [User Manual](../MANUAL.md) | [Architecture Audit & Clean-Room Blueprint](../ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md)
+Prev: [42 — Core Protocol Dispatch Table, Thin-Host Boundary & Native Provenance](42_core_protocol_dispatch_thin_host_and_native_provenance.md) | [User Manual](../MANUAL.md) | Next: [44 — V1 Gold: Portable SIMD Optimization, 65/65 Isolation & Parser Fuzz CI](44_v1_gold_simd_top6_isolation_and_parser_fuzz_ci.md)

@@ -161,6 +161,19 @@ Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SP
 - **Added in Tier 2C (`+5` pure C11 engine kernels, `+6,490` LOC → `100%` of original solo-authored engines isolated in `fl_orig/`):** `fauna_kernel.h` (`2,276` LOC; `eng_fauna.c` `2,475 → 357`), `vapro_kernel.h` (`313` LOC; `ul_vapro_wdf.h` kept in `eng_vapro.c`), `vitalis_spectral_kernel.h` (`1,070` LOC; `eng_vitalis.c` `2,875 → 2,064`), `grnsm_kernel.h` (`834` LOC; `eng_grnsm.c` `1,018 → 618`), and `hyper8_kernel.h` (`1,997` LOC; `eng_hyper8.c` `4,033 → 2,630`; `fmx_mipmap.h` isolated via callback). Verified `+0.00 dLUFS` drift (`0 / 73` engines flagged by `diff_engine_audio_qa.py`).
 - **`Ola R6` Surgical God-File Splits (`−4,163` LOC):** `ui_graph.c` (`8,826 → 6,971`, **`−1,855`** → `ui_graph_panels_hd.c`), `project.c` (`4,697 → 2,969`, **`−1,728`** → `project_f12.c`), and `fx.c` (`3,524 → 2,944`, **`−580`** → `fx_buses.c`). Tooling (`audit_static_invariants.py`, `sync_github_about.py`) updated to read `fx_buses.c`. Documented in [Tutorial 43](tutorials/43_tier2c_full_engine_isolation_and_god_file_modularity.md).
 
+### V1 Gold (`v5.68` / `Studio 5.5.23`, `code = 94`) Final Metrics
+
+Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SPDX headers, `0` `fl_orig/` GPL header leaks):
+
+| Repo | Total | Bucket A (Permissive) | Bucket B (Adapter on GPL) | Bucket B (Isolated Zero-GPL) | Bucket C (LGPL Optional) | Bucket C (Third-Party GPL) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Core (`v5.68`)** | `800` files / `397,763` LOC | `293` / `103,083` (`25.9%`) | `160` / `81,507` (`20.5%`) | **`72` / `39,165` (`9.8%`)** | `1` / `272` (`0.1%`) | `274` / `173,736` (`43.7%`) |
+| **Studio (`5.5.23`, incl. `native/rfmcore/`)** | `257` files / `117,119` LOC | `6` / `4,650` (`4.0%`) | `55` / `28,618` (`24.4%`) | **`19` / `10,953` (`9.4%`)** | — | `177` / `72,898` (`62.2%`) |
+
+- **Bloque A (`#88 MODULAR-X` + `65/65` standalone):** Isolated `modular_x_kernel.h` (`767` LOC; `eng_modular_x.c` `1,174 → 630` LOC), fixed `eng_hyper8.c:1900` `-Wpointer-sign`, and extended `test_fl_orig_kernels_standalone.c` `59 → 65` modules (`65/65 PASS` native + `-DFL_SIMD_FORCE_SCALAR=1` + ARM64 NDK clang `-Werror`).
+- **Bloque B (`Ola R7`, `−8,962` LOC):** Core `editor_crv.c` (`6,504 → 2,503` → `ed_crv_ws_ops.c` + `ed_crv_ext_ops.c`, `−4,001`) & `ui_graph.c` (`6,971 → 5,913` → `ui_graph_home_hd.c`, `−1,058`); Android `SoundLabV100Panels.kt` (`3,874 → 1,121` → `SoundLabUserDspAiPanels.kt` + `SoundLabMixerSurgePanels.kt`, `−2,753`) & `WorkstationControls.kt` (`3,507 → 2,357` → `WorkstationKnobsAndRails.kt`, `−1,150`).
+- **Bloque C (Top-6 SIMD `1.74×` + Fuzz CI + DAW `/W3`):** Combined Top-6 `chord4` reduced `733.36 → 420.59 µs` (`−42.6%`; `0/73` engines flagged by `diff_engine_audio_qa.py`); added `tests/test_parsers_fuzz_asan.c` (`2,404` deterministic cases, 7th CI `ASan+UBSan` suite); enabled `/W3` / `-Wall -Wextra` on `userdsp_wasm.cpp` in `daw/CMakeLists.txt` (`VERSION 5.68.0`). Documented in [Tutorial 44](tutorials/44_v1_gold_simd_top6_isolation_and_parser_fuzz_ci.md).
+
 ---
 
 ## 5. Staged Clean-Room V2 Strategy (Near-Future Option · License TBD)

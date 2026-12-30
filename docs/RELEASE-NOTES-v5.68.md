@@ -46,3 +46,7 @@ Zero-behavior-change modular extractions with balanced `#if/#endif` and SPDX L1 
 - `--profile diversity`: **`1/1 PASS`** (`73/73`, `low_div=0`) · `--profile bench`: **`3/3 PASS`** (`73/73`, `total_nans=0`)
 - `test_v539_targeted_fixes_qa`: **`5/5 PASS`**
 - `diff_engine_audio_qa.py` vs `v5.67`: **`0 / 73` engines flagged** (only 4 chaotic double-pendulum `#95 PORT-HAM` presets and `+0.05 dB` `#88 MODULAR-X CHAOS FM` drifted, all `sat=0.000` within `master_qc --strict`).
+
+### Deep Documentation Refresh, New `Tutorial 44` & 5 Promo Flyers
+- **New [`Tutorial 44 — V1 Gold: Portable SIMD Optimization, 65/65 Isolation & Parser Fuzz CI`](tutorials/44_v1_gold_simd_top6_isolation_and_parser_fuzz_ci.md)** covering `#88 MODULAR-X`, `65/65` standalone proof, Top-6 `fl_simd.h` optimizations, `Ola R7` splits, and `test_parsers_fuzz_asan`.
+- Deep-updated [`docs/MANUAL.md`](MANUAL.md), [`docs/WORKSTATION-MANUAL.md`](WORKSTATION-MANUAL.md), [`docs/ENGINE_ACADEMIC_REFERENCES.md`](ENGINE_ACADEMIC_REFERENCES.md), [`docs/ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md`](ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md), and synced `site/index.html` via `tools/sync_website_docs.py`.
