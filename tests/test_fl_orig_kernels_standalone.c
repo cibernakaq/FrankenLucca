@@ -466,7 +466,7 @@ int main(void)
         fl_tzfm_voice_t *v1 = (fl_tzfm_voice_t *)calloc(1, sizeof(*v1));
         fl_tzfm_voice_t *v2 = (fl_tzfm_voice_t *)calloc(1, sizeof(*v2));
         fl_tzfm_voice_t *vd = (fl_tzfm_voice_t *)calloc(1, sizeof(*vd));
-        fl_tzfm_note_on(v1, in1.p, 0u, 108u); fl_tzfm_note_on(v2, in2.p, 1u, 108u); fl_tzfm_note_on(vd, in1.p, 0u, 108u);
+        fl_tzfm_note_on(v1, in1.p, 0u, 108u, 0); fl_tzfm_note_on(v2, in2.p, 1u, 108u, 0); fl_tzfm_note_on(vd, in1.p, 0u, 108u, 0);
         for (uint32_t b = 0u; b < N_BLOCKS; b++) {
             fl_tzfm_render_f32(v1, &in1, 0u, 220.0f / FS_TEST, 0.7f, 0.8f, 0.8f, 0.9f, 0.35f, 0.0f, 0.0f, 0, l1 + b * BLK, r1 + b * BLK, BLK);
             fl_tzfm_render_f32(v2, &in2, 1u, 440.0f / FS_TEST, 0.7f, 0.8f, 0.8f, 0.9f, 0.35f, 0.0f, 0.0f, 0, l2 + b * BLK, r2 + b * BLK, BLK);
@@ -582,9 +582,9 @@ int main(void)
         fl_collide_nl_vst_t *v1 = (fl_collide_nl_vst_t *)calloc(1, sizeof(*v1));
         fl_collide_nl_vst_t *v2 = (fl_collide_nl_vst_t *)calloc(1, sizeof(*v2));
         fl_collide_nl_vst_t *vd = (fl_collide_nl_vst_t *)calloc(1, sizeof(*vd));
-        fl_cnl_note_on(v1, in1.p, 220.0f / FS_TEST, 108u, 4, 111u);
-        fl_cnl_note_on(v2, in2.p, 440.0f / FS_TEST, 108u, 4, 222u);
-        fl_cnl_note_on(vd, in1.p, 220.0f / FS_TEST, 108u, 4, 111u);
+        fl_cnl_note_on(v1, in1.p, 220.0f / FS_TEST, 108u, 4, 111u, 0);
+        fl_cnl_note_on(v2, in2.p, 440.0f / FS_TEST, 108u, 4, 222u, 0);
+        fl_cnl_note_on(vd, in1.p, 220.0f / FS_TEST, 108u, 4, 111u, 0);
         for (uint32_t b = 0u; b < N_BLOCKS; b++) {
             fl_cnl_render_f32(v1, in1.p, FS_TEST, 0u, 220.0f / FS_TEST, 0.0f, 0.0f, 0.8f, 0.7f, 0u, 1u, 0.8f, 0.8f, 1u, 1.0f, NULL, l1 + b * BLK, r1 + b * BLK, BLK);
             fl_cnl_render_f32(v2, in2.p, FS_TEST, 1u, 440.0f / FS_TEST, 0.0f, 0.0f, 0.8f, 0.7f, 0u, 1u, 0.8f, 0.8f, 1u, 1.0f, NULL, l2 + b * BLK, r2 + b * BLK, BLK);

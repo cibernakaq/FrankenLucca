@@ -376,6 +376,76 @@ int main(void)
             if (hratio >= 0.08f) ok3 = 0;
             printf("  COLLIDE-NL pi=%u (%s) hi_ratio=%.4f\n", pis[idx], ENGINES[86u]->presets[pis[idx]].name, hratio);
         }
+        /* v5.66: Gate double-fade voice-steal clicks on MAGNETIC SPRING (pi=28) & TZFM-LPG poly steal */
+        {
+            static const uint8_t ns_mag[12] = { 60, 64, 67, 72, 60, 72, 48, 84, 60, 62, 64, 65 };
+            int32_t lr[2 * CTL];
+            float p1L = 0.0f, p2L = 0.0f, p1R = 0.0f, p2R = 0.0f, max_d2 = 0.0f;
+            uint32_t samp = 0u;
+            reset_all();
+            trk_init_sound(&trk[0], 86u, 28u);
+            for (int r = 0; r < 12; r++) {
+                trk_note_on(&trk[0], ns_mag[r], 127u);
+                for (int b = 0; b < 50; b++) {
+                    ul_blk_id++; mix_block(lr, CTL);
+                    for (uint32_t k = 0u; k < CTL; k++) {
+                        float fl = ul_f32_out_valid ? ul_f32_out_l[k] : ((float)lr[2u * k] / 32768.0f);
+                        float fr = ul_f32_out_valid ? ul_f32_out_r[k] : ((float)lr[2u * k + 1u] / 32768.0f);
+                        if (samp >= 2u) {
+                            float d2l = fabsf(fl - 2.0f * p1L + p2L);
+                            float d2r = fabsf(fr - 2.0f * p1R + p2R);
+                            if (d2l > max_d2) max_d2 = d2l;
+                            if (d2r > max_d2) max_d2 = d2r;
+                        }
+                        p2L = p1L; p1L = fl; p2R = p1R; p1R = fr; samp++;
+                    }
+                }
+                trk_note_off(&trk[0], ns_mag[r]);
+                for (int b = 0; b < 10; b++) {
+                    ul_blk_id++; mix_block(lr, CTL);
+                    for (uint32_t k = 0u; k < CTL; k++) {
+                        float fl = ul_f32_out_valid ? ul_f32_out_l[k] : ((float)lr[2u * k] / 32768.0f);
+                        float fr = ul_f32_out_valid ? ul_f32_out_r[k] : ((float)lr[2u * k + 1u] / 32768.0f);
+                        if (samp >= 2u) {
+                            float d2l = fabsf(fl - 2.0f * p1L + p2L);
+                            float d2r = fabsf(fr - 2.0f * p1R + p2R);
+                            if (d2l > max_d2) max_d2 = d2l;
+                            if (d2r > max_d2) max_d2 = d2r;
+                        }
+                        p2L = p1L; p1L = fl; p2R = p1R; p1R = fr; samp++;
+                    }
+                }
+            }
+            if (max_d2 >= 0.055f) ok3 = 0;
+            printf("  COLLIDE-NL pi=28 diff-note retrigger maxD2=%.4f (limit <0.0550)\n", max_d2);
+        }
+        {
+            static const uint8_t ns_tzfm[10] = { 48, 52, 55, 60, 64, 67, 72, 76, 79, 84 };
+            int32_t lr[2 * CTL];
+            float p1L = 0.0f, p2L = 0.0f, p1R = 0.0f, p2R = 0.0f, max_d2 = 0.0f;
+            uint32_t samp = 0u;
+            reset_all();
+            trk_init_sound(&trk[0], 71u, 0u);
+            for (int r = 0; r < 10; r++) {
+                trk_note_on(&trk[0], ns_tzfm[r], 127u);
+                for (int b = 0; b < 80; b++) {
+                    ul_blk_id++; mix_block(lr, CTL);
+                    for (uint32_t k = 0u; k < CTL; k++) {
+                        float fl = ul_f32_out_valid ? ul_f32_out_l[k] : ((float)lr[2u * k] / 32768.0f);
+                        float fr = ul_f32_out_valid ? ul_f32_out_r[k] : ((float)lr[2u * k + 1u] / 32768.0f);
+                        if (samp >= 2u && b < 2) {
+                            float d2l = fabsf(fl - 2.0f * p1L + p2L);
+                            float d2r = fabsf(fr - 2.0f * p1R + p2R);
+                            if (d2l > max_d2) max_d2 = d2l;
+                            if (d2r > max_d2) max_d2 = d2r;
+                        }
+                        p2L = p1L; p1L = fl; p2R = p1R; p1R = fr; samp++;
+                    }
+                }
+            }
+            if (max_d2 >= 0.065f) ok3 = 0;
+            printf("  TZFM-LPG pi=0 poly-steal boundary maxD2=%.4f (limit <0.0650)\n", max_d2);
+        }
         printf("[%s] T3_COLLIDE_NOISE\n", ok3 ? "PASS" : "FAIL");
         if (!ok3) fail = 1;
     }

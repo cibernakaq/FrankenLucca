@@ -1,6 +1,6 @@
 # Tutorial 41 — Provenance Manifests, Pure C11 `fl_orig/` Kernels & Studio `protocol/` Boundary
 
-Prev: [40 — Live Performance Quad, `JUMP` & LTS Stack](40_live_performance_quad_quick_jump_silicon_probe_and_lts_guide.md) | [Manual Hub](../MANUAL.md) | Next: [Workstation Manual](../WORKSTATION-MANUAL.md)
+Prev: [40 — Live Performance Quad, `JUMP` & LTS Stack](40_live_performance_quad_quick_jump_silicon_probe_and_lts_guide.md) | [Manual Hub](../MANUAL.md) | Next: [42 — Core Protocol Dispatch Table & Native Provenance](42_core_protocol_dispatch_thin_host_and_native_provenance.md)
 
 *Understand how FrankenLucca cleanly separates permissive third-party dependencies, solo-authored zero-GPL DSP kernels, and inherited GPL-3.0-only shells across both repositories — without changing audio output or breaking workstation workflows.*
 
@@ -40,9 +40,9 @@ flowchart LR
     end
     subgraph ORIG["Zero-GPL Pure C11 Library (firmware/src/fl_orig/)"]
         M["fl_orig_dsp.h + fl_orig_math.h + fl_orig_wdf.h"]
-        K["kernels/ (23 Engines + add512_neon_kernel.h)"]
-        F["fx/ (DISPR, DYNEQ, EBU R128 TP4x, TUBE RACK, FEM 3D)"]
-        S["seq/ (Aksak, FL-PAT v2, SymGroove, Canon, ChordCond, Polyrhythm)"]
+        K["kernels/ (39 Engines + add512_neon_kernel.h)"]
+        F["fx/ (9 Kernels: DISPR, DYNEQ, EBU R128 TP4x, TUBE RACK, FEM 3D, AMBI/VBAP, MOSAIC EMBED, SPFRZ, HTUNE)"]
+        S["seq/ (9 Primitives: Aksak, FL-PAT v2, SymGroove, Canon, ChordCond, Polyrhythm, Gen Acad/Frontier, Gen Editor)"]
     end
     A --> K
     B --> F
@@ -67,9 +67,9 @@ flowchart LR
 | Subdirectory | Count | Extracted Modules |
 | :--- | :---: | :--- |
 | **Root Foundation** | 3 | `fl_orig_dsp.h` (vtable & voice struct), `fl_orig_math.h`, `fl_orig_wdf.h` (NR2 ladder/diode/K35/SEM + Vicanek biquads + TPT smoother) |
-| **`kernels/` (Engines)** | 24 | **Tier 1 (10):** `ITER-MOD`, `WASSERSTEIN`, `PHISEM`, `PORT-HAM`, `QUANTUM`, `MORPHO-RD`, `TZFM-LPG`, `WIND-BOW`, `TEXTURA`, `RAVE-AI` · **Tier 2A (13 + NEON core):** `ADD512`, `ADDITIVE-64`, `PIANO-PM`, `COLLIDE-NL`, `CHEBYSHEV`, `SUBHARM`, `LPC-BEND`, `GENDYN`, `GLISSON`, `BRASS-LIP`, `BYTEBEAT` (pure compiler + dual VM), `GRIMM` (voice + FDN post), `FRODHES`, `NOISEPRO` |
-| **`fx/` (Effects)** | 5 | `DISPR`, `DYNEQ`, `EBU R128 + 4× FIR True-Peak`, `TUBE RACK` (ADAA1/2), `FEM 3D` (6 cavities) |
-| **`seq/` (Sequencers)** | 6 | `Aksak` + Friberg–Sundström (2002), `FL-PAT v2`, `Symbolic Groove`, `Canon`, `Chord Conductor`, `Polyrhythm` |
+| **`kernels/` (Engines)** | 41 | **39 isolated engines (`40` headers incl. `voxsing_g2p`) + `ADD512` NEON core:** `ITER-MOD`, `WASSERSTEIN`, `PHISEM`, `PORT-HAM`, `QUANTUM`, `MORPHO-RD`, `TZFM-LPG`, `WIND-BOW`, `TEXTURA`, `RAVE-AI`, `ADD512`, `ADDITIVE-64`, `PIANO-PM`, `COLLIDE-NL`, `CHEBYSHEV`, `SUBHARM`, `LPC-BEND`, `GENDYN`, `GLISSON`, `BRASS-LIP`, `BYTEBEAT` (pure compiler + dual VM), `GRIMM`, `FRODHES`, `NOISEPRO`, `WAVELET`, `TAPE-TRON`, `PLATE-2D`, `PHASE-VOC`, `PULSAR`, `SCANNED`, `NEURAL`, `SPECTRA-SMS`, `ATTRACTOR`, `BS2`, `SEEDS`, `SWARM-3D`, `WGUIDE`, `VOXPRO`, `MOSAIC`, `VOXSING` + `VOXSING G2P` |
+| **`fx/` (Effects & Spatial)** | 9 | `DISPR`, `DYNEQ`, `EBU R128 + 4× FIR True-Peak`, `TUBE RACK` (ADAA1/2), `FEM 3D` (6 cavities), `AMBI/VBAP`, `MOSAIC EMBED`, `SPFRZ`, `HTUNE` |
+| **`seq/` (Sequencers)** | 9 | `Aksak` + Friberg–Sundström (2002), `FL-PAT v2`, `Symbolic Groove`, `Canon`, `Chord Conductor`, `Polyrhythm`, `SEQ GEN ACAD`, `SEQ GEN FRONTIER`, `GEN EDITOR` |
 
 > **Design Note:** Notice that thin adapters keep Felucca-specific concerns (`preset_t` arrays, `ENG_MEM` lookup, `side` bus writes, and atomic UI pointers such as Bytebeat's `bb_user_vm[2]`) outside the pure kernel.
 
@@ -96,7 +96,7 @@ python tools/audit_provenance.py --strict --report
 # 2. Run all 13 static invariant gates (incl. provenance + website sync)
 python tools/audit_static_invariants.py
 
-# 3. Compile & run ALL 35 modules standalone (zero Felucca headers, -Werror)
+# 3. Compile & run ALL 59 modules standalone (zero Felucca headers, -Werror)
 clang -std=c11 -O2 -Wall -Wextra -Werror `
   -Ifirmware/src/fl_orig -Ifirmware/src `
   tests/test_fl_orig_kernels_standalone.c -lm `
@@ -109,5 +109,5 @@ Every test instantiates **two concurrent voices** (220 Hz & 440 Hz), checks fini
 ---
 
 ## Next Steps
+- Continue to [Tutorial 42 — Core Protocol Dispatch Table, Thin-Host Boundary & Native Provenance](42_core_protocol_dispatch_thin_host_and_native_provenance.md).
 - Explore the full refactoring ledger and Clean-Room V2 blueprint in [`docs/ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md`](../ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md).
-- Inspect `PROVENANCE_MANIFEST.json` at the root of both repositories before extracting additional Tier 2B engines or FX.

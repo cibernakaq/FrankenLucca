@@ -70,7 +70,8 @@ static void tzfm_lpg_note_on(track_t *t, voice_t *v)
     int16_t params[8];
     uint32_t k;
     for (k = 0u; k < 8u; k++) params[k] = t->p[P_E0 + k];
-    fl_tzfm_note_on(&pm->v[vi], params, vi, (uint8_t)v->vel);
+    int do_fade = (v->env != 0 || v->env_out != 0) ? 1 : 0;
+    fl_tzfm_note_on(&pm->v[vi], params, vi, (uint8_t)v->vel, do_fade);
 }
 
 static void tzfm_lpg_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)

@@ -66,8 +66,9 @@ static void collide_nl_note_on(track_t *t, voice_t *v)
     float dt_v = (float)b_inc * (1.0f / 4294967296.0f);
     int16_t pp[8];
     for (int k = 0; k < 8; k++) pp[k] = t->p[P_E0 + k];
+    int do_fade = (v->env != 0 || v->env_out != 0) ? 1 : 0;
     fl_cnl_note_on(&pm->v[vi], pp, dt_v, (uint8_t)v->vel, t->p[P_ATK],
-                   0x434F4C4Cu ^ (ti * 2654435761u) ^ (vi * 1597334677u));
+                   0x434F4C4Cu ^ (ti * 2654435761u) ^ (vi * 1597334677u), do_fade);
 }
 
 static void collide_nl_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)

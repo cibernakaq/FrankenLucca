@@ -125,7 +125,8 @@ static inline float fl_cnl_rand_bi(uint32_t *rng)
 }
 
 static inline void fl_cnl_note_on(fl_collide_nl_vst_t *vs, const int16_t p[8],
-                                  float dt_v, uint8_t vel, int16_t atk_p, uint32_t init_seed)
+                                  float dt_v, uint8_t vel, int16_t atk_p, uint32_t init_seed,
+                                  int do_fade)
 {
     float prev_l = vs->inited ? vs->last_l : 0.0f;
     float prev_r = vs->inited ? vs->last_r : 0.0f;
@@ -137,7 +138,7 @@ static inline void fl_cnl_note_on(fl_collide_nl_vst_t *vs, const int16_t p[8],
     vs->rng = seed ? seed : 0x434F4C4Cu;
     vs->poly_gain_prev = (prev_poly > 0.0f) ? prev_poly : 1.0f;
 
-    if (flm_fabsf(prev_l) > 1e-5f || flm_fabsf(prev_r) > 1e-5f) {
+    if (do_fade && (flm_fabsf(prev_l) > 1e-5f || flm_fabsf(prev_r) > 1e-5f)) {
         vs->fade_l = prev_l;
         vs->fade_r = prev_r;
         vs->fade_rem = 128u;
@@ -159,7 +160,7 @@ static inline void fl_cnl_note_on(fl_collide_nl_vst_t *vs, const int16_t p[8],
 
     float stiff01 = (float)flm_clampi(p[2], 0, 127) * (1.0f / 127.0f);
     float atk_extra = (atk_p > 18) ? (float)(atk_p - 18) * 0.35f : 0.0f;
-    float pulse_len = flm_clampf(22.0f - 12.0f * (0.5f * vs->vel01 + 0.5f * stiff01) + atk_extra, 8.0f, 64.0f);
+    float pulse_len = flm_clampf(30.0f - 12.0f * (0.5f * vs->vel01 + 0.5f * stiff01) + atk_extra, 18.0f, 88.0f);
     vs->exc_phase = 0.0f;
     vs->exc_inc   = 1.0f / pulse_len;
 
@@ -370,12 +371,12 @@ static inline void fl_cnl_render_f32(
             float dxA = (dxA_star - sum_wA2 * gA * psi_self) / (1.0f + 0.5f * sum_wA2 * gA * gA);
             F_dufA = (psi_self + 0.5f * gA * dxA) * gA;
             psi_self += gA * dxA;
-            if (psi_self < 0.0f) psi_self = 0.0f;
             float xAn = xA_cur + dxA;
             float xAn2 = xAn * xAn;
             float V_sn = 0.25f * k3_self * xAn2 * xAn2;
             float psi_sex = (V_sn > 1e-14f) ? flm_sqrtf(2.0f * V_sn) : 0.0f;
-            psi_self = flm_clampf(psi_self + 0.008f * (psi_sex - psi_self), 0.0f, 32.0f);
+            float psi_stgt = (psi_self >= 0.0f) ? psi_sex : -psi_sex;
+            psi_self = flm_clampf(psi_self + 0.008f * (psi_stgt - psi_self), -32.0f, 32.0f);
             dd_star -= sum_wA2 * F_dufA;
         } else {
             psi_self = 0.0f;
@@ -400,14 +401,14 @@ static inline void fl_cnl_render_f32(
         float pen_norm = (pen_p > 0.0f && Kc > 0.0f) ? (pen_p / (pen_p + 0.022f)) : 0.0f;
 
         psi += g_n * dd;
-        if (psi < 0.0f) psi = 0.0f;
         {
             float pen_n = d_new - gap_eff;
             float pen_np = (pen_n > 0.0f) ? pen_n : 0.0f;
             float dn2 = d_new * d_new;
             float V_new = 0.25f * k3 * dn2 * dn2 + (1.0f / 3.0f) * Kc * pen_np * pen_np * pen_np;
             float psi_ex = (V_new > 1e-14f) ? flm_sqrtf(2.0f * V_new) : 0.0f;
-            psi = flm_clampf(psi + 0.008f * (psi_ex - psi), 0.0f, 32.0f);
+            float psi_tgt = (psi >= 0.0f) ? psi_ex : -psi_ex;
+            psi = flm_clampf(psi + 0.008f * (psi_tgt - psi), -32.0f, 32.0f);
         }
 
         float s_A_even = 0.0f, s_A_odd = 0.0f;
@@ -416,7 +417,7 @@ static inline void fl_cnl_render_f32(
             float u_n = flm_clampf(vs->uA[k] + v_n, -4.0f, 4.0f);
             vs->vA[k] = v_n;
             vs->uA[k] = u_n;
-            float mode_out = topo->ampA[k] * (u_n + 0.24f * v_n / (wA_rad[k] + 0.02f));
+            float mode_out = topo->ampA[k] * (u_n + 0.11f * v_n / (wA_rad[k] + 0.02f));
             if ((k & 1u) == 0u) s_A_even += mode_out;
             else                s_A_odd  += mode_out;
         }
@@ -427,7 +428,7 @@ static inline void fl_cnl_render_f32(
             float u_n = flm_clampf(vs->uB[k] + v_n, -4.0f, 4.0f);
             vs->vB[k] = v_n;
             vs->uB[k] = u_n;
-            float mode_out = topo->ampB[k] * (u_n + 0.22f * v_n / (wB_rad[k] + 0.02f));
+            float mode_out = topo->ampB[k] * (u_n + 0.10f * v_n / (wB_rad[k] + 0.02f));
             if ((k & 1u) == 0u) { s_B_l += mode_out; s_B_r += mode_out; }
             else                { s_B_l += mode_out; s_B_r -= mode_out; }
         }

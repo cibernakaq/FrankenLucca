@@ -2,7 +2,7 @@
 
 Prev: [23a — TAPE-TRON Tape Replay](23a-tapetron-analog-tape-replay.md) | [Manual Hub](../MANUAL.md) | Next: [23c — SWARM-3D Binaural Spatial](23c-swarm3d-binaural-spatial.md)
 
-**Learning Goal:** Master **`#86 COLLIDE-NL`**, explore its `6` physically coupled resonator topologies, shape Duffing spring tension and nonlinear impact chatter, and inject live audio from another synth track via **`SC EXCITE`** across **`32` factory presets**.
+**Learning Goal:** Master **`#86 COLLIDE-NL`**, explore its **`7`** physically coupled resonator topologies (including `STK-SLP` stick-slip friction), shape Duffing spring tension and nonlinear impact chatter, and inject live audio from another synth track via **`SC EXCITE`** across **`37` factory presets**.
 
 ![#86 COLLIDE-NL EDIT 1](../images/fw_collide_nl.png)
 
@@ -33,17 +33,18 @@ Unlike linear modal banks, `#86 COLLIDE-NL` models **unilateral physical impacts
 
 ## 2. Topologies & Panel Controls (`COLLIDE` & `PHYSICS`)
 
-Six physical coupling geometries define how resonators interact:
+Seven physical coupling geometries define how resonators interact:
 - **`PLT-BAR`** (Plate to Suspended Bar): Tuned bells, gamelan, and stiff industrial chimes.
 - **`TWN-PLT`** (Twin Plates): Wide metallic thunder sheets, gongs, and layered cymbals.
 - **`RAT-STR`** (Rattling String): Sitar jawari bridge buzz, preparation rattles, and snapping wires.
 - **`ABY-HUL`** (Abyssal Hull): Heavy low-mass sub-oceanic bulkheads, pressure creaks, and tectonic swells.
 - **`TEC-BEM`** (Tectonic Beam): Massive architectural beams and granite monolith resonances.
 - **`CHN-SPR`** (Chain & Spring): Bouncing spring tanks, coiled wires, and dark mechanical percussion.
+- **`STK-SLP`** (Stick-Slip Friction): Dynamic LuGre/Stribeck bristle friction for rusty hinges, creaking joints, and strained mechanical groans.
 
 | Page | Knob | Parameter | Sound-Design Role |
 | --- | --- | --- | --- |
-| **`COLLIDE`** | `K1` | **`TOPOLOGY`** (`0..5`) | Selects one of the 6 coupled multi-body mechanical systems. |
+| **`COLLIDE`** | `K1` | **`TOPOLOGY`** (`0..6`) | Selects one of the 7 coupled multi-body mechanical systems. |
 | **`COLLIDE`** | `K2` | **`MASS`** (`0..127`) | Inertia of Body B relative to Body A (low = nimble rattle; high = booming sub mass). |
 | **`COLLIDE`** | `K3` | **`STIFFNESS`** (`0..127`) | Material dispersion pushing upper partials higher in pitch. |
 | **`COLLIDE`** | `K4` | **`NL SPRING`** (`0..127`) | Cubic Duffing spring nonlinearity creating velocity-sensitive pitch glide and shimmer. |

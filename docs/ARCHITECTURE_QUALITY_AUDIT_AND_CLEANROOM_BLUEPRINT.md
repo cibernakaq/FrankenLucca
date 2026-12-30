@@ -147,7 +147,7 @@ Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SP
 | **Studio (`5.5.20`, incl. `native/rfmcore/`)** | `254` files / `116,940` LOC | `6` / `4,650` (`4.0%`) | `55` / `28,616` (`24.5%`) | **`19` / `10,950` (`9.4%`)** | — | `174` / `72,724` (`62.2%`) |
 
 - **Added in Tier 2B (`+24` isolated files, `+16,629` LOC vs `v5.64`):** `4` FX/spatial (`ambi_vbap`, `mosaic_embed`, `spfrz`, `htune`), `3` generative sequencer modules (`seq_gen_acad`, `seq_gen_frontier`, `gen_editor`), and `16` flagship engines (`17` headers: `wavelet`, `tapetron`, `plate_2d`, `phase_voc`, `pulsar`, `scanned`, `neural`, `spectra_sms`, `attractor`, `bs2`, `seeds`, `swarm_3d`, `wguide`, `voxpro`, `mosaic`, `voxsing_g2p`, `voxsing`) → **`59` standalone zero-GPL modules**.
-- **`Ola R5`:** `ed_crv_op94_v5.c` + `ed_crv_fx_perf.c` + `ed_crv_dispatch_fn()` (`-763` LOC in `editor_crv.c`); explicit `BUCKET_C_THIRD_PARTY_GPL` manifest overrides (`ul_vapro_wdf.h`, `eng_surge.c`, `eng_hex.c`); `SymbolicGrooveEngine.cpp` wired to `fl_sg_snap_mask()`; `V548ParitySysEx.kt` moved to `ui/faceplate/protocol/`.
+- **`Ola R5`:** `ed_crv_op94_v5.c` + `ed_crv_fx_perf.c` + `ed_crv_dispatch_fn()` (`-763` LOC in `editor_crv.c`); explicit `BUCKET_C_THIRD_PARTY_GPL` manifest overrides (`ul_vapro_wdf.h`, `eng_surge.c`, `eng_hex.c`); `SymbolicGrooveEngine.cpp` wired to `fl_sg_snap_mask()`; `V548ParitySysEx.kt` moved to `ui/faceplate/protocol/`. Documented in Tutorials `41` & `42` (`v5.66` / `5.5.21` also gated `do_fade` after `voice_steal_fade()` and fixed signed SAV passivity in `#86 COLLIDE-NL`).
 
 ---
 

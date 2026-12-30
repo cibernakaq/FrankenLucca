@@ -99,7 +99,7 @@ static inline float fl_tzfm_detune_mul(int16_t det_raw)
     return flm_exp2f(semis * (1.0f / 12.0f));
 }
 
-static inline void fl_tzfm_note_on(fl_tzfm_voice_t *vs, const int16_t p[8], uint32_t vi, uint8_t vel)
+static inline void fl_tzfm_note_on(fl_tzfm_voice_t *vs, const int16_t p[8], uint32_t vi, uint8_t vel, int do_fade)
 {
     (void)vi;
     float vel01 = flm_clampf((float)vel * (1.0f / 127.0f), 0.12f, 1.0f);
@@ -129,7 +129,7 @@ static inline void fl_tzfm_note_on(fl_tzfm_voice_t *vs, const int16_t p[8], uint
     vs->vac_env = 0.12f;
     vs->vac_slow = 0.0f;
     vs->onset_g = 0.0f;
-    if (flm_fabsf(prev_l) > 1e-5f || flm_fabsf(prev_r) > 1e-5f) {
+    if (do_fade && (flm_fabsf(prev_l) > 1e-5f || flm_fabsf(prev_r) > 1e-5f)) {
         vs->fade_l = prev_l;
         vs->fade_r = prev_r;
         vs->fade_rem = 96u;
@@ -160,7 +160,7 @@ static inline void fl_tzfm_render_f32(
     uint32_t n)
 {
     if (!vs || !in || !out_l || !out_r || n == 0u) return;
-    if (!vs->inited) fl_tzfm_note_on(vs, in->p, vi, (uint8_t)in->vel_raw);
+    if (!vs->inited) fl_tzfm_note_on(vs, in->p, vi, (uint8_t)in->vel_raw, 0);
 
     float fs = in->sample_rate > 1000.0f ? in->sample_rate : 44100.0f;
     float inv_fs = 1.0f / fs;
