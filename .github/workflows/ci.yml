@@ -101,6 +101,10 @@ jobs:
           ./build/asan/test_p0_hardening_unit
           clang $SAN $INC tests/test_v554_f12_seq_integrity.c build/host/mi_obj/libmi_dsp.a -lstdc++ -lm -lpthread -o build/asan/test_v554_f12_seq_integrity
           ./build/asan/test_v554_f12_seq_integrity
+          clang $SAN $INC tests/test_f12_ulp3_roundtrip.c build/host/mi_obj/libmi_dsp.a -lstdc++ -lm -lpthread -o build/asan/test_f12_ulp3_roundtrip
+          ./build/asan/test_f12_ulp3_roundtrip
+          clang $SAN $INC tests/test_midi_file_smf.c build/host/mi_obj/libmi_dsp.a -lstdc++ -lm -lpthread -o build/asan/test_midi_file_smf
+          ./build/asan/test_midi_file_smf
 
   linux-x64-daw-plugins:
     runs-on: ubuntu-latest

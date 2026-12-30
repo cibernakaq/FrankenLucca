@@ -670,7 +670,7 @@ static const clap_plugin_descriptor_t g_clap_desc = {
     "https://cibernakaq.github.io/FrankenLucca/",
     "https://github.com/cibernakaq/FrankenLucca",
     "",
-    "5.61.0",
+    "5.62.0",
     "Multi-engine 4-part FM/VA/Physical/Wavetable workstation synthesizer",
     g_clap_features
 };

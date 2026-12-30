@@ -1,4 +1,4 @@
-# FrankenLucca Unleashed — Engine Academic References & Technical Critiques (`v5.54`)
+# FrankenLucca Unleashed — Engine Academic References & Technical Critiques (`v5.62 LTS`)
 
 > **Companion guides:** [ENGINE-SPEC-GUIDE.md](ENGINE-SPEC-GUIDE.md) · [WORKSTATION-MANUAL.md](WORKSTATION-MANUAL.md) · [MANUAL.md](MANUAL.md)
 

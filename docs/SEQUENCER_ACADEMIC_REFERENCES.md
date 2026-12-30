@@ -1,6 +1,6 @@
 # Sequencer Academic References & Mathematical Conformance
 
-This document records the authoritative peer-reviewed literature, governing equations, equation-to-code correspondences, and published critiques behind **FrankenLucca Unleashed**'s sequencing, rhythmic, microtonal, macro-composition, and generative subsystems (`v5.57` / `Studio 5.5.11`).
+This document records the authoritative peer-reviewed literature, governing equations, equation-to-code correspondences, and published critiques behind **FrankenLucca Unleashed**'s sequencing, rhythmic, microtonal, macro-composition, and generative subsystems (`v5.62 LTS` / `Studio 5.5.17`).
 
 All core sequencing engines live in portable C11 inside `firmware/src/` with zero heap allocation, zero locks, and deterministic seeding. External microtonal tuning (`MTS-ESP`) lives strictly inside the native DAW wrapper (`daw/`) to preserve zero platform-header leakage.
 

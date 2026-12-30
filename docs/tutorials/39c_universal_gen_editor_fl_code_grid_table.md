@@ -1,5 +1,7 @@
 # Tutorial 39c — Universal `FL-GEN-EDIT` (`FL-CODE`, `FL-GRID`, `FL-TABLE`)
 
+Prev: [39b — `TESSERA ARCHITECT` & 32 Live Cords](39b_tessera_architect_full_song_composition_and_cords.md) | [Manual Hub](../MANUAL.md) | Next: [40 — Live Performance Quad, `JUMP`, `PROBE SILICON` & LTS Stack](40_live_performance_quad_quick_jump_silicon_probe_and_lts_guide.md)
+
 Whenever a generative engine needs precise symbolic input—a Xenakis sieve formula, a Lindenmayer rule, a 16×16 Game of Life seed, or a 12-tone row—you no longer hunt across separate menus. **`FL-GEN-EDIT`** provides one Core C11 editor accessible from both **Core `800×600` LCD (`SEQ → GEN EDIT`)** and **Studio (`EDIT` button in Tessera / GEN LAB PRO)**.
 
 ## What You Will Learn

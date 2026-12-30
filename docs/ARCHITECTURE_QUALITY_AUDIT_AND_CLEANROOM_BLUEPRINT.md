@@ -28,6 +28,21 @@ This document preserves our full software-engineering audit and establishes the 
 
 ---
 
+## 1b. Post-Wave 1 & Wave 2 Scorecard (`v5.62` / `Studio 5.5.17 LTS`, `code = 88`)
+
+| Dimension | Baseline (`v5.59`) | LTS (`v5.62 / 5.5.17`) | Verified Hardening |
+|---|---:|---:|---|
+| **DSP Engineering, SIMD & Acoustic Rigor** | `9.0` | **`9.2`** | `dsp_float.h` UB shift fixed; `73/73` diversity (`near_dup_pairs=0`); `0` `OVERDRIVE_UNINTENDED`. |
+| **QA Coverage & Test Discipline** | `8.3` | **`9.0`** | `5` CI `ASan+UBSan` suites (incl. restored `.f12`/ULP3 & SMF), Android CI (`558/558` + `0` lint errors). |
+| **Real-Time Audio Safety & Concurrency** | `5.5` | **`7.8`** | Acquire/release atomics, top-level FTZ/DAZ, eliminated DAW/VST3/MI/ADPF RT violations. |
+| **DAW Plugins (`VST3`/`CLAP`/`LV2`)** | `5.5` | **`7.6`** | Fixed double-clocked GUI ticks, X11/Win32 bugs, LV2/CLAP safety, warnings hygiene, `5.62.0` parity. |
+| **Android Kotlin/Compose & Runtime** | `5.8` | **`8.0`** | Single `libfl_wasm3.so`, unified `LiteRtRuntimeManager` + `onTrimMemory()`, R8 (`22.2 MB`, `-57%`), `0` lint errors, BLE MIDI Out + `CC 120/123`. |
+| **Parser Security & `UserDspWasm`** | `6.0` | **`7.6`** | Bounds/overflow/NaN guards across `.f12`, `ULP3`, WAV export & `userdsp_wasm.cpp`. |
+| **Compiler Hygiene & CI** | `5.8` | **`8.5`** | `6/6` green GH Actions workflows (`ASan+UBSan`, Linux DAW, ARM64 SBC, Pages, Android CI w/ `abortOnError = true`). |
+| **Core C Modularity (`Wave 3B`)** | `5.0` | `5.0` *(deferred)* | Unity-build (`~332` `#include "*.c"`) & `~844` globals intentionally deferred to Clean-Room V2. |
+
+---
+
 ## 2. Catalogued Debts & Concrete Findings
 
 ### A. Core C Structure & Legacy Remnants (Wave 3B — Deferred to Clean-Room)
@@ -91,7 +106,7 @@ This document preserves our full software-engineering audit and establishes the 
 | Wave | Scope | Risk / Cost | Status |
 |---|---|---|---|
 | **Wave 1 (P0)** | Surgical RT-safety, ARM64 barriers, DAW LV2/CLAP/VST3/X11/Win32 bugs, JNI null-checks/locks, BLE MIDI, `MainActivity` lifecycle/I/O, parser & `userdsp_wasm` bounds. | Low / `1×` | **Shipped (`v5.60` / `5.5.14`, `code 85`)** |
-| **Wave 2 (P1)** | Unified LiteRT + `onTrimMemory()`, Compose `drawWithCache`/`derivedStateOf`/`@Immutable`, single `wasm3`, ASan/UBSan CI, Android CI, R8. | Low–Med / `1.5–2×` | **Shipped (`v5.61` / `5.5.15`, `code 86`)** |
+| **Wave 2 (P1)** | Unified LiteRT + `onTrimMemory()`, Compose `drawWithCache`/`derivedStateOf`/`@Immutable`, single `wasm3`, ASan/UBSan CI (`5` suites), Android CI (`0` lint errors), R8 (`22.2 MB`, `-57%`). | Low–Med / `1.5–2×` | **Shipped (`v5.61`–`v5.62` / `5.5.15`–`5.5.17 LTS`, `code 86–88`)** |
 | **Wave 3A (P2)** | Incremental splits of `FaceplateState.kt` / `ed_crv_handle()` when modified. | Medium / `2–3×` | Opportunistic |
 | **Wave 3B (Total Core Refactor)** | Remove unity-build & encapsulate `~844` globals into `fl_core_t*`. | Very High / `8–15×` | **Deferred to Clean-Room V2** |
 

@@ -497,7 +497,8 @@ int main(void)
         reset_workstation();
         check("ULP3 apply succeeds", ulp3_apply(ulp3_buf, ulp3_len) == 1);
         check("ULP3 restored 3 engines",
-              trk[0].eng_req == ENGI_SURGE && trk[1].eng_req == ENGI_VITALIS && trk[2].eng_req == ENGI_FMX);
+              trk[0].eng_req == ENGI_SURGE && trk[1].eng_req == ENGI_VITALIS &&
+              trk[2].eng_req == ENGI_HYPER8); /* ENGI_FMX (46) resolves to canonical ENGI_HYPER8 (55) */
         check("ULP3 restored params & pan", trk[0].p[P_ED_FLT] == 14 && trk[1].p[P_PAN] == -20 && trk[2].p[P_E2] == 61);
         check("ULP3 restored SMAT slot 39 + KMPX + NLock",
               ul_smat[0][39].amt == 55 && ul_kmpx_cfg[1][0].morph == 44u && ul_nlock[0][0].cut_off == -19);

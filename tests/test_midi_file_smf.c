@@ -63,43 +63,7 @@ static int ul_up_pat_read(uint32_t rank, uint32_t step, uint8_t *note, uint8_t *
 #include "../firmware/src/song_chain.c"
 #include "../firmware/src/seq.c"
 
-/* Minimal Mutable Instruments DSP stubs */
-void mi_cld_init(void) {}
-void mi_cld_clear(void) {}
-void mi_cld_process(int32_t m, const int32_t *i, int32_t *wl, int32_t *wr, uint32_t n, float a, float b, float c, float d, float e, float f, float g, int32_t h)
-{ (void)m; (void)i; (void)wl; (void)wr; (void)n; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; }
-void mi_bds_init(void) {}
-void mi_bds_clear(void) {}
-void mi_bds_process(int32_t m, const int32_t *i, int32_t *wl, int32_t *wr, uint32_t n, float a, float b, float c, float d, float e, float f, float g, float h, int32_t k)
-{ (void)m; (void)i; (void)wl; (void)wr; (void)n; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; (void)g; (void)h; (void)k; }
-void mi_wrp_reset(uint32_t ti) { (void)ti; }
-void mi_wrp_process(uint32_t ti, int32_t ee, const int32_t *in, int32_t *om, int32_t *os, uint32_t n, float a, float b, float c, float nm)
-{ (void)ti; (void)ee; (void)in; (void)om; (void)os; (void)n; (void)a; (void)b; (void)c; (void)nm; }
-void mi_wrp_vocoder_reset(uint32_t ti) { (void)ti; }
-void mi_wrp_vocoder(uint32_t ti, const int32_t *c, const int32_t *m, int32_t *ol, int32_t *or_, uint32_t n, float r, float f, float mg, float cg)
-{ (void)ti; (void)c; (void)m; (void)ol; (void)or_; (void)n; (void)r; (void)f; (void)mg; (void)cg; }
-void mi_bsv_init(void *mem) { (void)mem; }
-void mi_bsv_render(void *mem, int32_t b, int32_t rm, float nm, float wp, float gs, float gsh, float gd, float gw, int32_t fr, float *ol, float *or_, uint32_t n)
-{ (void)mem; (void)b; (void)rm; (void)nm; (void)wp; (void)gs; (void)gsh; (void)gd; (void)gw; (void)fr; (void)ol; (void)or_; (void)n; }
-void mi_bsv_rev_init(uint32_t p) { (void)p; }
-void mi_bsv_rev_process(uint32_t p, float ra, float *il, float *ir, uint32_t n)
-{ (void)p; (void)ra; (void)il; (void)ir; (void)n; }
-unsigned mi_plx_size(int model) { (void)model; return 64u; }
-int mi_plx_init(int model, void *mem, unsigned n) { (void)model; (void)mem; (void)n; return 0; }
-void mi_plx_render(void *mem, const mi_plx_params_t *p, float *out, float *aux, unsigned n)
-{ (void)mem; (void)p; (void)out; (void)aux; (void)n; }
-unsigned mi_elx_size(void) { return 64u; }
-void mi_elx_init(void *mem) { (void)mem; }
-void mi_elx_render(void *mem, const mi_elx_params_t *q, int gate, float *out, unsigned n)
-{ (void)mem; (void)q; (void)gate; (void)out; (void)n; }
-unsigned mi_rgx_size(void) { return 64u; }
-void mi_rgx_init(void *mem) { (void)mem; }
-void mi_rgx_render(void *mem, const mi_rgx_params_t *p, float *out, float *aux, unsigned n)
-{ (void)mem; (void)p; (void)out; (void)aux; (void)n; }
-unsigned mi_brx_size(void) { return 64u; }
-void mi_brx_init(void *mem) { (void)mem; }
-void mi_brx_render(void *mem, const mi_brx_params_t *p, int16_t *out, unsigned n)
-{ (void)mem; (void)p; (void)out; (void)n; }
+/* Mutable Instruments DSP functions are linked from build/host/mi_obj/libmi_dsp.a */
 
 /* HAL & Display Stubs */
 #define FM1_NCOL 11u
@@ -127,7 +91,7 @@ static void fm1_irq_off(void) {}
 static void fm1_irq_on(void) {}
 static void fm1_enter_update(const uint8_t *parm) { (void)parm; }
 
-static uint16_t host_screen[480 * 360];
+static uint16_t host_screen[800 * 600];
 static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 { (void)x; (void)y; (void)w; (void)h; (void)c; }
 static void lcd_sync(void) {}
@@ -136,6 +100,7 @@ static void lcd_wake_now(void) {}
 static void lcd_blit(uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *p)
 { (void)x; (void)y; (void)w; (void)h; (void)p; }
 static struct { uint32_t stage; } felucca_dbg;
+static uint32_t audio_us(void) { return 0u; }
 
 static uint32_t host_slots[3u * 0x14000u / 4u];
 #define SMP_USER_XIP(k) ((const uint8_t *)host_slots + (k) * SMP_USER_SIZE)
@@ -221,23 +186,14 @@ int32_t fl_native_fs_changed(void) { return mock_fs_changed; }
 #include "../firmware/src/ui.c"
 #include "../firmware/src/menu_items.c"
 #include "../firmware/src/icons.c"
-
-/* Stubs for ui_draw / ui_input / ui_graph symbols referenced by fs1_ul.c / editor.c / editor_crv.c */
-static void panel_setup(void) {}
-enum { NK_SING_EDIT = 1 };
-static void name_open(uint32_t k, uint32_t tr) { (void)k; (void)tr; }
-static int ul_edit_row2_knob(uint32_t k, int32_t s) { (void)k; (void)s; return 0; }
-static void glo_tap(void) {}
-static const char *eng_abbr(const char *s) { return s ? s : ""; }
-#define G3_TRACKS 1u
-static uint32_t g3_kind(void) { return 0u; }
-static uint32_t g3_style(void) { return 0u; }
-static void g3_draw(uint32_t k) { (void)k; }
-static void sk_notes_resize_span(uint32_t ti, uint32_t st, uint32_t olen, uint32_t nlen, uint32_t nt)
-{ (void)ti; (void)st; (void)olen; (void)nlen; (void)nt; }
-static int32_t ul_touch_event(uint32_t kind, int32_t x, int32_t y, uint32_t flags)
-{ (void)kind; (void)x; (void)y; (void)flags; return 0; }
-static void ui_draw(void) {}
+#define ul_wp_fmt_signed ul_wp_fmt_signed_wavepro
+#include "../firmware/src/unleashed/lote18/ul_wave_pro.c"
+#undef ul_wp_fmt_signed
+#include "../firmware/src/ui_graph.c"
+#include "../firmware/src/ui_draw.c"
+#include "../firmware/src/ui_menu.c"
+#include "../firmware/src/ui_input.c"
+#include "../firmware/src/ui_layer.c"
 
 static uint32_t flash_ok = 0u;
 static void audio_silence(void) {}
@@ -270,6 +226,12 @@ static void host_drain(void)
             host_wire[host_wire_n++] = (uint8_t)(p >> (8u * (i + 1u)));
     }
 }
+
+static void ota_stage_open(uint32_t sz, uint32_t crc) { (void)sz; (void)crc; }
+static void ota_stage_write(uint32_t o, const uint8_t *d, uint32_t n) { (void)o; (void)d; (void)n; }
+static int ota_stage_close(void) { return 0; }
+static int ota_stage_check(uint32_t sz, uint32_t crc) { (void)sz; (void)crc; return 0; }
+static void ota_reboot_now(void) {}
 
 #include "../firmware/bsp/chip/ota.c"
 #include "../firmware/src/ota_hw.c"
@@ -674,9 +636,9 @@ static void test_long_song_and_chain(void)
     sb_prog(&sb, 0u, 0u, 80u);
     sb_note_on(&sb, 0u, 0u, 60u, 100u, 0);
     sb_note_off(&sb, 120u, 0u, 60u);
-    /* Step 540 (inside 2nd 512-step slot, step 28 of slot 1): tick = 540 * 120 = 64800 */
-    sb_note_on(&sb, 540u * 120u, 0u, 72u, 115u, 0);
-    sb_note_off(&sb, 540u * 120u + 120u, 0u, 72u);
+    /* Step 1052 (inside 2nd 1024-step slot, step 28 of slot 1): tick = 1052 * 120 = 126240 */
+    sb_note_on(&sb, 1052u * 120u, 0u, 72u, 115u, 0);
+    sb_note_off(&sb, 1052u * 120u + 120u, 0u, 72u);
     sb_mtrk_end(&sb);
 
     ul_smf_import_defaults(&iopts);
@@ -693,7 +655,7 @@ static void test_long_song_and_chain(void)
     eopts.scope = 1u;
     eopts.format = 1u;
     uint32_t bytes = ul_smf_export(exp_buf, sizeof exp_buf, &eopts, &einfo);
-    check("Song Chain export > 512 steps", bytes > 32u && einfo.total_steps > 512u);
+    check("Song Chain export > 1024 steps", bytes > 32u && einfo.total_steps > 1024u);
 
     /* Re-import exported Song Chain and verify section 2 note survives */
     reset_all();
@@ -709,7 +671,7 @@ static void test_fs1_and_op125(void)
     printf("[6] Testing FS1_KIND_MIDI save/load & ED_CRV op 125 SysEx sub 0/1/2 + guards...\n");
     reset_all();
 
-    check("FS1_KIND_N == 10 & FS1_KIND_MIDI == 9", FS1_KIND_N == 10u && FS1_KIND_MIDI == 9u);
+    check("FS1_KIND_N == 11 & FS1_KIND_MIDI == 9", FS1_KIND_N == 11u && FS1_KIND_MIDI == 9u);
     check("FS1_DIRS[MIDI] == /data/midi & ext == .mid",
           strcmp(FS1_DIRS[FS1_KIND_MIDI], "/data/midi") == 0 && strcmp(FS1_EXTS[FS1_KIND_MIDI], ".mid") == 0);
 
@@ -723,13 +685,20 @@ static void test_fs1_and_op125(void)
     for (int i = 0; i < 16 && fs1_busy(); i++) fs1_poll_tick();
     check("FS1_KIND_MIDI save succeeded", wr_rc > 0 && mock_fs[0].used && strcmp(mock_fs[0].path, "/data/midi/TESTSAVE.mid") == 0);
 
-    /* Wipe and FS1 LOAD */
+    /* Wipe and FS1 LOAD (v5.32+: non-destructive load into Linear MIDI Library) */
     song.g[G_BPM] = 100;
     trk[0].step[0].time = ST_REST; trk[0].step[0].n = 0;
     int rd_rc = fs1_start_read(FS1_KIND_MIDI, "TESTSAVE.mid", fs1_on_read_done);
     for (int i = 0; i < 8; i++) fs1_poll_tick();
-    check("FS1_KIND_MIDI load restored BPM & note",
-          rd_rc > 0 && song.g[G_BPM] == 142 && trk[0].step[0].time == ST_NOTE && trk[0].step[0].note[0] == 64u);
+    check("FS1_KIND_MIDI load populates Linear MIDI non-destructively",
+          rd_rc > 0 && ul_lmid.loaded && ul_lmid.num_sources >= 1u &&
+          song.g[G_BPM] == 100 && trk[0].step[0].time == ST_REST);
+
+    /* Restore pattern state for ED_CRV op 125 export/chunk/import round-trip */
+    song.g[G_BPM] = 142;
+    trk[0].p[P_SLEN] = 16;
+    trk[0].step[0].time = ST_NOTE; trk[0].step[0].n = 1; trk[0].step[0].note[0] = 64u;
+    step_set_vel(&trk[0].step[0], 116u); trk[0].step[0].flags = SF_ACCENT;
 
     /* ED_CRV op 125 sub 1: Export to tx_buf */
     uint8_t s1[5] = {125u, 1u, 0u, 1u, 0u};
