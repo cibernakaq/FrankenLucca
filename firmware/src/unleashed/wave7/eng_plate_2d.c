@@ -82,9 +82,10 @@ static void plate_2d_note_on(track_t *t, voice_t *v)
     uint32_t b_inc = pitch_inc((uint32_t)clamp(v->pitch_cur, 0, 2047));
     float dt_v = (float)b_inc * (1.0f / 4294967296.0f);
     uint8_t is_mono_or_leg = (uint8_t)((t->p[P_VOICE] == V_MONO || t->p[P_VOICE] == V_LEGATO) ? 1u : 0u);
+    uint8_t do_fade = (uint8_t)((v->env != 0 || v->env_out != 0) ? 1u : 0u);
 
     fl_plate_2d_note_on(pm, pp, ti, vi, (float)FS, ul_blk_id, dt_v,
-                        (uint8_t)v->vel, t->p[P_ATK], is_mono_or_leg, other_held);
+                        (uint8_t)v->vel, t->p[P_ATK], is_mono_or_leg, other_held, do_fade);
 }
 
 static void plate_2d_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r, uint32_t n, const vmod_t *m)

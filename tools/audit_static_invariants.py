@@ -46,8 +46,11 @@ def check_header_leaks() -> None:
 
 def check_fx_parity() -> None:
     fx_txt = (ROOT / "firmware" / "src" / "fx.c").read_text(encoding="utf-8", errors="ignore")
+    fx_buses_path = ROOT / "firmware" / "src" / "fx_buses.c"
+    if fx_buses_path.is_file():
+        fx_txt += "\n" + fx_buses_path.read_text(encoding="utf-8", errors="ignore")
     if "IT_DYNEQ, IT_N" not in fx_txt:
-        fail("Expected 'IT_DYNEQ, IT_N' in fx.c enum")
+        fail("Expected 'IT_DYNEQ, IT_N' in fx.c/fx_buses.c enum")
         return
     params_txt = (ROOT / "firmware" / "src" / "params.c").read_text(encoding="utf-8", errors="ignore")
     m_ni = re.search(r"N_ITYPE\[\]\s*=\s*\{(.*?)\};", params_txt, re.S)

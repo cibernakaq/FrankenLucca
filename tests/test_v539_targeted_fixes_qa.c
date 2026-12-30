@@ -446,6 +446,33 @@ int main(void)
             if (max_d2 >= 0.065f) ok3 = 0;
             printf("  TZFM-LPG pi=0 poly-steal boundary maxD2=%.4f (limit <0.0650)\n", max_d2);
         }
+        {
+            static const uint8_t ns_p2d[10] = { 48, 50, 52, 53, 55, 57, 59, 60, 48, 52 };
+            int32_t lr[2 * CTL];
+            float p1L = 0.0f, p2L = 0.0f, p1R = 0.0f, p2R = 0.0f, max_d2 = 0.0f;
+            uint32_t samp = 0u;
+            reset_all();
+            trk_init_sound(&trk[0], 82u, 15u); /* AMBIENT PLATE PAD (smooth attack -> exposes double-fade clicks) */
+            for (int r = 0; r < 10; r++) {
+                trk_note_on(&trk[0], ns_p2d[r], 127u);
+                for (int b = 0; b < 60; b++) {
+                    ul_blk_id++; mix_block(lr, CTL);
+                    for (uint32_t k = 0u; k < CTL; k++) {
+                        float fl = ul_f32_out_valid ? ul_f32_out_l[k] : ((float)lr[2u * k] / 32768.0f);
+                        float fr = ul_f32_out_valid ? ul_f32_out_r[k] : ((float)lr[2u * k + 1u] / 32768.0f);
+                        if (samp >= 2u && r >= 1 && b == 0 && k < 2u) {
+                            float d2l = fabsf(fl - 2.0f * p1L + p2L);
+                            float d2r = fabsf(fr - 2.0f * p1R + p2R);
+                            if (d2l > max_d2) max_d2 = d2l;
+                            if (d2r > max_d2) max_d2 = d2r;
+                        }
+                        p2L = p1L; p1L = fl; p2R = p1R; p1R = fr; samp++;
+                    }
+                }
+            }
+            if (max_d2 >= 0.065f) ok3 = 0;
+            printf("  PLATE-2D pi=15 poly-steal boundary maxD2=%.4f (limit <0.0650)\n", max_d2);
+        }
         printf("[%s] T3_COLLIDE_NOISE\n", ok3 ? "PASS" : "FAIL");
         if (!ok3) fail = 1;
     }
@@ -476,13 +503,16 @@ int main(void)
             extract_12band_vec(buf, 22050u, qvec[i]);
         }
         float q_sum = 0.0f, q_min = 99.0f;
-        uint32_t q_pairs = 0u;
+        uint32_t q_pairs = 0u, q_mi = 0u, q_mj = 0u;
         for (uint32_t i = 0u; i < 24u; i++)
             for (uint32_t j = i + 1u; j < 24u; j++) {
                 float d = vec_dist(qvec[i], qvec[j]);
-                q_sum += d; if (d < q_min) q_min = d; q_pairs++;
+                q_sum += d; if (d < q_min) { q_min = d; q_mi = i; q_mj = j; } q_pairs++;
             }
         float q_mean = q_sum / (float)q_pairs;
+        printf("  QUANTUM closest pair: (%u %s, %u %s) d=%.3f\n",
+               q_mi, ENGINES[94u]->presets[q_mi].name,
+               q_mj, ENGINES[94u]->presets[q_mj].name, q_min);
 
         uint32_t mpis[8] = { 1u, 2u, 3u, 4u, 5u, 6u, 7u, 27u };
         float mvec[8][13];

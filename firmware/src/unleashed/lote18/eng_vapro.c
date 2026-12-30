@@ -26,6 +26,7 @@
 
 #include "ul_vapro_wdf.h"
 #include "../ul_vapro_wdf.h"
+#include "../../fl_orig/kernels/vapro_kernel.h"
 
 #ifndef ENGI_VAPRO
 #define ENGI_VAPRO 56u
@@ -61,18 +62,7 @@ typedef struct {
 } ul_vapro_cfg_t;
 
 typedef struct {
-    uint32_t ph1, ph2, ph3, sub_ph;
-    uint32_t rng;
-    float    pink_b0, pink_b1, pink_b2;
-    float    drift_pit1, drift_pit2, drift_pit3, drift_cut;
-    float    sync_next_blep;
-    float    rms_sq;
-    float    agc_g;
-    float    agc_tgt;
-    float    dc_x, dc_y;
-    fm_adaa2_t adaa_out;
-    dsp_hiir_2x_t hiir_up;
-    dsp_hiir_2x_t hiir_dn;
+    fl_vapro_osc_state_t osc;
     ul_vapro_wdf_state_t wdf;
 } vp_vstate_t;
 
@@ -133,91 +123,17 @@ static uint8_t vapro_sync_model(track_t *t, uint32_t ti)
     return (uint8_t)(c->flt_model % VP_FLT_N);
 }
 
-static inline uint32_t vp_rng(uint32_t *s)
-{
-    uint32_t x = *s ? *s : 0x6D2B79F5u;
-    x ^= x << 13;
-    x ^= x >> 17;
-    x ^= x << 5;
-    *s = x;
-    return x;
-}
-
-static inline float vp_polyblep(float p, float dt)
-{
-    if (dt <= 1e-6f)
-        return 0.0f;
-    if (p < dt) {
-        float t = p / dt;
-        return t + t - t * t - 1.0f;
-    }
-    if (p > 1.0f - dt) {
-        float t = (p - 1.0f) / dt;
-        return t * t + t + t + 1.0f;
-    }
-    return 0.0f;
-}
-
-/* Band-limited triangle via C1 PolyBLAMP at p = 0 and p = 0.5 */
-static inline float vp_tri_blamp(float p, float dt)
-{
-    return fm_tri_blamp(p, dt);
-}
-
-static inline float vp_saw_blep(float p, float dt)
-{
-    return (2.0f * p - 1.0f) - vp_polyblep(p, dt);
-}
-
-static inline float vp_pulse_blep(float p, float dt, float pw)
-{
-    float s = (p < pw) ? 1.0f : -1.0f;
-    float p2 = p - pw;
-    if (p2 < 0.0f) p2 += 1.0f;
-    s += vp_polyblep(p, dt);
-    s -= vp_polyblep(p2, dt);
-    return s;
-}
-
-/* Continuous analog VCO morph: 0..0.5 TRI->SAW, 0.5..1.0 SAW->PULSE with PWM */
-static inline float vp_eval_vco(float p, float dt, float shp01, float pw)
-{
-    if (shp01 <= 0.5f) {
-        float t = shp01 * 2.0f;
-        float tri = vp_tri_blamp(p, dt);
-        if (t <= 0.002f) return tri;
-        float saw = vp_saw_blep(p, dt);
-        return tri + t * (saw - tri);
-    } else {
-        float u = (shp01 - 0.5f) * 2.0f;
-        float mix_p = vp_clampf(u * 2.5f, 0.0f, 1.0f);
-        float pulse = vp_pulse_blep(p, dt, pw);
-        if (mix_p >= 0.998f) return pulse;
-        float saw = vp_saw_blep(p, dt);
-        return saw + mix_p * (pulse - saw);
-    }
-}
-
 static void vapro_note_on(track_t *t, voice_t *v)
 {
     uint32_t ti = (uint32_t)(t - trk) % NTRK;
     uint32_t vi = (uint32_t)(v - t->v) % NVOICE;
     vp_vstate_t *vs = &vp_v[ti][vi];
+    uint32_t seed;
 
     (void)vapro_sync_model(t, ti);
     memset(vs, 0, sizeof *vs);
-    vs->ph1 = v->ph[0];
-    vs->ph2 = v->ph[0] + 0x40000000u; /* 90 deg analog offset prevents comb dip at unison */
-    vs->ph3 = v->ph[0] + 0x80000000u; /* 180 deg offset for Tri-VCO phase spread */
-    vs->sub_ph = v->ph[0] >> 1;
-    vs->rng = (v->age * 2654435761u) ^ ((ti + 1u) * 0x9E3779B9u) ^ ((vi + 1u) * 0x85EBCA6Bu) ^ 0xA5123457u;
-    if (!vs->rng) vs->rng = 0x12345679u;
-    vs->rms_sq  = 0.045f;
-    vs->agc_g   = 1.65f;
-    vs->agc_tgt = 1.65f;
-    fm_adaa2_init(&vs->adaa_out);
-    dsp_hiir_2x_init(&vs->hiir_up);
-    dsp_hiir_2x_init(&vs->hiir_dn);
+    seed = (v->age * 2654435761u) ^ ((ti + 1u) * 0x9E3779B9u) ^ ((vi + 1u) * 0x85EBCA6Bu) ^ 0xA5123457u;
+    fl_vapro_osc_init(&vs->osc, v->ph[0], seed);
     ul_vapro_wdf_reset(&vs->wdf);
 }
 
@@ -259,28 +175,7 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
 
     /* Per-voice thermal pitch & filter drift (0 when cfg->drift == 0) */
     int32_t d_fine1 = 0, d_fine2 = 0, d_fine3 = 0, d_cut = 0;
-    if (cfg->drift > 0u) {
-        float da = (float)cfg->drift * (1.0f / 127.0f);
-        float r1 = ((int32_t)(vp_rng(&vs->rng) >> 16) - 32768) * (1.0f / 32768.0f);
-        float r2 = ((int32_t)(vp_rng(&vs->rng) >> 16) - 32768) * (1.0f / 32768.0f);
-        float r3 = ((int32_t)(vp_rng(&vs->rng) >> 16) - 32768) * (1.0f / 32768.0f);
-        vs->drift_pit1 = vp_clampf(vs->drift_pit1 * 0.996f + r1 * 0.036f, -1.0f, 1.0f);
-        vs->drift_pit2 = vp_clampf(vs->drift_pit2 * 0.996f + r2 * 0.036f, -1.0f, 1.0f);
-        vs->drift_cut  = vp_clampf(vs->drift_cut  * 0.997f + r3 * 0.030f, -1.0f, 1.0f);
-        /* Up to +-10 cents independent thermal drift per VCO, +-2.5 units filter drift */
-        d_fine1 = (int32_t)(vs->drift_pit1 * da * 24.0f);
-        d_fine2 = (int32_t)(vs->drift_pit2 * da * 24.0f);
-        d_cut   = (int32_t)(vs->drift_cut  * da * 640.0f);
-        if (vco3_active) {
-            float r4 = ((int32_t)(vp_rng(&vs->rng) >> 16) - 32768) * (1.0f / 32768.0f);
-            vs->drift_pit3 = vp_clampf(vs->drift_pit3 * 0.996f + r4 * 0.036f, -1.0f, 1.0f);
-            d_fine3 = (int32_t)(vs->drift_pit3 * da * 24.0f);
-        } else {
-            vs->drift_pit3 = 0.0f;
-        }
-    } else {
-        vs->drift_pit1 = vs->drift_pit2 = vs->drift_pit3 = vs->drift_cut = 0.0f;
-    }
+    fl_vapro_update_drift(&vs->osc, cfg->drift, vco3_active, &d_fine1, &d_fine2, &d_fine3, &d_cut);
 
     /* VCO1, VCO2, VCO3, and Sub increments */
     uint32_t inc1 = fine_inc(m->inc ? m->inc : 1u, d_fine1);
@@ -365,15 +260,12 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
             nz_lvl = ind_nz;
     }
 
-    static const float VP_MDL_GAIN[VP_FLT_N] = {
-        1.15f, 1.60f, 1.00f, 1.35f, 1.32f, 1.45f, 1.68f, 1.45f
-    };
-    float mdl_gain = VP_MDL_GAIN[model % VP_FLT_N];
+    float mdl_gain = fl_vapro_model_gain(model);
     float inv_n = 1.0f / (float)n;
-    float agc = vs->agc_g;
-    float dagc = (vs->agc_tgt - agc) * inv_n;
+    float agc = vs->osc.agc_g;
+    float dagc = (vs->osc.agc_tgt - agc) * inv_n;
     float blk_sq = 0.0f;
-    float dc_x = vs->dc_x, dc_y = vs->dc_y;
+    float dc_x = vs->osc.dc_x, dc_y = vs->osc.dc_y;
 
     float v1_w = sync_on ? 0.36f : 0.48f;
     float v2_w = sync_on ? 0.68f : 0.48f;
@@ -384,95 +276,43 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
     float pre_drv = 0.85f + drv01 * 1.15f;
     int seed_res = (res_i >= 100);
 
+    fl_vapro_osc_params_t op;
+    op.inc1 = inc1;
+    op.inc2 = inc2;
+    op.inc3 = inc3;
+    op.sub_inc = sub_inc;
+    op.dt1 = dt1;
+    op.dt2 = dt2;
+    op.dt3 = dt3;
+    op.dts = dts;
+    op.shp01 = shp01;
+    op.pw = pw;
+    op.shp2_01 = shp2_01;
+    op.pw2 = pw2;
+    op.shp3_01 = shp3_01;
+    op.pw3 = pw3;
+    op.v1_w = v1_w;
+    op.v2_w = v2_w;
+    op.v3_w = v3_w;
+    op.tri_norm = tri_norm;
+    op.fm_amt = fm_amt;
+    op.rm_amt = rm_amt;
+    op.sub_lvl = sub_lvl;
+    op.sub_sq = sub_sq;
+    op.nz_lvl = nz_lvl;
+    op.sync_on = sync_on ? 1u : 0u;
+    op.vco3_active = vco3_active ? 1u : 0u;
+    op.seed_res = seed_res ? 1u : 0u;
+    op.pad_ = 0u;
+
     uint32_t i;
     for (i = 0; i < n; i++) {
-        uint32_t ph1_cur = vs->ph1;
-        uint32_t ph2_cur = vs->ph2;
-        float p1 = (float)ph1_cur * (1.0f / 4294967296.0f);
-        float p2 = (float)ph2_cur * (1.0f / 4294967296.0f);
-
         float vco3 = 0.0f;
-        if (vco3_active) {
-            float p3 = (float)vs->ph3 * (1.0f / 4294967296.0f);
-            vco3 = vp_eval_vco(p3, dt3, shp3_01, pw3);
-            vs->ph3 += inc3;
-        }
-
-        float p1_eff = p1;
-        if (fm_amt > 0.0f) {
-            p1_eff += vco3 * (fm_amt * 0.42f);
-            if (p1_eff < 0.0f) p1_eff += 1.0f;
-            if (p1_eff >= 1.0f) p1_eff -= 1.0f;
-        }
-        float vco1 = vp_eval_vco(p1_eff, dt1, shp01, pw);
-        if (rm_amt > 0.0f)
-            vco1 = vco1 + rm_amt * (vco1 * vco3 - vco1);
-
-        float vco2;
-        if (sync_on) {
-            /* Hard-synced VCO2 with sub-sample PolyBLEP restart correction */
-            vco2 = vp_eval_vco(p2, dt2, shp2_01, pw2) + vs->sync_next_blep;
-            vs->sync_next_blep = 0.0f;
-        } else {
-            vco2 = vp_eval_vco(p2, dt2, shp2_01, pw2);
-        }
-
-        uint32_t ph1_next = ph1_cur + inc1;
-        uint32_t ph2_next = ph2_cur + inc2;
-
-        if (sync_on && ph1_next < ph1_cur) {
-            /* Master VCO1 wrapped: reset slave VCO2 at exact fractional offset (2-pt PolyBLEP) */
-            float frac = (float)ph1_next / (float)(inc1 ? inc1 : 1u);
-            float remain = 1.0f - frac;
-            uint32_t ph2_at = ph2_cur + (uint32_t)(remain * (float)inc2);
-            float v_before = vp_eval_vco((float)ph2_at * (1.0f / 4294967296.0f), 0.0f, shp2_01, pw2);
-            float v_after  = vp_eval_vco(0.0f, 0.0f, shp2_01, pw2);
-            float jump = (v_after - v_before) * 0.5f;
-            vco2 += jump * fm_blep_before(-remain);
-            vs->sync_next_blep = jump * fm_blep_after(frac);
-            ph2_next = (uint32_t)(frac * (float)inc2);
-        }
-
-        vs->ph1 = ph1_next;
-        vs->ph2 = ph2_next;
-
-        float sig = (v1_w * vco1 + v2_w * vco2 + v3_w * vco3) * tri_norm;
-
-        if (sub_lvl > 0.001f) {
-            float ps = (float)vs->sub_ph * (1.0f / 4294967296.0f);
-            float st = vp_tri_blamp(ps, dts);
-            float sq = (sub_sq > 0.001f) ? vp_pulse_blep(ps, dts, 0.5f) : st;
-            sig += sub_lvl * (st + sub_sq * (sq - st));
-            vs->sub_ph += sub_inc;
-        }
-
-        if (nz_lvl > 0.001f || seed_res) {
-            float wn = ((int32_t)(vp_rng(&vs->rng) >> 16) - 32768) * (1.0f / 32768.0f);
-            if (nz_lvl > 0.001f) {
-                /* Paul Kellet 3-pole Pink + White analog noise */
-                vs->pink_b0 = 0.99765f * vs->pink_b0 + wn * 0.0990460f;
-                vs->pink_b1 = 0.96300f * vs->pink_b1 + wn * 0.2965164f;
-                vs->pink_b2 = 0.57000f * vs->pink_b2 + wn * 1.0526913f;
-                float pink = (vs->pink_b0 + vs->pink_b1 + vs->pink_b2 + wn * 0.1848f) * 0.22f;
-                sig += nz_lvl * (pink * 0.72f + wn * 0.28f);
-            }
-            if (seed_res)
-                sig += wn * 1.5e-4f;
-        }
-
+        float sig = fl_vapro_osc_tick(&vs->osc, &op, &vco3);
         float u0, u1, f0, f1;
-        dsp_hiir_2x_up(&vs->hiir_up, sig * pre_drv, &u0, &u1);
-        /* v5.28/v5.30: 2x HIIR oversampled NR2 nonlinear ZDF filters for LAD/DIODE/K35/OB-OTA + bipolar audio-rate VCO3->Cutoff */
-        float g_xmod = wcoef.g;
-        {
-            float xmod_bi = (xmod_u - 64.0f) * (1.0f / 63.0f);
-            if (xmod_bi < -1.0f) xmod_bi = -1.0f; else if (xmod_bi > 1.0f) xmod_bi = 1.0f;
-            if (v3_w > 0.01f && (xmod_bi > 0.01f || xmod_bi < -0.01f)) {
-                g_xmod = vp_clampf(g_xmod * (1.0f + 0.35f * vco3 * xmod_bi), 0.0005f, 1.85f);
-            }
-        }
-        /* v5.38: ul_vapro_wdf_setup() already pre-warps g at 2*FS; do NOT half-angle a second time */
-        float g_2x = vp_clampf(g_xmod, 0.0005f, 3.5f);
+        fl_vapro_hiir_up(&vs->osc, sig * pre_drv, &u0, &u1);
+        /* v5.28/v5.30/v5.38: 2x HIIR oversampled NR2 nonlinear ZDF filters + bipolar audio-rate VCO3->Cutoff */
+        float g_2x = fl_vapro_g_xmod(wcoef.g, vco3, (float)xmod_u, v3_w);
         if (model == VP_FLT_LAD) {
             float drv_nr = vp_clampf(pre_drv, 0.5f, 3.2f);
             f0 = ul_nr2_ladder_tick(&vs->wdf.s[0], &vs->wdf.s[1], &vs->wdf.s[2], &vs->wdf.s[3],
@@ -507,34 +347,15 @@ static void vapro_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const
         }
         float filt = 0.5f * (f0 + f1);
         blk_sq += filt * filt;
-        u0 = fm_tanh_adaa2(f0 * agc, &vs->adaa_out);
-        u1 = fm_tanh_adaa2(f1 * agc, &vs->adaa_out);
-        float y_sat = dsp_hiir_2x_down(&vs->hiir_dn, u0, u1);
-        float dc = y_sat - dc_x + 0.9965f * dc_y;
-        dc_x = y_sat;
-        dc_y = dc;
-        int32_t samp = (int32_t)(vp_clampf(dc, -1.05f, 1.05f) * 32767.0f);
+        float dc_clamped = fl_vapro_out_tick(&vs->osc, f0, f1, agc, &dc_x, &dc_y);
+        int32_t samp = (int32_t)(dc_clamped * 32767.0f);
         out[i] += voice_amp(samp, m, i);
         agc += dagc;
     }
 
-    {
-        float blk_ms = blk_sq * inv_n;
-        if (!(blk_ms >= 0.0f && blk_ms <= 64.0f)) blk_ms = 0.045f;
-        vs->rms_sq = vp_flushf(vs->rms_sq + 0.10f * (blk_ms - vs->rms_sq));
-        float rms_est = fm_sqrtf(vs->rms_sq + 1e-6f);
-        float tgt = 0.365f / (rms_est > 0.04f ? rms_est : 0.04f);
-        vs->agc_tgt = vp_clampf(tgt, 1.00f, 5.40f);
-        vs->agc_g = vp_flushf(agc);
-    }
-
-    vs->dc_x = vp_flushf(dc_x);
-    vs->dc_y = vp_flushf(dc_y);
+    fl_vapro_agc_update(&vs->osc, blk_sq, inv_n, agc);
+    fl_vapro_osc_flush(&vs->osc, dc_x, dc_y);
     ul_vapro_wdf_flush(&vs->wdf);
-    vs->pink_b0 = vp_flushf(vs->pink_b0);
-    vs->pink_b1 = vp_flushf(vs->pink_b1);
-    vs->pink_b2 = vp_flushf(vs->pink_b2);
-    vs->sync_next_blep = vp_flushf(vs->sync_next_blep);
 }
 
 /* ---------------------------------------------------------------------------

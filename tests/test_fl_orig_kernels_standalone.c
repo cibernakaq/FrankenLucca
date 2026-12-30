@@ -918,9 +918,9 @@ int main(void)
         fl_plate_2d_part_t *m1 = (fl_plate_2d_part_t *)calloc(1, sizeof(*m1));
         fl_plate_2d_part_t *m2 = (fl_plate_2d_part_t *)calloc(1, sizeof(*m2));
         fl_plate_2d_part_t *md = (fl_plate_2d_part_t *)calloc(1, sizeof(*md));
-        fl_plate_2d_note_on(m1, in1.p, 0u, 0u, FS_TEST, 1u, 220.0f / FS_TEST, 108u, 0, 0u, 0u);
-        fl_plate_2d_note_on(m2, in1.p, 0u, 0u, FS_TEST, 1u, 440.0f / FS_TEST, 108u, 0, 0u, 0u);
-        fl_plate_2d_note_on(md, in1.p, 0u, 0u, FS_TEST, 1u, 220.0f / FS_TEST, 108u, 0, 0u, 0u);
+        fl_plate_2d_note_on(m1, in1.p, 0u, 0u, FS_TEST, 1u, 220.0f / FS_TEST, 108u, 0, 0u, 0u, 1u);
+        fl_plate_2d_note_on(m2, in1.p, 0u, 0u, FS_TEST, 1u, 440.0f / FS_TEST, 108u, 0, 0u, 0u, 1u);
+        fl_plate_2d_note_on(md, in1.p, 0u, 0u, FS_TEST, 1u, 220.0f / FS_TEST, 108u, 0, 0u, 0u, 1u);
         for (uint32_t b = 0u; b < N_BLOCKS * 2u; b++) {
             uint32_t off = b * 32u;
             fl_plate_2d_render_f32(m1, in1.p, 0u, FS_TEST, 2u + b, 0u, 220.0f / FS_TEST, 220.0f / FS_TEST, 0.0f, 0.0f, 0.5f, 0.6f, 0, 0u, 1u, 1.0f, 1.0f, 1.0f, l1 + off, r1 + off, 32u);

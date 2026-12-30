@@ -172,9 +172,15 @@ def _parse_core_h(core_path: Path) -> tuple[int, int, int, int, int]:
 def _parse_fx_inserts(fx_path: Path) -> int:
     if not fx_path.is_file():
         raise CapabilityParseError(f"Missing file: {fx_path}")
-    clean = _strip_c_comments(fx_path.read_text(encoding="utf-8"))
-    ul_block = _extract_unleashed_block(clean, r"\bIT_ORBIT360\b|\bIT_N\b")
-    m_enum = re.search(r"\benum\s*\{([^}]*)\}", ul_block, flags=re.DOTALL)
+    raw = fx_path.read_text(encoding="utf-8")
+    buses_path = fx_path.with_name("fx_buses.c")
+    if buses_path.is_file():
+        raw = raw.replace('#include "fx_buses.c"', buses_path.read_text(encoding="utf-8"))
+    clean = _strip_c_comments(raw)
+    m_enum = re.search(r"\benum\s*\{([^}]*\bIT_ORBIT360\b[^}]*\bIT_N\b[^}]*)\}", clean, flags=re.DOTALL)
+    if not m_enum:
+        ul_block = _extract_unleashed_block(clean, r"\bIT_ORBIT360\b|\bIT_N\b")
+        m_enum = re.search(r"\benum\s*\{([^}]*)\}", ul_block, flags=re.DOTALL)
     if not m_enum:
         raise CapabilityParseError(f"{fx_path}: could not find Unleashed insert enum")
     tokens = re.findall(r"\bIT_[A-Z0-9_]+\b", m_enum.group(1))

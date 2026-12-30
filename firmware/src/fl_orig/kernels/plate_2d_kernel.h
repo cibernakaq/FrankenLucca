@@ -415,7 +415,7 @@ static inline void fl_p2d_step_mesh(fl_plate_2d_part_t *pm, uint32_t mat, float 
 static inline void fl_plate_2d_note_on(
     fl_plate_2d_part_t *pm, const int16_t p[8], uint32_t ti, uint32_t vi,
     float fs, uint32_t blk_id, float dt_v, uint8_t vel, int16_t atk_p,
-    uint8_t is_mono_or_leg, uint32_t other_held)
+    uint8_t is_mono_or_leg, uint32_t other_held, uint8_t do_fade)
 {
     if (!pm || vi >= FL_P2D_POLY) {
         return;
@@ -445,9 +445,13 @@ static inline void fl_plate_2d_note_on(
         vs->fade_rem = 0u;
     } else {
         uint32_t k;
-        vs->fade_l = vs->last_l;
-        vs->fade_r = vs->last_r;
-        vs->fade_rem = 64u;
+        if (do_fade) {
+            vs->fade_l = vs->last_l;
+            vs->fade_r = vs->last_r;
+            vs->fade_rem = 64u;
+        } else {
+            vs->fade_rem = 0u;
+        }
         for (k = 0u; k < FL_P2D_MODES; k++) {
             vs->s1[k] = 0.0f;
             vs->s2[k] = 0.0f;
