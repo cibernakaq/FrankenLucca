@@ -1,6 +1,6 @@
 # Tutorial 40 — Live Performance Quad, `JUMP`, `PROBE SILICON` & V1 Maintenance LTS Stack
 
-Prev: [39c — Universal `FL-GEN-EDIT`](39c_universal_gen_editor_fl_code_grid_table.md) | [Manual Hub](../MANUAL.md) | Next: [Workstation Manual](../WORKSTATION-MANUAL.md)
+Prev: [39c — Universal `FL-GEN-EDIT`](39c_universal_gen_editor_fl_code_grid_table.md) | [Manual Hub](../MANUAL.md) | Next: [41 — Provenance, `fl_orig/` Kernels & `protocol/` Boundary](41_provenance_fl_orig_kernels_and_protocol_architecture.md)
 
 *Master the unified live performance surface across Android and desktop DAW plugins, jump instantly to any LCD page or engine control, verify on-device GPU/CPU AI acceleration, and run the automated quality gates behind FrankenLucca's Maintenance LTS stack.*
 

@@ -71,6 +71,7 @@ static inline double flm_sin_quad_d(double x, int q_off)
 
 static inline float flm_exp2f(float x) { return (float)flm_exp_d((double)x * 0.69314718055994530942); }
 static inline float flm_expf(float x) { return (float)flm_exp_d((double)x); }
+static inline float flm_db2lin(float db) { return (float)flm_exp_d((double)db * 0.1151292546497022842); }
 static inline float flm_log2f(float x) { return log2f(x); }
 static inline float flm_logf(float x) { return logf(x); }
 static inline float flm_powf(float x, float y) { return powf(x, y); }
@@ -98,6 +99,22 @@ static inline float flm_sin_turns(float ph)
     t -= (double)k;
     return (float)flm_sin_quad_d(t * 6.28318530717958647692, 0);
 }
+
+static inline float flm_sin_pi(float x)
+{
+    float x2 = x * x, p;
+    p = 1.345176048e-10f;
+    p = p * x2 - 2.467706523e-08f;
+    p = p * x2 + 2.752946668e-06f;
+    p = p * x2 - 1.984015614e-04f;
+    p = p * x2 + 8.333310417e-03f;
+    p = p * x2 - 1.666666459e-01f;
+    p = p * x2 + 9.999999946e-01f;
+    return p * x;
+}
+
+static inline float flm_blep_after(float x) { return x + x - x * x - 1.0f; }
+static inline float flm_blep_before(float x) { return x * x + x + x + 1.0f; }
 
 /* 4-point Catmull-Rom / cubic Hermite interpolation on fractional mu in [0, 1]. */
 static inline float flm_hermite4(float mu, float y0, float y1, float y2, float y3)
@@ -148,6 +165,36 @@ static inline float flm_tanh_adaa1(float x, float *x1, float *F1_prev)
         }
         y = (Fx - F1d) / dx;
     }
+    *x1 = x;
+    *F1_prev = (float)Fx;
+    return (float)y;
+}
+
+static inline float flm_asym_tanh_adaa1(float x, float bias, float *x1, float *F1_prev)
+{
+    if (bias > -1e-4f && bias < 1e-4f)
+        return flm_tanh_adaa1(x, x1, F1_prev);
+    double xd = (double)x;
+    double x1d = (double)(*x1);
+    double b = (double)flm_clampf(bias, -0.55f, 0.55f);
+    double tb = tanh(b);
+    double d0 = 1.0 - tb * tb;
+    if (d0 < 0.25) d0 = 0.25;
+    double dx = xd - x1d;
+    double u0 = xd + b, au0 = u0 < 0.0 ? -u0 : u0;
+    double u1 = x1d + b, au1 = u1 < 0.0 ? -u1 : u1;
+    double ab = b < 0.0 ? -b : b;
+    double l0 = (au0 < 0.05) ? (u0 * u0 * (0.5 + u0 * u0 * (-1.0 / 12.0 + u0 * u0 * (1.0 / 45.0))))
+              : ((au0 > 18.0) ? (au0 - 0.6931471805599453) : (au0 + log1p(exp(-2.0 * au0)) - 0.6931471805599453));
+    double l1 = (au1 < 0.05) ? (u1 * u1 * (0.5 + u1 * u1 * (-1.0 / 12.0 + u1 * u1 * (1.0 / 45.0))))
+              : ((au1 > 18.0) ? (au1 - 0.6931471805599453) : (au1 + log1p(exp(-2.0 * au1)) - 0.6931471805599453));
+    double lb = (ab < 0.05) ? (b * b * (0.5 + b * b * (-1.0 / 12.0 + b * b * (1.0 / 45.0))))
+              : (ab + log1p(exp(-2.0 * ab)) - 0.6931471805599453);
+    double Fx = (l0 - lb - tb * xd) / d0;
+    double F1d = (l1 - lb - tb * x1d) / d0;
+    double y = ((dx < 0.0 ? -dx : dx) < 5e-3)
+        ? (tanh(0.5 * (xd + x1d) + b) - tb) / d0
+        : (Fx - F1d) / dx;
     *x1 = x;
     *F1_prev = (float)Fx;
     return (float)y;
@@ -315,6 +362,19 @@ static inline float flm_hiir_2x_down(flm_hiir_2x_t *st, float s0, float s1)
     st->a[0] = s1; st->a[1] = p0; st->a[2] = p1;
     st->b[0] = s0; st->b[1] = q0; st->b[2] = q1;
     return 0.5f * (p1 + q1);
+}
+
+static inline void flm_hiir_2x_up(flm_hiir_2x_t *st, float x, float *y0, float *y1)
+{
+    const float c0 = 0.091994724f, c1 = 0.317108117f, c2 = 0.584460827f, c3 = 0.854180069f;
+    float p0 = c0 * (x - st->a[1]) + st->a[0];
+    float q0 = c1 * (x - st->b[1]) + st->b[0];
+    float p1 = c2 * (p0 - st->a[2]) + st->a[1];
+    float q1 = c3 * (q0 - st->b[2]) + st->b[1];
+    st->a[0] = x; st->a[1] = p0; st->a[2] = p1;
+    st->b[0] = x; st->b[1] = q0; st->b[2] = q1;
+    *y0 = p1;
+    *y1 = q1;
 }
 
 /* Double-precision guarded 2nd-order ADAA C1 cubic soft-saturator (unit slope at 0, +-1 at +-1.5). */
