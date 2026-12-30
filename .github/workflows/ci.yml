@@ -129,4 +129,5 @@ jobs:
         run: |
           cmake -S daw -B build/daw -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/daw --parallel
-          ctest --test-dir build/daw --output-on-failure
+          # test_faust_examples_wasm3 requires locally generated build/dsp_examples/faust/*.wasm (faust toolchain).
+          ctest --test-dir build/daw --output-on-failure --exclude-regex test_faust_examples_wasm3
