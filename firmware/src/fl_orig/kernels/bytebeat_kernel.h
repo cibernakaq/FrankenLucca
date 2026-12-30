@@ -125,15 +125,20 @@ static inline int fl_bb_compile_to(const char *expr, fl_bb_ins_t *out, uint8_t *
                 if (nstk >= 32u) return 2;
                 opstk[nstk++] = (*s == '~') ? FL_BB_OP_NOT : FL_BB_OP_NEG; s++;
             } else if (fl_bb_match_fn(s, "tanh", 4u)) {
-                if (nstk >= 32u) return 2; opstk[nstk++] = FL_BB_OP_TANH; has_f = 1u; s += 4;
+                if (nstk >= 32u) return 2;
+                opstk[nstk++] = FL_BB_OP_TANH; has_f = 1u; s += 4;
             } else if (fl_bb_match_fn(s, "sin", 3u)) {
-                if (nstk >= 32u) return 2; opstk[nstk++] = FL_BB_OP_SIN;  has_f = 1u; s += 3;
+                if (nstk >= 32u) return 2;
+                opstk[nstk++] = FL_BB_OP_SIN;  has_f = 1u; s += 3;
             } else if (fl_bb_match_fn(s, "cos", 3u)) {
-                if (nstk >= 32u) return 2; opstk[nstk++] = FL_BB_OP_COS;  has_f = 1u; s += 3;
+                if (nstk >= 32u) return 2;
+                opstk[nstk++] = FL_BB_OP_COS;  has_f = 1u; s += 3;
             } else if (fl_bb_match_fn(s, "tri", 3u)) {
-                if (nstk >= 32u) return 2; opstk[nstk++] = FL_BB_OP_TRI;  has_f = 1u; s += 3;
+                if (nstk >= 32u) return 2;
+                opstk[nstk++] = FL_BB_OP_TRI;  has_f = 1u; s += 3;
             } else if (fl_bb_match_fn(s, "abs", 3u)) {
-                if (nstk >= 32u) return 2; opstk[nstk++] = FL_BB_OP_ABS;  has_f = 1u; s += 3;
+                if (nstk >= 32u) return 2;
+                opstk[nstk++] = FL_BB_OP_ABS;  has_f = 1u; s += 3;
             } else if ((*s == 't' || *s == 'T') && !fl_bb_is_ident_ch(s[1])) {
                 if (nout >= FL_BB_MAX_OPS) return 3;
                 out[nout].op = FL_BB_OP_T; out[nout].val = 0u; nout++; s++; expect_val = 0;
@@ -382,7 +387,7 @@ static inline float fl_bb_eval(const fl_bb_user_vm_t *vm, uint8_t out_mode,
         v = t + (((t & 255u) >> (a1 & 3u)) * ((t >> (5u + (b1 & 3u))) & 15u));
         break;
     case 8:
-        v = ((t * (5u + (a4 & 7u) & (t >> (4u + (b1 & 3u))))) | (t >> 2)) + ((t >> 1) & 127u);
+        v = ((t * ((5u + (a4 & 7u)) & (t >> (4u + (b1 & 3u))))) | (t >> 2)) + ((t >> 1) & 127u);
         break;
     case 9:
         v = (t * (1u + ((t >> 8) & a1))) ^ ((t >> 3) + (pb << 1));
