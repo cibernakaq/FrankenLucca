@@ -63,3 +63,70 @@ jobs:
       - name: Check zero platform header leaks in firmware/src/
         run: |
           ! grep -rnE '^\s*#\s*include\s*[<"](jni\.h|android/|windows\.h|winsock2?\.h)[>"]' firmware/src/
+
+  linux-x64-asan-ubsan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install build & generator dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build
+          python -m pip install --upgrade pillow fonttools
+
+      - name: Generate tables & build mi_dsp
+        run: python tools/run_qa.py --profile quick
+
+      - name: Run ASan + UBSan on core hardening, SIMD, MIDI & F12 tests
+        env:
+          ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: |
+          set -euo pipefail
+          INC="-Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 -Iplatform -I. -Ithird_party -Ithird_party/audio_decoders"
+          SAN="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all -ffp-contract=off -Wno-unused-function -Wno-comment"
+          mkdir -p build/asan
+          clang $SAN -Ifirmware/src -Iplatform tests/test_fl_simd_unit.c -lm -o build/asan/test_fl_simd_unit
+          ./build/asan/test_fl_simd_unit
+          clang $SAN -Ifirmware/src -Iplatform tests/test_p0_hardening_unit.c -lm -o build/asan/test_p0_hardening_unit
+          ./build/asan/test_p0_hardening_unit
+          clang $SAN $INC tests/test_v554_f12_seq_integrity.c build/host/mi_obj/libmi_dsp.a -lstdc++ -lm -lpthread -o build/asan/test_v554_f12_seq_integrity
+          ./build/asan/test_v554_f12_seq_integrity
+
+  linux-x64-daw-plugins:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install DAW build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libx11-dev libcairo2-dev
+          python -m pip install --upgrade pillow fonttools
+
+      - name: Generate build/gen tables
+        run: |
+          python -c "import sys; sys.path.insert(0, 'tools'); import run_qa; ok, msg = run_qa.ensure_generated_tables(); print(msg); raise SystemExit(0 if ok else 1)"
+
+      - name: Build native DAW plugins (CLAP, LV2, VST3) and run CTest
+        run: |
+          cmake -S daw -B build/daw -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/daw --parallel
+          ctest --test-dir build/daw --output-on-failure

@@ -110,7 +110,7 @@
 #  define FELUCCA_ID "FM-1_918"
 #endif
 #ifndef FELUCCA_VERSION
-#  define FELUCCA_VERSION "v5.60"
+#  define FELUCCA_VERSION "v5.61"
 #endif
 #ifndef FL_IN
 #  define FL_IN(o, n, lo, hi) ((o) >= (lo) && (o) <= (hi) && (n) <= (hi) - (o))

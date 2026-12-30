@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 cmake_minimum_required(VERSION 3.20)
-project(FrankenLuccaDAW VERSION 5.60.0 LANGUAGES C CXX)
+project(FrankenLuccaDAW VERSION 5.61.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -179,6 +179,11 @@ elseif(UNIX AND NOT APPLE)
 endif()
 
 add_library(fl_daw_gui STATIC ${FL_GUI_SOURCES})
+if(MSVC)
+    target_compile_options(fl_daw_gui PRIVATE /W3)
+else()
+    target_compile_options(fl_daw_gui PRIVATE -Wall -Wextra -Wno-unused-parameter)
+endif()
 target_include_directories(fl_daw_gui PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/gui"
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -195,6 +200,11 @@ endif()
 
 # ---------- 1. CLAP Plugin (MIT ABI + GPLv3 Core -> FrankenLucca.clap) ----------
 add_library(fl_clap SHARED "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_clap.c")
+if(MSVC)
+    target_compile_options(fl_clap PRIVATE /W3)
+else()
+    target_compile_options(fl_clap PRIVATE -Wall -Wextra -Wno-unused-parameter)
+endif()
 target_link_libraries(fl_clap PRIVATE fl_daw_gui)
 set_target_properties(fl_clap PROPERTIES
     OUTPUT_NAME "FrankenLucca"
@@ -214,6 +224,11 @@ else()
 endif()
 
 add_library(fl_lv2 SHARED "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_lv2.c")
+if(MSVC)
+    target_compile_options(fl_lv2 PRIVATE /W3)
+else()
+    target_compile_options(fl_lv2 PRIVATE -Wall -Wextra -Wno-unused-parameter)
+endif()
 target_link_libraries(fl_lv2 PRIVATE fl_daw_gui)
 set_target_properties(fl_lv2 PROPERTIES
     OUTPUT_NAME "frankenlucca"
@@ -249,6 +264,11 @@ set(FL_VST3_BUNDLE "${CMAKE_BINARY_DIR}/FrankenLucca.vst3")
 set(FL_VST3_BIN_DIR "${FL_VST3_BUNDLE}/Contents/${FL_VST3_ARCH_DIR}")
 
 add_library(fl_vst3 SHARED "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_vst3.cpp")
+if(MSVC)
+    target_compile_options(fl_vst3 PRIVATE /W3)
+else()
+    target_compile_options(fl_vst3 PRIVATE -Wall -Wextra -Wno-unused-parameter)
+endif()
 target_link_libraries(fl_vst3 PRIVATE fl_daw_gui)
 set_target_properties(fl_vst3 PROPERTIES
     OUTPUT_NAME "FrankenLucca"

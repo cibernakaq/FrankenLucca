@@ -91,8 +91,49 @@ This document preserves our full software-engineering audit and establishes the 
 | Wave | Scope | Risk / Cost | Status |
 |---|---|---|---|
 | **Wave 1 (P0)** | Surgical RT-safety, ARM64 barriers, DAW LV2/CLAP/VST3/X11/Win32 bugs, JNI null-checks/locks, BLE MIDI, `MainActivity` lifecycle/I/O, parser & `userdsp_wasm` bounds. | Low / `1×` | **Shipped (`v5.60` / `5.5.14`, `code 85`)** |
-| **Wave 2 (P1)** | Unified LiteRT + `onTrimMemory()`, Compose `drawWithCache`/`derivedStateOf`/`@Immutable`, single `wasm3`, ASan/UBSan CI, Android CI, R8. | Low–Med / `1.5–2×` | Planned (Stage 2) |
+| **Wave 2 (P1)** | Unified LiteRT + `onTrimMemory()`, Compose `drawWithCache`/`derivedStateOf`/`@Immutable`, single `wasm3`, ASan/UBSan CI, Android CI, R8. | Low–Med / `1.5–2×` | **Shipped (`v5.61` / `5.5.15`, `code 86`)** |
 | **Wave 3A (P2)** | Incremental splits of `FaceplateState.kt` / `ed_crv_handle()` when modified. | Medium / `2–3×` | Opportunistic |
-| **Wave 3B (Total Core Refactor)** | Remove unity-build & encapsulate `~844` globals into `fl_core_t*`. | Very High / `8–15×` | **Deferred to Clean-Room (Horizon 4)** |
+| **Wave 3B (Total Core Refactor)** | Remove unity-build & encapsulate `~844` globals into `fl_core_t*`. | Very High / `8–15×` | **Deferred to Clean-Room V2** |
+
+---
+
+## 5. Staged Clean-Room V2 Strategy (Near-Future Option · License TBD)
+
+> **Status:** Planned for the **near future** after stabilizing V1 with Wave 2 (`v5.61` / `5.5.15`). **License model is TBD** (decision required before Commit #1 of V2).
+
+### Why a Separate Staged V2 Repo Beats In-Place Refactoring
+- **You cannot incrementally "de-GPL" V1:** as long as a binary links even 1% `GPL-3.0-only` code (e.g., `felucca.c` or `RFMEngine.cpp`), 100% of the binary remains GPL-3.0 and incompatible with proprietary vendor NPU SDKs (Qualcomm QNN / MediaTek NeuroPilot).
+- **V2 is ~3–4× smaller than V1:** dropping the duplicated `800×600` LCD framebuffer, `185` legacy LCD pages, `ED_CRV`/SysEx bridge, and FM-1 MCU mocks reduces scope from `~591k LOC` (V1) to **`~50–70k LOC` for a functional MVF with Hexagon NPU** (`~120–160k LOC` for full flagship parity).
+
+### 3 License Provenance Buckets (Verified Audit)
+1. **Bucket A — Already Permissive (reusable directly with attribution):**
+   - `third_party/` (`~279.8k LOC`): `RTNeural` (`BSD-3`), `wasm3` (`MIT`), `signalsmith-dsp/linear/stretch` (`MIT`), `chowdsp_wdf` (`BSD-3`), `libebur128` (`MIT`), `audio_decoders` (`MIT/PD`), `libMTSClient` (`0BSD`), `lzfse` (`BSD-3`), `Basic Pitch` (`Apache-2.0`), `Oboe` (`Apache-2.0`), `LiteRT` (`Apache-2.0`).
+   - Permissive DSP inside `firmware/src/`: **Mutable Instruments** (`eurorack`/`stmlib`, `261` files / `~98k LOC`, **`MIT`**), **Dexed `msfa` (`FM6`)** (`Apache-2.0`), **Hügelton `Felucca-Engines`** (`ANALOG`/`LOFI`/`TRIO`/`WHEEL`/`NOISE`/`PHASE`, **`MIT`**), **`DaisySP` / Airwindows / `klattsch`** (`MIT`), **`Saadet` (`P5`) & `fm1-base` (`keytouch`)** (`MPL-2.0`), and `CC0`/`OFL` samples & fonts.
+2. **Bucket B — Solo-Authored Original DSP Kernels (extractable behind `fl_engine_vtable_t`):**
+   - `VITALIS`, `HYPER8`, `ADDITIVE-512`, `FAUNA`, `SEEDS`, `FRODHES`, `BS-MONO`, `GRIMM`, `TZFM-LPG`, `WIND-BOW`, `TEXTURA`, `USER DSP`, `RAVE`, `SFZ1`, `G3:GEN LAB`, `fl_simd.h`, and `platform/fl_mc_posix.c`.
+   - Extracting pure math/DSP kernels from the Felucca global shell avoids re-inventing algorithms while eliminating `trk[]`/`song`/`ui_graph.c` coupling.
+3. **Bucket C — Third-Party `GPL-3.0-only` Code (replace or drop in V2):**
+   - `Felucca` core/LCD shell (`firmware/src/*.c`, `~65.9k LOC`), `RemoteFM1` Android host base (`~300` attributed files), and FM-1 community GPL ports (`Caravel`, `Stallion`, `Surge XT`/`sst-filters`, `Tessera`, `Quantum GammaWave`, `Guru-600`, `DUELL`, `Skiff`, `FuMi-1`, `KARMA/LXR-02`).
+   - For desktop DAWs, use **`CLAP` (`MIT`) + `clap-wrapper` (`MIT`)** to emit **`VST3` + `AUv2` + Standalone** with **zero GPL**.
+
+### Staged Vertical Milestones (Multiples of Wave 1 / Ola 1 Effort)
+
+| Stage | Concrete Deliverable (100% GPL-free from Commit #1) | Est. LOC | Effort vs. Wave 1 | Unlocks |
+|---|---|---:|---:|---|
+| **Fase 0 — Core Kernel** | Multi-instance `fl_core_t*`, `fl_hal_host_t`, lock-free SPSC queues, `fl_simd.h`, voice/env/LFO/SMAT, TLV schema, **CLAP + `clap-wrapper`**, CI **ASan/UBSan/TSan**, BS.1770-4 gate. | `~12–15k` | **`3×–5×`** | True multi-instance DAW plugin + hardened CI. |
+| **Fase 1 — Sound MVF** | `15–20` flagship engines (`MI` + `Dexed` + `Hügelton MIT` + `P5` + extracted solo kernels) + `~20` FX + `~300–400` audited presets. | `~18–25k` | **`4×–6×`** | Flagship-grade sound engine, zero GPL lines. |
+| **Fase 2 — Studio V2 Android + NPU** | Clean Kotlin/Compose MVVM app, hardened JNI, `Oboe`, USB/BLE MIDI, single `LiteRtRuntimeManager` with **active Qualcomm QNN Hexagon NPU / MediaTek NeuroPilot**, R8 from Day 1. | `~25–35k` | **`6×–10×`** | **Key milestone:** Release APK on `OPD2514` with real Hexagon NPU. |
+| **Fase 3 — Sequencing & Macro Composer** | Multi-track step sequencer + `G3:GEN LAB` (own academic engines) + clean-room macro composer from specs/papers. | `~10–15k` | **`3×–4×`** | Full live & composition workstation. |
+| **Fase 4+ — On-Demand Expansion** | Remaining solo engines (`GENDYN`, `FDTD`, `Wavelet`, `Glisson`, `TEXTURA`), Zavalishin ZDF filters, Wasm `/demo/`, Raspberry Pi 5 SBC. | `~2–4k`/mod | **`1×–2×`/mod** | Modular zero-debt growth. |
+
+- **Total to functional tablet MVF with active Hexagon NPU (Fases 0 + 1 + 2):** **`~13×–21×` Wave 1**, split into **8–12 pausable micro-iterations** (`~1.5×–2.5×` Wave 1 each) — **~4–5× cheaper** than a `60×–100×` Big-Bang rewrite.
+
+### Clean-Room Legal Hygiene & Open License Decision
+- **Strict Clean-Room Isolation:** Work in a **new repository** solely from functional specs and peer-reviewed academic references ([`docs/ENGINE_ACADEMIC_REFERENCES.md`](ENGINE_ACADEMIC_REFERENCES.md), [`docs/ENV_LFO_FX_ACADEMIC_AUDIT.md`](ENV_LFO_FX_ACADEMIC_AUDIT.md), [`docs/SEQUENCER_ACADEMIC_REFERENCES.md`](SEQUENCER_ACADEMIC_REFERENCES.md)) — never ask an AI agent to translate third-party GPL code line-by-line.
+- **License Model (TBD before Commit #1):**
+  - *Option A — Dual License:* Owner-held `AGPL-3.0`/`GPL-3.0` community + paid Commercial License (allows official builds to link proprietary Hexagon QNN SDK).
+  - *Option B — Open-Core:* Permissive `Apache-2.0`/`MIT` core + commercial Pro/NPU app & packs.
+  - *Option C — Source-Available:* `BSL 1.1` / `FSL` converting to `Apache-2.0` after a change date.
+  - *(Confirm final legal structure with an IP/software attorney prior to commercialization.)*
 
 *Cross-references:* [`docs/ROADMAP.md`](ROADMAP.md) · [`docs/ENGINE_ACADEMIC_REFERENCES.md`](ENGINE_ACADEMIC_REFERENCES.md) · [`docs/ENV_LFO_FX_ACADEMIC_AUDIT.md`](ENV_LFO_FX_ACADEMIC_AUDIT.md) · [`docs/SEQUENCER_ACADEMIC_REFERENCES.md`](SEQUENCER_ACADEMIC_REFERENCES.md)
