@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 cmake_minimum_required(VERSION 3.20)
-project(FrankenLuccaDAW VERSION 5.66.0 LANGUAGES C CXX)
+project(FrankenLuccaDAW VERSION 5.68.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -151,9 +151,21 @@ target_include_directories(fl_daw_core PRIVATE
 )
 target_compile_definitions(fl_daw_core PRIVATE FL_USERDSP_WASM=1)
 if(MSVC)
-    target_compile_options(fl_daw_core PRIVATE /O2 /w)
+    target_compile_options(fl_daw_core PRIVATE /O2)
+    set_source_files_properties(
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_daw_core.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mts_esp/libMTSClient.cpp"
+        PROPERTIES COMPILE_OPTIONS "/w")
+    set_source_files_properties("${FELUCCA_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp"
+        PROPERTIES COMPILE_OPTIONS "/W3")
 else()
-    target_compile_options(fl_daw_core PRIVATE -O3 -w -fno-math-errno -ffp-contract=off)
+    target_compile_options(fl_daw_core PRIVATE -O3 -fno-math-errno -ffp-contract=off)
+    set_source_files_properties(
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/fl_daw_core.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mts_esp/libMTSClient.cpp"
+        PROPERTIES COMPILE_OPTIONS "-w")
+    set_source_files_properties("${FELUCCA_ROOT}/firmware/src/unleashed/userdsp_wasm.cpp"
+        PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter;-Wno-unused-function")
     if(FELUCCA_SBC_PI5 AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
         target_compile_options(fl_daw_core PRIVATE -mcpu=cortex-a76)
     endif()

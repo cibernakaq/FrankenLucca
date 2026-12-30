@@ -1897,7 +1897,7 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
     rcfg.flt2_env        = cfg->flt2_env;
     rcfg.flt_route       = cfg->flt_route;
     rcfg.flt_mix         = cfg->flt_mix;
-    rcfg.op_lvl_lut      = FMX_LVL;
+    rcfg.op_lvl_lut      = (const int16_t *)FMX_LVL;
     rcfg.ext_wt          = (const int16_t (*)[256])h8_ext_wt;
     rcfg.env_lin_fn      = ul_env_lin;
     rcfg.env_exp_fn      = ul_env_exp;

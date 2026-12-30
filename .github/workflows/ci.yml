@@ -112,6 +112,8 @@ jobs:
           ./build/asan/test_midi_file_smf
           clang $SAN -std=c11 -Wall -Wextra -Werror -Ifirmware/src/fl_orig -Ifirmware/src tests/test_fl_orig_kernels_standalone.c -lm -o build/asan/test_fl_orig_kernels_standalone
           ./build/asan/test_fl_orig_kernels_standalone
+          clang $SAN $INC tests/test_parsers_fuzz_asan.c build/host/mi_obj/libmi_dsp.a -lstdc++ -lm -lpthread -o build/asan/test_parsers_fuzz_asan
+          ./build/asan/test_parsers_fuzz_asan
 
   linux-x64-daw-plugins:
     runs-on: ubuntu-latest

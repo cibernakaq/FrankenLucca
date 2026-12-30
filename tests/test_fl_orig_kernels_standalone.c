@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0 OR GPL-3.0-only */
 /* FL-Provenance: ORIGINAL_SOLO_AUTHORED */
-/* Standalone C11 proof-of-isolation test for ALL 59 isolated zero-GPL modules
+/* Standalone C11 proof-of-isolation test for ALL 65 isolated zero-GPL modules
  * under firmware/src/fl_orig/:
- *   - 39 engine kernels (10 Tier 1 + 13 Tier 2A + 16 Tier 2B) + add512_neon + voxsing_g2p
+ *   - 45 engine kernels (10 Tier 1 + 13 Tier 2A + 16 Tier 2B + 6 Tier 2C/V1 Gold) + add512_neon + voxsing_g2p
  *   - fl_orig_wdf.h (4 NR2 ZDF topologies + Vicanek biquads + TPT smoother)
  *   - 9 FX/spatial kernels (DISPR, DYNEQ, EBU R128 4x TP, TUBE RACK, FEM 3D, AMBI/VBAP, MOSAIC_EMBED, SPFRZ, HTUNE)
  *   - 9 sequencer modules (Aksak, FL-PAT v2, Symbolic Groove, Canon, ChordCond, Polyrhythm,
@@ -87,6 +87,21 @@
 #include "kernels/mosaic_kernel.h"
 #include "kernels/voxsing_g2p_kernel.h"
 #include "kernels/voxsing_kernel.h"
+
+/* Tier 2C + Bloque A (6 flagship engines) */
+#include "kernels/fauna_kernel.h"
+#include "kernels/vapro_kernel.h"
+#include "kernels/vitalis_spectral_kernel.h"
+#include "kernels/grnsm_kernel.h"
+#include "kernels/hyper8_kernel.h"
+#include "kernels/modular_x_kernel.h"
+
+static uint32_t h8_test_env_lut(int32_t idx)
+{
+    if (idx < 0) idx = 0;
+    if (idx > 127) idx = 127;
+    return (uint32_t)(16u + idx * 128u);
+}
 
 #define FS_TEST   44100.0f
 #define BLK       64u
@@ -1165,7 +1180,239 @@ int main(void)
         RUN_END("VOXSING");
     }
 
+    printf("\n=== TIER 2C + V1 GOLD ENGINE KERNELS (6) ===\n");
+    {
+        /* 41. FAUNA */
+        RUN_BEGIN("FAUNA", 0, 80, 64, 48, 72, 64, 52, 92);
+        fl_fauna_vst_t *v1 = (fl_fauna_vst_t *)calloc(1, sizeof(*v1));
+        fl_fauna_vst_t *v2 = (fl_fauna_vst_t *)calloc(1, sizeof(*v2));
+        fl_fauna_vst_t *vd = (fl_fauna_vst_t *)calloc(1, sizeof(*vd));
+        fl_fauna_note_on(v1, 1001u, 0.0f, FL_FNA_SP_WOLF, FL_FNA_PLAY_TUNED);
+        fl_fauna_note_on(v2, 2002u, 0.0f, FL_FNA_SP_WOLF, FL_FNA_PLAY_TUNED);
+        fl_fauna_note_on(vd, 1001u, 0.0f, FL_FNA_SP_WOLF, FL_FNA_PLAY_TUNED);
+        fl_fauna_params_t fp1, fp2;
+        memset(&fp1, 0, sizeof(fp1)); memset(&fp2, 0, sizeof(fp2));
+        fp1.fs = FS_TEST; fp2.fs = FS_TEST;
+        memcpy(fp1.p, in1.p, sizeof(fp1.p)); memcpy(fp2.p, in2.p, sizeof(fp2.p));
+        fp1.base_inc = (uint32_t)((220.0 / FS_TEST) * 4294967296.0);
+        fp2.base_inc = (uint32_t)((440.0 / FS_TEST) * 4294967296.0);
+        fp1.env_q15 = 28000; fp2.env_q15 = 28000;
+        fp1.pitch16 = 57 << 16; fp2.pitch16 = 69 << 16;
+        float pan1[BLK], pan2[BLK], pand[BLK];
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_fauna_render_core(v1, &fp1, l1 + b * BLK, pan1, BLK);
+            fl_fauna_render_core(v2, &fp2, l2 + b * BLK, pan2, BLK);
+            fl_fauna_render_core(vd, &fp1, ld + b * BLK, pand, BLK);
+            for (uint32_t i = 0u; i < BLK; i++) {
+                r1[b * BLK + i] = l1[b * BLK + i];
+                r2[b * BLK + i] = l2[b * BLK + i];
+                rd[b * BLK + i] = ld[b * BLK + i];
+            }
+        }
+        free(v1); free(v2); free(vd);
+        RUN_END("FAUNA");
+    }
+    {
+        /* 42. VA PRO (Tri-VCO + HIIR 2x + WDF Ladder) */
+        RUN_BEGIN("VA PRO", 32, 64, 64, 32, 84, 48, 0, 80);
+        fl_vapro_osc_state_t *v1 = (fl_vapro_osc_state_t *)calloc(1, sizeof(*v1));
+        fl_vapro_osc_state_t *v2 = (fl_vapro_osc_state_t *)calloc(1, sizeof(*v2));
+        fl_vapro_osc_state_t *vd = (fl_vapro_osc_state_t *)calloc(1, sizeof(*vd));
+        fl_vapro_osc_init(v1, 0u, 1111u); fl_vapro_osc_init(v2, 0u, 2222u); fl_vapro_osc_init(vd, 0u, 1111u);
+        fl_vapro_osc_params_t op1, op2;
+        memset(&op1, 0, sizeof(op1)); memset(&op2, 0, sizeof(op2));
+        op1.dt1 = 220.0f / (2.0f * FS_TEST); op1.dt2 = op1.dt1 * 1.005f; op1.dt3 = op1.dt1 * 0.5f; op1.dts = op1.dt1 * 0.5f;
+        op1.inc1 = (uint32_t)(op1.dt1 * 4294967296.0); op1.inc2 = (uint32_t)(op1.dt2 * 4294967296.0);
+        op1.inc3 = (uint32_t)(op1.dt3 * 4294967296.0); op1.sub_inc = op1.inc1 >> 1;
+        op1.shp01 = 0.5f; op1.pw = 0.5f; op1.shp2_01 = 0.5f; op1.pw2 = 0.5f; op1.shp3_01 = 0.5f; op1.pw3 = 0.5f;
+        op1.v1_w = 0.5f; op1.v2_w = 0.4f; op1.v3_w = 0.2f; op1.tri_norm = 0.8f; op1.vco3_active = 1u;
+        op2 = op1;
+        op2.dt1 *= 2.0f; op2.dt2 *= 2.0f; op2.dt3 *= 2.0f; op2.dts *= 2.0f;
+        op2.inc1 <<= 1; op2.inc2 <<= 1; op2.inc3 <<= 1; op2.sub_inc <<= 1;
+        float s1[4] = {0}, s2[4] = {0}, sd[4] = {0};
+        float dcx1 = 0, dcy1 = 0, dcx2 = 0, dcy2 = 0, dcxd = 0, dcyd = 0;
+        for (uint32_t i = 0u; i < total; i++) {
+            float u0, u1, f0, f1;
+            float x1 = fl_vapro_osc_tick(v1, &op1, NULL);
+            fl_vapro_hiir_up(v1, x1, &u0, &u1);
+            f0 = fl_nr2_ladder_tick(&s1[0], &s1[1], &s1[2], &s1[3], u0, 0.2f, 0.5f, 1.1f, 0.4f);
+            f1 = fl_nr2_ladder_tick(&s1[0], &s1[1], &s1[2], &s1[3], u1, 0.2f, 0.5f, 1.1f, 0.4f);
+            l1[i] = r1[i] = fl_vapro_out_tick(v1, f0, f1, 1.0f, &dcx1, &dcy1);
+            float x2 = fl_vapro_osc_tick(v2, &op2, NULL);
+            fl_vapro_hiir_up(v2, x2, &u0, &u1);
+            f0 = fl_nr2_ladder_tick(&s2[0], &s2[1], &s2[2], &s2[3], u0, 0.2f, 0.5f, 1.1f, 0.4f);
+            f1 = fl_nr2_ladder_tick(&s2[0], &s2[1], &s2[2], &s2[3], u1, 0.2f, 0.5f, 1.1f, 0.4f);
+            l2[i] = r2[i] = fl_vapro_out_tick(v2, f0, f1, 1.0f, &dcx2, &dcy2);
+            float xd = fl_vapro_osc_tick(vd, &op1, NULL);
+            fl_vapro_hiir_up(vd, xd, &u0, &u1);
+            f0 = fl_nr2_ladder_tick(&sd[0], &sd[1], &sd[2], &sd[3], u0, 0.2f, 0.5f, 1.1f, 0.4f);
+            f1 = fl_nr2_ladder_tick(&sd[0], &sd[1], &sd[2], &sd[3], u1, 0.2f, 0.5f, 1.1f, 0.4f);
+            ld[i] = rd[i] = fl_vapro_out_tick(vd, f0, f1, 1.0f, &dcxd, &dcyd);
+        }
+        free(v1); free(v2); free(vd);
+        RUN_END("VA PRO");
+    }
+    {
+        /* 43. VITALIS */
+        RUN_BEGIN("VITALIS", 0, 64, 52, 64, 80, 48, 32, 64);
+        float wt[FL_VTL_WT_N + 1u];
+        for (uint32_t i = 0u; i < FL_VTL_WT_N; i++) wt[i] = sinf(6.2831853f * (float)i / (float)FL_VTL_WT_N);
+        wt[FL_VTL_WT_N] = wt[0];
+        float dt1[2] = { 220.0f / FS_TEST, 221.0f / FS_TEST };
+        float dt2[2] = { 440.0f / FS_TEST, 442.0f / FS_TEST };
+        float unorm[2] = { -1.0f, 1.0f };
+        fl_vtl_render_cfg_t cfg1, cfg2;
+        memset(&cfg1, 0, sizeof(cfg1));
+        cfg1.wt_cur = wt; cfg1.wt_prev = wt; cfg1.dt_u = dt1; cfg1.u_norm = unorm;
+        cfg1.uni_n = 2u; cfg1.uni_gain = 0.707f; cfg1.stereo_un = 1;
+        fl_vtl_calc_svf_coef(&cfg1.svf, 96.0f, 0.25f, 0u, FS_TEST);
+        cfg2 = cfg1; cfg2.dt_u = dt2;
+        float up1[8]={0}, up2[8]={0}, upd[8]={0}, mp1=0, mp2=0, mpd=0, o21=0, o22=0, o2d=0;
+        float ss1=0,ss2=0,sd1=0,sd2=0,sx1=0,sx2=0,sxd=0,sy1=0,sy2=0,syd=0,lp1=0,lp2=0,lpd=0,sq1=0,sq2=0,sqd=0;
+        float ax1=0,af1=0,ax2=0,af2=0,axd=0,afd=0,sxv1=0,sfv1=0,sxv2=0,sfv2=0,sxvd=0,sfvd=0;
+        float sv1=0,sv2=0,svd=0,svb1=0,svb2=0,svbd=0,sdx1=0,sdy1=0,sdx2=0,sdy2=0,sdxd=0,sdyd=0;
+        uint16_t ag1=32768u, ag2=32768u, agd=32768u;
+        flm_hiir_2x_t hi1, hi2, hid;
+        flm_hiir_2x_init(&hi1); flm_hiir_2x_init(&hi2); flm_hiir_2x_init(&hid);
+        fl_vtl_render_state_t st1 = { up1, &mp1, &o21, &ss1, &sv1, &sx1, &sy1, &lp1, &sq1, &ax1, &af1, &sxv1, &sfv1, &ss2, &svb1, &sdx1, &sdy1, &ag1, &hi1 };
+        fl_vtl_render_state_t st2 = { up2, &mp2, &o22, &sd1, &sv2, &sx2, &sy2, &lp2, &sq2, &ax2, &af2, &sxv2, &sfv2, &sd2, &svb2, &sdx2, &sdy2, &ag2, &hi2 };
+        fl_vtl_render_state_t std = { upd, &mpd, &o2d, &svd, &svbd, &sxd, &syd, &lpd, &sqd, &axd, &afd, &sxvd, &sfvd, &sdxd, &sdyd, &sdxd, &sdyd, &agd, &hid };
+        /* Give std independent side filter buffers */
+        float std_s1=0, std_s2=0, std_ss1=0, std_ss2=0, std_dx=0, std_dy=0;
+        std.svf_s1 = &std_s1; std.svf_s2 = &std_s2; std.side_svf1 = &std_ss1; std.side_svf2 = &std_ss2;
+        std.side_dc_x = &std_dx; std.side_dc_y = &std_dy;
+        float m1[BLK], side1[BLK], m2[BLK], side2[BLK], md[BLK], sided[BLK];
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_vtl_render_block_f32(&cfg1, &st1, m1, side1, BLK);
+            fl_vtl_render_block_f32(&cfg2, &st2, m2, side2, BLK);
+            fl_vtl_render_block_f32(&cfg1, &std, md, sided, BLK);
+            for (uint32_t i = 0u; i < BLK; i++) {
+                l1[b * BLK + i] = m1[i] + side1[i]; r1[b * BLK + i] = m1[i] - side1[i];
+                l2[b * BLK + i] = m2[i] + side2[i]; r2[b * BLK + i] = m2[i] - side2[i];
+                ld[b * BLK + i] = md[i] + sided[i]; rd[b * BLK + i] = md[i] - sided[i];
+            }
+        }
+        RUN_END("VITALIS");
+    }
+    {
+        /* 44. GRNSM (Sample mode w/ Catmull-Rom + TPT ZDF) */
+        RUN_BEGIN("GRNSM", 0, 64, 52, 64, 72, 48, 32, 64);
+        int16_t pcm[256];
+        for (uint32_t i = 0u; i < 256u; i++) pcm[i] = (int16_t)(20000.0f * sinf(6.2831853f * (float)i / 256.0f));
+        fl_grn_block_env_t env;
+        memset(&env, 0, sizeof(env));
+        env.fc_0.a1 = 28000; env.fc_0.a2 = 12000; env.fc_0.a3 = 4000;
+        env.fc_tgt = env.fc_0;
+        env.amp0 = 28000; env.amp1 = 28000; env.voice_fs = 44100; env.ctl = BLK; env.ctl_log2 = 6u;
+        int32_t ic1a=0,ic2a=0,fba=0,ic1ar=0,ic2ar=0,fbar=0,lla=0,lra=0,pka=0; uint32_t xfa=0; fl_grn_adaa1_t ada={0}, adar={0};
+        int32_t ic1b=0,ic2b=0,fbb=0,ic1br=0,ic2br=0,fbbr=0,llb=0,lrb=0,pkb=0; uint32_t xfb=0; fl_grn_adaa1_t adb={0}, adbr={0};
+        int32_t ic1d=0,ic2d=0,fbd=0,ic1dr=0,ic2dr=0,fbdr=0,lld=0,lrd=0,pkd=0; uint32_t xfd=0; fl_grn_adaa1_t add={0}, addr={0};
+        fl_grn_post_state_t ps1 = { &ic1a,&ic2a,&fba,&ic1ar,&ic2ar,&fbar,&ada,&adar,&lla,&lra,&xfa,0,0,&pka };
+        fl_grn_post_state_t ps2 = { &ic1b,&ic2b,&fbb,&ic1br,&ic2br,&fbbr,&adb,&adbr,&llb,&lrb,&xfb,0,0,&pkb };
+        fl_grn_post_state_t psd = { &ic1d,&ic2d,&fbd,&ic1dr,&ic2dr,&fbdr,&add,&addr,&lld,&lrd,&xfd,0,0,&pkd };
+        uint32_t pos1 = 0u, pos2 = 0u, posd = 0u;
+        int32_t os1 = 0, os2 = 0, osd = 0;
+        int32_t o1[BLK], vs1[BLK], o2[BLK], vs2[BLK], od[BLK], vsd[BLK];
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            memset(o1, 0, sizeof(o1)); memset(vs1, 0, sizeof(vs1));
+            memset(o2, 0, sizeof(o2)); memset(vs2, 0, sizeof(vs2));
+            memset(od, 0, sizeof(od)); memset(vsd, 0, sizeof(vsd));
+            fl_grn_render_sample_mode(pcm, NULL, 256u, 0u, 0u, &os1, 1u, 0u, 256u, 0u, 0u, 0u, 0u, 256u, 4096, 0, &pos1, &env, &ps1, o1, vs1, BLK);
+            fl_grn_render_sample_mode(pcm, NULL, 256u, 0u, 0u, &os2, 1u, 0u, 256u, 0u, 0u, 0u, 0u, 256u, 8192, 0, &pos2, &env, &ps2, o2, vs2, BLK);
+            fl_grn_render_sample_mode(pcm, NULL, 256u, 0u, 0u, &osd, 1u, 0u, 256u, 0u, 0u, 0u, 0u, 256u, 4096, 0, &posd, &env, &psd, od, vsd, BLK);
+            for (uint32_t i = 0u; i < BLK; i++) {
+                l1[b * BLK + i] = r1[b * BLK + i] = (float)o1[i] * (1.0f / 32768.0f);
+                l2[b * BLK + i] = r2[b * BLK + i] = (float)o2[i] * (1.0f / 32768.0f);
+                ld[b * BLK + i] = rd[b * BLK + i] = (float)od[i] * (1.0f / 32768.0f);
+            }
+        }
+        RUN_END("GRNSM");
+    }
+    {
+        /* 45. HYPER8 (8-op DAG SIMD + dual filter) */
+        RUN_BEGIN("HYPER8", 0, 64, 52, 64, 72, 48, 32, 64);
+        int16_t op_lut[128];
+        for (int i = 0; i < 128; i++) op_lut[i] = (int16_t)((i * 32767) / 127);
+        fl_h8_op_t ops[FL_H8_NOP]; memset(ops, 0, sizeof(ops));
+        ops[0].wave = FL_H8W_SAW; ops[0].level = 110; ops[0].env_lvl = 110; ops[0].pan = 64;
+        ops[0].adsr[0] = 4; ops[0].adsr[1] = 48; ops[0].adsr[2] = 110; ops[0].adsr[3] = 32;
+        uint8_t mat[FL_H8_NOP][FL_H8_NOP]; memset(mat, 0, sizeof(mat));
+        uint8_t dir[FL_H8_NOP] = { 1, 0, 0, 0, 0, 0, 0, 0 };
+        uint8_t nsrc[FL_H8_NOP] = { 0 };
+        uint8_t src[FL_H8_NOP][FL_H8_NOP]; memset(src, 0, sizeof(src));
+        int16_t amt[FL_H8_NOP][FL_H8_NOP]; memset(amt, 0, sizeof(amt));
+        int16_t outg[FL_H8_NOP] = { 32767, 0, 0, 0, 0, 0, 0, 0 };
+        uint32_t ratio[FL_H8_NOP] = { 65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u };
+        uint8_t wave[FL_H8_NOP] = { FL_H8W_SAW, 0, 0, 0, 0, 0, 0, 0 };
+        uint8_t mode[FL_H8_NOP] = { 0 };
+        uint8_t adsr[FL_H8_NOP][4]; memset(adsr, 0, sizeof(adsr));
+        adsr[0][0] = 4; adsr[0][1] = 48; adsr[0][2] = 110; adsr[0][3] = 32;
+        int16_t ec[FL_H8_NOP] = { 28000, 0, 0, 0, 0, 0, 0, 0 };
+        fl_h8_grp_env_t genv[FL_H8_GRP_ENV_N]; memset(genv, 0, sizeof(genv));
+        fl_h8_lfo_t lfos[FL_H8_LFO_N]; memset(lfos, 0, sizeof(lfos));
+        int8_t l3[FL_H8_LFO_STEPS] = { 0 };
+        uint8_t malg[FL_H8_MORPH_SLOTS] = { 0 };
+        fl_h8_render_cfg_t cfg; memset(&cfg, 0, sizeof(cfg));
+        cfg.op = ops; cfg.grp_env = genv; cfg.lfo = lfos; cfg.lfo3_step = l3; cfg.morph_algs = malg;
+        cfg.mat = mat; cfg.direct_out = dir; cfg.n_src = nsrc; cfg.src = src; cfg.amt = amt;
+        cfg.outg = outg; cfg.ratio = ratio; cfg.wave = wave; cfg.mode = mode; cfg.adsr = adsr;
+        cfg.e_cache = ec; cfg.gain_f = 0.8f; cfg.op_lvl_lut = op_lut;
+        cfg.env_lin_fn = h8_test_env_lut; cfg.env_exp_fn = h8_test_env_lut;
+        cfg.flt_cut = 127; cfg.flt2_cut = 127; cfg.flt_mix = 0;
+
+        uint32_t ph1[8]={0}, ph2[8]={0}, phd[8]={0}, rnd1[8]={1}, rnd2[8]={2}, rndd[8]={1};
+        int32_t env1[8]={1<<24}, env2[8]={1<<24}, envd[8]={1<<24};
+        int32_t g1[8]={0}, g2[8]={0}, gd[8]={0};
+        uint16_t tm1[8]={0}, tm2[8]={0}, tmd[8]={0};
+        uint8_t st1[8]={2}, st2[8]={2}, std[8]={2};
+        fl_h8_voice_state_t *vs1 = (fl_h8_voice_state_t *)calloc(1, sizeof(*vs1));
+        fl_h8_voice_state_t *vs2 = (fl_h8_voice_state_t *)calloc(1, sizeof(*vs2));
+        fl_h8_voice_state_t *vsd = (fl_h8_voice_state_t *)calloc(1, sizeof(*vsd));
+        fl_h8_voice_state_init(vs1, 57u, 1u); fl_h8_voice_state_init(vs2, 69u, 2u); fl_h8_voice_state_init(vsd, 57u, 1u);
+        fl_h8_voice_io_t vio1 = { ph1, env1, g1, tm1, st1, rnd1, vs1 };
+        fl_h8_voice_io_t vio2 = { ph2, env2, g2, tm2, st2, rnd2, vs2 };
+        fl_h8_voice_io_t viod = { phd, envd, gd, tmd, std, rndd, vsd };
+        fl_h8_frame_in_t fi1, fi2; memset(&fi1, 0, sizeof(fi1));
+        fi1.fs = FS_TEST; fi1.block_ctl = BLK; fi1.base_inc = (uint32_t)((220.0 / FS_TEST) * 4294967296.0);
+        fi1.vel01 = 0.85f; fi1.note = 57.0f; fi1.gate = 1; fi1.amp0 = 0.8f; fi1.amp1 = 0.8f; fi1.vfs_scale = 1.0f;
+        fi2 = fi1; fi2.base_inc = (uint32_t)((440.0 / FS_TEST) * 4294967296.0); fi2.note = 69.0f;
+        float pre[FL_H8_NOP * 2u * BLK];
+        memset(pre, 0, sizeof(pre));
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_hyper8_render_f32(&cfg, &fi1, &vio1, pre, 2u * BLK, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_hyper8_render_f32(&cfg, &fi2, &vio2, pre, 2u * BLK, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_hyper8_render_f32(&cfg, &fi1, &viod, pre, 2u * BLK, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        free(vs1); free(vs2); free(vsd);
+        RUN_END("HYPER8");
+    }
+    {
+        /* 46. MODULAR-X */
+        RUN_BEGIN("MODULAR-X", 0, 64, 52, 64, 92, 48, 32, 64);
+        fl_modx_cfg_t mcfg; memset(&mcfg, 0, sizeof(mcfg));
+        mcfg.active = 1u; mcfg.svf_mode = FL_MODX_FLT_SVF_LP;
+        mcfg.vco1_oct = 2u; mcfg.vco2_oct = 2u; mcfg.vco3_oct = 1u;
+        fl_modx_voice_t *v1 = (fl_modx_voice_t *)calloc(1, sizeof(*v1));
+        fl_modx_voice_t *v2 = (fl_modx_voice_t *)calloc(1, sizeof(*v2));
+        fl_modx_voice_t *vd = (fl_modx_voice_t *)calloc(1, sizeof(*vd));
+        fl_modx_note_on(v1, 0u, 108u, 57u, 1u, 1);
+        fl_modx_note_on(v2, 1u, 108u, 69u, 2u, 1);
+        fl_modx_note_on(vd, 0u, 108u, 57u, 1u, 1);
+        fl_modx_frame_in_t mi1, mi2; memset(&mi1, 0, sizeof(mi1));
+        mi1.fs = FS_TEST; mi1.base_inc = (uint32_t)((220.0 / FS_TEST) * 4294967296.0);
+        mi1.amp0 = 0.8f; mi1.amp1 = 0.8f; mi1.vfs_scale = 1.0f; mi1.bpm = 120.0f; mi1.act_v = 1u; mi1.note = 57;
+        memcpy(mi1.p, in1.p, sizeof(mi1.p));
+        mi2 = mi1; mi2.base_inc = (uint32_t)((440.0 / FS_TEST) * 4294967296.0); mi2.vi = 1u; mi2.note = 69;
+        for (uint32_t b = 0u; b < N_BLOCKS; b++) {
+            fl_modx_render_f32(v1, &mcfg, &mi1, l1 + b * BLK, r1 + b * BLK, BLK);
+            fl_modx_render_f32(v2, &mcfg, &mi2, l2 + b * BLK, r2 + b * BLK, BLK);
+            fl_modx_render_f32(vd, &mcfg, &mi1, ld + b * BLK, rd + b * BLK, BLK);
+        }
+        free(v1); free(v2); free(vd);
+        RUN_END("MODULAR-X");
+    }
+
     free(l1); free(r1); free(l2); free(r2); free(ld); free(rd);
-    printf("\nFL_ORIG_KERNELS_STANDALONE (59 MODULES): %s (%d failures)\n", fails ? "FAIL" : "PASS", fails);
+    printf("\nFL_ORIG_KERNELS_STANDALONE (65 MODULES): %s (%d failures)\n", fails ? "FAIL" : "PASS", fails);
     return fails ? 1 : 0;
 }

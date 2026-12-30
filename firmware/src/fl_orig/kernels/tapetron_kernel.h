@@ -435,6 +435,368 @@ static inline void fl_tapetron_note_on(fl_tapetron_vst_t *vs, const int16_t p[8]
     vs->vel01 = vel01;
 }
 
+/* Fast deterministic float helpers matching fl_simd.h (zero libm drift, zero double-precision overhead). */
+static inline float fl_tt_sin_turns_f(float ph)
+{
+    float x = (ph - flm_floorf(ph + 0.5f)) * FLM_TAU;
+    float x2 = x * x;
+    float p = 1.345176048e-10f;
+    p = p * x2 - 2.467706523e-08f;
+    p = p * x2 + 2.752946668e-06f;
+    p = p * x2 - 1.984015614e-04f;
+    p = p * x2 + 8.333310417e-03f;
+    p = p * x2 - 1.666666459e-01f;
+    p = p * x2 + 9.999999946e-01f;
+    return p * x;
+}
+
+/* Clamped [7/6] Pade rational tanh: strictly monotonic, max err 9.6e-5 (-80.4 dB) on (-inf, +inf). */
+static inline float fl_tt_tanh_f(float x)
+{
+    if (x >= 5.0f) return 1.0f;
+    if (x <= -5.0f) return -1.0f;
+    float x2 = x * x;
+    float num = x * (((x2 + 378.0f) * x2 + 17325.0f) * x2 + 135135.0f);
+    float den = ((28.0f * x2 + 3150.0f) * x2 + 62370.0f) * x2 + 135135.0f;
+    return flm_clampf(num / den, -1.0f, 1.0f);
+}
+
+static inline float fl_tt_wrap01_inc(float x)
+{
+    return (x >= 1.0f) ? (x - 1.0f) : x;
+}
+
+static inline float fl_tt_polyblep_idt(float p, float dt, float idt)
+{
+    if (dt <= 1e-6f || dt >= 0.49f) {
+        return 0.0f;
+    }
+    if (p < dt) {
+        float t = p * idt;
+        return t + t - t * t - 1.0f;
+    }
+    if (p > 1.0f - dt) {
+        float t = (p - 1.0f) * idt;
+        return t * t + t + t + 1.0f;
+    }
+    return 0.0f;
+}
+
+static inline float fl_tt_tri_blamp_idt(float p, float dt, float idt)
+{
+    float y = (p < 0.5f) ? (4.0f * p - 1.0f) : (3.0f - 4.0f * p);
+    if (dt > 0.0f && dt < 0.5f) {
+        float k = (4.0f / 3.0f) * dt;
+        float d0 = p < 0.5f ? p : (1.0f - p);
+        float d1 = p > 0.5f ? (p - 0.5f) : (0.5f - p);
+        if (d0 < dt) { float c = 1.0f - d0 * idt; y += k * c * c * c; }
+        if (d1 < dt) { float c = 1.0f - d1 * idt; y -= k * c * c * c; }
+    }
+    return y;
+}
+
+/* Double-precision cached ADAA1 state matching flm_asym_tanh_adaa1 / flm_tanh_adaa1.
+ * Hoists bias constants per block and caches F1_prev in double precision (1 F1 eval/sample vs 3). */
+typedef struct {
+    double b;
+    double tb;
+    double inv_d0;
+    double lb;
+    int    is_sym;
+} fl_tt_adaa1_cfg_t;
+
+typedef struct {
+    double x1;
+    double F1;
+} fl_tt_adaa1_reg_t;
+
+static inline double fl_tt_tanh_d(double x)
+{
+    double a = x < 0.0 ? -x : x;
+    if (a < 1e-4) return x;
+    if (a > 9.5) return x > 0.0 ? 1.0 : -1.0;
+    double e = flm_exp_d(-2.0 * a);
+    double r = (1.0 - e) / (1.0 + e);
+    return x > 0.0 ? r : -r;
+}
+
+static inline double fl_tt_tanh_F1_d(double u)
+{
+    double au = u < 0.0 ? -u : u;
+    if (au < 0.05) {
+        double u2 = u * u;
+        return u2 * (0.5 + u2 * (-1.0 / 12.0 + u2 * (1.0 / 45.0)));
+    }
+    if (au > 18.0) {
+        return au - 0.6931471805599453;
+    }
+    /* Deterministic log1p(exp(-2*au)) via flm_exp_d + atanh series (max err 3.7e-9, zero libm). */
+    double t = flm_exp_d(-2.0 * au);
+    double v = t / (2.0 + t);
+    double v2 = v * v;
+    double p = (((((1.0 / 13.0) * v2 + (1.0 / 11.0)) * v2 + (1.0 / 9.0)) * v2
+               + (1.0 / 7.0)) * v2 + (1.0 / 5.0)) * v2 + (1.0 / 3.0);
+    return au + (2.0 * v * (1.0 + v2 * p)) - 0.6931471805599453;
+}
+
+static inline void fl_tt_adaa1_cfg_init(fl_tt_adaa1_cfg_t *cfg, float bias)
+{
+    if (bias > -1e-4f && bias < 1e-4f) {
+        cfg->is_sym = 1;
+        cfg->b = 0.0;
+        cfg->tb = 0.0;
+        cfg->inv_d0 = 1.0;
+        cfg->lb = 0.0;
+    } else {
+        double b = (double)flm_clampf(bias, -0.55f, 0.55f);
+        double tb = fl_tt_tanh_d(b);
+        double d0 = 1.0 - tb * tb;
+        if (d0 < 0.25) d0 = 0.25;
+        cfg->is_sym = 0;
+        cfg->b = b;
+        cfg->tb = tb;
+        cfg->inv_d0 = 1.0 / d0;
+        cfg->lb = fl_tt_tanh_F1_d(b);
+    }
+}
+
+static inline void fl_tt_adaa1_load(fl_tt_adaa1_reg_t *r, const fl_tt_adaa1_cfg_t *cfg, float x1_f)
+{
+    double x1d = (double)x1_f;
+    r->x1 = x1d;
+    if (cfg->is_sym) {
+        r->F1 = fl_tt_tanh_F1_d(x1d);
+    } else {
+        r->F1 = (fl_tt_tanh_F1_d(x1d + cfg->b) - cfg->lb - cfg->tb * x1d) * cfg->inv_d0;
+    }
+}
+
+static inline float fl_tt_adaa1_step(fl_tt_adaa1_reg_t *r, const fl_tt_adaa1_cfg_t *cfg, float x)
+{
+    double xd = (double)x;
+    double x1d = r->x1;
+    double dx = xd - x1d;
+    double Fx;
+    double y;
+    if (cfg->is_sym) {
+        Fx = fl_tt_tanh_F1_d(xd);
+        y = ((dx < 0.0 ? -dx : dx) < 5e-3) ? fl_tt_tanh_d(0.5 * (xd + x1d)) : (Fx - r->F1) / dx;
+    } else {
+        Fx = (fl_tt_tanh_F1_d(xd + cfg->b) - cfg->lb - cfg->tb * xd) * cfg->inv_d0;
+        y = ((dx < 0.0 ? -dx : dx) < 5e-3)
+            ? (fl_tt_tanh_d(0.5 * (xd + x1d) + cfg->b) - cfg->tb) * cfg->inv_d0
+            : (Fx - r->F1) / dx;
+    }
+    r->x1 = xd;
+    r->F1 = Fx;
+    return (float)y;
+}
+
+/* Internal SIMD + register-cached strip state (lives on stack per block; preserves fl_tapetron_vst_t layout). */
+typedef struct {
+    fl_f32x4_t v_a1, v_a2, v_a3, v_fg;
+    fl_f32x4_t svf_s1, svf_s2;
+    fl_f32x4_t v_rat, v_amp;
+    fl_f32x4_t v_dp, v_dp_r;
+    float      ph[3];
+    float      nsvf0, nsvf1;
+    float      mul[3];
+    float      inv_mul[3];
+    float      norm;
+    int        has_saw, has_pls, has_oct;
+    int        has_swell, has_decay, has_chiff;
+} fl_tt_strip_reg_t;
+
+static inline void fl_tt_strip_reg_load(
+    fl_tt_strip_reg_t *sr,
+    const fl_tt_strip_spec_t *sp,
+    const fl_tt_strip_coef_t *sc,
+    const fl_tt_strip_env_t *ev,
+    const float ph[3],
+    const float svf[3][2],
+    const float nsvf[2],
+    float note_t,
+    float inv_fs)
+{
+    FL_ALIGN16 float a1[4] = { sc->a1[0], sc->a1[1], sc->a1[2], 0.0f };
+    FL_ALIGN16 float a2[4] = { sc->a2[0], sc->a2[1], sc->a2[2], 0.0f };
+    FL_ALIGN16 float a3[4] = { sc->a3[0], sc->a3[1], sc->a3[2], 0.0f };
+    FL_ALIGN16 float fg[4] = { sp->f_gain[0], sp->f_gain[1], sp->f_gain[2], 0.0f };
+    FL_ALIGN16 float s1[4] = { svf[0][0], svf[1][0], svf[2][0], 0.0f };
+    FL_ALIGN16 float s2[4] = { svf[0][1], svf[1][1], svf[2][1], 0.0f };
+    uint32_t k;
+
+    (void)ev;
+    sr->v_a1   = fl_vload4(a1);
+    sr->v_a2   = fl_vload4(a2);
+    sr->v_a3   = fl_vload4(a3);
+    sr->v_fg   = fl_vload4(fg);
+    sr->svf_s1 = fl_vload4(s1);
+    sr->svf_s2 = fl_vload4(s2);
+    sr->nsvf0  = nsvf[0];
+    sr->nsvf1  = nsvf[1];
+    sr->v_rat  = fl_vload4(FL_TT_MALLET_RAT);
+    sr->v_amp  = fl_vload4(FL_TT_MALLET_AMP);
+
+    if (sp->is_mallet) {
+        fl_f32x4_t v_inv_d = fl_vload4(FL_TT_MALLET_INV_DEC);
+        if (sp->decay_tau > 1e-5f) {
+            float inv_tau = -1.0f / sp->decay_tau;
+            sr->v_dp   = fl_vexp_4(fl_vmul4(fl_vsplat4(note_t * inv_tau), v_inv_d));
+            sr->v_dp_r = fl_vexp_4(fl_vmul4(fl_vsplat4(inv_fs * inv_tau), v_inv_d));
+        } else {
+            sr->v_dp   = fl_vexp_4(fl_vmul4(fl_vsplat4(-20.0f), v_inv_d));
+            sr->v_dp_r = fl_vsplat4(1.0f);
+        }
+    } else {
+        sr->v_dp   = fl_vsplat4(0.0f);
+        sr->v_dp_r = fl_vsplat4(1.0f);
+    }
+
+    for (k = 0u; k < 3u; k++) {
+        float m = 1.0f + sp->det_st[k];
+        if (k == 2u && sp->is_oct_up) m *= 2.0f;
+        sr->ph[k]      = ph[k];
+        sr->mul[k]     = m;
+        sr->inv_mul[k] = 1.0f / m;
+    }
+    sr->norm      = (sp->layers == 3u) ? 0.54f : ((sp->layers == 2u) ? 0.66f : 0.92f);
+    sr->has_saw   = (sp->saw_amt > 0.001f);
+    sr->has_pls   = (sp->pls_amt > 0.001f);
+    sr->has_oct   = (sp->oct_amt > 0.001f);
+    sr->has_swell = (sp->swell_tau > 1e-4f);
+    sr->has_decay = (sp->decay_tau > 1e-4f);
+    sr->has_chiff = (sp->chiff_tau > 1e-4f);
+}
+
+static inline void fl_tt_strip_reg_store(const fl_tt_strip_reg_t *sr, float ph[3],
+                                         float svf[3][2], float nsvf[2])
+{
+    FL_ALIGN16 float s1[4], s2[4];
+    uint32_t k;
+    fl_vstore4(s1, sr->svf_s1);
+    fl_vstore4(s2, sr->svf_s2);
+    for (k = 0u; k < 3u; k++) {
+        ph[k]     = sr->ph[k];
+        svf[k][0] = s1[k];
+        svf[k][1] = s2[k];
+    }
+    nsvf[0] = sr->nsvf0;
+    nsvf[1] = sr->nsvf1;
+}
+
+static inline float fl_tt_eval_strip_fast(
+    const fl_tt_strip_spec_t *sp,
+    const fl_tt_strip_coef_t *sc,
+    fl_tt_strip_env_t *ev,
+    fl_tt_strip_reg_t *sr,
+    float dt_base,
+    float inv_dt_base,
+    float wn,
+    float chf_mech_scale,
+    float trem_lfo,
+    float *out_side)
+{
+    uint32_t k;
+    float osc = 0.0f;
+    float side_osc = 0.0f;
+    float swell      = sr->has_swell ? (0.62f + 0.38f * (1.0f - ev->swell_e)) : 1.0f;
+    float env_dec    = sr->has_decay ? ev->dec_e : 1.0f;
+    float bright_env = sr->has_decay ? (0.28f + 0.72f * ev->br_e) : swell;
+    float chf_env    = sr->has_chiff ? ev->chf_e : 0.0f;
+    ev->swell_e *= ev->swell_r;
+    ev->dec_e   *= ev->dec_r;
+    ev->br_e    *= ev->br_r;
+    ev->chf_e   *= ev->chf_r;
+
+    if (sp->is_mallet) {
+        const fl_f32x4_t v_zero = fl_vsplat4(0.0f);
+        const fl_f32x4_t v_one  = fl_vsplat4(1.0f);
+        float p0 = fl_tt_wrap01_inc(sr->ph[0] + dt_base);
+        float p1 = fl_tt_wrap01_inc(sr->ph[1] + dt_base * sr->mul[1]);
+        sr->ph[0] = p0;
+        sr->ph[1] = p1;
+
+        fl_f32x4_t v_rdt = fl_vmul4(sr->v_rat, fl_vsplat4(dt_base));
+        fl_f32x4_t v_aa  = fl_vclamp4(fl_vmul4(fl_vsub4(fl_vsplat4(0.46f), v_rdt), fl_vsplat4(1.0f / 0.12f)),
+                                      v_zero, v_one);
+        fl_f32x4_t v_sa  = fl_vsin_turns4(fl_vmul4(fl_vsplat4(p0), sr->v_rat));
+        fl_f32x4_t v_sb  = fl_vsin_turns4(fl_vmul4(fl_vsplat4(p1), sr->v_rat));
+        fl_f32x4_t v_wt  = fl_vmul4(fl_vmul4(sr->v_amp, sr->v_dp), v_aa);
+        sr->v_dp = fl_vmul4(sr->v_dp, sr->v_dp_r);
+        osc = fl_vhsum4(fl_vmul4(fl_vmul4(fl_vadd4(v_sa, v_sb), fl_vsplat4(0.5f)), v_wt));
+        side_osc = fl_vhsum4(fl_vmul4(fl_vmul4(fl_vsub4(v_sa, v_sb), fl_vsplat4(0.35f)), v_wt));
+        osc *= (1.0f - sp->trem_depth * (0.5f + 0.5f * trem_lfo));
+    } else {
+        float norm = sr->norm;
+        float saw_w = sp->saw_amt * bright_env;
+        for (k = 0u; k < sp->layers; k++) {
+            float raw_dt = dt_base * sr->mul[k];
+            float dtk, idt;
+            if (raw_dt <= 0.45f) {
+                dtk = raw_dt;
+                idt = inv_dt_base * sr->inv_mul[k];
+            } else {
+                dtk = 0.45f;
+                idt = 1.0f / 0.45f;
+            }
+            float p = fl_tt_wrap01_inc(sr->ph[k] + dtk);
+            sr->ph[k] = p;
+
+            float w = sp->tri_amt * fl_tt_tri_blamp_idt(p, dtk, idt);
+            if (sr->has_saw) {
+                w += saw_w * ((2.0f * p - 1.0f) - fl_tt_polyblep_idt(p, dtk, idt));
+            }
+            if (sr->has_pls) {
+                float p2 = p - sp->pls_pw;
+                if (p2 < 0.0f) p2 += 1.0f;
+                float s = (p < sp->pls_pw) ? 1.0f : -1.0f;
+                s += fl_tt_polyblep_idt(p, dtk, idt);
+                s -= fl_tt_polyblep_idt(p2, dtk, idt);
+                w += sp->pls_amt * s;
+            }
+            if (sr->has_oct && dtk < 0.22f) {
+                w += sp->oct_amt * fl_tt_sin_turns_f(p + p);
+            }
+
+            w *= norm;
+            osc += w;
+            if (k == 1u) {
+                side_osc += w * 0.45f;
+            } else if (k == 2u) {
+                side_osc -= w * 0.45f;
+            }
+        }
+        osc *= env_dec;
+        side_osc *= env_dec;
+    }
+
+    float chf_lvl = (sp->chiff_amt * chf_mech_scale * chf_env + sp->air_amt) * env_dec;
+    float n_v3 = wn - sr->nsvf1;
+    float n_v1 = sc->n_a1 * sr->nsvf0 + sc->n_a2 * n_v3;
+    float n_v2 = sr->nsvf1 + sc->n_a2 * sr->nsvf0 + sc->n_a3 * n_v3;
+    sr->nsvf0 = flm_clampf(2.0f * n_v1 - sr->nsvf0, -4.0f, 4.0f);
+    sr->nsvf1 = flm_clampf(2.0f * n_v2 - sr->nsvf1, -4.0f, 4.0f);
+    float chiff_sig = n_v1 * chf_lvl * 0.55f;
+
+    /* 4-lane SIMD formant SVF bank (lanes 0..2 = 3 formants, lane 3 = 0) */
+    const fl_f32x4_t v_zero = fl_vsplat4(0.0f);
+    const fl_f32x4_t v_two  = fl_vsplat4(2.0f);
+    const fl_f32x4_t v_n6   = fl_vsplat4(-6.0f);
+    const fl_f32x4_t v_p6   = fl_vsplat4(6.0f);
+    float exc = osc + chiff_sig * 0.65f;
+    fl_f32x4_t v_v3 = fl_vsub4(fl_vsplat4(exc), sr->svf_s2);
+    fl_f32x4_t v_v1 = fl_vfma4(sr->v_a1, sr->svf_s1, fl_vmul4(sr->v_a2, v_v3));
+    fl_f32x4_t v_v2 = fl_vfma4(sr->v_a2, sr->svf_s1, fl_vfma4(sr->v_a3, v_v3, sr->svf_s2));
+    sr->svf_s1 = fl_vclamp4(fl_vfma4(v_two, v_v1, fl_vsub4(v_zero, sr->svf_s1)), v_n6, v_p6);
+    sr->svf_s2 = fl_vclamp4(fl_vfma4(v_two, v_v2, fl_vsub4(v_zero, sr->svf_s2)), v_n6, v_p6);
+    float fmt_sum = fl_vhsum4(fl_vmul4(v_v1, sr->v_fg));
+
+    float body = (osc * sp->dry_body + fmt_sum * 0.72f + chiff_sig * 0.45f) * sp->gain_trim;
+    *out_side = (side_osc * 0.55f + (n_v1 * chf_lvl * 0.14f)) * sp->gain_trim;
+    return body;
+}
+
 static inline void fl_tapetron_render_f32(
     fl_tapetron_vst_t *vs, float *capstan_sag, const int16_t p[8], float fs,
     uint32_t voice_idx, float dt_1x_in, uint8_t note, uint8_t gate, uint8_t is_mono,
@@ -469,8 +831,11 @@ static inline void fl_tapetron_render_f32(
     const fl_tt_strip_spec_t *sb = &FL_TT_STRIPS[strip_b];
     fl_tt_strip_coef_t ca = { {0}, {0}, {0}, 0.0f, 0.0f, 0.0f };
     fl_tt_strip_coef_t cb = { {0}, {0}, {0}, 0.0f, 0.0f, 0.0f };
+    int do_a  = (mix_cur < 0.999f);
+    int do_b  = (mix_cur > 0.001f) && (strip_b != strip_a || !do_a);
+    int dup_b = (mix_cur > 0.001f) && (strip_b == strip_a && do_a);
     fl_tt_build_strip_coef(sa, fs, inv_fs, &ca);
-    if (mix_cur > 0.001f && strip_b != strip_a) {
+    if (do_b) {
         fl_tt_build_strip_coef(sb, fs, inv_fs, &cb);
     }
 
@@ -505,9 +870,10 @@ static inline void fl_tapetron_render_f32(
     float box_a2 = box_g * box_a1;
     float box_a3 = box_g * box_a2;
 
-    vs->wow_rw = flm_clampf(vs->wow_rw * 0.985f + fl_tt_rand_bi(&vs->rng) * 0.06f, -1.0f, 1.0f);
-    vs->flt_rw = flm_clampf(vs->flt_rw * 0.960f + fl_tt_rand_bi(&vs->rng) * 0.14f, -1.0f, 1.0f);
-    vs->az_rw  = flm_clampf(vs->az_rw  * 0.992f + fl_tt_rand_bi(&vs->rng) * 0.05f, -1.0f, 1.0f);
+    uint32_t rng = vs->rng;
+    vs->wow_rw = flm_clampf(vs->wow_rw * 0.985f + fl_tt_rand_bi(&rng) * 0.06f, -1.0f, 1.0f);
+    vs->flt_rw = flm_clampf(vs->flt_rw * 0.960f + fl_tt_rand_bi(&rng) * 0.14f, -1.0f, 1.0f);
+    vs->az_rw  = flm_clampf(vs->az_rw  * 0.992f + fl_tt_rand_bi(&rng) * 0.05f, -1.0f, 1.0f);
 
     float voice_wow_base = 0.45f + 0.65f * ((float)(voice_idx & 7u) * (1.0f / 7.0f));
     float voice_flt_base = 5.60f + 4.40f * ((float)((voice_idx * 3u) & 7u) * (1.0f / 7.0f));
@@ -516,6 +882,7 @@ static inline void fl_tapetron_render_f32(
     float wow_dt = wow_hz * inv_fs;
     float flt_dt = flt_hz * inv_fs;
     float trem_dt = 5.20f * inv_fs;
+    float off_thump_dt = 78.0f * inv_fs;
 
     if (vs->prev_gate && !gate && mech01 > 0.02f) {
         vs->off_thump_env = 0.48f * mech01;
@@ -526,11 +893,14 @@ static inline void fl_tapetron_render_f32(
     float poly_comp = (n_act > 1u) ? flm_rsqrtf(1.0f + 0.85f * (float)(n_act - 1u)) : 1.0f;
     float vel_gain  = 0.28f + 0.72f * vs->vel01;
     float d_amp = (amp1 - amp0) / (float)n;
-    float vfs_scale = voice_fs_scale * 0.72f * poly_comp * vel_gain;
+    float vfs_scale = voice_fs_scale * 0.72f * poly_comp * vel_gain * 0.88f;
+    float amp_cur = amp0;
 
     int stereo_on = (!is_mono) && (dt_1x * fs >= 78.0f);
     float pan_sgn = (voice_idx & 1u) ? 1.0f : -1.0f;
     float az_shift = stereo_on ? (0.08f + 0.14f * wow_cur) * vs->az_rw : 0.0f;
+    float az_a_l = flm_clampf(0.76f + 0.14f * az_shift, 0.50f, 0.94f);
+    float az_a_r = flm_clampf(0.76f - 0.14f * az_shift, 0.50f, 0.94f);
 
     float mech_dec = flm_expf(-inv_fs / 0.016f);
     float splice_dec = flm_expf(-inv_fs / 0.012f);
@@ -539,19 +909,53 @@ static inline void fl_tapetron_render_f32(
     float sat_bias  = 0.12f * hiss_cur;
     float sat_comp  = 1.0f / (1.0f + 0.42f * hiss_cur);
 
+    /* Hoisted block invariants */
+    float ab_eq = (strip_b != strip_a) ? (1.0f + 0.414f * (1.0f - flm_fabsf(2.0f * mix_cur - 1.0f))) : 1.0f;
+    float chf_mech_scale = 0.35f + 0.65f * mech01;
+    float hiss_scale = hiss_cur * 0.011f;
+    float splice_scale = 0.055f * hiss_cur;
+    float dropout_min = flm_clampf(1.0f - 0.25f * hiss_cur, 0.72f, 1.0f);
+    float dt_base_cap = dt_1x * capstan_mul;
+    float wow_mod_0 = wow_cur * 0.015f;
+    float wow_mod_1 = wow_cur * 0.0055f;
+
+    fl_tt_adaa1_cfg_t adaa_cfg;
+    fl_tt_adaa1_reg_t adaa_l, adaa_r;
+    fl_tt_adaa1_cfg_init(&adaa_cfg, sat_bias);
+    fl_tt_adaa1_load(&adaa_l, &adaa_cfg, vs->adaa_l_x1);
+    if (stereo_on) {
+        fl_tt_adaa1_load(&adaa_r, &adaa_cfg, vs->adaa_r_x1);
+    }
+
     float eq_hpf_x1 = vs->eq_hpf_x1, eq_hpf_y1 = vs->eq_hpf_y1;
     float eq_lpf_s1 = vs->eq_lpf_s1, eq_lpf_s2 = vs->eq_lpf_s2;
     float eq_box_s1 = vs->eq_box_s1, eq_box_s2 = vs->eq_box_s2;
+    float hb_s1 = vs->head_bump_s1, hb_s2 = vs->head_bump_s2;
+    float az_lp_l = vs->az_lp_l, az_lp_r = vs->az_lp_r;
     float hiss_lp = vs->hiss_lp, hiss_hp_x = vs->hiss_hp_x, hiss_hp_y = vs->hiss_hp_y;
     float dc_xl = vs->dc_xl, dc_yl = vs->dc_yl, dc_xr = vs->dc_xr, dc_yr = vs->dc_yr;
     float wow_ph = vs->wow_ph, flt_ph = vs->flt_ph, trem_ph = vs->trem_ph;
     float mech_env = vs->mech_env, mech_ph = vs->mech_ph, splice_env = vs->splice_env;
+    float off_thump_env = vs->off_thump_env, off_thump_ph = vs->off_thump_ph;
+    float dropout_env = vs->dropout_env, dropout_tgt = vs->dropout_tgt;
     float tape_pos_s = vs->tape_pos_s;
     float tape_gain = vs->tape_gain;
+    uint8_t tape_stopped = vs->tape_stopped;
     float note_t = vs->note_elapsed_s;
+
     fl_tt_strip_env_t eva, evb;
     fl_tt_strip_env_init(&eva, sa, note_t + inv_fs, inv_fs);
     fl_tt_strip_env_init(&evb, sb, note_t + inv_fs, inv_fs);
+
+    fl_tt_strip_reg_t sra, srb;
+    if (do_a) {
+        fl_tt_strip_reg_load(&sra, sa, &ca, &eva, vs->ph_a, vs->svf_a, vs->noise_svf_a, note_t + inv_fs, inv_fs);
+    }
+    if (do_b) {
+        fl_tt_strip_reg_load(&srb, sb, &cb, &evb, vs->ph_b, vs->svf_b, vs->noise_svf_b, note_t + inv_fs, inv_fs);
+    }
+
+    FL_ALIGN16 float lfo_ph[4], lfo_s[4];
     uint32_t i;
 
     for (i = 0u; i < n; i++) {
@@ -568,7 +972,7 @@ static inline void fl_tapetron_render_f32(
                 if (tape_pos_s >= 8.0f) {
                     tape_pos_s = 8.0f;
                     tape_gain = 0.0f;
-                    vs->tape_stopped = 1u;
+                    tape_stopped = 1u;
                 } else if (tape_pos_s > 7.92f) {
                     tape_gain = (8.0f - tape_pos_s) * (1.0f / 0.08f);
                 } else {
@@ -579,7 +983,7 @@ static inline void fl_tapetron_render_f32(
                 if (tape_pos_s >= 8.0f) {
                     tape_pos_s = 8.0f;
                     tape_gain = 0.0f;
-                    vs->tape_stopped = 1u;
+                    tape_stopped = 1u;
                 } else if (tape_pos_s > 6.0f) {
                     float u = (8.0f - tape_pos_s) * 0.5f;
                     tape_gain = u * u * (3.0f - 2.0f * u);
@@ -587,90 +991,90 @@ static inline void fl_tapetron_render_f32(
                     tape_gain = 1.0f;
                 }
             }
-        } else {
-            if (play_mode != FL_TT_PLAY_LOOP && tape_pos_s > 0.0f) {
-                tape_pos_s -= 3.2f * inv_fs;
-                if (tape_pos_s <= 0.0f) {
-                    tape_pos_s = 0.0f;
-                    vs->tape_stopped = 0u;
-                }
+        } else if (play_mode != FL_TT_PLAY_LOOP && tape_pos_s > 0.0f) {
+            tape_pos_s -= 3.2f * inv_fs;
+            if (tape_pos_s <= 0.0f) {
+                tape_pos_s = 0.0f;
+                tape_stopped = 0u;
             }
         }
 
         note_t += inv_fs;
-        wow_ph = fl_tt_wrap01(wow_ph + wow_dt);
-        flt_ph = fl_tt_wrap01(flt_ph + flt_dt);
-        trem_ph = fl_tt_wrap01(trem_ph + trem_dt);
-        mech_ph = fl_tt_wrap01(mech_ph + mech_dt);
+        wow_ph  = fl_tt_wrap01_inc(wow_ph + wow_dt);
+        flt_ph  = fl_tt_wrap01_inc(flt_ph + flt_dt);
+        trem_ph = fl_tt_wrap01_inc(trem_ph + trem_dt);
+        mech_ph = fl_tt_wrap01_inc(mech_ph + mech_dt);
 
-        float mod_wow = flm_sin_turns(wow_ph);
-        float mod_flt = flm_sin_turns(flt_ph);
-        float trem_lfo = flm_sin_turns(trem_ph);
-        float pitch_mod = capstan_mul * (1.0f + wow_cur * (0.015f * mod_wow + 0.0055f * mod_flt));
-        float dt_mod = flm_clampf(dt_1x * pitch_mod, 1e-5f, 0.44f);
+        /* Compute all 4 LFO/mech sines in one 4-lane SIMD call */
+        lfo_ph[0] = wow_ph;
+        lfo_ph[1] = flt_ph;
+        lfo_ph[2] = trem_ph;
+        lfo_ph[3] = mech_ph;
+        fl_vstore4(lfo_s, fl_vsin_turns4(fl_vload4(lfo_ph)));
 
-        float wn = fl_tt_rand_bi(&vs->rng);
+        float pitch_mod = 1.0f + wow_mod_0 * lfo_s[0] + wow_mod_1 * lfo_s[1];
+        float dt_mod = flm_clampf(dt_base_cap * pitch_mod, 1e-5f, 0.44f);
+        float inv_dt_mod = 1.0f / dt_mod;
+
+        float wn = fl_tt_rand_bi(&rng);
 
         float side_a = 0.0f, side_b = 0.0f;
         float sig_a = 0.0f, sig_b = 0.0f;
 
-        if (mix_cur < 0.999f) {
-            sig_a = fl_tt_eval_strip_sample(sa, &ca, &eva, vs->ph_a, vs->svf_a, vs->noise_svf_a,
-                                            dt_mod, note_t, wn, mech01, trem_lfo, &side_a);
+        if (do_a) {
+            sig_a = fl_tt_eval_strip_fast(sa, &ca, &eva, &sra, dt_mod, inv_dt_mod,
+                                          wn, chf_mech_scale, lfo_s[2], &side_a);
         }
-        if (mix_cur > 0.001f) {
-            if (strip_b == strip_a && mix_cur < 0.999f) {
-                sig_b = sig_a;
-                side_b = side_a;
-            } else {
-                sig_b = fl_tt_eval_strip_sample(sb, &cb, &evb, vs->ph_b, vs->svf_b, vs->noise_svf_b,
-                                                dt_mod, note_t, wn, mech01, trem_lfo, &side_b);
-            }
+        if (do_b) {
+            sig_b = fl_tt_eval_strip_fast(sb, &cb, &evb, &srb, dt_mod, inv_dt_mod,
+                                          wn, chf_mech_scale, lfo_s[2], &side_b);
+        } else if (dup_b) {
+            sig_b = sig_a;
+            side_b = side_a;
         }
 
-        float ab_eq = (strip_b != strip_a) ? (1.0f + 0.414f * (1.0f - flm_fabsf(2.0f * mix_cur - 1.0f))) : 1.0f;
         float sig_m = (sig_a + mix_cur * (sig_b - sig_a)) * ab_eq;
         float sig_s = (side_a + mix_cur * (side_b - side_a)) * ab_eq;
 
         if (mech_env > 1e-4f && mech01 > 0.002f) {
-            float thump = flm_sin_turns(mech_ph) * 0.24f + wn * 0.10f;
+            float thump = lfo_s[3] * 0.24f + wn * 0.10f;
             sig_m += thump * mech_env * mech01;
         }
         mech_env *= mech_dec;
 
         if (splice_env > 1e-4f && hiss_cur > 0.02f) {
-            sig_m += wn * 0.055f * splice_env * hiss_cur;
+            sig_m += wn * splice_scale * splice_env;
         }
         splice_env *= splice_dec;
 
-        if (vs->off_thump_env > 1e-4f) {
-            vs->off_thump_ph = fl_tt_wrap01(vs->off_thump_ph + 78.0f * inv_fs);
-            sig_m += (flm_sin_turns(vs->off_thump_ph) * 0.14f + wn * 0.05f) * vs->off_thump_env;
-            vs->off_thump_env *= 0.9968f;
+        if (off_thump_env > 1e-4f) {
+            off_thump_ph = fl_tt_wrap01_inc(off_thump_ph + off_thump_dt);
+            sig_m += (fl_tt_sin_turns_f(off_thump_ph) * 0.14f + wn * 0.05f) * off_thump_env;
+            off_thump_env *= 0.9968f;
         }
 
-        if (hiss_cur > 0.15f && (fl_tt_rand_bi(&vs->rng) > 0.99945f)) {
-            vs->dropout_tgt = flm_clampf(1.0f - 0.25f * hiss_cur, 0.72f, 1.0f);
-        } else if (vs->dropout_tgt < 1.0f && (fl_tt_rand_bi(&vs->rng) > 0.995f)) {
-            vs->dropout_tgt = 1.0f;
+        if (hiss_cur > 0.15f && (fl_tt_rand_bi(&rng) > 0.99945f)) {
+            dropout_tgt = dropout_min;
+        } else if (dropout_tgt < 1.0f && (fl_tt_rand_bi(&rng) > 0.995f)) {
+            dropout_tgt = 1.0f;
         }
-        vs->dropout_env += 0.0045f * (vs->dropout_tgt - vs->dropout_env);
+        dropout_env += 0.0045f * (dropout_tgt - dropout_env);
 
         hiss_lp += 0.36f * (wn - hiss_lp);
         float hiss_hp = hiss_lp - hiss_hp_x + 0.94f * hiss_hp_y;
         hiss_hp_x = hiss_lp;
         hiss_hp_y = hiss_hp;
-        sig_m += hiss_hp * hiss_cur * 0.011f;
+        sig_m += hiss_hp * hiss_scale;
 
         float hpf_y = sig_m - eq_hpf_x1 + hpf_rc * eq_hpf_y1;
         eq_hpf_x1 = sig_m;
         eq_hpf_y1 = hpf_y;
 
-        float hb_v3 = hpf_y - vs->head_bump_s2;
-        float hb_v1 = hb_a1 * vs->head_bump_s1 + hb_a2 * hb_v3;
-        float hb_v2 = vs->head_bump_s2 + hb_a2 * vs->head_bump_s1 + hb_a3 * hb_v3;
-        vs->head_bump_s1 = flm_clampf(2.0f * hb_v1 - vs->head_bump_s1, -6.0f, 6.0f);
-        vs->head_bump_s2 = flm_clampf(2.0f * hb_v2 - vs->head_bump_s2, -6.0f, 6.0f);
+        float hb_v3 = hpf_y - hb_s2;
+        float hb_v1 = hb_a1 * hb_s1 + hb_a2 * hb_v3;
+        float hb_v2 = hb_s2 + hb_a2 * hb_s1 + hb_a3 * hb_v3;
+        hb_s1 = flm_clampf(2.0f * hb_v1 - hb_s1, -6.0f, 6.0f);
+        hb_s2 = flm_clampf(2.0f * hb_v2 - hb_s2, -6.0f, 6.0f);
         float bumped = hpf_y + 0.24f * hb_v1;
 
         float box_v3 = bumped - eq_box_s2;
@@ -685,23 +1089,30 @@ static inline void fl_tapetron_render_f32(
         float lpf_v2 = eq_lpf_s2 + lpf_a2 * eq_lpf_s1 + lpf_a3 * lpf_v3;
         eq_lpf_s1 = flm_clampf(2.0f * lpf_v1 - eq_lpf_s1, -6.0f, 6.0f);
         eq_lpf_s2 = flm_clampf(2.0f * lpf_v2 - eq_lpf_s2, -6.0f, 6.0f);
-        float head_sig = lpf_v2 * vs->dropout_env * 1.45f;
+        float head_sig = lpf_v2 * dropout_env * 1.45f * tape_gain;
 
-        head_sig *= tape_gain;
-        float side_sig = (sig_s + az_shift * head_sig) * pan_sgn * tape_gain;
+        float l_raw, r_raw;
+        float l_in, r_in;
+        if (stereo_on) {
+            float side_sig = (sig_s + az_shift * head_sig) * pan_sgn * tape_gain;
+            l_raw = head_sig + side_sig * 0.42f;
+            r_raw = head_sig - side_sig * 0.42f;
+            az_lp_l += az_a_l * (l_raw - az_lp_l);
+            az_lp_r += az_a_r * (r_raw - az_lp_r);
+            l_in = az_lp_l;
+            r_in = az_lp_r;
+        } else {
+            l_raw = head_sig;
+            r_raw = head_sig;
+            az_lp_l += az_a_l * (l_raw - az_lp_l);
+            az_lp_r += az_a_r * (r_raw - az_lp_r);
+            l_in = l_raw;
+            r_in = l_raw;
+        }
 
-        float l_raw = stereo_on ? (head_sig + side_sig * 0.42f) : head_sig;
-        float r_raw = stereo_on ? (head_sig - side_sig * 0.42f) : l_raw;
-        float az_a_l = flm_clampf(0.76f + 0.14f * az_shift, 0.50f, 0.94f);
-        float az_a_r = flm_clampf(0.76f - 0.14f * az_shift, 0.50f, 0.94f);
-        vs->az_lp_l += az_a_l * (l_raw - vs->az_lp_l);
-        vs->az_lp_r += az_a_r * (r_raw - vs->az_lp_r);
-        float l_in = stereo_on ? vs->az_lp_l : l_raw;
-        float r_in = stereo_on ? vs->az_lp_r : l_raw;
-
-        float l_sat = flm_asym_tanh_adaa1(l_in * sat_drive, sat_bias, &vs->adaa_l_x1, &vs->adaa_l_F1) * sat_comp;
+        float l_sat = fl_tt_adaa1_step(&adaa_l, &adaa_cfg, l_in * sat_drive) * sat_comp;
         float r_sat = stereo_on
-            ? (flm_asym_tanh_adaa1(r_in * sat_drive, sat_bias, &vs->adaa_r_x1, &vs->adaa_r_F1) * sat_comp)
+            ? (fl_tt_adaa1_step(&adaa_r, &adaa_cfg, r_in * sat_drive) * sat_comp)
             : l_sat;
 
         float dcl = l_sat - dc_xl + 0.9965f * dc_yl;
@@ -712,37 +1123,58 @@ static inline void fl_tapetron_render_f32(
         dc_xr = r_sat;
         dc_yr = dcr;
 
-        float out_lf = flm_tanhf(dcl * 0.96f) * 0.88f;
-        float out_rf = stereo_on ? (flm_tanhf(dcr * 0.96f) * 0.88f) : out_lf;
+        float out_lf = fl_tt_tanh_f(dcl * 0.96f);
+        float out_rf = stereo_on ? fl_tt_tanh_f(dcr * 0.96f) : out_lf;
 
-        float amp_cur = amp0 + d_amp * (float)i;
         float g_voice = amp_cur * vfs_scale;
-
         out_l[i] += out_lf * g_voice;
         out_r[i] += out_rf * g_voice;
+        amp_cur += d_amp;
     }
 
-    vs->eq_hpf_x1 = fl_tt_flushf(eq_hpf_x1);
-    vs->eq_hpf_y1 = fl_tt_flushf(eq_hpf_y1);
-    vs->eq_lpf_s1 = fl_tt_flushf(eq_lpf_s1);
-    vs->eq_lpf_s2 = fl_tt_flushf(eq_lpf_s2);
-    vs->eq_box_s1 = fl_tt_flushf(eq_box_s1);
-    vs->eq_box_s2 = fl_tt_flushf(eq_box_s2);
-    vs->hiss_lp   = fl_tt_flushf(hiss_lp);
-    vs->hiss_hp_x = fl_tt_flushf(hiss_hp_x);
-    vs->hiss_hp_y = fl_tt_flushf(hiss_hp_y);
-    vs->dc_xl     = fl_tt_flushf(dc_xl);
-    vs->dc_yl     = fl_tt_flushf(dc_yl);
-    vs->dc_xr     = fl_tt_flushf(dc_xr);
-    vs->dc_yr     = fl_tt_flushf(dc_yr);
-    vs->wow_ph    = wow_ph;
-    vs->flt_ph    = flt_ph;
-    vs->trem_ph   = trem_ph;
-    vs->mech_env  = fl_tt_flushf(mech_env);
-    vs->mech_ph   = mech_ph;
-    vs->splice_env = fl_tt_flushf(splice_env);
-    vs->tape_pos_s = tape_pos_s;
-    vs->tape_gain  = tape_gain;
+    if (do_a) {
+        fl_tt_strip_reg_store(&sra, vs->ph_a, vs->svf_a, vs->noise_svf_a);
+    }
+    if (do_b) {
+        fl_tt_strip_reg_store(&srb, vs->ph_b, vs->svf_b, vs->noise_svf_b);
+    }
+    vs->adaa_l_x1     = (float)adaa_l.x1;
+    vs->adaa_l_F1     = (float)adaa_l.F1;
+    if (stereo_on) {
+        vs->adaa_r_x1 = (float)adaa_r.x1;
+        vs->adaa_r_F1 = (float)adaa_r.F1;
+    }
+    vs->rng           = rng;
+    vs->eq_hpf_x1     = fl_tt_flushf(eq_hpf_x1);
+    vs->eq_hpf_y1     = fl_tt_flushf(eq_hpf_y1);
+    vs->eq_lpf_s1     = fl_tt_flushf(eq_lpf_s1);
+    vs->eq_lpf_s2     = fl_tt_flushf(eq_lpf_s2);
+    vs->eq_box_s1     = fl_tt_flushf(eq_box_s1);
+    vs->eq_box_s2     = fl_tt_flushf(eq_box_s2);
+    vs->head_bump_s1  = fl_tt_flushf(hb_s1);
+    vs->head_bump_s2  = fl_tt_flushf(hb_s2);
+    vs->az_lp_l       = fl_tt_flushf(az_lp_l);
+    vs->az_lp_r       = fl_tt_flushf(az_lp_r);
+    vs->hiss_lp       = fl_tt_flushf(hiss_lp);
+    vs->hiss_hp_x     = fl_tt_flushf(hiss_hp_x);
+    vs->hiss_hp_y     = fl_tt_flushf(hiss_hp_y);
+    vs->dc_xl         = fl_tt_flushf(dc_xl);
+    vs->dc_yl         = fl_tt_flushf(dc_yl);
+    vs->dc_xr         = fl_tt_flushf(dc_xr);
+    vs->dc_yr         = fl_tt_flushf(dc_yr);
+    vs->wow_ph        = wow_ph;
+    vs->flt_ph        = flt_ph;
+    vs->trem_ph       = trem_ph;
+    vs->mech_env      = fl_tt_flushf(mech_env);
+    vs->mech_ph       = mech_ph;
+    vs->splice_env    = fl_tt_flushf(splice_env);
+    vs->off_thump_env = fl_tt_flushf(off_thump_env);
+    vs->off_thump_ph  = off_thump_ph;
+    vs->dropout_env   = dropout_env;
+    vs->dropout_tgt   = dropout_tgt;
+    vs->tape_pos_s    = tape_pos_s;
+    vs->tape_gain     = tape_gain;
+    vs->tape_stopped  = tape_stopped;
     vs->note_elapsed_s = note_t;
 }
 
