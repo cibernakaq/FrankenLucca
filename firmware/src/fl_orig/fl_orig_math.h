@@ -31,22 +31,72 @@ static inline float flm_fabsf(float x) { return fabsf(x); }
 static inline float flm_floorf(float x) { return floorf(x); }
 static inline float flm_flush(float x) { return fabsf(x) < 1e-20f ? 0.0f : x; }
 
-static inline float flm_exp2f(float x) { return exp2f(x); }
-static inline float flm_expf(float x) { return expf(x); }
+/* Pure C11 deterministic double-precision Maclaurin math (zero libm platform drift
+ * across Windows UCRT, Linux glibc, Android Bionic, ARM64 NEON, and WebAssembly). */
+static inline double flm_exp_d(double x)
+{
+    if (!(x >= -88.0)) return 0.0;
+    if (x > 88.0) x = 88.0;
+    double t = x * 1.44269504088896340736 + 0.5;
+    int32_t k = (int32_t)t;
+    if ((double)k > t) k--;
+    double r = x - (double)k * 0.69314718055994530942;
+    double poly = ((((((((r * (1.0 / 9.0) + 1.0) * r * (1.0 / 8.0) + 1.0)
+                        * r * (1.0 / 7.0) + 1.0) * r * (1.0 / 6.0) + 1.0)
+                       * r * (1.0 / 5.0) + 1.0) * r * (1.0 / 4.0) + 1.0)
+                      * r * (1.0 / 3.0) + 1.0) * r * 0.5 + 1.0) * r + 1.0;
+    union { double d; uint64_t u; } sc;
+    sc.u = (uint64_t)(k + 1023) << 52;
+    return poly * sc.d;
+}
+
+static inline double flm_sin_quad_d(double x, int q_off)
+{
+    if (!(x >= -1e7 && x <= 1e7)) return 0.0;
+    double qf = x * 0.63661977236758134308;
+    int64_t q = (int64_t)(qf >= 0.0 ? (qf + 0.5) : (qf - 0.5));
+    double r = x - (double)q * 1.57079632679489661923;
+    double r2 = r * r;
+    double s = r * (1.0 + r2 * (-1.0 / 6.0 + r2 * (1.0 / 120.0 + r2 * (-1.0 / 5040.0
+               + r2 * (1.0 / 362880.0 - r2 * (1.0 / 39916800.0))))));
+    double c = 1.0 + r2 * (-0.5 + r2 * (1.0 / 24.0 + r2 * (-1.0 / 720.0
+               + r2 * (1.0 / 40320.0 - r2 * (1.0 / 3628800.0)))));
+    switch ((uint32_t)((q + (int64_t)q_off) & 3LL)) {
+    case 0u: return s;
+    case 1u: return c;
+    case 2u: return -s;
+    default: return -c;
+    }
+}
+
+static inline float flm_exp2f(float x) { return (float)flm_exp_d((double)x * 0.69314718055994530942); }
+static inline float flm_expf(float x) { return (float)flm_exp_d((double)x); }
 static inline float flm_log2f(float x) { return log2f(x); }
 static inline float flm_logf(float x) { return logf(x); }
 static inline float flm_powf(float x, float y) { return powf(x, y); }
-static inline float flm_sinf(float x) { return sinf(x); }
-static inline float flm_cosf(float x) { return cosf(x); }
+static inline float flm_sinf(float x) { return (float)flm_sin_quad_d((double)x, 0); }
+static inline float flm_cosf(float x) { return (float)flm_sin_quad_d((double)x, 1); }
 static inline float flm_tanf(float x) { return tanf(x); }
-static inline float flm_tanhf(float x) { return tanhf(x); }
+static inline float flm_tanhf(float x)
+{
+    double xd = (double)x;
+    double a = xd < 0.0 ? -xd : xd;
+    if (a < 1e-4) return x;
+    if (a > 9.5) return xd > 0.0 ? 1.0f : -1.0f;
+    double e = flm_exp_d(-2.0 * a);
+    double r = (1.0 - e) / (1.0 + e);
+    return (float)(xd > 0.0 ? r : -r);
+}
 static inline float flm_sqrtf(float x) { return sqrtf(x > 0.0f ? x : 0.0f); }
 static inline float flm_rsqrtf(float x) { return 1.0f / sqrtf(x > 1e-30f ? x : 1e-30f); }
 
 static inline float flm_sin_turns(float ph)
 {
-    float t = ph - floorf(ph);
-    return sinf(t * FLM_TAU);
+    double t = (double)ph;
+    int64_t k = (int64_t)t;
+    if ((double)k > t) k--;
+    t -= (double)k;
+    return (float)flm_sin_quad_d(t * 6.28318530717958647692, 0);
 }
 
 /* 4-point Catmull-Rom / cubic Hermite interpolation on fractional mu in [0, 1]. */
