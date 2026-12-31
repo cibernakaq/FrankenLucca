@@ -18,6 +18,14 @@
 #define FL_USERDSP_WASM 0
 #endif
 
+#ifndef FL_USERDSP_API
+#  if defined(FL_USERDSP_EXPORT) && !defined(_WIN32)
+#    define FL_USERDSP_API __attribute__((visibility("default")))
+#  else
+#    define FL_USERDSP_API
+#  endif
+#endif
+
 #define FL_USERDSP_MAX_SLOTS    8u
 #define FL_USERDSP_MAX_VOICES   32
 #define FL_USERDSP_NUM_PARAMS   8
@@ -46,35 +54,35 @@ extern "C" {
 
 #if FL_USERDSP_WASM
 
-int      fl_userdsp_wasm_load_file(uint32_t slot, const char *path, char *err, uint32_t err_cap);
-int      fl_userdsp_wasm_load_bytes(uint32_t slot, const uint8_t *bytes, uint32_t len,
-                                    const char *label, const char *meta_json,
-                                    char *err, uint32_t err_cap);
-void     fl_userdsp_wasm_unload(uint32_t slot);
-int      fl_userdsp_wasm_is_loaded(uint32_t slot);
-int      fl_userdsp_wasm_is_bypassed(uint32_t slot);
-int      fl_userdsp_wasm_abi(uint32_t slot);
-int      fl_userdsp_wasm_mode(uint32_t slot);
-void     fl_userdsp_wasm_set_sample_rate(uint32_t slot, int sr);
-void     fl_userdsp_wasm_set_mode(uint32_t slot, int mode);
-void     fl_userdsp_wasm_set_bypass(uint32_t slot, int bypass);
-void     fl_userdsp_wasm_set_param(uint32_t slot, int idx, float v01);
-float    fl_userdsp_wasm_get_param(uint32_t slot, int idx);
-void     fl_userdsp_wasm_set_channel_filter(uint32_t slot, int ch);
-void     fl_userdsp_wasm_set_active_channel(uint32_t slot, int ch1);
-void     fl_userdsp_wasm_set_poly_voices(uint32_t slot, int voices);
-int      fl_userdsp_wasm_poly_voices(uint32_t slot);
-void     fl_userdsp_wasm_set_mpe_bend_range(uint32_t slot, int semis);
-void     fl_userdsp_wasm_set_param_cc(uint32_t slot, int idx, int cc);
-void     fl_userdsp_wasm_set_dry_wet(uint32_t slot, float mix01);
-void     fl_userdsp_wasm_set_transport(uint32_t slot, float bpm, int playing, float beat_pos);
-int      fl_userdsp_wasm_push_midi(uint32_t slot, uint8_t status, uint8_t d1, uint8_t d2);
-int      fl_userdsp_wasm_process(uint32_t slot, float *l, float *r, uint32_t nframes);
-int      fl_userdsp_wasm_status_json(uint32_t slot, char *out, uint32_t cap);
-uint32_t fl_userdsp_wasm_module_hash(uint32_t slot);
-int      fl_userdsp_wasm_is_trapped(uint32_t slot);
-uint32_t fl_userdsp_wasm_trap_count(uint32_t slot);
-uint32_t fl_userdsp_wasm_midi_rx_count(uint32_t slot);
+FL_USERDSP_API int      fl_userdsp_wasm_load_file(uint32_t slot, const char *path, char *err, uint32_t err_cap);
+FL_USERDSP_API int      fl_userdsp_wasm_load_bytes(uint32_t slot, const uint8_t *bytes, uint32_t len,
+                                                   const char *label, const char *meta_json,
+                                                   char *err, uint32_t err_cap);
+FL_USERDSP_API void     fl_userdsp_wasm_unload(uint32_t slot);
+FL_USERDSP_API int      fl_userdsp_wasm_is_loaded(uint32_t slot);
+FL_USERDSP_API int      fl_userdsp_wasm_is_bypassed(uint32_t slot);
+FL_USERDSP_API int      fl_userdsp_wasm_abi(uint32_t slot);
+FL_USERDSP_API int      fl_userdsp_wasm_mode(uint32_t slot);
+FL_USERDSP_API void     fl_userdsp_wasm_set_sample_rate(uint32_t slot, int sr);
+FL_USERDSP_API void     fl_userdsp_wasm_set_mode(uint32_t slot, int mode);
+FL_USERDSP_API void     fl_userdsp_wasm_set_bypass(uint32_t slot, int bypass);
+FL_USERDSP_API void     fl_userdsp_wasm_set_param(uint32_t slot, int idx, float v01);
+FL_USERDSP_API float    fl_userdsp_wasm_get_param(uint32_t slot, int idx);
+FL_USERDSP_API void     fl_userdsp_wasm_set_channel_filter(uint32_t slot, int ch);
+FL_USERDSP_API void     fl_userdsp_wasm_set_active_channel(uint32_t slot, int ch1);
+FL_USERDSP_API void     fl_userdsp_wasm_set_poly_voices(uint32_t slot, int voices);
+FL_USERDSP_API int      fl_userdsp_wasm_poly_voices(uint32_t slot);
+FL_USERDSP_API void     fl_userdsp_wasm_set_mpe_bend_range(uint32_t slot, int semis);
+FL_USERDSP_API void     fl_userdsp_wasm_set_param_cc(uint32_t slot, int idx, int cc);
+FL_USERDSP_API void     fl_userdsp_wasm_set_dry_wet(uint32_t slot, float mix01);
+FL_USERDSP_API void     fl_userdsp_wasm_set_transport(uint32_t slot, float bpm, int playing, float beat_pos);
+FL_USERDSP_API int      fl_userdsp_wasm_push_midi(uint32_t slot, uint8_t status, uint8_t d1, uint8_t d2);
+FL_USERDSP_API int      fl_userdsp_wasm_process(uint32_t slot, float *l, float *r, uint32_t nframes);
+FL_USERDSP_API int      fl_userdsp_wasm_status_json(uint32_t slot, char *out, uint32_t cap);
+FL_USERDSP_API uint32_t fl_userdsp_wasm_module_hash(uint32_t slot);
+FL_USERDSP_API int      fl_userdsp_wasm_is_trapped(uint32_t slot);
+FL_USERDSP_API uint32_t fl_userdsp_wasm_trap_count(uint32_t slot);
+FL_USERDSP_API uint32_t fl_userdsp_wasm_midi_rx_count(uint32_t slot);
 
 #else /* !FL_USERDSP_WASM: zero-cost stubs for constrained/single-file C targets */
 
@@ -128,7 +136,7 @@ struct M3Function;
 
 namespace fl {
 
-class UserDspWasm {
+class FL_USERDSP_API UserDspWasm {
 public:
     static constexpr uint32_t kMaxBlockFrames = 512;
     static constexpr int kNumParams = FL_USERDSP_NUM_PARAMS;

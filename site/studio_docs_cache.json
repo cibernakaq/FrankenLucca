@@ -1,5 +1,5 @@
 {
-  "max_doc_ts": 1798670645,
+  "max_doc_ts": 1798671626,
   "docs": [
     {
       "rel": "docs/WORKSTATION-MANUAL.md",
@@ -7,14 +7,14 @@
       "hint": "FrankenLucca-Studio/docs/WORKSTATION-MANUAL.md",
       "badge": "Core Manual",
       "badge_class": "doc-badge--manual",
-      "meta": "Android 5.5.23",
+      "meta": "Android 5.5.24",
       "title": "Tablet Workstation Manual",
       "summary": "FrankenLucca Studio guide: <code>WS</code>-only faceplate (<code>1.50&times;</code> scale + Channel Aftertouch), WS-synced <code>DECK</code> themes, enlarged Engine/Preset browsers, <code>DRAWERS &nearr;</code> modal, <code>LINEAR MIDI</code>, and MIDI Learn.",
       "cats": [
         "manuals",
         "android-daw"
       ],
-      "commit_ts": 1798670645,
+      "commit_ts": 1798671625,
       "date": "2026-12-30",
       "is_latest_rn": false
     },
@@ -31,12 +31,29 @@
         "manuals",
         "android-daw"
       ],
-      "commit_ts": 1798670645,
+      "commit_ts": 1798671626,
       "date": "2026-12-30",
       "is_latest_rn": false
     }
   ],
   "release_notes": [
+    {
+      "rel": "docs/RELEASE-NOTES-v5.5.24.md",
+      "href": "https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v5.5.24.md",
+      "hint": "FrankenLucca-Studio/docs/RELEASE-NOTES-v5.5.24.md",
+      "badge": "Release Notes",
+      "badge_class": "doc-badge--android",
+      "meta": "5.5.24",
+      "title": "Android Host Release Notes (5.5.24)",
+      "summary": "<strong>Paired Core Release:</strong> <code>FrankenLucca Unleashed v5.69</code> <strong>Version:</strong> <code>5.5.24</code> (<code>versionCode = 95</code>, <code>applicationId = org.frankenlucca.studio</code>) <strong>Scope:</strong> Unifies <code>UserDspWasm.cpp</code> / <code>wasm3</code> to single-source…",
+      "cats": [
+        "manuals",
+        "android-daw"
+      ],
+      "commit_ts": 1798671626,
+      "date": "working",
+      "is_latest_rn": true
+    },
     {
       "rel": "docs/RELEASE-NOTES-v5.5.23.md",
       "href": "https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v5.5.23.md",
@@ -50,9 +67,9 @@
         "manuals",
         "android-daw"
       ],
-      "commit_ts": 1798670645,
+      "commit_ts": 1798671625,
       "date": "2026-12-30",
-      "is_latest_rn": true
+      "is_latest_rn": false
     },
     {
       "rel": "docs/RELEASE-NOTES-v5.5.22.md",
@@ -68,23 +85,6 @@
         "android-daw"
       ],
       "commit_ts": 1798664777,
-      "date": "2026-12-30",
-      "is_latest_rn": false
-    },
-    {
-      "rel": "docs/RELEASE-NOTES-v5.5.21.md",
-      "href": "https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v5.5.21.md",
-      "hint": "FrankenLucca-Studio/docs/RELEASE-NOTES-v5.5.21.md",
-      "badge": "Release Notes",
-      "badge_class": "doc-badge--android",
-      "meta": "5.5.21",
-      "title": "Android Host Release Notes (5.5.21)",
-      "summary": "<strong>Paired Core Release:</strong> <code>FrankenLucca Unleashed v5.66</code> <strong>Version:</strong> <code>5.5.21</code> (<code>versionCode = 92</code>, <code>applicationId = org.frankenlucca.studio</code>) <strong>Scope:</strong> Eliminates <code>#86 COLLIDE-NL</code> (<code>MAGNETIC SPRING</code> &amp; all 37…",
-      "cats": [
-        "manuals",
-        "android-daw"
-      ],
-      "commit_ts": 1798653762,
       "date": "2026-12-30",
       "is_latest_rn": false
     }

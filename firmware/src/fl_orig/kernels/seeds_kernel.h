@@ -135,6 +135,78 @@ static inline float fl_seeds_tanhf(float x)
     }
 }
 
+static inline float fl_seeds_sin_turns(float ph)
+{
+    float x = (ph - flm_floorf(ph + 0.5f)) * FLM_TAU;
+    float x2 = x * x;
+    float p = 1.345176048e-10f;
+    p = p * x2 - 2.467706523e-08f;
+    p = p * x2 + 2.752946668e-06f;
+    p = p * x2 - 1.984015614e-04f;
+    p = p * x2 + 8.333310417e-03f;
+    p = p * x2 - 1.666666459e-01f;
+    p = p * x2 + 9.999999946e-01f;
+    return p * x;
+}
+
+static inline float fl_seeds_fast_tanhf(float x)
+{
+    if (x >= 4.5f) return 1.0f;
+    if (x <= -4.5f) return -1.0f;
+    {
+        float x2 = x * x;
+        float num = x * (945.0f + x2 * (105.0f + x2));
+        float den = 945.0f + x2 * (420.0f + 15.0f * x2);
+        return fl_seeds_clampf(num / den, -1.0f, 1.0f);
+    }
+}
+
+static inline fl_f32x4_t fl_seeds_ln_cosh4(fl_f32x4_t x)
+{
+    const fl_f32x4_t ln2 = fl_vsplat4(0.6931471805599453f);
+    const fl_f32x4_t two = fl_vsplat4(2.0f);
+    const fl_f32x4_t one = fl_vsplat4(1.0f);
+    fl_f32x4_t ax = fl_vabs4(x);
+    fl_f32x4_t e  = fl_vexp_4(fl_vmul4(fl_vsplat4(-2.0f), ax));
+    fl_f32x4_t u  = fl_vdiv4(e, fl_vadd4(e, two));
+    fl_f32x4_t u2 = fl_vmul4(u, u);
+    fl_f32x4_t p  = fl_vsplat4(1.0f / 9.0f);
+    p = fl_vfma4(p, u2, fl_vsplat4(1.0f / 7.0f));
+    p = fl_vfma4(p, u2, fl_vsplat4(1.0f / 5.0f));
+    p = fl_vfma4(p, u2, fl_vsplat4(1.0f / 3.0f));
+    p = fl_vfma4(p, u2, one);
+    fl_f32x4_t lp = fl_vmul4(fl_vadd4(u, u), p);
+    return fl_vsub4(fl_vadd4(ax, lp), ln2);
+}
+
+static inline void fl_seeds_tanh_adaa2_pair(float x0, float x1,
+                                            float *s_x1, float *s_x2,
+                                            float *s_F1_1, float *s_F1_2,
+                                            float *y_prev,
+                                            float *out0, float *out1)
+{
+    /* Compute F1(x0), F1(x1) AND both midpoint tanh fallbacks in ONE 4-lane SIMD pass */
+    float px1 = *s_x1;
+    FL_ALIGN16 float f1_in[4] = { x0, x1, 0.0f, 0.0f };
+    FL_ALIGN16 float m_in[4]  = { 0.5f * (x0 + px1), 0.5f * (x1 + x0), 0.0f, 0.0f };
+    FL_ALIGN16 float f1_out[4], m_out[4];
+    fl_vstore4(f1_out, fl_seeds_ln_cosh4(fl_vload4(f1_in)));
+    fl_vstore4(m_out, fl_vfast_tanh4(fl_vload4(m_in)));
+
+    float d0 = x0 - px1;
+    float y0 = (fabsf(d0) < 1e-2f) ? m_out[0] : ((f1_out[0] - *s_F1_1) / d0);
+    float d1 = x1 - x0;
+    float y1 = (fabsf(d1) < 1e-2f) ? m_out[1] : ((f1_out[1] - f1_out[0]) / d1);
+
+    *out0 = 0.5f * (y0 + *y_prev);
+    *out1 = 0.5f * (y1 + y0);
+    *y_prev = y1;
+    *s_x2 = x0;
+    *s_x1 = x1;
+    *s_F1_2 = f1_out[0];
+    *s_F1_1 = f1_out[1];
+}
+
 static inline uint32_t fl_seeds_rng(uint32_t *s)
 {
     uint32_t x = *s ? *s : 0x5EED5057u;
@@ -165,29 +237,111 @@ static inline float fl_seeds_blep(float p, float dt)
     return 0.0f;
 }
 
-static inline float fl_seeds_wave(float ph, float dt, uint32_t wave)
+static inline fl_f32x4_t fl_seeds_blep4(fl_f32x4_t p, fl_f32x4_t dt)
+{
+    const fl_f32x4_t v0   = fl_vsplat4(0.0f);
+    const fl_f32x4_t v1   = fl_vsplat4(1.0f);
+    const fl_f32x4_t veps = fl_vsplat4(1e-6f);
+    const fl_f32x4_t vhi  = fl_vsplat4(0.45f);
+    fl_f32x4_t safe_dt = fl_vmax4(dt, veps);
+    fl_f32x4_t inv_dt  = fl_vdiv4(v1, safe_dt);
+    fl_f32x4_t t0      = fl_vmul4(p, inv_dt);
+    fl_f32x4_t b0      = fl_vsub4(fl_vsub4(fl_vadd4(t0, t0), fl_vmul4(t0, t0)), v1);
+    fl_f32x4_t t1      = fl_vmul4(fl_vsub4(p, v1), inv_dt);
+    fl_f32x4_t b1      = fl_vadd4(fl_vfma4(t1, t1, fl_vadd4(t1, t1)), v1);
+    fl_f32x4_t c       = fl_vselect_gt4(dt, p, b0,
+                         fl_vselect_gt4(p, fl_vsub4(v1, dt), b1, v0));
+    return fl_vselect_gt4(dt, veps, fl_vselect_gt4(vhi, dt, c, v0), v0);
+}
+
+static inline fl_f32x4_t fl_seeds_tri_blamp4(fl_f32x4_t p, fl_f32x4_t dt)
+{
+    const fl_f32x4_t v0   = fl_vsplat4(0.0f);
+    const fl_f32x4_t v05  = fl_vsplat4(0.5f);
+    const fl_f32x4_t v1   = fl_vsplat4(1.0f);
+    const fl_f32x4_t v3   = fl_vsplat4(3.0f);
+    const fl_f32x4_t v4   = fl_vsplat4(4.0f);
+    const fl_f32x4_t v43  = fl_vsplat4(4.0f / 3.0f);
+    const fl_f32x4_t veps = fl_vsplat4(1e-6f);
+    fl_f32x4_t y_lo = fl_vsub4(fl_vmul4(v4, p), v1);
+    fl_f32x4_t y_hi = fl_vsub4(v3, fl_vmul4(v4, p));
+    fl_f32x4_t y    = fl_vselect_gt4(v05, p, y_lo, y_hi);
+
+    fl_f32x4_t idt = fl_vdiv4(v1, fl_vmax4(dt, veps));
+    fl_f32x4_t k   = fl_vmul4(v43, dt);
+    fl_f32x4_t d0  = fl_vselect_gt4(v05, p, p, fl_vsub4(v1, p));
+    fl_f32x4_t d1  = fl_vselect_gt4(p, v05, fl_vsub4(p, v05), fl_vsub4(v05, p));
+    fl_f32x4_t c0  = fl_vsub4(v1, fl_vmul4(d0, idt));
+    fl_f32x4_t c1  = fl_vsub4(v1, fl_vmul4(d1, idt));
+    fl_f32x4_t p0  = fl_vmul4(k, fl_vmul4(c0, fl_vmul4(c0, c0)));
+    fl_f32x4_t p1  = fl_vmul4(k, fl_vmul4(c1, fl_vmul4(c1, c1)));
+    fl_f32x4_t corr = fl_vsub4(fl_vselect_gt4(dt, d0, p0, v0),
+                               fl_vselect_gt4(dt, d1, p1, v0));
+    return fl_vselect_gt4(dt, v0, fl_vselect_gt4(v05, dt, fl_vadd4(y, corr), y), y);
+}
+
+static inline fl_f32x4_t fl_seeds_wave4(fl_f32x4_t ph, fl_f32x4_t dt, uint32_t wave)
+{
+    fl_f32x4_t p = fl_vwrap01_4(ph);
+    switch (wave) {
+    default:
+    case FL_SEEDS_WAVE_SINE:
+        return fl_vsin_turns4(p);
+    case FL_SEEDS_WAVE_TRI:
+        return fl_seeds_tri_blamp4(p, dt);
+    case FL_SEEDS_WAVE_SSAW: {
+        fl_f32x4_t saw = fl_vsub4(fl_vsub4(fl_vadd4(p, p), fl_vsplat4(1.0f)), fl_seeds_blep4(p, dt));
+        fl_f32x4_t s1  = fl_vsin_turns4(p);
+        return fl_vfma4(fl_vsplat4(0.74f), saw, fl_vmul4(fl_vsplat4(0.26f), s1));
+    }
+    case FL_SEEDS_WAVE_HARM: {
+        const fl_f32x4_t v0   = fl_vsplat4(0.0f);
+        const fl_f32x4_t v1   = fl_vsplat4(1.0f);
+        const fl_f32x4_t v042 = fl_vsplat4(0.42f);
+        const fl_f32x4_t v046 = fl_vsplat4(0.46f);
+        const fl_f32x4_t v25  = fl_vsplat4(25.0f);
+        fl_f32x4_t dt2 = fl_vadd4(dt, dt);
+        fl_f32x4_t dt3 = fl_vadd4(dt2, dt);
+        fl_f32x4_t g2  = fl_vselect_gt4(v042, dt2, v1, fl_vclamp4(fl_vmul4(fl_vsub4(v046, dt2), v25), v0, v1));
+        fl_f32x4_t g3  = fl_vselect_gt4(v042, dt3, v1, fl_vclamp4(fl_vmul4(fl_vsub4(v046, dt3), v25), v0, v1));
+        fl_f32x4_t h1  = fl_vsin_turns4(p);
+        fl_f32x4_t h2  = fl_vmul4(g2, fl_vsin_turns4(fl_vadd4(p, p)));
+        fl_f32x4_t h3  = fl_vmul4(g3, fl_vsin_turns4(fl_vmul4(p, fl_vsplat4(3.0f))));
+        fl_f32x4_t sum = fl_vfma4(fl_vsplat4(0.58f), h1,
+                         fl_vfma4(fl_vsplat4(0.28f), h2, fl_vmul4(fl_vsplat4(0.16f), h3)));
+        return fl_vmul4(sum, fl_vsplat4(1.04f));
+    }
+    }
+}
+
+static inline float fl_seeds_wave_fast(float ph, float dt, uint32_t wave)
 {
     float p = fl_seeds_wrap01(ph);
     switch (wave) {
     default:
     case FL_SEEDS_WAVE_SINE:
-        return flm_sin_turns(p);
+        return fl_seeds_sin_turns(p);
     case FL_SEEDS_WAVE_TRI:
         return flm_tri_blamp(p, dt);
     case FL_SEEDS_WAVE_SSAW: {
         float saw = (2.0f * p - 1.0f) - fl_seeds_blep(p, dt);
-        float s1 = flm_sin_turns(p);
+        float s1 = fl_seeds_sin_turns(p);
         return 0.74f * saw + 0.26f * s1;
     }
     case FL_SEEDS_WAVE_HARM: {
-        float h1 = flm_sin_turns(p);
+        float h1 = fl_seeds_sin_turns(p);
         float g2 = (dt * 2.0f < 0.42f) ? 1.0f : fl_seeds_clampf((0.46f - dt * 2.0f) * 25.0f, 0.0f, 1.0f);
         float g3 = (dt * 3.0f < 0.42f) ? 1.0f : fl_seeds_clampf((0.46f - dt * 3.0f) * 25.0f, 0.0f, 1.0f);
-        float h2 = g2 * flm_sin_turns(p * 2.0f);
-        float h3 = g3 * flm_sin_turns(p * 3.0f);
+        float h2 = g2 * fl_seeds_sin_turns(p * 2.0f);
+        float h3 = g3 * fl_seeds_sin_turns(p * 3.0f);
         return (0.58f * h1 + 0.28f * h2 + 0.16f * h3) * 1.04f;
     }
     }
+}
+
+static inline float fl_seeds_wave(float ph, float dt, uint32_t wave)
+{
+    return fl_seeds_wave_fast(ph, dt, wave);
 }
 
 static inline void fl_seeds_cfg_default(fl_seeds_cfg_t *sc)
@@ -281,7 +435,11 @@ static inline int fl_seeds_render(fl_seeds_vst_t *vs,
     static const float SCAT_RATIO[FL_SEEDS_OSC_N] = {  0.000f, 0.007f, -0.010f, 0.015f };
     static const float SEED_PAN[FL_SEEDS_OSC_N]   = { -0.68f, 0.36f, -0.36f, 0.68f };
 
-    fl_seeds_cfg_t def_cfg;
+#ifdef __cplusplus
+    fl_seeds_cfg_t def_cfg = {};
+#else
+    fl_seeds_cfg_t def_cfg = {0};
+#endif
     const fl_seeds_cfg_t *sc = sc_in;
     float fs = sample_rate > 1.0f ? sample_rate : 44100.0f;
     float morph_t = fl_seeds_clampf(morph_in, 0.0f, 1.0f);
@@ -418,17 +576,54 @@ static inline int fl_seeds_render(fl_seeds_vst_t *vs,
     spread_w = (float)sc->stereo_spread * (1.0f / 127.0f) * (0.35f + 0.65f * scat01 + 0.35f * dust01);
     stereo_on = (spread_w > 0.05f);
 
+    /* Hoisted loop-invariant constants & 4-lane SIMD oscillator state */
+    FL_ALIGN16 static const float FB_ADD_C[4] = { 0.0f, 0.12f, -0.08f,  0.16f };
+    FL_ALIGN16 static const float FB_RM_C[4]  = { 0.0f, 0.14f,  0.00f, -0.14f };
+    const fl_f32x4_t v_fb_add_c = fl_vload4(FB_ADD_C);
+    const fl_f32x4_t v_fb_rm_c  = fl_vload4(FB_RM_C);
+    const fl_f32x4_t v_pan      = fl_vloadu4(SEED_PAN);
+    const fl_f32x4_t v_dt_lo    = fl_vsplat4(1e-6f);
+    const fl_f32x4_t v_dt_hi    = fl_vsplat4(0.24f);
+    const fl_f32x4_t v_dt_mul   = fl_vmul4(fl_vsplat4(dt_base), fl_vloadu4(scat_mul));
+    const fl_f32x4_t v_dratio   = fl_vloadu4(d_ratio);
+    const fl_f32x4_t v_damp     = fl_vloadu4(d_amp);
+    fl_f32x4_t v_ph    = fl_vloadu4(vs->ph);
+    fl_f32x4_t v_ratio = fl_vloadu4(ratio);
+    fl_f32x4_t v_amp   = fl_vloadu4(amp);
+
+    const float xin_gain     = 1.0f + 0.35f * feedb01 + 0.25f * res01;
+    const float side_gain    = 1.0f + 0.20f * res01;
+    const float fold_mix     = feedb01 * 0.18f;
+    const float dust_imp_amp = 0.45f + 0.55f * dust01;
+    const int   use_dust     = (dust01 > 0.002f);
+    const int   use_fold     = (feedb01 > 0.01f);
+    const int   do_stereo    = (stereo_on && side_out != NULL);
+    float col_res_k   = 0.12f * col * res01;
+    const float d_col_res_k = 0.12f * d_col * res01;
+
+    /* Precompute prior ADAA2 difference once so y1 is reused across sub-samples */
+    float adaa_x1   = vs->adaa_out.x1;
+    float adaa_x2   = vs->adaa_out.x2;
+    float adaa_F1_1 = vs->adaa_out.F1_1;
+    float adaa_F1_2 = vs->adaa_out.F1_2;
+    float adaa_d1 = adaa_x1 - adaa_x2;
+    float adaa_y_prev = (fabsf(adaa_d1) < 1e-2f)
+                      ? fl_seeds_fast_tanhf(0.5f * (adaa_x1 + adaa_x2))
+                      : ((adaa_F1_1 - adaa_F1_2) / adaa_d1);
+    uint32_t rng = vs->rng;
+
+    fl_audio_ftz_state_t ftz = fl_audio_ftz_enter();
+
     for (i = 0u; i < n; i++) {
-        float dt[FL_SEEDS_OSC_N];
-        float os2x[2];
+        fl_f32x4_t v_dt = fl_vclamp4(fl_vmul4(v_ratio, v_dt_mul), v_dt_lo, v_dt_hi);
+        FL_ALIGN16 float dt_a[4], amp_a[4], ph_a[4];
+        float os2x[2], fout_pair[2] = { 0.0f, 0.0f };
         float side2x = 0.0f;
         uint32_t sub;
 
-        for (k = 0u; k < FL_SEEDS_OSC_N; k++) {
-            float dti = dt_base * ratio[k] * scat_mul[k];
-            if (dti > 0.24f) dti = 0.24f;
-            if (dti < 1e-6f) dti = 1e-6f;
-            dt[k] = dti;
+        if (topo == FL_SEEDS_TOPO_FM || topo == FL_SEEDS_TOPO_HYBRD) {
+            fl_vstore4(dt_a, v_dt);
+            fl_vstore4(amp_a, v_amp);
         }
 
         for (sub = 0u; sub < 2u; sub++) {
@@ -436,81 +631,90 @@ static inline int fl_seeds_render(fl_seeds_vst_t *vs,
             float sig = 0.0f, grain_side = 0.0f;
 
             if (topo == FL_SEEDS_TOPO_ADD) {
-                float s0 = fl_seeds_wave(vs->ph[0], dt[0], wave);
-                float s1 = fl_seeds_wave(vs->ph[1] + fb_sig * 0.12f, dt[1], wave);
-                float s2 = fl_seeds_wave(vs->ph[2] - fb_sig * 0.08f, dt[2], wave);
-                float s3 = fl_seeds_wave(vs->ph[3] + fb_sig * 0.16f, dt[3], wave);
-                float wsum = amp[0] + amp[1] + amp[2] + amp[3];
+                fl_f32x4_t v_s = fl_seeds_wave4(fl_vfma4(v_fb_add_c, fl_vsplat4(fb_sig), v_ph), v_dt, wave);
+                float wsum = fl_vhsum4(v_amp);
                 float inv_w = (wsum > 0.1f) ? (1.0f / wsum) : 1.0f;
-                sig = (amp[0] * s0 + amp[1] * s1 + amp[2] * s2 + amp[3] * s3) * inv_w;
-                grain_side = (amp[0] * s0 * SEED_PAN[0] + amp[1] * s1 * SEED_PAN[1] +
-                              amp[2] * s2 * SEED_PAN[2] + amp[3] * s3 * SEED_PAN[3]) * inv_w;
-                if (feedb01 > 0.01f)
-                    sig = sig + feedb01 * 0.18f * flm_fold_adaa2(sig * 1.25f, &vs->adaa_fold);
-                for (k = 0u; k < FL_SEEDS_OSC_N; k++)
-                    vs->ph[k] = fl_seeds_wrap01(vs->ph[k] + dt[k]);
+                fl_f32x4_t v_ws = fl_vmul4(v_amp, v_s);
+                sig = fl_vhsum4(v_ws) * inv_w;
+                grain_side = fl_vhsum4(fl_vmul4(v_ws, v_pan)) * inv_w;
+                if (use_fold)
+                    sig = sig + fold_mix * flm_fold_adaa2(sig * 1.25f, &vs->adaa_fold);
+                v_ph = fl_vwrap01_4(fl_vadd4(v_ph, v_dt));
             } else if (topo == FL_SEEDS_TOPO_RM) {
-                float s0 = fl_seeds_wave(vs->ph[0], dt[0], wave);
-                float s1 = fl_seeds_wave(vs->ph[1] + fb_sig * 0.14f, dt[1], wave);
-                float s2 = fl_seeds_wave(vs->ph[2], dt[2], wave);
-                float s3 = fl_seeds_wave(vs->ph[3] - fb_sig * 0.14f, dt[3], wave);
-                float rm1 = s0 * s1;
-                float rm2 = s2 * s3;
-                float dry = amp[0] * s0 + 0.38f * amp[2] * s2;
-                float ring = (amp[1] * rm1 + amp[3] * rm2) * 1.45f;
+                fl_f32x4_t v_s = fl_seeds_wave4(fl_vfma4(v_fb_rm_c, fl_vsplat4(fb_sig), v_ph), v_dt, wave);
+                FL_ALIGN16 float sa[4], aa[4];
+                fl_vstore4(sa, v_s);
+                fl_vstore4(aa, v_amp);
+                float rm1 = sa[0] * sa[1];
+                float rm2 = sa[2] * sa[3];
+                float dry = aa[0] * sa[0] + 0.38f * aa[2] * sa[2];
+                float ring = (aa[1] * rm1 + aa[3] * rm2) * 1.45f;
                 sig = ((1.0f - 0.55f * mod_d) * dry + mod_d * ring) * 0.88f;
-                grain_side = (amp[0] * s0 * SEED_PAN[0] + amp[1] * rm1 * SEED_PAN[1] +
-                              amp[2] * s2 * SEED_PAN[2] + amp[3] * rm2 * SEED_PAN[3]) * 0.65f;
-                for (k = 0u; k < FL_SEEDS_OSC_N; k++)
-                    vs->ph[k] = fl_seeds_wrap01(vs->ph[k] + dt[k]);
+                grain_side = (aa[0] * sa[0] * SEED_PAN[0] + aa[1] * rm1 * SEED_PAN[1] +
+                              aa[2] * sa[2] * SEED_PAN[2] + aa[3] * rm2 * SEED_PAN[3]) * 0.65f;
+                v_ph = fl_vwrap01_4(fl_vadd4(v_ph, v_dt));
             } else if (topo == FL_SEEDS_TOPO_FM) {
-                float s3 = fl_seeds_wave(vs->ph[3] + fb_sig * 0.28f, dt[3], wave);
-                float s2 = fl_seeds_wave(vs->ph[2] + mod_d * 0.15f * amp[3] * s3, dt[2], wave);
-                float s1 = fl_seeds_wave(vs->ph[1] + mod_d * 0.19f * amp[2] * s2, dt[1], wave);
-                float s0 = fl_seeds_wave(vs->ph[0] + mod_d * 0.23f * amp[1] * s1 + fb_sig * 0.14f, dt[0], wave);
-                sig = (amp[0] * s0 + 0.24f * amp[1] * s1 + 0.14f * amp[2] * s2) * 0.85f;
-                grain_side = (amp[1] * s1 * SEED_PAN[1] + amp[2] * s2 * SEED_PAN[2] +
-                              amp[3] * s3 * SEED_PAN[3]) * 0.45f;
-                for (k = 0u; k < FL_SEEDS_OSC_N; k++)
-                    vs->ph[k] = fl_seeds_wrap01(vs->ph[k] + dt[k]);
+                fl_vstore4(ph_a, v_ph);
+                float s3 = fl_seeds_wave_fast(ph_a[3] + fb_sig * 0.28f, dt_a[3], wave);
+                float s2 = fl_seeds_wave_fast(ph_a[2] + mod_d * 0.15f * amp_a[3] * s3, dt_a[2], wave);
+                float s1 = fl_seeds_wave_fast(ph_a[1] + mod_d * 0.19f * amp_a[2] * s2, dt_a[1], wave);
+                float s0 = fl_seeds_wave_fast(ph_a[0] + mod_d * 0.23f * amp_a[1] * s1 + fb_sig * 0.14f, dt_a[0], wave);
+                sig = (amp_a[0] * s0 + 0.24f * amp_a[1] * s1 + 0.14f * amp_a[2] * s2) * 0.85f;
+                grain_side = (amp_a[1] * s1 * SEED_PAN[1] + amp_a[2] * s2 * SEED_PAN[2] +
+                              amp_a[3] * s3 * SEED_PAN[3]) * 0.45f;
+                v_ph = fl_vwrap01_4(fl_vadd4(v_ph, v_dt));
             } else {
-                float p0_next = vs->ph[0] + dt[0];
-                float p1_next = vs->ph[1] + dt[1];
-                float s3 = fl_seeds_wave(vs->ph[3] + fb_sig * 0.20f, dt[3], wave);
-                float s2 = fl_seeds_wave(vs->ph[2] - fb_sig * 0.16f, dt[2], wave);
-                float s1 = fl_seeds_wave(vs->ph[1] + mod_d * 0.18f * s2, dt[1], wave);
-                float s0, rm_hyb;
-                if (vs->ph[0] > 0.88f)
-                    s1 *= (1.0f - vs->ph[0]) * (1.0f / 0.12f);
-                s0 = fl_seeds_wave(vs->ph[0] + mod_d * 0.14f * s2 + fb_sig * 0.14f, dt[0], wave);
+                fl_vstore4(ph_a, v_ph);
+                float p0_next = ph_a[0] + dt_a[0];
+                float p1_next = ph_a[1] + dt_a[1];
+                /* Evaluate (s2, s3) in 1 SIMD call, then (s0, s1) in 1 SIMD call */
+                FL_ALIGN16 float p23_a[4] = { 0.0f, 0.0f, ph_a[2] - fb_sig * 0.16f, ph_a[3] + fb_sig * 0.20f };
+                FL_ALIGN16 float s23_a[4];
+                fl_vstore4(s23_a, fl_seeds_wave4(fl_vload4(p23_a), v_dt, wave));
+                float s2 = s23_a[2];
+                float s3 = s23_a[3];
+
+                FL_ALIGN16 float p01_a[4] = {
+                    ph_a[0] + mod_d * 0.14f * s2 + fb_sig * 0.14f,
+                    ph_a[1] + mod_d * 0.18f * s2,
+                    0.0f, 0.0f
+                };
+                FL_ALIGN16 float s01_a[4];
+                fl_vstore4(s01_a, fl_seeds_wave4(fl_vload4(p01_a), v_dt, wave));
+                float s0 = s01_a[0];
+                float s1 = s01_a[1];
+                float rm_hyb;
+                if (ph_a[0] > 0.88f)
+                    s1 *= (1.0f - ph_a[0]) * (1.0f / 0.12f);
                 if (p0_next >= 1.0f) {
-                    float frac = (p0_next - 1.0f) / (dt[0] > 1e-6f ? dt[0] : 1e-6f);
+                    float frac = (p0_next - 1.0f) / (dt_a[0] > 1e-6f ? dt_a[0] : 1e-6f);
                     p0_next -= 1.0f;
-                    p1_next = fl_seeds_wrap01(frac * dt[1]);
+                    p1_next = fl_seeds_wrap01(frac * dt_a[1]);
                 } else {
                     p1_next = fl_seeds_wrap01(p1_next);
                 }
-                vs->ph[0] = fl_seeds_wrap01(p0_next);
-                vs->ph[1] = p1_next;
-                vs->ph[2] = fl_seeds_wrap01(vs->ph[2] + dt[2]);
-                vs->ph[3] = fl_seeds_wrap01(vs->ph[3] + dt[3]);
+                ph_a[0] = fl_seeds_wrap01(p0_next);
+                ph_a[1] = p1_next;
+                ph_a[2] = fl_seeds_wrap01(ph_a[2] + dt_a[2]);
+                ph_a[3] = fl_seeds_wrap01(ph_a[3] + dt_a[3]);
+                v_ph = fl_vload4(ph_a);
                 rm_hyb = s1 * s3;
-                sig = (amp[0] * s0 + 0.64f * amp[1] * s1 + 0.60f * amp[3] * rm_hyb) * 0.82f;
-                grain_side = (amp[1] * s1 * SEED_PAN[1] + amp[2] * s2 * SEED_PAN[2] +
-                              amp[3] * rm_hyb * SEED_PAN[3]) * 0.62f;
+                sig = (amp_a[0] * s0 + 0.64f * amp_a[1] * s1 + 0.60f * amp_a[3] * rm_hyb) * 0.82f;
+                grain_side = (amp_a[1] * s1 * SEED_PAN[1] + amp_a[2] * s2 * SEED_PAN[2] +
+                              amp_a[3] * rm_hyb * SEED_PAN[3]) * 0.62f;
             }
 
-            if (dust01 > 0.002f) {
-                uint32_t r = fl_seeds_rng(&vs->rng);
+            if (use_dust) {
+                uint32_t r = fl_seeds_rng(&rng);
                 float ur = (float)(r & 0xFFFFu) * (1.0f / 65536.0f);
                 float wn = (float)((int32_t)(r >> 16) - 32768) * (1.0f / 32768.0f);
-                float imp = (ur < dust_prob) ? (((r & 0x10000u) ? 1.0f : -1.0f) * (0.45f + 0.55f * dust01)) : 0.0f;
+                float imp = (ur < dust_prob) ? (((r & 0x10000u) ? 1.0f : -1.0f) * dust_imp_amp) : 0.0f;
                 float din = imp + wn * 0.05f;
                 float dv3 = din - dust_s2;
                 float dv1 = da1 * dust_s1 + da2 * dv3;
                 float dv2 = dust_s2 + da2 * dust_s1 + da3 * dv3;
                 float dust_out;
-                dust_s1 = fl_seeds_tanhf((2.0f * dv1 - dust_s1) * 0.85f) * 1.15f;
+                dust_s1 = fl_seeds_fast_tanhf((2.0f * dv1 - dust_s1) * 0.85f) * 1.15f;
                 dust_s2 = 2.0f * dv2 - dust_s2;
                 dust_out = (dv1 + din * 0.14f) * dust_gain;
                 sig += dust_out;
@@ -518,31 +722,38 @@ static inline int fl_seeds_render(fl_seeds_vst_t *vs,
             }
 
             {
+                /* Feedback DC blocker + nonlinear SVF, batching both independent tanh calls via fl_vfast_tanh4 */
                 float fb_hp = sig - fb_dc_x + 0.9925f * fb_dc_y;
-                fb_dc_x = sig;
-                fb_dc_y = fb_hp;
-                fb_z = fl_seeds_tanhf(fb_hp * 1.25f);
-            }
-
-            {
-                float xin = sig * (1.0f + 0.35f * feedb01 + 0.25f * res01);
+                float xin = sig * xin_gain;
                 float v3 = xin - svf_s2;
                 float v1 = a1_svf * svf_s1 + a2_svf * v3;
                 float v2 = svf_s2 + a2_svf * svf_s1 + a3_svf * v3;
-                float v1_sat = fl_seeds_tanhf(v1 * 0.90f) * 1.11f;
-                float fout;
+                FL_ALIGN16 float th_in[4] = { fb_hp * 1.25f, v1 * 0.90f, 0.0f, 0.0f };
+                FL_ALIGN16 float th_out[4];
+                float v1_sat, fout;
+                fl_vstore4(th_out, fl_vfast_tanh4(fl_vload4(th_in)));
+
+                fb_dc_x = sig;
+                fb_dc_y = fb_hp;
+                fb_z = th_out[0];
+
+                v1_sat = th_out[1] * 1.11f;
                 svf_s1 = 2.0f * v1_sat - svf_s1;
                 svf_s2 = 2.0f * v2 - svf_s2;
-                fout = v2 + (0.12f * col * res01) * v1_sat;
+                fout = v2 + col_res_k * v1_sat;
                 if (sub == 0u) {
                     blk_sq += fout * fout;
                     side2x = grain_side * spread_w;
                 } else {
                     side2x = 0.5f * (side2x + grain_side * spread_w);
                 }
-                os2x[sub] = flm_tanh_adaa2(fout * agc, &vs->adaa_out);
+                fout_pair[sub] = fout * agc;
             }
         }
+
+        fl_seeds_tanh_adaa2_pair(fout_pair[0], fout_pair[1],
+                                 &adaa_x1, &adaa_x2, &adaa_F1_1, &adaa_F1_2,
+                                 &adaa_y_prev, &os2x[0], &os2x[1]);
 
         {
             float y_lim = flm_hiir_2x_down(&vs->hiir, os2x[0], os2x[1]);
@@ -550,15 +761,15 @@ static inline int fl_seeds_render(fl_seeds_vst_t *vs,
             dc_x = y_lim;
             dc_y = dc;
             mid_out[i] = fl_seeds_clampf(dc, -0.96f, 0.96f);
-            if (stereo_on && side_out) {
-                float sxin = side2x * (1.0f + 0.20f * res01);
+            if (do_stereo) {
+                float sxin = side2x * side_gain;
                 float sv3 = sxin - side_s2;
                 float sv1 = a1_svf_1x * side_s1 + a2_svf_1x * sv3;
                 float sv2 = side_s2 + a2_svf_1x * side_s1 + a3_svf_1x * sv3;
                 float ys;
                 side_s1 = flm_clampf(2.0f * sv1 - side_s1, -2.5f, 2.5f);
                 side_s2 = flm_clampf(2.0f * sv2 - side_s2, -2.5f, 2.5f);
-                ys = fl_seeds_tanhf(sv2 * agc);
+                ys = fl_seeds_fast_tanhf(sv2 * agc);
                 side_out[i] = fl_seeds_clampf(ys, -0.96f, 0.96f);
             } else if (side_out) {
                 side_out[i] = 0.0f;
@@ -566,13 +777,21 @@ static inline int fl_seeds_render(fl_seeds_vst_t *vs,
             agc += dagc;
         }
 
-        for (k = 0u; k < FL_SEEDS_OSC_N; k++) {
-            ratio[k] += d_ratio[k];
-            amp[k]   += d_amp[k];
-        }
+        v_ratio = fl_vadd4(v_ratio, v_dratio);
+        v_amp   = fl_vadd4(v_amp, v_damp);
         mod_d += d_mod;
         col   += d_col;
+        col_res_k += d_col_res_k;
     }
+
+    fl_audio_ftz_leave(ftz);
+
+    fl_vstoreu4(vs->ph, v_ph);
+    vs->adaa_out.x1   = adaa_x1;
+    vs->adaa_out.x2   = adaa_x2;
+    vs->adaa_out.F1_1 = adaa_F1_1;
+    vs->adaa_out.F1_2 = adaa_F1_2;
+    vs->rng = rng;
 
     {
         float blk_ms = blk_sq * inv_n;
