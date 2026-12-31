@@ -136,9 +136,9 @@ static inline float fl_phm_expf(float x)
     p = p * f + 2.402264689e-01f;
     p = p * f + 6.931472057e-01f;
     p = p * f + 1.0f;
-    int32_t bits;
+    uint32_t bits;
     memcpy(&bits, &p, sizeof(bits));
-    bits += ((int32_t)n + (int32_t)fl) << 23;
+    bits += (uint32_t)((int32_t)n + (int32_t)fl) << 23;
     float out;
     memcpy(&out, &bits, sizeof(out));
     return out;

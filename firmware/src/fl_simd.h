@@ -395,9 +395,9 @@ FL_SIMD_INLINE fl_f32x4_t fl_vexp2_4(fl_f32x4_t x)
         if (x.v[i] < -126.0f) {
             r.v[i] = 0.0f;
         } else {
-            union { float f; int32_t i; } u;
+            union { float f; uint32_t u; } u;
             u.f = p.v[i];
-            u.i += ((int32_t)fl.v[i]) << 23;
+            u.u += (uint32_t)((int32_t)fl.v[i]) << 23;
             r.v[i] = u.f;
         }
     }

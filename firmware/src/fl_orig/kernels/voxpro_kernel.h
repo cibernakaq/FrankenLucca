@@ -272,9 +272,9 @@ static inline float fl_vxp2_fast_exp2f(float x)
     p = p * f + 2.402264689e-01f;
     p = p * f + 6.931472057e-01f;
     p = p * f + 1.0f;
-    int32_t bits;
+    uint32_t bits;
     memcpy(&bits, &p, sizeof(bits));
-    bits += ((int32_t)fl) << 23;
+    bits += (uint32_t)((int32_t)fl) << 23;
     memcpy(&p, &bits, sizeof(p));
     return p;
 }
