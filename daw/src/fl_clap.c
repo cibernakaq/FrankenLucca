@@ -662,6 +662,10 @@ static const char *const g_clap_features[] = {
     NULL
 };
 
+#ifndef FL_DAW_VERSION_STR
+#define FL_DAW_VERSION_STR "5.70.0"
+#endif
+
 static const clap_plugin_descriptor_t g_clap_desc = {
     CLAP_VERSION_INIT,
     FL_CLAP_ID,
@@ -670,7 +674,7 @@ static const clap_plugin_descriptor_t g_clap_desc = {
     "https://cibernakaq.github.io/FrankenLucca/",
     "https://github.com/cibernakaq/FrankenLucca",
     "",
-    "5.66.0",
+    FL_DAW_VERSION_STR,
     "Multi-engine 4-part FM/VA/Physical/Wavetable workstation synthesizer",
     g_clap_features
 };

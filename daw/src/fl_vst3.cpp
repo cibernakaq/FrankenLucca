@@ -850,13 +850,17 @@ public:
 
     int32 VST3_API countClasses() override { return 1; }
 
+#ifndef FL_DAW_VERSION_STR
+#define FL_DAW_VERSION_STR "5.70.0"
+#endif
+
     tresult VST3_API getClassInfo(int32 index, PClassInfo *info) override
     {
         if (index != 0 || !info)
             return kInvalidArgument;
         std::memset(info, 0, sizeof(*info));
         std::memcpy(info->cid, kProcessorCID, sizeof(TUID));
-        info->cardinality = PClassInfo::kManyInstances;
+        info->cardinality = 1;
         copyAsciiBounded(info->category, sizeof(info->category), "Audio Module Class");
         copyAsciiBounded(info->name, sizeof(info->name), "FrankenLucca Unleashed");
         return kResultOk;
@@ -868,13 +872,13 @@ public:
             return kInvalidArgument;
         std::memset(info, 0, sizeof(*info));
         std::memcpy(info->cid, kProcessorCID, sizeof(TUID));
-        info->cardinality = PClassInfo::kManyInstances;
+        info->cardinality = 1;
         copyAsciiBounded(info->category, sizeof(info->category), "Audio Module Class");
         copyAsciiBounded(info->name, sizeof(info->name), "FrankenLucca Unleashed");
         info->classFlags = 1u; /* kDistributable */
         copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
         copyAsciiBounded(info->vendor, sizeof(info->vendor), "Hugelton Instruments / Felucca Unleashed");
-        copyAsciiBounded(info->version, sizeof(info->version), "5.66.0");
+        copyAsciiBounded(info->version, sizeof(info->version), FL_DAW_VERSION_STR);
         copyAsciiBounded(info->sdkVersion, sizeof(info->sdkVersion), "VST 3.7.9");
         return kResultOk;
     }
@@ -885,13 +889,13 @@ public:
             return kInvalidArgument;
         std::memset(info, 0, sizeof(*info));
         std::memcpy(info->cid, kProcessorCID, sizeof(TUID));
-        info->cardinality = PClassInfo::kManyInstances;
+        info->cardinality = 1;
         copyAsciiBounded(info->category, sizeof(info->category), "Audio Module Class");
         copyAsciiTo16(info->name, PClassInfo::kNameSize, "FrankenLucca Unleashed");
         info->classFlags = 1u;
         copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
         copyAsciiTo16(info->vendor, PClassInfo2::kVendorSize, "Hugelton Instruments / Felucca Unleashed");
-        copyAsciiTo16(info->version, PClassInfo2::kVersionSize, "5.66.0");
+        copyAsciiTo16(info->version, PClassInfo2::kVersionSize, FL_DAW_VERSION_STR);
         copyAsciiTo16(info->sdkVersion, PClassInfo2::kVersionSize, "VST 3.7.9");
         return kResultOk;
     }

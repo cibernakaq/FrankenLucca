@@ -5,6 +5,9 @@
  *   1. Rapid fl_mc_submit() + fl_mc_wait_all() waves across disjoint float32 slices.
  *   2. Brief sleep pauses between bursts to trigger spin -> futex/condvar sleep -> wake paths.
  *   3. Full fl_mc_init() -> work -> fl_mc_shutdown() -> re-init -> work -> shutdown lifecycle. */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#  define _POSIX_C_SOURCE 200809L
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,8 +21,14 @@
 #  include <windows.h>
 static void fl_test_sleep_ms(uint32_t ms) { Sleep(ms); }
 #else
-#  include <unistd.h>
-static void fl_test_sleep_ms(uint32_t ms) { usleep((useconds_t)ms * 1000u); }
+#  include <time.h>
+static void fl_test_sleep_ms(uint32_t ms)
+{
+    struct timespec ts;
+    ts.tv_sec = (time_t)(ms / 1000u);
+    ts.tv_nsec = (long)((ms % 1000u) * 1000000u);
+    (void)nanosleep(&ts, NULL);
+}
 #endif
 
 #include "fl_mc_posix.h"

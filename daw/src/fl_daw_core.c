@@ -114,7 +114,7 @@
 #  define FELUCCA_ID "FM-1_918"
 #endif
 #ifndef FELUCCA_VERSION
-#  define FELUCCA_VERSION "v5.61"
+#  define FELUCCA_VERSION "v5.70"
 #endif
 #ifndef FL_IN
 #  define FL_IN(o, n, lo, hi) ((o) >= (lo) && (o) <= (hi) && (n) <= (hi) - (o))
@@ -472,6 +472,16 @@ static inline void daw_lock(fl_daw_t *ctx)
     EnterCriticalSection(&ctx->lock);
 #else
     pthread_mutex_lock(&ctx->lock);
+#endif
+}
+
+static inline int daw_trylock(fl_daw_t *ctx)
+{
+    if (!ctx || !ctx->lock_inited) return 1;
+#ifdef _WIN32
+    return TryEnterCriticalSection(&ctx->lock) != 0 ? 1 : 0;
+#else
+    return pthread_mutex_trylock(&ctx->lock) == 0 ? 1 : 0;
 #endif
 }
 
@@ -849,7 +859,11 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
     uint32_t i;
     if (!ctx || !out_l || !out_r || frames == 0u)
         return;
-    daw_lock(ctx);
+    if (!daw_trylock(ctx)) {
+        memset(out_l, 0, (size_t)frames * sizeof(float));
+        memset(out_r, 0, (size_t)frames * sizeof(float));
+        return;
+    }
     if (!ctx->active) {
         memset(out_l, 0, (size_t)frames * sizeof(float));
         memset(out_r, 0, (size_t)frames * sizeof(float));

@@ -188,6 +188,13 @@ Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SP
 - **Bloque 3 (2nd Top-6 SIMD `1.67×`; Top-12 `1.71×`):** Combined 2nd Top-6 `chord4` reduced `599.90 → 359.46 µs` (`−40.1%`; cumulative Top-12 `1,333.26 → 780.05 µs`, `−41.5%`; `72/73` engines `< 94 µs`; `0/73` engines flagged by `diff_engine_audio_qa.py`; Wasm `/demo/` `30.7% → 25.0%` RT).
 - **Bloque 4 (`TSan` + `dev.detekt 2.0` CI):** Added `tests/test_mc_posix_tsan.c` under `-fsanitize=thread` in `.github/workflows/ci.yml` and `dev.detekt 2.0.0-alpha.8` (`config/detekt/detekt.yml`, `102`-entry `baseline.xml`, `0` new issues) in `.github/workflows/android-ci.yml`. Documented in [Tutorial 45](tutorials/45_v1_gold_final_userdsp_simd_top12_ola_r8_and_tsan_detekt_ci.md).
 
+### V1 LTS Seal (`v5.70` / `Studio 5.5.25`, `code = 96`) Final Hardening (`~8.6 / 10`)
+- **`TSan` strict POSIX C11 fix:** `tests/test_mc_posix_tsan.c` now defines `_POSIX_C_SOURCE 200809L` and uses `nanosleep()` instead of `usleep()`, enabling the CI `TSan` multi-core race test under `-std=c11 -Wall -Wextra -Werror`.
+- **DAW RT-safety, cardinality & single-source version:** `fl_daw_process()` uses non-blocking `daw_trylock()` (outputs clean silence if UI/state holds mutex), `fl_vst3.cpp` reports honest single-instance `cardinality = 1` matching `g_daw_in_use`, and `daw/CMakeLists.txt` exports `FL_DAW_VERSION_STR` (`5.70.0`) to `fl_vst3.cpp` and `fl_clap.c`.
+- **`RtNeuralInsert` deterministic reset:** triggers lock-free GRU hidden-state reset (`resetPending_`) on any model transition (`NN-TUBE ↔ NN-TAPE` as well as `→ MODEL_OFF`).
+- **Android rotation/USB stability & coroutine safety:** added `android:configChanges` on `.MainActivity` and removed duplicate `.*\.syx` `<intent-filter>` in `AndroidManifest.xml`; added `util/Coroutines.kt` (`runCatchingCancellable`) applied to `NpuForgeDeckCard.kt` & `BasicPitchRunner.kt`, replaced the last silent `catch (_: Throwable)` in `BleMidiManager.kt`, and added `CoroutineSafetyTest.kt`.
+- **Result:** Practical V1 engineering ceiling reached (**`6.9 → 8.3 → ~8.6 / 10`**) with `0` DSP/preset/`.f12` regressions; deeper structural changes (unity-build, `~692` globals, MVVM, Hexagon QNN) stay reserved for **Staged Clean-Room V2**.
+
 ---
 
 ## 5. Staged Clean-Room V2 Strategy (Near-Future Option · License TBD)
