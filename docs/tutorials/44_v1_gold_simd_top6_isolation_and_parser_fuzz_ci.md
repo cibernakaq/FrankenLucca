@@ -86,4 +86,4 @@ clang -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -std=c11 -Wall
 
 ---
 
-Prev: [43 — Complete Engine Kernel Isolation & Modular Core Splits](43_tier2c_full_engine_isolation_and_god_file_modularity.md) | [User Manual](../MANUAL.md) | [Architecture Audit & Clean-Room Blueprint](../ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md)
+Prev: [43 — Complete Engine Kernel Isolation & Modular Core Splits](43_tier2c_full_engine_isolation_and_god_file_modularity.md) | [User Manual](../MANUAL.md) | [Architecture Audit & Clean-Room Blueprint](../ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md) | Next: [45 — V1 Gold Final: Single-Source UserDspWasm, Top-12 SIMD (1.71×), Ola R8 & TSan/detekt CI](45_v1_gold_final_userdsp_simd_top12_ola_r8_and_tsan_detekt_ci.md)

@@ -174,6 +174,20 @@ Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SP
 - **Bloque B (`Ola R7`, `−8,962` LOC):** Core `editor_crv.c` (`6,504 → 2,503` → `ed_crv_ws_ops.c` + `ed_crv_ext_ops.c`, `−4,001`) & `ui_graph.c` (`6,971 → 5,913` → `ui_graph_home_hd.c`, `−1,058`); Android `SoundLabV100Panels.kt` (`3,874 → 1,121` → `SoundLabUserDspAiPanels.kt` + `SoundLabMixerSurgePanels.kt`, `−2,753`) & `WorkstationControls.kt` (`3,507 → 2,357` → `WorkstationKnobsAndRails.kt`, `−1,150`).
 - **Bloque C (Top-6 SIMD `1.74×` + Fuzz CI + DAW `/W3`):** Combined Top-6 `chord4` reduced `733.36 → 420.59 µs` (`−42.6%`; `0/73` engines flagged by `diff_engine_audio_qa.py`); added `tests/test_parsers_fuzz_asan.c` (`2,404` deterministic cases, 7th CI `ASan+UBSan` suite); enabled `/W3` / `-Wall -Wextra` on `userdsp_wasm.cpp` in `daw/CMakeLists.txt` (`VERSION 5.68.0`). Documented in [Tutorial 44](tutorials/44_v1_gold_simd_top6_isolation_and_parser_fuzz_ci.md).
 
+### V1 Gold Final (`v5.69` / `Studio 5.5.24`, `code = 95`) Metrics
+
+Measured by `python tools/audit_provenance.py --strict --report` (`0` missing SPDX headers, `0` `fl_orig/` GPL header leaks):
+
+| Repo | Total | Bucket A (Permissive) | Bucket B (Adapter on GPL) | Bucket B (Isolated Zero-GPL) | Bucket C (LGPL Optional) | Bucket C (Third-Party GPL) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Core (`v5.69`)** | `806` files / `399,822` LOC | `293` / `103,083` (`25.8%`) | `160` / `81,507` (`20.4%`) | **`72` / `41,192` (`10.3%`)** | `1` / `272` (`0.1%`) | `280` / `173,768` (`43.5%`) |
+| **Studio (`5.5.24`, incl. `native/rfmcore/`)** | `258` files / `114,441` LOC | `5` / `1,887` (`1.6%`) | `55` / `28,618` (`25.0%`) | **`19` / `10,953` (`9.6%`)** | — | `179` / `72,983` (`63.8%`) |
+
+- **Bloque 1 (Single-Source `UserDspWasm.cpp`/`wasm3`, `−2,568` LOC):** Added `FL_USERDSP_API` in `userdsp_wasm.h`, moved `FL_ROOT` detection above `fl_wasm3`/`rfmcore` in `RemoteFM1Android/native/CMakeLists.txt` (fixing `FL_HAS_ORIG_SYMGROOVE=1`), deleted duplicate `native/rfmcore/UserDspWasm.cpp`, and linked both `librfmcore.so` and `libfm1core_frankenlucca.so` to `libfl_wasm3.so` (net `−49,264 B` `.so`; **`21.21 MB`** R8 APK).
+- **Bloque 2 (`Ola R8`, `−6,791` LOC; `Ola R7+R8` `−15,753` LOC):** Core `ui_graph.c` (`5,913 → 4,383` → `ui_graph_roll_hd.c` + `ui_graph_right_hd.c`), `ts_ui.c` (`3,468 → 783` → `ts_ui_cards.c` + `ts_ui_draw.c`), `ui.c` (`4,185 → 3,562` → `ui_pages_ul.c`), `voice.c` (`3,005 → 2,461` → `voice_mod_lfo.c`); Android `PresetBrowserOverlay.kt` (`2,476 → 1,067` → `PresetBrowserColumns.kt` + `PresetBrowserDialogs.kt`).
+- **Bloque 3 (2nd Top-6 SIMD `1.67×`; Top-12 `1.71×`):** Combined 2nd Top-6 `chord4` reduced `599.90 → 359.46 µs` (`−40.1%`; cumulative Top-12 `1,333.26 → 780.05 µs`, `−41.5%`; `72/73` engines `< 94 µs`; `0/73` engines flagged by `diff_engine_audio_qa.py`; Wasm `/demo/` `30.7% → 25.0%` RT).
+- **Bloque 4 (`TSan` + `dev.detekt 2.0` CI):** Added `tests/test_mc_posix_tsan.c` under `-fsanitize=thread` in `.github/workflows/ci.yml` and `dev.detekt 2.0.0-alpha.8` (`config/detekt/detekt.yml`, `102`-entry `baseline.xml`, `0` new issues) in `.github/workflows/android-ci.yml`. Documented in [Tutorial 45](tutorials/45_v1_gold_final_userdsp_simd_top12_ola_r8_and_tsan_detekt_ci.md).
+
 ---
 
 ## 5. Staged Clean-Room V2 Strategy (Near-Future Option · License TBD)

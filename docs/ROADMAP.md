@@ -1,7 +1,7 @@
 # FrankenLucca Unleashed — North Star Roadmap & Architectural Compass
 
 > [!IMPORTANT]
-> **Lifecycle Status — V1 Maintenance LTS (`v5.66` / `FrankenLucca Studio 5.5.21`, `versionCode = 92`):**
+> **Lifecycle Status — V1 Gold Final Maintenance LTS (`v5.69` / `FrankenLucca Studio 5.5.24`, `versionCode = 95`):**
 > FrankenLucca V1 is now in **Maintenance LTS** (bug fixes, security/CI upkeep, and optional surgical backports only). Strategic multi-instance clean-room architecture, permissive/dual licensing, and active **Hexagon HTP / NeuroPilot NPU** work move to the separate **Staged Clean-Room V2** horizon ([`ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md`](ARCHITECTURE_QUALITY_AUDIT_AND_CLEANROOM_BLUEPRINT.md)).
 
 > **Mission — The Open-Source Swiss Army Knife of Classic, Modern & Frontier Sound Synthesis:**
@@ -18,9 +18,9 @@
 
 ---
 
-## 2. 10-Pillar Flagship Workstation Scorecard (`v5.66` / `Studio 5.5.21`, `code = 92`)
+## 2. 10-Pillar Flagship Workstation Scorecard (`v5.69` / `Studio 5.5.24`, `code = 95`)
 
-| # | Pillar | Verified State (`v5.66` / `Studio 5.5.21`) |
+| # | Pillar | Verified State (`v5.69` / `Studio 5.5.24`) |
 |---|---|---|
 | 1 | **Engine Breadth & Taxonomy** | **`73` consolidated Flagship-First engines** (`97` total w/ alias compatibility) across **`8` families**, **`3,473` ALL-CAPS EN calibrated factory presets** + **`420` Showcase rigs** + **`641` Surge Base** (`4,114` in-app), **Surge XT-style Taxonomy v2** (`12×54×24`, `KEEP OPEN`). |
 | 2 | **Analog & Circuit Modeling** | `VA PRO` Tri-VCO (`8` WDF/TPT models), `P5` (`57/57` noclick), `POLY-600` (clean names, `16v`, `#9/#237/#134` tuned), `J-106`, `CS-POLY`, `BS-MONO`, `SVF-ANALOG`, `BASS-DRIVE`, `DUELL VA` (`k=4.02` self-osc + ADAA1 wavefold). |
@@ -31,7 +31,7 @@
 | 7 | **Modulation & Expressive Surfaces** | **`SMAT 40` (`117` destinations `0..116`, incl. `WSCAN`, `TUBE`, `FEM`, `XMORPH`, `SPATAZ`)**, **`ENV2/LFO2 Pro`**, `MSEG`, `KOMPLEX`, `STEP8`, **engine-aware `XYZ 3D` Matrix** (`op 62 act=2/3` + interactive right-side **`Z:BAR`** default slider), **`RibbonStrip` (`PITCH / MOD / MORPH / SPICE+DICE`)** wired to `SEQ + ARP + live drift`, non-return Mod Wheel, `4×4 RGB Pads`, `77` microtonal scales + `Isomorphic` grid. |
 | 8 | **Sequencing & Sandboxed Automation** | **Unified `GEN LAB PRO` (`40` engines: `31` block/academic/frontier + `9` live Tessera across `6` categories, `PRINT`/`LIVE`/`AUTO-S`)**, **`TESSERA ARCHITECT`** (`15` styles × `4` meters, HSMM+SPEAC+ITPRA `auto_fill`, `<256B` `SWAP`, **`32` live RK4/$\varphi$ cords**), **`FL-GEN-EDIT`** zero-`malloc` formal editor (`FL-CODE`/`FL-GRID`/`FL-TABLE`), **`1024`-step `SEQ`** (`CLEAN ALL`, `SEQ > UTIL`, `17` Elektron conditions, per-step gate override, `Motion` `64` pg + slew), **`29` active `ARP` modes**, **`72` + Custom `USR` Phrases**, **`FL-PAT v2`**, **`AI SEQ` (`P7` GPU/CPU validated)**, **Friberg–Sundström (2002) swing, Aksak meters, Nancarrow/Reich canons, MIDI Clock/Note Out, `MTS-ESP` DAW client (`0BSD`)**, **Full Linear MIDI (`256` songs, chase)**, **`FL-AUTO` sandboxed VM**. |
 | 9 | **Workstation Ergonomics & Extensibility** | **`WS` + `DECK` (`4:3` `800×600` HD, `187` pages / `159` `GR_*` incl. `GR_FLAV_LOCK`, `GR_FM6_DX7`, `GR_GEN_EDIT`)**, **headless `800×600` doc captures (`render_manual_screens.py --build-fb800`)**, **curated customizable OLED side rails**, **`Studio Forge v2`** (`DECK > DSP/AI`, SAF `data/ai_models/`, `P4`/`P5`/`P6`/`P7` official downloadable `.tflite` packs, `op 94 sub 52/54`), **Bluetooth A2DP/BLE auto-routing**, `UserDspWasm` (`wasm3` v0.5.0, 3-ABI), `GENO-DNA`, `FL-SCRIPT`/`SYNTH-DSL`, unified `Documents/FrankenLuccaWorkspace/data/`. |
-| 10 | **Cross-Platform Parity & Persistence** | Android **`FrankenLucca Studio 5.5.21`** (`code=92`, **`~21.2 MB` R8 APK**, **`0` lint errors enforced**, modularized `protocol/` + `state/` boundary, Live Performance Quad `MASTER · BPM · CUTOFF · RESO` via `op 112 sub 15`, **LiteRT GPU-first: Adreno/Mali + XNNPACK CPU; NPU inactive under GPL-3.0**), native **`VST3`/`CLAP`/`LV2`** (`CTest 4/4`), browser **`800×600` Wasm `/demo/`** (`emu: all ok`), complete `.f12` TLV persistence (`TSV2`/`GLAB`), **`PROVENANCE_MANIFEST.json` + `audit_provenance.py --strict` (`0` NO_SPDX, `59` isolated `fl_orig/` modules, `66` Core files / `30,003` LOC `7.6%`)**, **`ASan+UBSan` CI (`6` suites)**, **`seq-full` `9/9` (`test_seq_master_battery_qa` `29/29`)**, **`audit` `17/17`**, **`quick` `14/14`**, **`sbc` `6/6`**, **`dsp` `28/28`**, **`clarity` `73/73` (`OVERDRIVE_UNINTENDED=0`)**, **`diversity` `73/73` (`near_dup_pairs=0, low_div=0`)**, **`bench` `3/3` (`total_nans=0`)**. |
+| 10 | **Cross-Platform Parity & Persistence** | Android **`FrankenLucca Studio 5.5.24`** (`code=95`, **`21.21 MB` R8 APK**, **`0` lint errors**, **`0` new `dev.detekt 2.0` issues**, unified single-source `UserDspWasm.cpp`/`wasm3` `−2,568` LOC, modularized `protocol/` + `state/` boundary, Live Performance Quad `MASTER · BPM · CUTOFF · RESO` via `op 112 sub 15`, **LiteRT GPU-first: Adreno/Mali + XNNPACK CPU; NPU inactive under GPL-3.0**), native **`VST3`/`CLAP`/`LV2`** (`CTest 4/4`, `/W3` on `userdsp_wasm.cpp`), browser **`800×600` Wasm `/demo/`** (`emu: all ok`, `25.0%` RT), complete `.f12` TLV persistence (`TSV2`/`GLAB`), **`PROVENANCE_MANIFEST.json` + `audit_provenance.py --strict` (`0` NO_SPDX, `65/65` standalone `fl_orig/` modules, `72` Core files / `41,192` LOC `10.3%`)**, **`Ola R7+R8` (`−15,753` LOC)**, **Top-12 SIMD `1.71×` (`−41.5%` CPU)**, **`ASan+UBSan` CI (`7` suites incl. `2,404`-case fuzz) + `TSan` multi-core pool**, **`seq-full` `9/9` (`test_seq_master_battery_qa` `29/29`)**, **`audit` `17/17`**, **`quick` `14/14`**, **`sbc` `6/6`**, **`dsp` `28/28`**, **`clarity` `73/73` (`OVERDRIVE_UNINTENDED=0`)**, **`diversity` `73/73` (`near_dup_pairs=0, low_div=0`)**, **`bench` `3/3` (`total_nans=0`)**. |
 
 ---
 

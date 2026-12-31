@@ -50,3 +50,5 @@ Zero-behavior-change splits with verified `#if/#endif` balance and SPDX L1 heade
 - `--profile diversity`: **`1/1 PASS`** (`73/73`, `low_div=0`) · `--profile bench`: **`3/3 PASS`** (`73/73`, `total_nans=0`)
 - `test_v539_targeted_fixes_qa`: **`5/5 PASS`** (`T1_TEXTURA_BUBBLE non_water_bad=0`, `T3_COLLIDE_NOISE maxD2=0.0083`)
 - `diff_engine_audio_qa.py` vs `v5.68`: **`0 / 73` engines flagged** (`+0.00 dLUFS`, `+0.0%` centroid)
+
+**Guide:** See [Tutorial 45 — V1 Gold Final: Single-Source UserDspWasm, Top-12 SIMD (1.71×), Ola R8 & TSan/detekt CI](tutorials/45_v1_gold_final_userdsp_simd_top12_ola_r8_and_tsan_detekt_ci.md).
