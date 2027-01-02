@@ -115,10 +115,11 @@ if (typeof registerProcessor === "function") {
       else if (m.type === "ws_action") ex.web_ws_action?.(m.op | 0, m.a0 | 0, m.a1 | 0);
       else if (m.type === "transport") ex.web_transport?.(m.cmd | 0);
       else if (m.type === "bytebeat_expr" && ex.web_file_buf && ex.web_bytebeat_expr && m.expr) {
-        const enc = new TextEncoder().encode(String(m.expr).slice(0, 95));
+        const s = String(m.expr).slice(0, 95);
         const ptr = ex.web_file_buf();
-        new Uint8Array(ex.memory.buffer, ptr, enc.length).set(enc, 0);
-        ex.web_bytebeat_expr(ptr, enc.length);
+        const dst = new Uint8Array(ex.memory.buffer, ptr, s.length);
+        for (let i = 0; i < s.length; i++) dst[i] = s.charCodeAt(i) & 0x7F;
+        ex.web_bytebeat_expr(ptr, s.length);
       }
       else if (m.type === "midi_out_enable") ex.web_midi_out_enable?.(m.on ? 1 : 0);
       else if (m.type === "mic_enable") this.micEnabled = !!m.on;
@@ -201,7 +202,7 @@ if (typeof registerProcessor === "function") {
           }
           if (changed) {
             const copy = view.slice();
-            this.sentWs = copy;
+            this.sentWs = copy.slice();
             msg.ws = copy;
             transfer.push(copy.buffer);
           }

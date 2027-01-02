@@ -44,9 +44,11 @@ static void copyAsciiBounded(char *dst, size_t cap, const char *src)
 
 class FlVst3View final
     : public IPlugView
-    , public IPlugViewContentScaleSupport {
+    , public IPlugViewContentScaleSupport
+{
 public:
-    explicit FlVst3View(fl_daw_t *core) : core_(core) {
+    FlVst3View(fl_daw_t *core, FUnknown *owner) : core_(core), owner_(owner) {
+        if (owner_) owner_->addRef();
         if (core_) {
             gui_ = fl_daw_gui_create(core_);
             if (gui_)
@@ -55,11 +57,28 @@ public:
     }
 
     ~FlVst3View() {
+#if defined(__linux__)
+        unregisterLinuxTimer();
+#endif
         if (gui_) {
             fl_daw_gui_destroy(gui_);
             gui_ = nullptr;
         }
+        if (owner_) {
+            owner_->release();
+            owner_ = nullptr;
+        }
     }
+
+#if defined(__linux__)
+    void unregisterLinuxTimer() {
+        if (runLoop_) {
+            runLoop_->unregisterTimer(&timerBridge_);
+            runLoop_->release();
+            runLoop_ = nullptr;
+        }
+    }
+#endif
 
     tresult VST3_API queryInterface(const TUID iid_, void **obj) override {
         if (!obj) return kInvalidArgument;
@@ -105,6 +124,13 @@ public:
 #elif defined(__linux__)
         if (!fl_daw_gui_attach_x11(gui_, reinterpret_cast<uintptr_t>(parent)))
             return kInternalError;
+        if (frame_ && !runLoop_) {
+            void *rl = nullptr;
+            if (frame_->queryInterface(IRunLoop::iid, &rl) == kResultOk && rl) {
+                runLoop_ = static_cast<IRunLoop *>(rl);
+                runLoop_->registerTimer(&timerBridge_, 33u);
+            }
+        }
 #endif
         fl_daw_gui_set_size(gui_, width_, height_);
         fl_daw_gui_set_visible(gui_, 1);
@@ -112,6 +138,9 @@ public:
     }
 
     tresult VST3_API removed() override {
+#if defined(__linux__)
+        unregisterLinuxTimer();
+#endif
         if (gui_)
             fl_daw_gui_detach(gui_);
         return kResultOk;
@@ -199,8 +228,35 @@ public:
 private:
     std::atomic<uint32> refCount_{1};
     fl_daw_t *core_{nullptr};
+    FUnknown *owner_{nullptr};
     fl_daw_gui_t *gui_{nullptr};
     IPlugFrame *frame_{nullptr};
+#if defined(__linux__)
+    class TimerBridge final : public ITimerHandler {
+    public:
+        explicit TimerBridge(FlVst3View *view) : view_(view) {}
+        tresult VST3_API queryInterface(const TUID iid_, void **obj) override {
+            if (!obj) return kInvalidArgument;
+            if (uidEqual(iid_, FUnknown::iid) || uidEqual(iid_, ITimerHandler::iid)) {
+                *obj = static_cast<ITimerHandler *>(this);
+                addRef();
+                return kResultOk;
+            }
+            *obj = nullptr;
+            return kNoInterface;
+        }
+        uint32 VST3_API addRef() override { return view_->addRef(); }
+        uint32 VST3_API release() override { return view_->release(); }
+        void VST3_API onTimer() override {
+            if (view_->gui_)
+                fl_daw_gui_tick(view_->gui_);
+        }
+    private:
+        FlVst3View *view_;
+    };
+    IRunLoop *runLoop_{nullptr};
+    TimerBridge timerBridge_{this};
+#endif
     int32 width_{FL_DAW_GUI_CANONICAL_W};
     int32 height_{FL_DAW_GUI_CANONICAL_H};
 };
@@ -271,11 +327,14 @@ public:
             if (!core_)
                 return kInternalError;
         }
+        initCount_++;
         return kResultOk;
     }
 
     tresult VST3_API terminate() override
     {
+        if (initCount_ > 0 && --initCount_ > 0)
+            return kResultOk;
         if (core_) {
             fl_daw_destroy(core_);
             core_ = nullptr;
@@ -287,8 +346,8 @@ public:
     /* ---- IComponent ---- */
     tresult VST3_API getControllerClassId(TUID classId) override
     {
-        std::memcpy(classId, kProcessorCID, sizeof(TUID));
-        return kResultOk;
+        std::memset(classId, 0, sizeof(TUID));
+        return kNoInterface;
     }
 
     tresult VST3_API setIoMode(int32 mode) override
@@ -423,6 +482,20 @@ public:
         return ok ? kResultOk : kInternalError;
     }
 
+    static bool streamWriteAll(IBStream *state, const void *data, uint32 len)
+    {
+        const uint8 *p = static_cast<const uint8 *>(data);
+        uint32 total = 0u;
+        while (total < len) {
+            int32 w = 0;
+            tresult r = state->write(const_cast<uint8 *>(p + total), static_cast<int32>(len - total), &w);
+            if (r != kResultOk || w <= 0)
+                return false;
+            total += static_cast<uint32>(w);
+        }
+        return true;
+    }
+
     tresult VST3_API getState(IBStream *state) override
     {
         if (!core_ || !state)
@@ -436,14 +509,9 @@ public:
             std::free(buf);
             return kInternalError;
         }
-        int32 written1 = 0, written2 = 0;
-        tresult r1 = state->write(&len, sizeof(len), &written1);
-        tresult r2 = (r1 == kResultOk && written1 == sizeof(len))
-            ? state->write(buf, static_cast<int32>(len), &written2)
-            : kInternalError;
+        bool ok = streamWriteAll(state, &len, sizeof(len)) && streamWriteAll(state, buf, len);
         std::free(buf);
-        return (r1 == kResultOk && r2 == kResultOk && written2 == static_cast<int32>(len))
-            ? kResultOk : kInternalError;
+        return ok ? kResultOk : kInternalError;
     }
 
     /* ---- IAudioProcessor ---- */
@@ -522,8 +590,14 @@ public:
         if (!core_)
             return kNotInitialized;
 
-        if (data.processContext && (data.processContext->state & ProcessContext::kTempoValid))
-            fl_daw_set_param(core_, FL_DAW_PARAM_BPM, data.processContext->tempo);
+        if (data.processContext && (data.processContext->state & ProcessContext::kTempoValid)) {
+            double tempo = data.processContext->tempo;
+            if (!hasHostBpm_ || std::fabs(tempo - lastHostBpm_) > 0.05) {
+                lastHostBpm_ = tempo;
+                hasHostBpm_ = true;
+                fl_daw_set_param(core_, FL_DAW_PARAM_BPM, tempo);
+            }
+        }
 
         if (data.inputParameterChanges) {
             int32 pc = data.inputParameterChanges->getParameterCount();
@@ -630,7 +704,8 @@ public:
                                data.outputs[0].channelBuffers32[0],
                                data.outputs[0].channelBuffers32[1],
                                ns);
-            } else if (data.symbolicSampleSize == kSample64 && data.outputs[0].channelBuffers64) {
+            } else if (data.symbolicSampleSize == kSample64 && data.outputs[0].channelBuffers64 &&
+                       data.outputs[0].channelBuffers64[0] && data.outputs[0].channelBuffers64[1]) {
                 const uint32 cap = static_cast<uint32>(tmpOutL_.size());
                 if (cap > 0u) {
                     uint32 off = 0u;
@@ -646,22 +721,44 @@ public:
                 }
             }
             /* Optional Aux Bus 1: 4-channel FOA (ACN/SN3D) */
-            if (data.numOutputs > 1 && data.outputs[1].numChannels >= 4 &&
-                data.symbolicSampleSize == kSample32 && data.outputs[1].channelBuffers32) {
-                fl_daw_get_foa_block(core_,
-                                     data.outputs[1].channelBuffers32[0],
-                                     data.outputs[1].channelBuffers32[1],
-                                     data.outputs[1].channelBuffers32[2],
-                                     data.outputs[1].channelBuffers32[3],
-                                     ns);
+            if (data.numOutputs > 1 && data.outputs[1].numChannels >= 4) {
+                if (data.symbolicSampleSize == kSample32 && data.outputs[1].channelBuffers32) {
+                    fl_daw_get_foa_block(core_,
+                                         data.outputs[1].channelBuffers32[0],
+                                         data.outputs[1].channelBuffers32[1],
+                                         data.outputs[1].channelBuffers32[2],
+                                         data.outputs[1].channelBuffers32[3],
+                                         ns);
+                } else if (data.symbolicSampleSize == kSample64 && data.outputs[1].channelBuffers64 &&
+                           ns <= static_cast<uint32>(tmpAmbi_[0].size())) {
+                    fl_daw_get_foa_block(core_, tmpAmbi_[0].data(), tmpAmbi_[1].data(),
+                                         tmpAmbi_[2].data(), tmpAmbi_[3].data(), ns);
+                    for (int ch = 0; ch < 4; ++ch) {
+                        double *dst = data.outputs[1].channelBuffers64[ch];
+                        if (!dst) continue;
+                        for (uint32 k = 0; k < ns; ++k) dst[k] = static_cast<double>(tmpAmbi_[ch][k]);
+                    }
+                }
             }
             /* Optional Aux Bus 2: 9-channel HOA2 (ACN/SN3D) */
-            if (data.numOutputs > 2 && data.outputs[2].numChannels >= 9 &&
-                data.symbolicSampleSize == kSample32 && data.outputs[2].channelBuffers32) {
-                float *ch9[9];
-                for (int c9 = 0; c9 < 9; ++c9)
-                    ch9[c9] = data.outputs[2].channelBuffers32[c9];
-                fl_daw_get_hoa2_block(core_, ch9, ns);
+            if (data.numOutputs > 2 && data.outputs[2].numChannels >= 9) {
+                if (data.symbolicSampleSize == kSample32 && data.outputs[2].channelBuffers32) {
+                    float *ch9[9];
+                    for (int c9 = 0; c9 < 9; ++c9)
+                        ch9[c9] = data.outputs[2].channelBuffers32[c9];
+                    fl_daw_get_hoa2_block(core_, ch9, ns);
+                } else if (data.symbolicSampleSize == kSample64 && data.outputs[2].channelBuffers64 &&
+                           ns <= static_cast<uint32>(tmpAmbi_[0].size())) {
+                    float *ch9[9];
+                    for (int c9 = 0; c9 < 9; ++c9)
+                        ch9[c9] = tmpAmbi_[c9].data();
+                    fl_daw_get_hoa2_block(core_, ch9, ns);
+                    for (int c9 = 0; c9 < 9; ++c9) {
+                        double *dst = data.outputs[2].channelBuffers64[c9];
+                        if (!dst) continue;
+                        for (uint32 k = 0; k < ns; ++k) dst[k] = static_cast<double>(tmpAmbi_[c9][k]);
+                    }
+                }
             }
         }
 
@@ -784,7 +881,7 @@ public:
         if (!core_)
             return nullptr;
         if (!name || std::strcmp(name, "editor") == 0)
-            return new FlVst3View(core_);
+            return new FlVst3View(core_, static_cast<IComponent *>(this));
         return nullptr;
     }
 
@@ -805,8 +902,11 @@ public:
 private:
     static constexpr uint32 kMaxSxOut = 8;
     std::atomic<uint32> refCount_{1};
+    uint32 initCount_{0};
     fl_daw_t *core_{nullptr};
     double sampleRate_{44100.0};
+    double lastHostBpm_{120.0};
+    bool hasHostBpm_{false};
     int32 inChannels_{2};
     IComponentHandler *handler_{nullptr};
     uint8 sxTxBuf_[kMaxSxOut][8192]{};
@@ -815,6 +915,11 @@ private:
     std::vector<float> tmpInR_{std::vector<float>(4096, 0.0f)};
     std::vector<float> tmpOutL_{std::vector<float>(4096, 0.0f)};
     std::vector<float> tmpOutR_{std::vector<float>(4096, 0.0f)};
+    std::vector<float> tmpAmbi_[9]{
+        std::vector<float>(4096, 0.0f), std::vector<float>(4096, 0.0f), std::vector<float>(4096, 0.0f),
+        std::vector<float>(4096, 0.0f), std::vector<float>(4096, 0.0f), std::vector<float>(4096, 0.0f),
+        std::vector<float>(4096, 0.0f), std::vector<float>(4096, 0.0f), std::vector<float>(4096, 0.0f)
+    };
 };
 
 class FlVst3Factory final : public IPluginFactory3 {
@@ -875,7 +980,7 @@ public:
         info->cardinality = 1;
         copyAsciiBounded(info->category, sizeof(info->category), "Audio Module Class");
         copyAsciiBounded(info->name, sizeof(info->name), "FrankenLucca Unleashed");
-        info->classFlags = 1u; /* kDistributable */
+        info->classFlags = 0u; /* single-component non-distributable */
         copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
         copyAsciiBounded(info->vendor, sizeof(info->vendor), "Hugelton Instruments / Felucca Unleashed");
         copyAsciiBounded(info->version, sizeof(info->version), FL_DAW_VERSION_STR);
@@ -892,7 +997,7 @@ public:
         info->cardinality = 1;
         copyAsciiBounded(info->category, sizeof(info->category), "Audio Module Class");
         copyAsciiTo16(info->name, PClassInfo::kNameSize, "FrankenLucca Unleashed");
-        info->classFlags = 1u;
+        info->classFlags = 0u;
         copyAsciiBounded(info->subCategories, sizeof(info->subCategories), "Instrument|Synth");
         copyAsciiTo16(info->vendor, PClassInfo2::kVendorSize, "Hugelton Instruments / Felucca Unleashed");
         copyAsciiTo16(info->version, PClassInfo2::kVersionSize, FL_DAW_VERSION_STR);

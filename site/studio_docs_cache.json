@@ -1,5 +1,5 @@
 {
-  "max_doc_ts": 1798721914,
+  "max_doc_ts": 1798721915,
   "docs": [
     {
       "rel": "docs/WORKSTATION-MANUAL.md",
@@ -7,7 +7,7 @@
       "hint": "FrankenLucca-Studio/docs/WORKSTATION-MANUAL.md",
       "badge": "Core Manual",
       "badge_class": "doc-badge--manual",
-      "meta": "Android 5.5.25",
+      "meta": "Android 5.5.26",
       "title": "Tablet Workstation Manual",
       "summary": "FrankenLucca Studio guide: <code>WS</code>-only faceplate (<code>1.50&times;</code> scale + Channel Aftertouch), WS-synced <code>DECK</code> themes, enlarged Engine/Preset browsers, <code>DRAWERS &nearr;</code> modal, <code>LINEAR MIDI</code>, and MIDI Learn.",
       "cats": [
@@ -31,12 +31,29 @@
         "manuals",
         "android-daw"
       ],
-      "commit_ts": 1798694506,
+      "commit_ts": 1798721915,
       "date": "2026-12-31",
       "is_latest_rn": false
     }
   ],
   "release_notes": [
+    {
+      "rel": "docs/RELEASE-NOTES-v5.5.26.md",
+      "href": "https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v5.5.26.md",
+      "hint": "FrankenLucca-Studio/docs/RELEASE-NOTES-v5.5.26.md",
+      "badge": "Release Notes",
+      "badge_class": "doc-badge--android",
+      "meta": "5.5.26",
+      "title": "Android Host Release Notes (5.5.26)",
+      "summary": "<strong>Paired Core Release:</strong> <code>FrankenLucca Unleashed v5.71</code> <strong>Version:</strong> <code>5.5.26</code> (<code>versionCode = 97</code>, <code>applicationId = org.frankenlucca.studio</code>) <strong>Scope:</strong> Targeted Maintenance LTS bug-fix patch resolving…",
+      "cats": [
+        "manuals",
+        "android-daw"
+      ],
+      "commit_ts": 1798721915,
+      "date": "working",
+      "is_latest_rn": true
+    },
     {
       "rel": "docs/RELEASE-NOTES-v5.5.25.md",
       "href": "https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v5.5.25.md",
@@ -52,7 +69,7 @@
       ],
       "commit_ts": 1798694506,
       "date": "2026-12-31",
-      "is_latest_rn": true
+      "is_latest_rn": false
     },
     {
       "rel": "docs/RELEASE-NOTES-v5.5.24.md",
@@ -68,23 +85,6 @@
         "android-daw"
       ],
       "commit_ts": 1798678385,
-      "date": "2026-12-30",
-      "is_latest_rn": false
-    },
-    {
-      "rel": "docs/RELEASE-NOTES-v5.5.23.md",
-      "href": "https://github.com/cibernakaq/FrankenLucca-Studio/blob/main/docs/RELEASE-NOTES-v5.5.23.md",
-      "hint": "FrankenLucca-Studio/docs/RELEASE-NOTES-v5.5.23.md",
-      "badge": "Release Notes",
-      "badge_class": "doc-badge--android",
-      "meta": "5.5.23",
-      "title": "Android Host Release Notes (5.5.23)",
-      "summary": "<strong>Paired Core Release:</strong> <code>FrankenLucca Unleashed v5.68</code> <strong>Version:</strong> <code>5.5.23</code> (<code>versionCode = 94</code>, <code>applicationId = org.frankenlucca.studio</code>) <strong>Scope:</strong> Embeds <strong>V1 Gold <code>FrankenLucca Unleashed v5.68</code></strong> (Top-6…",
-      "cats": [
-        "manuals",
-        "android-daw"
-      ],
-      "commit_ts": 1798671625,
       "date": "2026-12-30",
       "is_latest_rn": false
     }

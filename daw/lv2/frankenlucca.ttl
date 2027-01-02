@@ -83,12 +83,12 @@
 		a lv2:InputPort , lv2:ControlPort ;
 		lv2:index 12 ; lv2:symbol "track" ; lv2:name "Active Track" ;
 		lv2:portProperty lv2:integer ;
-		lv2:default 0.0 ; lv2:minimum 0.0 ; lv2:maximum 3.0 ;
+		lv2:default 0.0 ; lv2:minimum 0.0 ; lv2:maximum 7.0 ;
 	] , [
 		a lv2:InputPort , lv2:ControlPort ;
 		lv2:index 13 ; lv2:symbol "engine" ; lv2:name "Engine" ;
 		lv2:portProperty lv2:integer ;
-		lv2:default 0.0 ; lv2:minimum 0.0 ; lv2:maximum 61.0 ;
+		lv2:default 0.0 ; lv2:minimum 0.0 ; lv2:maximum 96.0 ;
 	] , [
 		a lv2:InputPort , lv2:ControlPort ;
 		lv2:index 14 ; lv2:symbol "master" ; lv2:name "Master Level" ;

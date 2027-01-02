@@ -1236,8 +1236,9 @@ bool UserDspWasm::instantiate(std::vector<uint8_t> &&bytes, const char *label, c
         } else if (M3Global *hb = m3_FindGlobal(mod, "__heap_base")) {
             M3TaggedValue tv{};
             if (m3_GetGlobal(hb, &tv) == nullptr && tv.type == c_m3Type_i32) {
-                const uint32_t aligned = (tv.value.i32 + 15u) & ~15u;
-                if (aligned >= 64 && aligned + scratchTotal <= memBytes) {
+                const uint32_t aligned = ((uint32_t)tv.value.i32 + 15u) & ~15u;
+                if (aligned >= 64u &&
+                    (uint64_t)aligned + (uint64_t)scratchTotal <= (uint64_t)memBytes) {
                     scratchBase = aligned;
                 }
             }
@@ -2272,7 +2273,13 @@ bool UserDspWasm::process(float *L, float *R, uint32_t nframes)
         uint32_t memBytes = 0;
         uint8_t *mem = m3_GetMemory(inst.rt, &memBytes, 0);
         const uint32_t byteLen = k * (uint32_t)sizeof(float);
-        if (!mem || inst.scratchOff + 512u > memBytes || inst.outROff + byteLen > memBytes) {
+        if (!mem ||
+            (uint64_t)inst.inLOff + (uint64_t)byteLen > (uint64_t)memBytes ||
+            (uint64_t)inst.inROff + (uint64_t)byteLen > (uint64_t)memBytes ||
+            (uint64_t)inst.outLOff + (uint64_t)byteLen > (uint64_t)memBytes ||
+            (uint64_t)inst.outROff + (uint64_t)byteLen > (uint64_t)memBytes ||
+            (uint64_t)inst.extraBufOff + (uint64_t)byteLen > (uint64_t)memBytes ||
+            (uint64_t)inst.scratchOff + 512u > (uint64_t)memBytes) {
             trapped_.store(true, std::memory_order_relaxed);
             trapCount_.fetch_add(1, std::memory_order_relaxed);
             lastError_ = "wasm memory bounds exceeded";

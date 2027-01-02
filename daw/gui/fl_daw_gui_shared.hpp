@@ -321,7 +321,7 @@ struct GuiState {
         return {904.0f + col * 212.0f, 720.0f + row * 64.0f, 200.0f, 52.0f};
     }
     static Rect rectDeckModRow(int i) {
-        int col = i % 2, row = i / 4;
+        int col = i % 2, row = i / 2;
         return {28.0f + col * 654.0f, 706.0f + row * 38.0f, 640.0f, 34.0f};
     }
     static Rect rectDeckMutBtn(int i) {

@@ -528,16 +528,16 @@ static void track_lfo_tick(track_t *t)                  /* (one core: the whole 
                 lfo_fade_q24[ti] = 1 << 24;
             }
         }
+        {
+            uint8_t l2_orig = lfo2_cfg[ti].p[L2_RATE];
+            int8_t l2_d = ul_sm_lfo2_rate_d[ti];
+            if (l2_d) lfo2_cfg[ti].p[L2_RATE] = (uint8_t)clamp((int32_t)l2_orig + l2_d, 0, 127);
+            lfo2_tick((uint32_t)(t - trk));
+            lfo2_cfg[ti].p[L2_RATE] = l2_orig;
+        }
+        ul_lfo_v100_tick(ti, 1u, lfo2_cfg[ti].p[L2_RATE],
+                         lfo2_st[ti].ph, lfo2_cfg[ti].p[L2_WAVE]);
     }
-    {
-        uint8_t l2_orig = lfo2_cfg[ti].p[L2_RATE];
-        int8_t l2_d = ul_sm_lfo2_rate_d[ti];
-        if (l2_d) lfo2_cfg[ti].p[L2_RATE] = (uint8_t)clamp((int32_t)l2_orig + l2_d, 0, 127);
-        lfo2_tick((uint32_t)(t - trk));
-        lfo2_cfg[ti].p[L2_RATE] = l2_orig;
-    }
-    ul_lfo_v100_tick((uint32_t)(t - trk) % NTRK, 1u, lfo2_cfg[(uint32_t)(t - trk) % NTRK].p[L2_RATE],
-                     lfo2_st[(uint32_t)(t - trk) % NTRK].ph, lfo2_cfg[(uint32_t)(t - trk) % NTRK].p[L2_WAVE]);
 #else
     if (t->lfo_fade < 32767) {
         int32_t step = (int32_t)(ENV_LIN[t->p[P_LFADE] & 127] >> 9);

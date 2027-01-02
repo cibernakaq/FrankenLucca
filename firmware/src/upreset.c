@@ -1403,6 +1403,10 @@ static int ulp3_apply(const uint8_t *buf, uint32_t len)
                         uint16_t sidx = ul_f12_rd16(data + o); o += 2u;
                         step_t st;
                         memcpy(&st, data + o, sizeof(step_t)); o += (uint32_t)sizeof(step_t);
+                        if (st.n > 4u) st.n = 4u;
+                        if (st.time > ST_REST) st.time = ST_REST;
+                        for (uint32_t k = 0u; k < 4u; k++) st.note[k] &= 127u;
+                        st.acc &= st.hit;
                         if (sidx < NSTEP)
                             t->step[sidx] = st;
                     }

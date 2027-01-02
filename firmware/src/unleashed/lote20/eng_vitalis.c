@@ -124,7 +124,7 @@ typedef struct {
     uint8_t  q_spct_m;
     uint8_t  q_max_h;
     uint8_t  q_usr_mix;
-    uint8_t  q_flags; /* bits 0..3: q_usr_sel, bit 4: buf_cur, bit 5: inited */
+    uint8_t  q_flags; /* bits 0..4: q_usr_sel (0..31), bit 5: buf_cur, bit 6: inited */
 } vitalis_vst_t;
 
 typedef struct {
@@ -1628,7 +1628,7 @@ static void vitalis_note_on(track_t *t, voice_t *v)
     vs->q_spct_m = 255u;
     vs->q_max_h  = 0u;
     vtl_q_ext_bank[p][vi] = 255u;
-    vs->q_flags  = 0x0Fu; /* q_usr_sel=15 (invalid), buf_cur=0, inited=0 */
+    vs->q_flags  = 0x1Fu; /* q_usr_sel=31 (invalid), buf_cur=0, inited=0 */
     vs->rms_sq   = 0.050f;
     vs->agc_g16  = vtl_agc_u16(1.85f);
     vtl_side_svf[p][vi][0] = 0.0f;
@@ -1662,9 +1662,9 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
     float warp_t  = (float)clamp(p[P_E4], 0, 127) * (1.0f / 127.0f);
     float res01   = (float)clamp(p[P_E7], 0, 127) * (1.0f / 127.0f);
 
-    uint8_t inited = (vs->q_flags >> 5) & 1u;
-    uint8_t buf_cur = (vs->q_flags >> 4) & 1u;
-    uint8_t q_usr_sel = vs->q_flags & 0x0Fu;
+    uint8_t inited = (vs->q_flags >> 6) & 1u;
+    uint8_t buf_cur = (vs->q_flags >> 5) & 1u;
+    uint8_t q_usr_sel = vs->q_flags & 0x1Fu;
     float frame_s = vtl_u16_01(vs->frame_s16);
     float spct_s  = vtl_u16_01(vs->spct_s16);
     float warp_s  = vtl_u16_01(vs->warp_s16);
@@ -1683,8 +1683,12 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         uint8_t ws0 = 0u, ws1 = 0u;
         float wmu = 0.0f;
         float ws_mod = (m ? ((float)m->shape * (1.0f / 16384.0f) - 1.0f) : 0.0f) + ul_smat_wscan_off[p_idx & 7u];
-        ul_ws_update_pos(&ul_vtl_ws[p_idx & 7u], ws_mod,
-                         (float)FS, n, &ws0, &ws1, &wmu);
+        if (vi == 0u) {
+            ul_ws_update_pos(&ul_vtl_ws[p_idx & 7u], ws_mod,
+                             (float)FS, n, &ws0, &ws1, &wmu);
+        } else {
+            ul_ws_sample_pos(&ul_vtl_ws[p_idx & 7u], ws_mod, &ws0, &ws1, &wmu);
+        }
         float w0 = (float)(ws0 & 63u) * (1.0f / 63.0f);
         float w1 = (float)(ws1 & 63u) * (1.0f / 63.0f);
         frame_s = vtl_clampf(w0 + wmu * (w1 - w0), 0.0f, 1.0f);
@@ -1780,7 +1784,7 @@ static void vitalis_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, con
         vtl_q_ext_bank[p_idx][vi] = ext_bank;
         vs->q_usr_ver = usr_ver;
         vs->q_dual_sig = dual_sig;
-        vs->q_flags   = (uint8_t)((usr_sel & 0x0Fu) | ((buf_cur & 1u) << 4) | ((inited & 1u) << 5));
+        vs->q_flags   = (uint8_t)((usr_sel & 0x1Fu) | ((buf_cur & 1u) << 5) | ((inited & 1u) << 6));
 
         if (vi == vm->vis_last_vi || !vm->vis_valid) {
             vtl_pack_vis_trk(p_idx, spec_re, spec_im, vs->wt[buf_cur], warp_m, warp_s, vm->vis_bins, vm->vis_wave);

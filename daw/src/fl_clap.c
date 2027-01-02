@@ -33,6 +33,8 @@ typedef struct {
     fl_daw_t          *core;
     fl_daw_gui_t      *gui;
     double            sample_rate;
+    double            last_host_bpm;
+    int               has_host_bpm;
     uint8_t           sx_tx_buf[FL_CLAP_MAX_SX_OUT][8192];
     uint32_t          gui_timer_id;
     int               gui_timer_active;
@@ -259,6 +261,19 @@ static const clap_plugin_params_t g_clap_params = {
 };
 
 /* ---------- State Extension ---------- */
+static bool clap_write_all(const clap_ostream_t *stream, const void *data, uint64_t len)
+{
+    const uint8_t *p = (const uint8_t *)data;
+    uint64_t total = 0u;
+    while (total < len) {
+        int64_t w = stream->write(stream, p + total, len - total);
+        if (w <= 0)
+            return false;
+        total += (uint64_t)w;
+    }
+    return true;
+}
+
 static bool CLAP_ABI fl_clap_state_save(const clap_plugin_t *plugin, const clap_ostream_t *stream)
 {
     fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
@@ -275,10 +290,9 @@ static bool CLAP_ABI fl_clap_state_save(const clap_plugin_t *plugin, const clap_
         free(buf);
         return false;
     }
-    int64_t w1 = stream->write(stream, &len, sizeof len);
-    int64_t w2 = (w1 == (int64_t)sizeof len) ? stream->write(stream, buf, len) : -1;
+    bool ok = clap_write_all(stream, &len, sizeof len) && clap_write_all(stream, buf, len);
     free(buf);
-    return w1 == (int64_t)sizeof len && w2 == (int64_t)len;
+    return ok;
 }
 
 static bool CLAP_ABI fl_clap_state_load(const clap_plugin_t *plugin, const clap_istream_t *stream)
@@ -319,7 +333,7 @@ static bool CLAP_ABI fl_clap_gui_is_api_supported(const clap_plugin_t *plugin, c
     (void)plugin;
     if (!api) return false;
 #if defined(_WIN32)
-    if (strcmp(api, CLAP_WINDOW_API_WIN32) == 0)
+    if (!is_floating && strcmp(api, CLAP_WINDOW_API_WIN32) == 0)
         return true;
 #elif defined(__linux__)
     if (!is_floating && strcmp(api, CLAP_WINDOW_API_X11) == 0)
@@ -519,10 +533,8 @@ static void CLAP_ABI fl_clap_destroy(const clap_plugin_t *plugin)
     fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
     if (!inst)
         return;
-    if (inst->gui) {
-        fl_daw_gui_destroy(inst->gui);
-        inst->gui = NULL;
-    }
+    if (inst->gui)
+        fl_clap_gui_destroy(plugin);
     if (inst->core)
         fl_daw_destroy(inst->core);
     free(inst);
@@ -571,8 +583,14 @@ static clap_process_status CLAP_ABI fl_clap_process(const clap_plugin_t *plugin,
     fl_clap_t *inst = (fl_clap_t *)plugin->plugin_data;
     if (!inst || !inst->core || !proc)
         return CLAP_PROCESS_ERROR;
-    if (proc->transport && (proc->transport->flags & CLAP_TRANSPORT_HAS_TEMPO))
-        fl_daw_set_param(inst->core, FL_DAW_PARAM_BPM, proc->transport->tempo);
+    if (proc->transport && (proc->transport->flags & CLAP_TRANSPORT_HAS_TEMPO)) {
+        double t = proc->transport->tempo;
+        if (!inst->has_host_bpm || fabs(t - inst->last_host_bpm) > 0.05) {
+            inst->last_host_bpm = t;
+            inst->has_host_bpm = 1;
+            fl_daw_set_param(inst->core, FL_DAW_PARAM_BPM, t);
+        }
+    }
     fl_clap_handle_events(inst, proc->in_events);
     if (proc->audio_inputs_count > 0u && proc->audio_inputs &&
         proc->audio_inputs[0].channel_count > 0u && proc->audio_inputs[0].data32 &&

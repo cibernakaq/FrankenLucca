@@ -87,14 +87,17 @@ static int ed_crv_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     ul_v100_ensure_defaults();
     op = n ? a[0] : 127u;
 
-    if (op >= 94u && op <= 95u && ul_modpro_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
+    if (op == 94u && ul_modpro_sysex(op, n ? a + 1u : a, n ? n - 1u : 0u)) {
         uint32_t k;
         for (k = 0; k < ul_modpro_syx_len; k++)
             ed_b(ul_modpro_syx_rep[k]);
         ui.force = 1;
         return 1;
     }
-    if (op >= 96u && op <= 101u && op != 97u && op != 98u && ul_wave3_fx_sysex(op, a, n))
+    if (op >= 96u && op <= 101u && op != 97u && op != 98u &&
+        !(op == 96u && ((n == 3u && a[1] == 0u) || (n == 6u && a[1] == 1u)) &&
+          trk[(n >= 3u ? a[2] : song.sel) % NTRK].eng_req == ENGI_MORPHO_RD) &&
+        ul_wave3_fx_sysex(op, a, n))
         return 1;
     if (op == 97u && n >= 2u && a[1] >= 2u && a[1] <= 3u && ul_wave3_fx_sysex(op, a, n))
         return 1;

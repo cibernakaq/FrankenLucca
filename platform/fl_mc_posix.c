@@ -23,6 +23,7 @@
 #  include <pthread.h>
 #  include <sched.h>
 #  include <stdatomic.h>
+#  include <time.h>
 #  include <unistd.h>
 #  if defined(__ANDROID__)
 #    include <dlfcn.h>
@@ -117,6 +118,11 @@ static DWORD WINAPI fl_mc_worker_win32(LPVOID arg_ptr)
 
         EnterCriticalSection(&s->cs);
         s->completed++;
+        if (s->state == FL_ST_STOP) {
+            WakeAllConditionVariable(&s->cv_done);
+            LeaveCriticalSection(&s->cs);
+            break;
+        }
         s->state = FL_ST_IDLE;
         WakeAllConditionVariable(&s->cv_done);
         LeaveCriticalSection(&s->cs);
@@ -183,6 +189,7 @@ void fl_mc_shutdown(void)
         return;
     }
     fl_mc_online = 0;
+    fl_mc_wait_all();
     for (i = 0u; i < fl_mc_nworkers; i++) {
         fl_mc_slot_t *s = &fl_mc_slots[i];
         EnterCriticalSection(&s->cs);
@@ -244,7 +251,7 @@ void fl_mc_wait_all(void)
             continue;
         s = &fl_mc_slots[i];
         EnterCriticalSection(&s->cs);
-        while (s->state != FL_ST_IDLE)
+        while (s->state != FL_ST_IDLE && s->state != FL_ST_STOP)
             SleepConditionVariableCS(&s->cv_done, &s->cs, INFINITE);
         LeaveCriticalSection(&s->cs);
     }
@@ -497,7 +504,21 @@ static void *fl_mc_worker(void *arg_ptr)
         atomic_fetch_add_explicit(&s->completed, 1u, memory_order_relaxed);
 
         {
-            uint32_t prev = atomic_exchange_explicit(&s->state, FL_ST_IDLE, memory_order_acq_rel);
+            uint32_t exp = FL_ST_PENDING;
+            uint32_t prev = FL_ST_PENDING;
+            if (!atomic_compare_exchange_strong_explicit(
+                    &s->state, &exp, FL_ST_IDLE,
+                    memory_order_acq_rel, memory_order_acquire)) {
+                prev = exp;
+                if (prev == FL_ST_STOP) {
+                    break;
+                }
+                prev = atomic_exchange_explicit(&s->state, FL_ST_IDLE, memory_order_acq_rel);
+                if (prev == FL_ST_STOP) {
+                    atomic_store_explicit(&s->state, FL_ST_STOP, memory_order_release);
+                    break;
+                }
+            }
 #if defined(__linux__) || defined(__ANDROID__)
             if (prev == FL_ST_PENDING_WAIT)
                 fl_futex_wake(&s->state, 1);
@@ -570,6 +591,17 @@ void fl_mc_init(void)
     }
     fl_mc_started = (fl_mc_nworkers > 0u);
     fl_mc_online = fl_mc_started;
+#if defined(__linux__) || defined(__ANDROID__)
+    /* Briefly wait for worker threads to publish their kernel TIDs so ADPF includes them. */
+    for (i = 0u; i < fl_mc_nworkers; i++) {
+        uint32_t spins = 0u;
+        while (atomic_load_explicit(&fl_mc_slots[i].tid, memory_order_acquire) <= 0 && spins < 200u) {
+            struct timespec ts = { 0, 250000L }; /* 0.25 ms */
+            nanosleep(&ts, NULL);
+            spins++;
+        }
+    }
+#endif
 }
 
 void fl_mc_shutdown(void)
@@ -581,14 +613,15 @@ void fl_mc_shutdown(void)
         return;
     }
     fl_mc_online = 0;
+    fl_mc_wait_all();
     for (i = 0u; i < fl_mc_nworkers; i++) {
         fl_mc_slot_t *s = &fl_mc_slots[i];
         uint32_t prev = atomic_exchange_explicit(&s->state, FL_ST_STOP, memory_order_acq_rel);
 #if defined(__linux__) || defined(__ANDROID__)
-        if (prev == FL_ST_IDLE_SLEEP)
+        if (prev == FL_ST_IDLE_SLEEP || prev == FL_ST_PENDING_WAIT)
             fl_futex_wake(&s->state, 1);
 #else
-        if (prev == FL_ST_IDLE_SLEEP) {
+        if (prev == FL_ST_IDLE_SLEEP || prev == FL_ST_PENDING_WAIT) {
             pthread_mutex_lock(&s->mu);
             pthread_cond_broadcast(&s->cv);
             pthread_mutex_unlock(&s->mu);
@@ -656,7 +689,7 @@ void fl_mc_wait_all(void)
         s = &fl_mc_slots[i];
         for (;;) {
             uint32_t st = atomic_load_explicit(&s->state, memory_order_acquire);
-            if (st == FL_ST_IDLE || st == FL_ST_IDLE_SLEEP)
+            if (st == FL_ST_IDLE || st == FL_ST_IDLE_SLEEP || st == FL_ST_STOP)
                 break;
             if (spin < 32u) {
                 spin++;
@@ -780,6 +813,7 @@ typedef void (*fl_adpf_close_t)(APerformanceHintSession *);
 
 static void                     *fl_adpf_lib;
 static int                       fl_adpf_probed;
+static _Atomic int               fl_adpf_active;
 static APerformanceHintSession  *fl_adpf_session;
 static fl_adpf_report_t          fl_adpf_report;
 static fl_adpf_update_t          fl_adpf_update;
@@ -819,8 +853,10 @@ static void fl_adpf_ensure(uint32_t block_frames)
     }
     target = (int64_t)((((uint64_t)(block_frames ? block_frames : 128u)) * 1000000000ull) / 44100ull);
     fl_adpf_session = create_sess(mgr, tids, ntids, target);
-    if (fl_adpf_session)
+    if (fl_adpf_session) {
         fl_adpf_target_ns = target;
+        atomic_store_explicit(&fl_adpf_active, 1, memory_order_release);
+    }
 }
 
 void fl_adpf_init(uint32_t block_frames)
@@ -832,7 +868,8 @@ void fl_adpf_init(uint32_t block_frames)
 void fl_adpf_report_ns(int64_t elapsed_ns, uint32_t block_frames)
 {
     int64_t target;
-    if (!fl_adpf_session || !fl_adpf_report || elapsed_ns <= 0)
+    if (!atomic_load_explicit(&fl_adpf_active, memory_order_acquire) ||
+        !fl_adpf_session || !fl_adpf_report || elapsed_ns <= 0)
         return;
     target = (int64_t)((((uint64_t)(block_frames ? block_frames : 128u)) * 1000000000ull) / 44100ull);
     if (fl_adpf_update && target != fl_adpf_target_ns) {
@@ -844,6 +881,7 @@ void fl_adpf_report_ns(int64_t elapsed_ns, uint32_t block_frames)
 
 void fl_adpf_shutdown(void)
 {
+    atomic_store_explicit(&fl_adpf_active, 0, memory_order_release);
     if (fl_adpf_session && fl_adpf_close) {
         fl_adpf_close(fl_adpf_session);
         fl_adpf_session = NULL;
@@ -858,7 +896,7 @@ void fl_adpf_shutdown(void)
 
 int32_t fl_mc_adpf_active(void)
 {
-    return fl_adpf_session != NULL ? 1 : 0;
+    return atomic_load_explicit(&fl_adpf_active, memory_order_acquire) ? 1 : 0;
 }
 
 #else

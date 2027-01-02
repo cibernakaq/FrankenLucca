@@ -114,7 +114,7 @@
 #  define FELUCCA_ID "FM-1_918"
 #endif
 #ifndef FELUCCA_VERSION
-#  define FELUCCA_VERSION "v5.70"
+#  define FELUCCA_VERSION "v5.71"
 #endif
 #ifndef FL_IN
 #  define FL_IN(o, n, lo, hi) ((o) >= (lo) && (o) <= (hi) && (n) <= (hi) - (o))
@@ -417,7 +417,7 @@ struct fl_daw_ctx {
     float    hist_r[4];
     float    hist_hoa2[9][4];
     /* Last block's resampled 9-ch ACN/SN3D Ambisonics output (synced with fl_daw_process) */
-    float    ambi_out[9][1024];
+    float    ambi_out[9][4096];
     uint32_t ambi_out_n;
     int      resamp_primed;
     uint8_t  fb_requested;
@@ -801,11 +801,21 @@ static inline void daw_ain_push_f32_sample(float fv)
 void fl_daw_push_audio_in_f32(fl_daw_t *ctx, const float *in_l, const float *in_r, uint32_t frames)
 {
     uint32_t i;
-    if (!ctx || !ctx->active || (!in_l && !in_r) || frames == 0u)
+    if (!ctx || (!in_l && !in_r) || frames == 0u)
         return;
+    if (!daw_trylock(ctx))
+        return;
+    if (!ctx->active) {
+        daw_unlock(ctx);
+        return;
+    }
+#if FELUCCA_UNLEASHED
+    ul_voc_ext_active_frames = 22050u;
+#endif
     if (fabs(ctx->host_sr - (double)FS) < 0.5) {
         for (i = 0u; i < frames; i++)
             daw_ain_push_f32_sample(daw_ain_mono(in_l, in_r, i));
+        daw_unlock(ctx);
         return;
     }
     const double step = ctx->host_sr / (double)FS;
@@ -819,6 +829,7 @@ void fl_daw_push_audio_in_f32(fl_daw_t *ctx, const float *in_l, const float *in_
         ctx->ain_resamp_phase += step;
     }
     ctx->ain_resamp_phase -= (double)frames;
+    daw_unlock(ctx);
 }
 
 static inline float daw_lagrange4(float y0, float y1, float y2, float y3, float t)
@@ -862,11 +873,13 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
     if (!daw_trylock(ctx)) {
         memset(out_l, 0, (size_t)frames * sizeof(float));
         memset(out_r, 0, (size_t)frames * sizeof(float));
+        ctx->ambi_out_n = 0u;
         return;
     }
     if (!ctx->active) {
         memset(out_l, 0, (size_t)frames * sizeof(float));
         memset(out_r, 0, (size_t)frames * sizeof(float));
+        ctx->ambi_out_n = 0u;
         ctx->last_rms_l = 0.0f;
         ctx->last_rms_r = 0.0f;
         daw_unlock(ctx);
@@ -888,10 +901,10 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
     if (fabs(ctx->host_sr - (double)FS) < 0.5) {
         uint32_t ac;
         float htmp[9];
-        ctx->ambi_out_n = frames < 1024u ? frames : 1024u;
+        ctx->ambi_out_n = frames < 4096u ? frames : 4096u;
         for (i = 0; i < frames; i++) {
             daw_pop_44k_hoa(ctx, &out_l[i], &out_r[i], htmp);
-            if (i < 1024u)
+            if (i < 4096u)
                 for (ac = 0u; ac < 9u; ac++) ctx->ambi_out[ac][i] = htmp[ac];
         }
         daw_process_external_userdsp(ctx, out_l, out_r, frames);
@@ -900,7 +913,7 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
         const double step = (double)FS / ctx->host_sr;
         uint32_t ac;
         float htmp[9];
-        ctx->ambi_out_n = frames < 1024u ? frames : 1024u;
+        ctx->ambi_out_n = frames < 4096u ? frames : 4096u;
         if (!ctx->resamp_primed) {
             ctx->hist_l[0] = 0.0f;
             ctx->hist_r[0] = 0.0f;
@@ -934,7 +947,7 @@ void fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t frames)
             float t = (float)ctx->resamp_phase;
             out_l[i] = daw_lagrange4(ctx->hist_l[0], ctx->hist_l[1], ctx->hist_l[2], ctx->hist_l[3], t);
             out_r[i] = daw_lagrange4(ctx->hist_r[0], ctx->hist_r[1], ctx->hist_r[2], ctx->hist_r[3], t);
-            if (i < 1024u) {
+            if (i < 4096u) {
                 for (ac = 0u; ac < 9u; ac++)
                     ctx->ambi_out[ac][i] = daw_lagrange4(ctx->hist_hoa2[ac][0], ctx->hist_hoa2[ac][1],
                                                          ctx->hist_hoa2[ac][2], ctx->hist_hoa2[ac][3], t);
@@ -1011,6 +1024,17 @@ void fl_daw_sysex_in(fl_daw_t *ctx, const uint8_t *data, uint32_t len)
     daw_drain_sysex_tx(ctx);
     ctx->fb_dirty = 1u;
     daw_unlock(ctx);
+}
+
+uint32_t fl_daw_peek_sysex_len(const fl_daw_t *ctx)
+{
+    if (!ctx)
+        return 0u;
+    fl_daw_t *mctx = (fl_daw_t *)ctx;
+    daw_lock(mctx);
+    uint32_t len = (mctx->sx_r == mctx->sx_w) ? 0u : mctx->sx_lens[mctx->sx_r % DAW_SYSEX_SLOTS];
+    daw_unlock(mctx);
+    return len;
 }
 
 uint32_t fl_daw_pop_sysex(fl_daw_t *ctx, uint8_t *out_buf, uint32_t max_len)

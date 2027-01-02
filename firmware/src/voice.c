@@ -882,7 +882,11 @@ static int32_t env2_tick(uint32_t ti, uint32_t vi, const ul_skiff_trk_t *sk)
             atk = clamp(atk - ((vel - 64) * ep->vel_to_atk) / 64, 0, 127);
         }
         e += (int32_t)ul_env_lin((uint8_t)atk);
-        if (e >= (1 << 24)) { e = 1 << 24; sk_v_stage2[ti][vi] = 2u; }
+        if (e >= (1 << 24)) {
+            e = 1 << 24;
+            uint8_t g_on = (ti < NTRK && vi < NVOICE) ? trk[ti].v[vi].gate : 1u;
+            sk_v_stage2[ti][vi] = g_on ? 2u : 3u;
+        }
         break;
     }
     case 2:
@@ -1049,7 +1053,7 @@ static int32_t env_tick(track_t *t, voice_t *v, int32_t ef)
         v->env += (int32_t)(ef == 4096 ? T_ESYNC(t)[0] : drift_scale_step(T_ESYNC(t)[0], (uint32_t)(8192 - ef)));
         if (v->env >= (1 << 24)) {
             v->env = 1 << 24;
-            v->stage = 2;
+            v->stage = v->gate ? 2 : 3;
         }
         break;
     case 2:

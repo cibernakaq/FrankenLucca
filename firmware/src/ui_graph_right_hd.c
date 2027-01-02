@@ -395,7 +395,7 @@ static void draw_graph_right_480(const page_t *pg, const track_t *t, uint16_t c)
     case GR_WSEQ_USR: case GR_SLICE_PRO: case GR_SEEDS_PRO: case GR_VEC_ENV:
     case GR_B3_BARS: case GR_SUBH_DIV: case GR_SURGE_SCN: case GR_VOX_SATB:
     case GR_MODX_PB: case GR_FAUNA_EXT: case GR_VTL_WARPB: case GR_MRD_TRAJ:
-    case GR_J106_PRO: case GR_GTR_ARTIC:
+    case GR_J106_PRO: case GR_GTR_ARTIC: case GR_FLAV_LOCK:
         ul_v548_ui_graph_right(pg->graph, c);
         break;
 #ifdef UNLEASHED_UL_FAUNA2_STATE_H

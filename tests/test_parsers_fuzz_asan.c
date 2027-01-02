@@ -34,6 +34,7 @@
 #undef memset
 #undef memcpy
 #undef memcmp
+#include "../firmware/src/fl_orig/kernels/bytebeat_kernel.h"
 
 static struct { volatile uint32_t notes, buttons; } fm1_in;
 static void fm1_delay_ms(uint32_t ms) { (void)ms; }
@@ -313,6 +314,69 @@ int main(void)
         }
         printf("  [PASS] FL-CODE & FL-PAT v2 compilers: %u cases\n", seq_cases);
         total_cases += seq_cases;
+    }
+
+    /* 5. v5.71 LTS regressions: Bytebeat INT32_MIN mod/abs UB & .ulp3 ARPP step clamping */
+    {
+        uint32_t reg_cases = 0u;
+        fl_bb_user_vm_t vm;
+        memset(&vm, 0, sizeof(vm));
+        vm.valid = 1u;
+
+        /* Integer VM: ABS(INT32_MIN) */
+        vm.len = 2u;
+        vm.code[0].op = FL_BB_OP_CONST; vm.code[0].val = 0x80000000u;
+        vm.code[1].op = FL_BB_OP_ABS;   vm.code[1].val = 0u;
+        uint32_t u_abs = fl_bb_eval_user_vm_ex(&vm, 1u, 0u, 0u, 0u, 0u);
+        if (u_abs != 0x80000000u) bad_state++;
+        reg_cases++;
+
+        /* Float VM: MOD with HUGE lhs and -1 rhs (formerly INT32_MIN % -1 SIGFPE) */
+        vm.len = 3u;
+        vm.code[0].op = FL_BB_OP_CONST; vm.code[0].val = 0x80000000u;
+        vm.code[1].op = FL_BB_OP_CONST; vm.code[1].val = 1u;
+        vm.code[2].op = FL_BB_OP_NEG;   vm.code[2].val = 0u;
+        vm.code[3].op = FL_BB_OP_MOD;   vm.code[3].val = 0u;
+        vm.len = 4u;
+        float f_mod = fl_bb_eval_user_vm_f32(&vm, 1u, 0u, 0u, 0u, 0u);
+        if (!isfinite(f_mod) || f_mod != 0.0f) bad_state++;
+        reg_cases++;
+
+        /* .ulp3 ARPP load with st.n > 4 must clamp via inline step projection */
+        fuzz_reset_state();
+        trk[0].step[0].n = 2;
+        trk[0].step[0].note[0] = 60;
+        trk[0].step[0].hit = 1;
+        ul_ulp3_opts_t uopt;
+        memset(&uopt, 0, sizeof(uopt));
+        uopt.include_steps = 1u;
+        uopt.routing_mode = 0xFFu;
+        uint32_t ulen = ulp3_build_from_track_mask(1u, &uopt, "TEST", "QA", "", 0u, buf, sizeof(buf));
+        if (ulen > ULP3_HDR_SZ) {
+            /* Locate ARPP chunk inside TLV payload and corrupt first step's n=7. */
+            uint32_t p = ULP3_HDR_SZ;
+            while (p + 8u <= ulen) {
+                uint32_t clen = (uint32_t)buf[p + 4] | ((uint32_t)buf[p + 5] << 8)
+                              | ((uint32_t)buf[p + 6] << 16) | ((uint32_t)buf[p + 7] << 24);
+                if (p + 8u + clen > ulen) break;
+                if (memcmp(buf + p, "ARPP", 4u) == 0 && clen >= 1u + 1u + 16u + sizeof(ul_arp_cfg_t) + 2u + 2u + sizeof(step_t)) {
+                    uint32_t st_off = p + 8u + 1u + 1u + 16u + (uint32_t)sizeof(ul_arp_cfg_t) + 2u + 2u;
+                    step_t bad_st;
+                    memcpy(&bad_st, buf + st_off, sizeof(bad_st));
+                    bad_st.n = 7u; /* exceeds max 4 */
+                    memcpy(buf + st_off, &bad_st, sizeof(bad_st));
+                    ul_f12_wr32(buf + 12u, ul_f12_hdr_crc32(buf, ulen, 12u));
+                    break;
+                }
+                p += 8u + clen;
+            }
+            (void)ulp3_apply(buf, ulen);
+            if (trk[0].step[0].n > 4u) bad_state++;
+            reg_cases++;
+        }
+
+        printf("  [PASS] v5.71 LTS regressions (Bytebeat + .ulp3 ARPP): %u cases\n", reg_cases);
+        total_cases += reg_cases;
     }
 
     printf("PARSERS_FUZZ_ASAN: total=%u bad_state=%u %s\n",

@@ -71,6 +71,23 @@ static inline float ul_ws_update_pos(ul_wavescan_t *ws, float mod_bipolar, float
     return sp;
 }
 
+/* Thread-safe read-only snapshot of smoothed scan position for parallel voice workers. */
+static inline void ul_ws_sample_pos(const ul_wavescan_t *ws, float mod_bipolar,
+                                    uint8_t *out_i0, uint8_t *out_i1, float *out_mu)
+{
+    float sp = ws->slew_pos + mod_bipolar * ((float)ws->mod_amt * (7.0f / 64.0f));
+    if (sp < 0.0f) sp = 0.0f;
+    if (sp > 7.0f) sp = 7.0f;
+    uint32_t i0 = (uint32_t)sp;
+    if (i0 >= UL_WS_SLOTS - 1u) i0 = UL_WS_SLOTS - 2u;
+    float mu = sp - (float)i0;
+    if (mu < 0.0f) mu = 0.0f;
+    if (mu > 1.0f) mu = 1.0f;
+    if (out_i0) *out_i0 = ws->slots[i0];
+    if (out_i1) *out_i1 = ws->slots[i0 + 1u];
+    if (out_mu) *out_mu = mu;
+}
+
 /* Bandlimited 2-slot morph helper: caller evaluates mipmapped wave_fn(slot, phase, inc) */
 static inline float ul_ws_eval_morph(const ul_wavescan_t *ws, float mod_bipolar, float fs,
                                      float (*wave_fn)(uint8_t slot, float ph, float inc),

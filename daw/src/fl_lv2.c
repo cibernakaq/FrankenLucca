@@ -185,9 +185,15 @@ static void fl_lv2_run(LV2_Handle handle, uint32_t sample_count)
             inst->midi_out->atom.type = inst->urid_atom_seq;
             inst->midi_out->body.unit = 0;
             inst->midi_out->body.pad = 0;
-            while ((sx_len = fl_daw_pop_sysex(inst->core, inst->sx_buf, sizeof inst->sx_buf)) > 0u) {
-                uint32_t need = (uint32_t)sizeof(LV2_Atom_Event) + lv2_atom_pad_size(sx_len);
+            while (fl_daw_peek_sysex_len(inst->core) > 0u) {
+                uint32_t peek = fl_daw_peek_sysex_len(inst->core);
+                if (peek == 0u || peek > sizeof inst->sx_buf)
+                    break;
+                uint32_t need = (uint32_t)sizeof(LV2_Atom_Event) + lv2_atom_pad_size(peek);
                 if (pos > cap || need > cap - pos)
+                    break;
+                sx_len = fl_daw_pop_sysex(inst->core, inst->sx_buf, sizeof inst->sx_buf);
+                if (sx_len == 0u)
                     break;
                 LV2_Atom_Event *aev = (LV2_Atom_Event *)(base + pos);
                 aev->time.frames = 0;
@@ -416,7 +422,7 @@ static void fl_lv2_ui_port_event(LV2UI_Handle handle,
 static int fl_lv2_ui_idle(LV2UI_Handle handle)
 {
     fl_lv2_ui_t *ui = (fl_lv2_ui_t *)handle;
-    if (ui && ui->gui)
+    if (ui && ui->gui && ui->core && fl_daw_active_singleton() == ui->core)
         fl_daw_gui_tick(ui->gui);
     return 0;
 }

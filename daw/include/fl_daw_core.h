@@ -44,6 +44,7 @@ void      fl_daw_process(fl_daw_t *ctx, float *out_l, float *out_r, uint32_t fra
 /* MIDI & SysEx input / output */
 void      fl_daw_midi_msg(fl_daw_t *ctx, uint8_t status, uint8_t d1, uint8_t d2);
 void      fl_daw_sysex_in(fl_daw_t *ctx, const uint8_t *data, uint32_t len);
+uint32_t  fl_daw_peek_sysex_len(const fl_daw_t *ctx);
 uint32_t  fl_daw_pop_sysex(fl_daw_t *ctx, uint8_t *out_buf, uint32_t max_len);
 
 /* Parameters (8 Macros + Track + Engine + Master + BPM) */

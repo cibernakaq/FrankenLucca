@@ -267,9 +267,12 @@ static void gui_paint_hwnd(fl_daw_gui_t *g)
 
     if (g->d2d_fac && !g->hwnd_rt) {
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties();
+        props.dpiX = 96.0f;
+        props.dpiY = 96.0f;
         D2D1_HWND_RENDER_TARGET_PROPERTIES hprops =
             D2D1::HwndRenderTargetProperties(g->hwnd, D2D1::SizeU(UINT32(cw), UINT32(ch)));
         if (SUCCEEDED(g->d2d_fac->CreateHwndRenderTarget(props, hprops, &g->hwnd_rt)) && g->hwnd_rt) {
+            g->hwnd_rt->SetDpi(96.0f, 96.0f);
             if (!g->renderer)
                 g->renderer = new D2DRenderer(g->d2d_fac, g->dw_fac, g->hwnd_rt, g->fmt_reg, g->fmt_bold);
             else
@@ -383,23 +386,49 @@ static LRESULT CALLBACK gui_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
+    case WM_CAPTURECHANGED:
+        if (g && reinterpret_cast<HWND>(lp) != hwnd) {
+            g->state.onMouseUp(0, 0, 0);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    case WM_NCDESTROY:
+        if (g) {
+            if (g->timer_id) {
+                KillTimer(hwnd, g->timer_id);
+                g->timer_id = 0;
+            }
+            if (g->renderer) g->renderer->setTarget(nullptr);
+            if (g->hwnd_rt) {
+                g->hwnd_rt->Release();
+                g->hwnd_rt = nullptr;
+            }
+            g->hwnd = nullptr;
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
     default:
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
+}
+
+static HMODULE gui_dll_hmodule()
+{
+    HMODULE hmod = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       reinterpret_cast<LPCWSTR>(&gui_wnd_proc), &hmod);
+    return hmod ? hmod : GetModuleHandleW(nullptr);
 }
 
 static void gui_register_class()
 {
     static bool registered = false;
     if (registered) return;
-    HMODULE hmod = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&gui_wnd_proc), &hmod);
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     wc.lpfnWndProc = gui_wnd_proc;
-    wc.hInstance = hmod ? hmod : GetModuleHandleW(nullptr);
+    wc.hInstance = gui_dll_hmodule();
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     wc.lpszClassName = L"FrankenLuccaDawGuiWnd";
     RegisterClassExW(&wc);
@@ -461,7 +490,7 @@ int fl_daw_gui_attach_win32(fl_daw_gui_t *gui, void *parent_hwnd)
     gui->hwnd = CreateWindowExW(
         0, L"FrankenLuccaDawGuiWnd", L"FrankenLucca Studio", style,
         0, 0, gui->state.win_w, gui->state.win_h,
-        parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+        parent, nullptr, gui_dll_hmodule(), nullptr);
     if (!gui->hwnd) return 0;
     SetWindowLongPtrW(gui->hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(gui));
     gui->timer_id = SetTimer(gui->hwnd, 1, 33, nullptr);

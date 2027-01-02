@@ -541,6 +541,7 @@ EXPORT void web_ain_push(uint32_t n)
         return;
     if (n > 1024u)
         n = 1024u;
+    ul_voc_ext_active_frames = 22050u;
     if (web_host_fs == FS) {
         for (i = 0u; i < n; i++) {
             float fv = web_ain_scratch[i];
@@ -550,7 +551,9 @@ EXPORT void web_ain_push(uint32_t n)
             s = (int32_t)(fv * 32767.0f);
             if (s > 32767) s = 32767;
             if (s < -32767) s = -32767;
-            ul_ain_ring[(ul_ain_w++) & (UL_AIN_LEN - 1u)] = (int16_t)s;
+            ul_ain_ring[ul_ain_w & (UL_AIN_LEN - 1u)] = (int16_t)s;
+            ul_ain_ring_f32[ul_ain_w & (UL_AIN_LEN - 1u)] = fv;
+            ul_ain_w++;
         }
         return;
     }
@@ -569,7 +572,9 @@ EXPORT void web_ain_push(uint32_t n)
             s = (int32_t)(fv * 32767.0f);
             if (s > 32767) s = 32767;
             if (s < -32767) s = -32767;
-            ul_ain_ring[(ul_ain_w++) & (UL_AIN_LEN - 1u)] = (int16_t)s;
+            ul_ain_ring[ul_ain_w & (UL_AIN_LEN - 1u)] = (int16_t)s;
+            ul_ain_ring_f32[ul_ain_w & (UL_AIN_LEN - 1u)] = fv;
+            ul_ain_w++;
             web_ain_phase += step;
         }
         web_ain_phase -= (double)n;

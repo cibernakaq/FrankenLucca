@@ -2470,6 +2470,10 @@ static void mix_block_inner(int32_t *out, uint32_t n)
             ul_foa_bus[0][i] = ul_foa_bus[1][i] = ul_foa_bus[2][i] = ul_foa_bus[3][i] = 0.0f;
             {
                 uint32_t hc;
+                for (hc = 0u; hc < 8u; hc++) {
+                    ul_foa_trk_bus[hc][0][i] = ul_foa_trk_bus[hc][1][i] =
+                        ul_foa_trk_bus[hc][2][i] = ul_foa_trk_bus[hc][3][i] = 0.0f;
+                }
                 for (hc = 0u; hc < UL_HOA2_CH; hc++) ul_hoa2_bus[hc][i] = 0.0f;
             }
         }
@@ -2574,6 +2578,20 @@ static void mix_block_inner(int32_t *out, uint32_t n)
             for (i = 0; i < NPART; i++)
                 mix_part(&trk[i], n, &mx[0]);
         }
+#if FELUCCA_UNLEASHED && !defined(__PI32V2__)
+#ifdef UNLEASHED_UL_AMBI_VBAP_H
+        /* Sum per-track FOA buffers after all parallel workers finish (eliminates SWARM-3D race). */
+        for (i = 0u; i < n && i < UL_FOA_BUS_MAX; i++) {
+            uint32_t ti_f;
+            for (ti_f = 0u; ti_f < NPART; ti_f++) {
+                ul_foa_bus[0][i] += ul_foa_trk_bus[ti_f][0][i];
+                ul_foa_bus[1][i] += ul_foa_trk_bus[ti_f][1][i];
+                ul_foa_bus[2][i] += ul_foa_trk_bus[ti_f][2][i];
+                ul_foa_bus[3][i] += ul_foa_trk_bus[ti_f][3][i];
+            }
+        }
+#endif
+#endif
     } else {
         uint32_t m = C1_ON() ? C1_SPLIT() & ((1u << NPART) - 1u) : 0u;
         mc_parts_busy = (m != 0u);

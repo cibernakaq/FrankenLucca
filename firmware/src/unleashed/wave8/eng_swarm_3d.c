@@ -166,10 +166,10 @@ static void swarm_3d_render_f32(track_t *t, voice_t *v, float *out_l, float *out
                                          &ul_spatial_cfg[sp_ti].magls,
                                          &foa);
                 if (sp_m == 1u && i < UL_FOA_BUS_MAX) {
-                    ul_foa_bus[0][i] += foa.w;
-                    ul_foa_bus[1][i] += foa.y;
-                    ul_foa_bus[2][i] += foa.z;
-                    ul_foa_bus[3][i] += foa.x;
+                    ul_foa_trk_bus[sp_ti][0][i] += foa.w;
+                    ul_foa_trk_bus[sp_ti][1][i] += foa.y;
+                    ul_foa_trk_bus[sp_ti][2][i] += foa.z;
+                    ul_foa_trk_bus[sp_ti][3][i] += foa.x;
                 }
             }
         }

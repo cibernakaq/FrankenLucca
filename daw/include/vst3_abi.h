@@ -548,6 +548,20 @@ struct IMidiMapping : public FUnknown {
     static constexpr TUID iid = VST3_INLINE_UID(0xDF0FF9F7, 0x49B74669, 0xB63AB732, 0x7ADBF5E5);
 };
 
+/* Clean-room Steinberg::Linux IRunLoop / ITimerHandler for Linux VST3 GUI ticks. */
+struct ITimerHandler : public FUnknown {
+    virtual void VST3_API onTimer() = 0;
+    static constexpr TUID iid = VST3_INLINE_UID(0x10BDD94F, 0x41424774, 0x821FAD8F, 0xECA72CA9);
+};
+
+struct IRunLoop : public FUnknown {
+    virtual tresult VST3_API registerEventHandler(void *handler, int fd) = 0;
+    virtual tresult VST3_API unregisterEventHandler(void *handler) = 0;
+    virtual tresult VST3_API registerTimer(ITimerHandler *handler, uint64_t milliseconds) = 0;
+    virtual tresult VST3_API unregisterTimer(ITimerHandler *handler) = 0;
+    static constexpr TUID iid = VST3_INLINE_UID(0x18C35366, 0x97764F1A, 0x9B5B8385, 0x7A871389);
+};
+
 } /* namespace vst3 */
 
 VST3_EXPORT vst3::IPluginFactory *VST3_API GetPluginFactory();

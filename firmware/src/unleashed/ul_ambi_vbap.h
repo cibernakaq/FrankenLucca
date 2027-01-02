@@ -65,6 +65,7 @@ typedef struct {
 
 static ul_spatial_cfg_t ul_spatial_cfg[8];
 static float ul_foa_bus[4][UL_FOA_BUS_MAX];
+static float ul_foa_trk_bus[8][4][UL_FOA_BUS_MAX];
 static float ul_hoa2_bus[UL_HOA2_CH][UL_FOA_BUS_MAX];
 
 static inline void ul_spatial_init(void)
@@ -84,6 +85,11 @@ static inline void ul_spatial_init(void)
     }
     for (uint32_t ch = 0u; ch < 4u; ch++) {
         for (uint32_t s = 0u; s < UL_FOA_BUS_MAX; s++) ul_foa_bus[ch][s] = 0.0f;
+    }
+    for (uint32_t ti = 0u; ti < 8u; ti++) {
+        for (uint32_t ch = 0u; ch < 4u; ch++) {
+            for (uint32_t s = 0u; s < UL_FOA_BUS_MAX; s++) ul_foa_trk_bus[ti][ch][s] = 0.0f;
+        }
     }
     for (uint32_t ch = 0u; ch < UL_HOA2_CH; ch++) {
         for (uint32_t s = 0u; s < UL_FOA_BUS_MAX; s++) ul_hoa2_bus[ch][s] = 0.0f;

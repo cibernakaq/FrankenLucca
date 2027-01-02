@@ -1348,6 +1348,11 @@ static void h8_block(track_t *t)
         h8_eff[tr].ok = 0u;
     }
     int dirty = !h8_eff[tr].ok;
+#ifdef UNLEASHED_UL_WAVESCAN_H
+    if (ul_h8_ws[tr & 7u].enabled) {
+        (void)ul_ws_update_pos(&ul_h8_ws[tr & 7u], ul_smat_wscan_off[tr & 7u], (float)FS, CTL, NULL, NULL, NULL);
+    }
+#endif
     for (k = 0; k < 8u; k++)
         if (h8_eff[tr].e_cache[k] != t->p[P_E0 + k]) { dirty = 1; break; }
     if (!dirty && h8_eff[tr].v2_sig != h8_cfg_v2_sig(&ul_h8_cfg[tr]))
@@ -1809,8 +1814,8 @@ static void hyper8_render_f32(track_t *t, voice_t *v, float *out_l, float *out_r
 #ifdef UNLEASHED_UL_WAVESCAN_H
     h8_ws_on = ul_h8_ws[tr & 7u].enabled;
     if (h8_ws_on) {
-        float ws_mod = (m ? ((float)m->shape * (1.0f / 16384.0f) - 1.0f) : 0.0f) + ul_smat_wscan_off[tr & 7u];
-        (void)ul_ws_update_pos(&ul_h8_ws[tr & 7u], ws_mod, fs, n, &h8_ws0, &h8_ws1, &h8_wmu);
+        float ws_mod = (m ? ((float)m->shape * (1.0f / 16384.0f) - 1.0f) : 0.0f);
+        ul_ws_sample_pos(&ul_h8_ws[tr & 7u], ws_mod, &h8_ws0, &h8_ws1, &h8_wmu);
     }
 #endif
 

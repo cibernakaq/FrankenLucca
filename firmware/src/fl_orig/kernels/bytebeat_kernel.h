@@ -261,8 +261,8 @@ static inline uint32_t fl_bb_eval_user_vm_ex(const fl_bb_user_vm_t *vm, uint32_t
             float tr = (p0 < 0.5f) ? (p0 * 4.0f - 1.0f) : (3.0f - p0 * 4.0f);
             stk[sp - 1] = (uint32_t)(int32_t)(tr * 127.0f + 128.0f);
         } else if (op == FL_BB_OP_ABS && sp >= 1) {
-            int32_t iv = (int32_t)stk[sp - 1];
-            stk[sp - 1] = (uint32_t)(iv < 0 ? -iv : iv);
+            uint32_t uv = stk[sp - 1];
+            stk[sp - 1] = ((int32_t)uv < 0) ? (0u - uv) : uv;
         } else if (op == FL_BB_OP_TANH && sp >= 1) {
             float x = ((float)(stk[sp - 1] & 255u) - 127.5f) * (1.0f / 64.0f);
             stk[sp - 1] = (uint32_t)(int32_t)(flm_tanhf(x) * 127.0f + 128.0f);
@@ -327,7 +327,14 @@ static inline float fl_bb_eval_user_vm_f32(const fl_bb_user_vm_t *vm, uint32_t t
             case FL_BB_OP_SUB: stk[sp - 1] = lhs - rhs; break;
             case FL_BB_OP_MUL: stk[sp - 1] = lhs * rhs; break;
             case FL_BB_OP_DIV: stk[sp - 1] = (rhs > 0.5f || rhs < -0.5f) ? (lhs / rhs) : 0.0f; break;
-            case FL_BB_OP_MOD: { int32_t ri = (int32_t)rhs; stk[sp - 1] = ri ? (float)(((int32_t)lhs) % ri) : 0.0f; break; }
+            case FL_BB_OP_MOD: {
+                float lc = (lhs > 2147483520.0f) ? 2147483520.0f : ((lhs < -2147483520.0f) ? -2147483520.0f : lhs);
+                float rc = (rhs > 2147483520.0f) ? 2147483520.0f : ((rhs < -2147483520.0f) ? -2147483520.0f : rhs);
+                int32_t li = (int32_t)lc;
+                int32_t ri = (int32_t)rc;
+                stk[sp - 1] = (ri == 0 || ri == -1) ? 0.0f : (float)(li % ri);
+                break;
+            }
             case FL_BB_OP_AND: stk[sp - 1] = (float)(((uint32_t)(int32_t)lhs) & ((uint32_t)(int32_t)rhs)); break;
             case FL_BB_OP_OR:  stk[sp - 1] = (float)(((uint32_t)(int32_t)lhs) | ((uint32_t)(int32_t)rhs)); break;
             case FL_BB_OP_XOR: stk[sp - 1] = (float)(((uint32_t)(int32_t)lhs) ^ ((uint32_t)(int32_t)rhs)); break;

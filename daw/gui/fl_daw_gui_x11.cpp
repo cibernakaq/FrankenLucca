@@ -262,6 +262,7 @@ void fl_daw_gui_set_visible(fl_daw_gui_t *gui, int visible)
     if (gui->dpy && gui->win) {
         if (visible) XMapWindow(gui->dpy, gui->win);
         else XUnmapWindow(gui->dpy, gui->win);
+        XFlush(gui->dpy);
     }
 }
 
@@ -280,7 +281,19 @@ void fl_daw_gui_tick(fl_daw_gui_t *gui)
             } else if (ev.type == MotionNotify) {
                 gui->state.onMouseMove(ev.xmotion.x, ev.xmotion.y);
             } else if (ev.type == ButtonRelease) {
-                gui->state.onMouseUp(ev.xbutton.x, ev.xbutton.y, int(ev.xbutton.button));
+                if (ev.xbutton.button != 4 && ev.xbutton.button != 5)
+                    gui->state.onMouseUp(ev.xbutton.x, ev.xbutton.y, int(ev.xbutton.button));
+            } else if (ev.type == ConfigureNotify) {
+                if (ev.xconfigure.width > 0 && ev.xconfigure.height > 0) {
+                    gui->state.win_w = ev.xconfigure.width;
+                    gui->state.win_h = ev.xconfigure.height;
+                }
+            } else if (ev.type == KeyPress) {
+                KeySym ks = XLookupKeysym(&ev.xkey, 0);
+                gui->state.onKey(int(ks), 1);
+            } else if (ev.type == KeyRelease) {
+                KeySym ks = XLookupKeysym(&ev.xkey, 0);
+                gui->state.onKey(int(ks), 0);
             }
         }
         x11_redraw(gui);

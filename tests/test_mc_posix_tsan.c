@@ -107,11 +107,42 @@ static int run_cycle(int cycle_idx)
     return fails ? 1 : 0;
 }
 
+static int run_shutdown_in_flight(void)
+{
+    float buf[MAX_JOBS][SLICE_LEN];
+    job_arg_t args[MAX_JOBS];
+    uint32_t fails = 0u;
+
+    fl_mc_init();
+    uint32_t nw = fl_mc_workers();
+    uint32_t njobs = nw > 0u ? (nw < MAX_JOBS ? nw + 1u : MAX_JOBS) : 1u;
+    memset(buf, 0, sizeof(buf));
+    for (uint32_t j = 0u; j < njobs; j++) {
+        args[j].out = buf[j];
+        args[j].job_id = j;
+        args[j].wave = 777u;
+        args[j].checksum = 0u;
+        if (!fl_mc_submit(job_fn, (uintptr_t)&args[j]))
+            job_fn((uintptr_t)&args[j]);
+    }
+    /* Deliberately call shutdown WITHOUT a preceding fl_mc_wait_all(). */
+    fl_mc_shutdown();
+    for (uint32_t j = 0u; j < njobs; j++) {
+        if (args[j].checksum == 0u) {
+            fprintf(stderr, "FAIL shutdown_in_flight job=%u did not finish\n", j);
+            fails++;
+        }
+    }
+    printf("[shutdown_in_flight] workers=%u njobs=%u %s\n", nw, njobs, fails ? "FAIL" : "PASS");
+    return fails ? 1 : 0;
+}
+
 int main(void)
 {
     int rc = 0;
     rc |= run_cycle(0);
     rc |= run_cycle(1);
+    rc |= run_shutdown_in_flight();
     printf("FL_MC_POSIX_TSAN: %s\n", rc ? "FAIL" : "PASS");
     return rc;
 }
